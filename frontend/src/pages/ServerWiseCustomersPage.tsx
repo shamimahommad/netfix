@@ -21,7 +21,8 @@ import {
 import { customersService, ServerWiseReportRow } from '@/services/customers.service';
 import { useToastContext } from '@/contexts/ToastContext';
 import { useAuthStore } from '@/stores/authStore';
-import { PageHeader, MetricCard } from '@/components/common';
+import { PageHeader, MetricCard, SortableTableHeader } from '@/components/common';
+import { sortTableRows, SortState } from '@/hooks/useTableSort';
 
 type SortKey = 'serverName' | 'total' | 'active' | 'online' | 'offline' | 'expired';
 
@@ -42,6 +43,14 @@ export default function ServerWiseCustomersPage() {
   const [resellerSearch, setResellerSearch] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('total');
   const [sortAsc, setSortAsc] = useState(false);
+  const [popSort, setPopSort] = useState<SortState>({ key: '', direction: null });
+  const handlePopSort = (key: string) => {
+    setPopSort((prev): SortState => {
+      if (prev.key !== key) return { key, direction: 'asc' };
+      if (prev.direction === 'asc') return { key, direction: 'desc' };
+      return { key: '', direction: null };
+    });
+  };
 
   // Expansion state for POP / Reseller breakdown per server (Default: ALL HIDDEN / COLLAPSED)
   const [expandedServerIds, setExpandedServerIds] = useState<Record<string, boolean>>({});
@@ -291,7 +300,7 @@ export default function ServerWiseCustomersPage() {
           icon={<Server className="w-5 h-5 text-blue-600 dark:text-blue-400" />}
           title="Server Wise Online Client (v2)"
           subtitle="Customer distribution and live customer metrics per MikroTik router / NAS"
-          onBack={() => navigate('/dashboard/report')}
+          backTo="/dashboard/report"
         />
         <div className="p-12 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 flex flex-col items-center justify-center text-center">
           <div className="w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center mb-4 text-amber-500">
@@ -314,7 +323,7 @@ export default function ServerWiseCustomersPage() {
         title="Server Wise Online Client (v2)"
         subtitle="Customer distribution and live customer metrics per MikroTik router / NAS"
         badge={`${rows.length} Server${rows.length === 1 ? '' : 's'}`}
-        onBack={() => navigate('/dashboard/report')}
+        backTo="/dashboard/report"
         actions={
           <div className="flex items-center gap-2.5">
             <button
@@ -500,62 +509,55 @@ export default function ServerWiseCustomersPage() {
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-800/50 select-none">
                 <th className="py-3.5 px-4 text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider w-12 text-center">
-                  #
+                  SL
                 </th>
-                <th
-                  onClick={() => handleSort('serverName')}
-                  className="py-3.5 px-4 text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider text-left cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                >
-                  <div className="inline-flex items-center gap-1.5">
-                    <span>Server</span>
-                    <ChevronsUpDown className="w-3.5 h-3.5 text-slate-400" />
-                  </div>
-                </th>
-                <th
-                  onClick={() => handleSort('total')}
-                  className="py-3.5 px-4 text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider text-center w-28 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                >
-                  <div className="inline-flex items-center gap-1">
-                    <span>Total</span>
-                    <ChevronsUpDown className="w-3.5 h-3.5 text-slate-400" />
-                  </div>
-                </th>
-                <th
-                  onClick={() => handleSort('active')}
-                  className="py-3.5 px-4 text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider text-center w-28 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                >
-                  <div className="inline-flex items-center gap-1">
-                    <span>Active</span>
-                    <ChevronsUpDown className="w-3.5 h-3.5 text-slate-400" />
-                  </div>
-                </th>
-                <th
-                  onClick={() => handleSort('online')}
-                  className="py-3.5 px-4 text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider text-center w-28 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                >
-                  <div className="inline-flex items-center gap-1">
-                    <span>Online</span>
-                    <ChevronsUpDown className="w-3.5 h-3.5 text-slate-400" />
-                  </div>
-                </th>
-                <th
-                  onClick={() => handleSort('offline')}
-                  className="py-3.5 px-4 text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider text-center w-28 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                >
-                  <div className="inline-flex items-center gap-1">
-                    <span>Offline</span>
-                    <ChevronsUpDown className="w-3.5 h-3.5 text-slate-400" />
-                  </div>
-                </th>
-                <th
-                  onClick={() => handleSort('expired')}
-                  className="py-3.5 px-4 text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider text-center w-28 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                >
-                  <div className="inline-flex items-center gap-1">
-                    <span>Expired</span>
-                    <ChevronsUpDown className="w-3.5 h-3.5 text-slate-400" />
-                  </div>
-                </th>
+                <SortableTableHeader
+                  label="Server"
+                  sortKey="serverName"
+                  currentSort={{ key: sortKey, direction: sortAsc ? 'asc' : 'desc' }}
+                  onSort={(k) => handleSort(k as SortKey)}
+                  className="py-3.5 px-4 text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                />
+                <SortableTableHeader
+                  label="Total"
+                  sortKey="total"
+                  currentSort={{ key: sortKey, direction: sortAsc ? 'asc' : 'desc' }}
+                  onSort={(k) => handleSort(k as SortKey)}
+                  align="center"
+                  className="py-3.5 px-4 text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider w-28 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                />
+                <SortableTableHeader
+                  label="Active"
+                  sortKey="active"
+                  currentSort={{ key: sortKey, direction: sortAsc ? 'asc' : 'desc' }}
+                  onSort={(k) => handleSort(k as SortKey)}
+                  align="center"
+                  className="py-3.5 px-4 text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider w-28 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                />
+                <SortableTableHeader
+                  label="Online"
+                  sortKey="online"
+                  currentSort={{ key: sortKey, direction: sortAsc ? 'asc' : 'desc' }}
+                  onSort={(k) => handleSort(k as SortKey)}
+                  align="center"
+                  className="py-3.5 px-4 text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider w-28 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                />
+                <SortableTableHeader
+                  label="Offline"
+                  sortKey="offline"
+                  currentSort={{ key: sortKey, direction: sortAsc ? 'asc' : 'desc' }}
+                  onSort={(k) => handleSort(k as SortKey)}
+                  align="center"
+                  className="py-3.5 px-4 text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider w-28 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                />
+                <SortableTableHeader
+                  label="Expired"
+                  sortKey="expired"
+                  currentSort={{ key: sortKey, direction: sortAsc ? 'asc' : 'desc' }}
+                  onSort={(k) => handleSort(k as SortKey)}
+                  align="center"
+                  className="py-3.5 px-4 text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider w-28 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                />
                 <th className="py-3.5 px-4 text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider text-center w-32">
                   POP Wise
                 </th>
@@ -725,26 +727,30 @@ export default function ServerWiseCustomersPage() {
                               <table className="w-full text-left border-collapse text-xs">
                                 <thead>
                                   <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 font-semibold uppercase tracking-wider">
-                                    <th className="py-2.5 px-4 text-left">Reseller / POP</th>
-                                    <th className="py-2.5 px-4 text-center w-24">Active</th>
-                                    <th className="py-2.5 px-4 text-center w-24">Online</th>
-                                    <th className="py-2.5 px-4 text-center w-24">Offline</th>
-                                    <th className="py-2.5 px-4 text-center w-24">Expired</th>
+                                    <th className="py-2.5 px-3 text-center w-10">SL</th>
+                                    <SortableTableHeader label="Reseller / POP" sortKey="resellerName" currentSort={popSort} onSort={handlePopSort} className="py-2.5 px-4" />
+                                    <SortableTableHeader label="Active" sortKey="active" currentSort={popSort} onSort={handlePopSort} align="center" className="py-2.5 px-4 w-24" />
+                                    <SortableTableHeader label="Online" sortKey="online" currentSort={popSort} onSort={handlePopSort} align="center" className="py-2.5 px-4 w-24" />
+                                    <SortableTableHeader label="Offline" sortKey="offline" currentSort={popSort} onSort={handlePopSort} align="center" className="py-2.5 px-4 w-24" />
+                                    <SortableTableHeader label="Expired" sortKey="expired" currentSort={popSort} onSort={handlePopSort} align="center" className="py-2.5 px-4 w-24" />
                                   </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                                   {matchingResellers.length === 0 ? (
                                     <tr>
-                                      <td colSpan={5} className="py-6 text-center text-slate-500 dark:text-slate-400">
+                                      <td colSpan={6} className="py-6 text-center text-slate-500 dark:text-slate-400">
                                         No matching resellers under this router
                                       </td>
                                     </tr>
                                   ) : (
-                                    matchingResellers.map((res) => (
+                                    sortTableRows(matchingResellers, popSort).map((res, rIdx) => (
                                       <tr
                                         key={res.resellerId != null ? String(res.resellerId) : res.resellerName}
                                         className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors"
                                       >
+                                        <td className="py-2.5 px-3 text-center font-mono text-slate-400">
+                                          {rIdx + 1}
+                                        </td>
                                         <td className="py-2.5 px-4">
                                           <div className="flex items-center gap-2">
                                             <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />

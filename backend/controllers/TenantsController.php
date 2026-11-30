@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Tenants & Settings Controller
+ * Mugdho ISP SaaS - Tenants & Settings Controller
  */
 
 require_once __DIR__ . '/../config/database.php';
@@ -23,6 +23,56 @@ class TenantsController {
         return ($val !== null && $val !== '') ? '********' : '';
     }
 
+    public static function isFeatureEnabled(PDO $db, ?int $tenantId, string $settingKey, bool $default = false): bool {
+        if (!$tenantId) return $default;
+        try {
+            $stmt = $db->prepare("SELECT setting_value FROM tenant_settings WHERE tenant_id = :tid AND setting_key = :key LIMIT 1");
+            $stmt->execute(['tid' => $tenantId, 'key' => $settingKey]);
+            $val = $stmt->fetchColumn();
+            if ($val === false || $val === null || $val === '') {
+                return $default;
+            }
+            return filter_var($val, FILTER_VALIDATE_BOOLEAN);
+        } catch (\Throwable $e) {
+            return $default;
+        }
+    }
+
+    public static function requireFeature(PDO $db, ?int $tenantId, string $settingKey, bool $default, string $moduleLabel): void {
+        if ($tenantId && !self::isFeatureEnabled($db, $tenantId, $settingKey, $default)) {
+            Response::error("{$moduleLabel} module is disabled for this ISP. Contact SaaS Administrator to enable it.", 403);
+            exit;
+        }
+    }
+
+    /**
+     * Resolve all 6 module feature flags for a tenant cleanly from tenant_settings.
+     */
+    public static function getTenantFeatureFlags(PDO $db, ?int $tenantId): array {
+        $rows = [];
+        if ($tenantId) {
+            try {
+                $stmt = $db->prepare("SELECT setting_key, setting_value FROM tenant_settings WHERE tenant_id = :tid");
+                $stmt->execute(['tid' => $tenantId]);
+                $rows = $stmt->fetchAll(PDO::FETCH_KEY_PAIR) ?: [];
+            } catch (\Throwable $ignored) {}
+        }
+        $flag = static function (string $key, bool $default) use ($rows): bool {
+            if (!isset($rows[$key]) || $rows[$key] === '' || $rows[$key] === null) {
+                return $default;
+            }
+            return filter_var($rows[$key], FILTER_VALIDATE_BOOLEAN);
+        };
+        return [
+            'mapEnabled'            => $flag('map_enabled', true),
+            'monitoringEnabled'     => true,
+            'hotspotEnabled'        => $flag('hotspot_enabled', false),
+            'smsEnabled'            => $flag('sms_enabled', true),
+            'customerPortalEnabled' => $flag('customer_portal_enabled', true),
+            'resellerEnabled'       => $flag('reseller_enabled', true),
+        ];
+    }
+
     public static function index(): void {
         $user = self::requireSaasAdmin();
         $db = Database::getConnection();
@@ -41,14 +91,35 @@ class TenantsController {
             ORDER BY t.tenant_id DESC");
         $rows = $stmt->fetchAll();
 
-        $tenants = array_map(function($r) {
+        $featureRows = [];
+        try {
+            $fStmt = $db->query("SELECT tenant_id, setting_key, setting_value FROM tenant_settings WHERE setting_key IN ('map_enabled', 'monitoring_enabled', 'hotspot_enabled', 'sms_enabled', 'customer_portal_enabled', 'reseller_enabled')");
+            if ($fStmt) {
+                foreach ($fStmt->fetchAll(PDO::FETCH_ASSOC) as $fr) {
+                    $featureRows[(string)$fr['tenant_id']][$fr['setting_key']] = $fr['setting_value'];
+                }
+            }
+        } catch (\Throwable $ignored) {}
+
+        $tenants = array_map(function($r) use ($featureRows) {
+            $tidKey = (string)$r['tenant_id'];
+            $tFlags = $featureRows[$tidKey] ?? [];
+            $fVal = static fn(string $k, bool $def): bool =>
+                (isset($tFlags[$k]) && $tFlags[$k] !== '' && $tFlags[$k] !== null)
+                    ? filter_var($tFlags[$k], FILTER_VALIDATE_BOOLEAN)
+                    : $def;
+
             $limits = [
-                'maxRouters' => (int)($r['max_routers'] ?? 10),
-                'maxOlts' => 5,
-                'maxUsers' => (int)($r['max_resellers'] ?? 50),
-                'maxCustomers' => (int)($r['max_customers'] ?? 5000),
-                'mapEnabled' => true,
-                'monitoringEnabled' => true,
+                'maxRouters'            => (int)($r['max_routers'] ?? 10),
+                'maxOlts'               => 5,
+                'maxUsers'              => (int)($r['max_resellers'] ?? 50),
+                'maxCustomers'          => (int)($r['max_customers'] ?? 5000),
+                'mapEnabled'            => $fVal('map_enabled', true),
+                'monitoringEnabled'     => true,
+                'hotspotEnabled'        => $fVal('hotspot_enabled', false),
+                'smsEnabled'            => $fVal('sms_enabled', true),
+                'customerPortalEnabled' => $fVal('customer_portal_enabled', true),
+                'resellerEnabled'       => $fVal('reseller_enabled', true),
             ];
 
             return [
@@ -75,6 +146,7 @@ class TenantsController {
                 'logStorageMode' => $r['log_storage_mode'] ?? 'short_term_redis',
                 'logRetentionDays' => (int)($r['log_retention_days'] ?? 1),
                 'maxLiveLogs' => (int)($r['max_live_logs'] ?? 1000),
+                'pppoeSyncMode' => $r['pppoe_sync_mode'] ?? 'polling_5m',
                 'limits' => $limits,
 
                 // SnakeCase backward compatibility
@@ -88,6 +160,7 @@ class TenantsController {
                 'log_storage_mode' => $r['log_storage_mode'] ?? 'short_term_redis',
                 'log_retention_days' => (int)($r['log_retention_days'] ?? 1),
                 'max_live_logs' => (int)($r['max_live_logs'] ?? 1000),
+                'pppoe_sync_mode' => $r['pppoe_sync_mode'] ?? 'polling_5m',
                 'total_customers' => (int)($r['total_customers'] ?? 0),
                 'total_routers' => (int)($r['total_routers'] ?? 0),
                 'total_olts' => (int)($r['total_olts'] ?? 0),
@@ -127,14 +200,13 @@ class TenantsController {
             Response::error('Tenant not found', 404);
         }
 
-        $limits = [
-            'maxRouters' => (int)($tenant['max_routers'] ?? 10),
-            'maxOlts' => 5,
-            'maxUsers' => (int)($tenant['max_resellers'] ?? 50),
+        $flags = self::getTenantFeatureFlags($db, (int)$tenant['tenant_id']);
+        $limits = array_merge([
+            'maxRouters'   => (int)($tenant['max_routers'] ?? 10),
+            'maxOlts'      => 5,
+            'maxUsers'     => (int)($tenant['max_resellers'] ?? 50),
             'maxCustomers' => (int)($tenant['max_customers'] ?? 5000),
-            'mapEnabled' => true,
-            'monitoringEnabled' => true,
-        ];
+        ], $flags);
 
         $data = [
             // CamelCase
@@ -158,6 +230,7 @@ class TenantsController {
             'logStorageMode' => $tenant['log_storage_mode'] ?? 'short_term_redis',
             'logRetentionDays' => (int)($tenant['log_retention_days'] ?? 1),
             'maxLiveLogs' => (int)($tenant['max_live_logs'] ?? 1000),
+            'pppoeSyncMode' => $tenant['pppoe_sync_mode'] ?? 'polling_5m',
             'limits' => $limits,
 
             // SnakeCase
@@ -171,6 +244,7 @@ class TenantsController {
             'log_storage_mode' => $tenant['log_storage_mode'] ?? 'short_term_redis',
             'log_retention_days' => (int)($tenant['log_retention_days'] ?? 1),
             'max_live_logs' => (int)($tenant['max_live_logs'] ?? 1000),
+            'pppoe_sync_mode' => $tenant['pppoe_sync_mode'] ?? 'polling_5m',
         ];
 
         Response::json([
@@ -200,14 +274,13 @@ class TenantsController {
             Response::error('Tenant not found', 404);
         }
 
-        $limits = [
-            'maxRouters' => (int)($tenant['max_routers'] ?? 10),
-            'maxOlts' => 5,
-            'maxUsers' => (int)($tenant['max_resellers'] ?? 50),
+        $flags = self::getTenantFeatureFlags($db, (int)$tenant['tenant_id']);
+        $limits = array_merge([
+            'maxRouters'   => (int)($tenant['max_routers'] ?? 10),
+            'maxOlts'      => 5,
+            'maxUsers'     => (int)($tenant['max_resellers'] ?? 50),
             'maxCustomers' => (int)($tenant['max_customers'] ?? 5000),
-            'mapEnabled' => true,
-            'monitoringEnabled' => true,
-        ];
+        ], $flags);
 
         $tenantData = [
             'tenantId' => (string)$tenant['tenant_id'],
@@ -230,6 +303,7 @@ class TenantsController {
             'logStorageMode' => $tenant['log_storage_mode'] ?? 'short_term_redis',
             'logRetentionDays' => (int)($tenant['log_retention_days'] ?? 1),
             'maxLiveLogs' => (int)($tenant['max_live_logs'] ?? 1000),
+            'pppoeSyncMode' => $tenant['pppoe_sync_mode'] ?? 'polling_5m',
             'limits' => $limits,
             'tenant_id' => (string)$tenant['tenant_id'],
             'tenant_code' => $tenant['tenant_code'],
@@ -237,6 +311,7 @@ class TenantsController {
             'log_storage_mode' => $tenant['log_storage_mode'] ?? 'short_term_redis',
             'log_retention_days' => (int)($tenant['log_retention_days'] ?? 1),
             'max_live_logs' => (int)($tenant['max_live_logs'] ?? 1000),
+            'pppoe_sync_mode' => $tenant['pppoe_sync_mode'] ?? 'polling_5m',
         ];
 
         // Fetch settings from tenant_settings table
@@ -245,16 +320,19 @@ class TenantsController {
         $settingsRows = $stmtSet->fetchAll(PDO::FETCH_KEY_PAIR) ?: [];
 
         $settings = [
-            'tenantSettingsId' => (string)$tenant['tenant_id'],
-            'tenantId' => (string)$tenant['tenant_id'],
-            'mapEnabled' => isset($settingsRows['map_enabled']) ? (bool)$settingsRows['map_enabled'] : true,
-            'monitoringEnabled' => isset($settingsRows['monitoring_enabled']) ? (bool)$settingsRows['monitoring_enabled'] : true,
-            'smsEnabled' => isset($settingsRows['sms_enabled']) ? (bool)$settingsRows['sms_enabled'] : true,
-            'paymentBkashEnabled' => isset($settingsRows['payment_bkash_enabled']) ? (bool)$settingsRows['payment_bkash_enabled'] : false,
-            'paymentSurjopayEnabled' => isset($settingsRows['payment_surjopay_enabled']) ? (bool)$settingsRows['payment_surjopay_enabled'] : false,
-            'paymentSslEnabled' => isset($settingsRows['payment_ssl_enabled']) ? (bool)$settingsRows['payment_ssl_enabled'] : false,
-            'createdAt' => $tenant['created_at'],
-            'updatedAt' => $tenant['updated_at'] ?? $tenant['created_at'],
+            'tenantSettingsId'      => (string)$tenant['tenant_id'],
+            'tenantId'              => (string)$tenant['tenant_id'],
+            'mapEnabled'            => $flags['mapEnabled'],
+            'monitoringEnabled'     => $flags['monitoringEnabled'],
+            'hotspotEnabled'        => $flags['hotspotEnabled'],
+            'smsEnabled'            => $flags['smsEnabled'],
+            'customerPortalEnabled' => $flags['customerPortalEnabled'],
+            'resellerEnabled'       => $flags['resellerEnabled'],
+            'paymentBkashEnabled'   => isset($settingsRows['payment_bkash_enabled']) ? (bool)$settingsRows['payment_bkash_enabled'] : false,
+            'paymentSurjopayEnabled'=> isset($settingsRows['payment_surjopay_enabled']) ? (bool)$settingsRows['payment_surjopay_enabled'] : false,
+            'paymentSslEnabled'     => isset($settingsRows['payment_ssl_enabled']) ? (bool)$settingsRows['payment_ssl_enabled'] : false,
+            'createdAt'             => $tenant['created_at'],
+            'updatedAt'             => $tenant['updated_at'] ?? $tenant['created_at'],
         ];
 
         // Payment gateways
@@ -519,9 +597,12 @@ class TenantsController {
                     'ownerPhone' => $tInfo['business_phone'] ?? '',
                     'supportPhone' => $tInfo['support_phone'] ?? '',
                     'address' => $tInfo['business_address'] ?? '',
-                    'mapEnabled' => isset($settingsRows['map_enabled']) ? (bool)$settingsRows['map_enabled'] : true,
-                    'monitoringEnabled' => isset($settingsRows['monitoring_enabled']) ? (bool)$settingsRows['monitoring_enabled'] : true,
-                    'smsEnabled' => isset($settingsRows['sms_enabled']) ? (bool)$settingsRows['sms_enabled'] : true,
+                    'mapEnabled'            => isset($settingsRows['map_enabled']) ? filter_var($settingsRows['map_enabled'], FILTER_VALIDATE_BOOLEAN) : true,
+                    'monitoringEnabled'     => true,
+                    'hotspotEnabled'        => isset($settingsRows['hotspot_enabled']) ? filter_var($settingsRows['hotspot_enabled'], FILTER_VALIDATE_BOOLEAN) : false,
+                    'smsEnabled'            => isset($settingsRows['sms_enabled']) ? filter_var($settingsRows['sms_enabled'], FILTER_VALIDATE_BOOLEAN) : true,
+                    'customerPortalEnabled' => isset($settingsRows['customer_portal_enabled']) ? filter_var($settingsRows['customer_portal_enabled'], FILTER_VALIDATE_BOOLEAN) : true,
+                    'resellerEnabled'       => isset($settingsRows['reseller_enabled']) ? filter_var($settingsRows['reseller_enabled'], FILTER_VALIDATE_BOOLEAN) : true,
                     'paymentBkashEnabled' => isset($settingsRows['payment_bkash_enabled']) ? (bool)$settingsRows['payment_bkash_enabled'] : false,
                     'paymentSurjopayEnabled' => isset($settingsRows['payment_surjopay_enabled']) ? (bool)$settingsRows['payment_surjopay_enabled'] : false,
                     'paymentSslEnabled' => isset($settingsRows['payment_ssl_enabled']) ? (bool)$settingsRows['payment_ssl_enabled'] : false,
@@ -869,14 +950,33 @@ class TenantsController {
             VALUES (:tid, :key, :val) 
             ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)");
 
-        if (isset($data['mapEnabled'])) {
-            $stmt->execute(['tid' => $id, 'key' => 'map_enabled', 'val' => $data['mapEnabled'] ? '1' : '0']);
-        }
-        if (isset($data['monitoringEnabled'])) {
-            $stmt->execute(['tid' => $id, 'key' => 'monitoring_enabled', 'val' => $data['monitoringEnabled'] ? '1' : '0']);
+        $featureKeyMap = [
+            'mapEnabled'            => 'map_enabled',
+            'hotspotEnabled'        => 'hotspot_enabled',
+            'smsEnabled'            => 'sms_enabled',
+            'customerPortalEnabled' => 'customer_portal_enabled',
+            'resellerEnabled'       => 'reseller_enabled',
+        ];
+
+        foreach ($featureKeyMap as $payloadKey => $settingKey) {
+            if (isset($data[$payloadKey])) {
+                $stmt->execute(['tid' => $id, 'key' => $settingKey, 'val' => $data[$payloadKey] ? '1' : '0']);
+            }
         }
 
-        Response::json(['success' => true, 'message' => 'Features updated']);
+        // Keep sms_gateway_settings.is_active aligned when SMS module is toggled off/on
+        if (isset($data['smsEnabled'])) {
+            try {
+                $db->prepare("UPDATE sms_gateway_settings SET is_active = :act WHERE tenant_id = :tid")
+                   ->execute(['act' => $data['smsEnabled'] ? 1 : 0, 'tid' => $id]);
+            } catch (\Throwable $ignored) {}
+        }
+
+        Response::json([
+            'success' => true,
+            'message' => 'Features updated',
+            'data' => self::getTenantFeatureFlags($db, (int)$id),
+        ]);
     }
 
     public static function updatePaymentGateways(string $id): void {
@@ -1068,7 +1168,7 @@ class TenantsController {
             return;
         }
 
-        $ispName = $row['tenant_name'] ?? 'NetFix';
+        $ispName = $row['tenant_name'] ?? 'Mugdho';
         $testMsg = "Test SMS from {$ispName}. SMS Gateway is connected and working successfully!";
 
         require_once __DIR__ . '/../lib/SmsService.php';
@@ -1129,6 +1229,7 @@ class TenantsController {
         $mode = $data['logStorageMode'] ?? $data['log_storage_mode'] ?? 'short_term_redis';
         $retentionDays = max(1, min(365, (int)($data['logRetentionDays'] ?? $data['log_retention_days'] ?? 1)));
         $maxLiveLogs = max(100, min(50000, (int)($data['maxLiveLogs'] ?? $data['max_live_logs'] ?? 1000)));
+        $pppoeSyncMode = $data['pppoeSyncMode'] ?? $data['pppoe_sync_mode'] ?? null;
 
         $allowedModes = ['short_term_redis', 'long_term_victoria', 'disabled'];
         if (!in_array($mode, $allowedModes, true)) {
@@ -1136,30 +1237,42 @@ class TenantsController {
             return;
         }
 
+        if ($pppoeSyncMode !== null && !in_array($pppoeSyncMode, ['polling_5m', 'syslog_hybrid'], true)) {
+            Response::json(['success' => false, 'message' => 'Invalid pppoe_sync_mode. Allowed: polling_5m, syslog_hybrid'], 400);
+            return;
+        }
+
         $db = Database::getConnection();
         $realTid = is_numeric($id) ? (int)$id : 0;
 
-        $stmt = $db->prepare("UPDATE tenants 
-                              SET log_storage_mode = :mode, 
-                                  log_retention_days = :retention, 
-                                  max_live_logs = :max_logs, 
-                                  updated_at = NOW() 
-                              WHERE tenant_id = :tid OR tenant_code = :tcode");
-        $stmt->execute([
+        $sql = "UPDATE tenants 
+                SET log_storage_mode = :mode, 
+                    log_retention_days = :retention, 
+                    max_live_logs = :max_logs";
+        $params = [
             'mode' => $mode,
             'retention' => $retentionDays,
             'max_logs' => $maxLiveLogs,
             'tid' => $realTid,
             'tcode' => $id,
-        ]);
+        ];
+        if ($pppoeSyncMode !== null) {
+            $sql .= ", pppoe_sync_mode = :sync_mode";
+            $params['sync_mode'] = $pppoeSyncMode;
+        }
+        $sql .= ", updated_at = NOW() WHERE tenant_id = :tid OR tenant_code = :tcode";
+
+        $stmt = $db->prepare($sql);
+        $stmt->execute($params);
 
         Response::json([
             'success' => true,
-            'message' => 'Log storage policy updated successfully',
+            'message' => 'Log & sync policy updated successfully',
             'data' => [
                 'logStorageMode' => $mode,
                 'logRetentionDays' => $retentionDays,
                 'maxLiveLogs' => $maxLiveLogs,
+                'pppoeSyncMode' => $pppoeSyncMode ?? 'polling_5m',
             ]
         ]);
     }

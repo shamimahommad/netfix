@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Automated Gateway Webhook & IPN Handler
+ * Mugdho ISP SaaS - Automated Gateway Webhook & IPN Handler
  * 
  * Supports: bKash Tokenized, Nagad, SSLCommerz, SurjoPay, and Simulator IPNs.
  * Invokes PaymentSplitService to execute double-entry ledger margin splits atomically.

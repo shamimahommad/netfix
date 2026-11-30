@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Standalone Renew / Topup API Endpoint
+ * Mugdho ISP SaaS - Standalone Renew / Topup API Endpoint
  * ROS 6 & ROS 7 Compatible
  * Endpoint: POST /api/renew.php
  */

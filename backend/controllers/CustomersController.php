@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Customers Controller
+ * Mugdho ISP SaaS - Customers Controller
  */
 
 require_once __DIR__ . '/../config/database.php';
@@ -16,7 +16,7 @@ class CustomersController {
         $db = Database::getConnection();
 
         $page = isset($_GET['page']) ? max(1, (int)$_GET['page']) : 1;
-        $limit = isset($_GET['limit']) ? max(1, min(5000, (int)$_GET['limit'])) : 20;
+        $limit = isset($_GET['limit']) ? max(1, min(100000, (int)$_GET['limit'])) : 20;
         $offset = ($page - 1) * $limit;
 
         $where = ["c.tenant_id = :tid"];
@@ -159,8 +159,10 @@ class CustomersController {
             u.username as owner_username,
             u.first_name as owner_first_name,
             u.last_name as owner_last_name,
-            COALESCE(u.role, c.owner_role, 'isp_admin') as owner_role
+            COALESCE(u.role, c.owner_role, 'isp_admin') as owner_role,
+            t.tenant_name
             FROM customers c
+            LEFT JOIN tenants t ON t.tenant_id = c.tenant_id
             LEFT JOIN customer_network_accounts na ON na.customer_id = c.customer_id
             LEFT JOIN customer_services cs ON cs.customer_id = c.customer_id AND cs.status != 'cancelled'
             LEFT JOIN access_profiles ap ON ap.access_profile_id = cs.access_profile_id
@@ -274,8 +276,12 @@ class CustomersController {
             }
 
             $balance = $dueAmount > 0 ? -$dueAmount : 0.0;
+            $ownerRoleLower = strtolower((string)($row['owner_role'] ?? 'isp_admin'));
+            $isResellerOwner = in_array($ownerRoleLower, ['reseller', 'sub_reseller', 'dealer', 'agent'], true);
             $ownerFullName = trim(($row['owner_first_name'] ?? '') . ' ' . ($row['owner_last_name'] ?? ''));
-            $ownerDisplayName = $ownerFullName ?: ($row['owner_username'] ?? 'ISP Admin');
+            $ownerDisplayName = $isResellerOwner
+                ? ($ownerFullName ?: ($row['owner_username'] ?? 'Reseller'))
+                : (trim((string)($row['tenant_name'] ?? '')) ?: ($ownerFullName ?: ($row['owner_username'] ?? 'ISP Admin')));
             $isDirect = ((int)($row['owner_id'] ?? 0) === $callerId);
 
             return [
@@ -485,22 +491,14 @@ class CustomersController {
             }
         } catch (\Throwable $e) {}
 
-        // Resolve Device / Router Vendor via MACVendors.com API with local DB caching
+        // Resolve Device / Router Vendor via MACVendors.com API with local DB caching (re-resolves automatically if MAC changed)
         require_once __DIR__ . '/../lib/MacVendorService.php';
-        $deviceVendor = !empty($net['device_vendor']) ? $net['device_vendor'] : null;
+        $storedVendor = !empty($net['device_vendor']) ? $net['device_vendor'] : null;
         $vendorSource = !empty($net['vendor_source']) ? $net['vendor_source'] : 'macvendors.com';
         $effectiveMac = $net['mac_address'] ?? $targetMac ?: ($onuData['routerMac'] ?? null);
-
-        if ((empty($deviceVendor) || $deviceVendor === 'Unknown') && !empty($effectiveMac)) {
-            $resolved = MacVendorService::resolveVendor($effectiveMac, $db);
-            if ($resolved && $resolved !== 'Unknown') {
-                $deviceVendor = $resolved;
-                $vendorSource = 'macvendors.com';
-                try {
-                    $db->prepare("UPDATE customer_network_accounts SET device_vendor = :dv, vendor_source = :vs WHERE customer_id = :cid")
-                       ->execute(['dv' => $deviceVendor, 'vs' => $vendorSource, 'cid' => $realCid]);
-                } catch (\Throwable $e) {}
-            }
+        $deviceVendor = MacVendorService::resolveForCustomer($effectiveMac, $storedVendor, (int)$realCid, $db);
+        if ($deviceVendor && $deviceVendor !== 'Unknown' && $deviceVendor !== $storedVendor) {
+            $vendorSource = 'macvendors.com';
         }
 
         // Also resolve physical ONU hardware vendor if ONU MAC is present
@@ -566,7 +564,15 @@ class CustomersController {
             $connectedByUsername = $targetConnectedUser['username'] ?? '';
             $isResellerCustomer = true;
         } else {
-            $connectedByName = 'Admin';
+            $companyName = '';
+            if (!empty($customer['tenant_id'])) {
+                try {
+                    $tStmt = $db->prepare("SELECT tenant_name FROM tenants WHERE tenant_id = :tid LIMIT 1");
+                    $tStmt->execute(['tid' => (int)$customer['tenant_id']]);
+                    $companyName = trim((string)($tStmt->fetchColumn() ?: ''));
+                } catch (\Throwable $ignored) {}
+            }
+            $connectedByName = $companyName ?: 'Admin';
             $connectedByRole = 'admin';
             $connectedById = !empty($targetConnectedUser['user_id']) ? (string)$targetConnectedUser['user_id'] : null;
             $connectedByUsername = $targetConnectedUser['username'] ?? 'admin';
@@ -1584,6 +1590,10 @@ require_once __DIR__ . '/../lib/HierarchySecurityService.php';
         $user = AuthMiddleware::requireAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
+        if (!empty($tenantId)) {
+            require_once __DIR__ . '/TenantsController.php';
+            TenantsController::requireFeature($db, (int)$tenantId, 'reseller_enabled', true, 'Reseller');
+        }
 
         $scope = HierarchySecurityService::getDownwardScopeClause((int)$user['user_id'], $tenantId ? (int)$tenantId : null, 'c', 'u');
         $whereSql = !empty($scope['whereSql']) ? $scope['whereSql'] : "c.tenant_id = :tid";
@@ -2185,10 +2195,13 @@ require_once __DIR__ . '/../lib/HierarchySecurityService.php';
         $importAs = strtolower($data['importAs'] ?? 'prepaid');
         $globalExpiryDate = !empty($data['expiryDate']) ? trim($data['expiryDate']) : null;
         $globalInvoiceMonth = !empty($data['invoiceMonth']) ? trim($data['invoiceMonth']) : date('Y-m');
-        $createInvoice = !empty($data['createInvoice']);
+        $createInvoice = isset($data['createInvoice']) ? (bool)$data['createInvoice'] : true;
         $defaultDeviceId = $data['defaultDeviceId'] ?? null;
         $defaultPackageId = $data['defaultPackageId'] ?? null;
         $defaultAreaId = $data['defaultAreaId'] ?? null;
+
+        require_once __DIR__ . '/../lib/CustomerImportAuditHelper.php';
+        $actor = CustomerImportAuditHelper::resolveActor($user, $data, $tenantId ? (int)$tenantId : null);
 
         $db = Database::getConnection();
         $db->beginTransaction();
@@ -2246,6 +2259,7 @@ require_once __DIR__ . '/../lib/HierarchySecurityService.php';
 
             $imported = 0;
             $skipped = 0;
+            $invoicedCount = 0;
             $errors = [];
 
             // Prepared statements
@@ -2260,10 +2274,6 @@ require_once __DIR__ . '/../lib/HierarchySecurityService.php';
             $stmtNet = $db->prepare("INSERT INTO customer_network_accounts 
                 (tenant_id, customer_id, network_device_id, protocol, username, password, status, is_online)
                 VALUES (:tid, :cid, :did, 'pppoe', :uname, :pwd, :nstatus, 0)");
-
-            $stmtInvoice = $db->prepare("INSERT INTO invoices 
-                (tenant_id, customer_id, customer_service_id, invoice_number, invoice_date, due_date, status, subtotal, total_amount, paid_amount, balance_due, base_price, sell_price, created_by)
-                VALUES (:tid, :cid, :sid, :inv_num, :inv_date, DATE_ADD(:inv_date_calc, INTERVAL 10 DAY), :inv_status, :sub, :tot, :paid, :bal, :base, :sell, :uid)");
 
             foreach ($clients as $idx => $row) {
                 $name = trim($row['name'] ?? $row['full_name'] ?? $row['client_name'] ?? '');
@@ -2378,8 +2388,12 @@ require_once __DIR__ . '/../lib/HierarchySecurityService.php';
                         'onu_mac' => $row['onu_mac'] ?? null,
                         'ip_address' => $row['ip_address'] ?? null,
                         'remarks' => $row['remarks'] ?? null,
+                        'imported_by_user_id' => $actor['loggedUserId'],
+                        'imported_by_name' => $actor['loggedUserName'],
+                        'topup_by_user_id' => $actor['topupByUserId'],
+                        'topup_by_name' => $actor['topupByName'],
                     ]),
-                    'created_by' => $user['user_id'],
+                    'created_by' => $actor['loggedUserId'],
                 ]);
                 $customerId = $db->lastInsertId();
 
@@ -2392,7 +2406,7 @@ require_once __DIR__ . '/../lib/HierarchySecurityService.php';
                     'cstatus' => $isExpired ? 'inactive' : 'active',
                     'starts' => $joinDate . ' 00:00:00',
                     'expires' => $effectiveExpiry . ' 23:59:59',
-                    'uid' => $user['user_id'],
+                    'uid' => $actor['loggedUserId'],
                 ]);
                 $serviceId = $db->lastInsertId();
 
@@ -2407,27 +2421,30 @@ require_once __DIR__ . '/../lib/HierarchySecurityService.php';
                 ]);
                 $existingUsernames[$lowerPppoe] = true;
 
-                // Create invoice if postpaid + requested
-                if ($createInvoice) {
-                    $pkgPrice = $pkgPrices[$pkgId] ?? (!empty($row['monthly_bill']) ? (float)$row['monthly_bill'] : 0.00);
-                    $invNumber = TenantSequenceService::generateNextCode($db, (string)$tenantId, 'invoice', 4);
-                    $invDate = !empty($globalInvoiceMonth) ? date('Y-m-d', strtotime($globalInvoiceMonth . '-01')) : date('Y-m-d');
-                    $stmtInvoice->execute([
-                        'tid' => $tenantId,
-                        'cid' => $customerId,
-                        'sid' => $serviceId,
-                        'inv_num' => $invNumber,
-                        'inv_date' => $invDate,
-                        'inv_date_calc' => $invDate,
-                        'inv_status' => $isExpired ? 'pending' : 'paid',
-                        'sub' => $pkgPrice,
-                        'tot' => $pkgPrice,
-                        'paid' => $isExpired ? 0.00 : $pkgPrice,
-                        'bal' => $isExpired ? $pkgPrice : 0.00,
-                        'base' => $pkgPrice,
-                        'sell' => $pkgPrice,
-                        'uid' => $user['user_id'],
-                    ]);
+                // Record activation/top-up invoice, transaction, and logs for the logged-in / top-up user
+                $pkgPrice = $pkgPrices[$pkgId] ?? (!empty($row['monthly_bill']) ? (float)$row['monthly_bill'] : 0.00);
+                $resellerTargetId = ($importTarget !== 'admin' && !empty($importTarget)) ? (int)$importTarget : null;
+                $auditRes = CustomerImportAuditHelper::recordCustomerActivationAndLogs($db, [
+                    'tenantId'        => (int)$tenantId,
+                    'customerId'      => (int)$customerId,
+                    'customerCode'    => $customerCode,
+                    'customerName'    => $name,
+                    'username'        => $pppoeId,
+                    'serviceId'       => (int)$serviceId,
+                    'packageId'       => $pkgId,
+                    'packagePrice'    => $pkgPrice,
+                    'effectiveExpiry' => $effectiveExpiry,
+                    'isExpired'       => $isExpired,
+                    'billingStatus'   => $billingStatus,
+                    'importAs'        => $importAs,
+                    'generateInvoice' => $createInvoice,
+                    'invoiceMonth'    => $globalInvoiceMonth,
+                    'chargedUserId'   => $resellerTargetId ?: $actor['topupByUserId'],
+                    'actor'           => $actor,
+                    'sourceLabel'     => 'CSV/XLSX Batch Import',
+                ]);
+                if (!empty($auditRes['invoiceCreated'])) {
+                    $invoicedCount++;
                 }
 
                 $imported++;
@@ -2435,11 +2452,24 @@ require_once __DIR__ . '/../lib/HierarchySecurityService.php';
 
             $db->commit();
 
+            CustomerImportAuditHelper::recordBatchSummaryLog($actor, (int)$tenantId, [
+                'source'      => 'batch',
+                'sourceLabel' => 'CSV/XLSX Batch Import',
+                'imported'    => $imported,
+                'skipped'     => $skipped,
+                'invoiced'    => $invoicedCount,
+                'expiryLabel' => $globalExpiryDate ?: 'Per-row / Default',
+                'topupByName' => $actor['topupByName'],
+            ]);
+
             Response::json([
                 'success' => true,
                 'message' => "Successfully imported {$imported} client(s)" . ($skipped > 0 ? " ({$skipped} skipped)" : ""),
                 'importedCount' => $imported,
                 'skippedCount' => $skipped,
+                'invoicedCount' => $invoicedCount,
+                'topupByName' => $actor['topupByName'],
+                'loggedUserName' => $actor['loggedUserName'],
                 'errors' => $errors,
             ]);
         } catch (Throwable $e) {
@@ -2488,7 +2518,7 @@ require_once __DIR__ . '/../lib/HierarchySecurityService.php';
         $db = Database::getConnection();
 
         $page = isset($_GET['page']) ? max(1, (int)$_GET['page']) : 1;
-        $limit = isset($_GET['limit']) ? max(1, min(1000, (int)$_GET['limit'])) : 25;
+        $limit = isset($_GET['limit']) ? max(1, min(100000, (int)$_GET['limit'])) : 25;
         $offset = ($page - 1) * $limit;
 
         $where = [];

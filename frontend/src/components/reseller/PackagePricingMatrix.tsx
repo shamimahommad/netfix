@@ -18,6 +18,8 @@ import {
   PricingMatrixPackage,
 } from '@/services/reseller.service';
 import { useToastContext } from '@/contexts/ToastContext';
+import { SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 
 interface PackagePricingMatrixProps {
   childUserId: string | number;
@@ -105,6 +107,8 @@ export const PackagePricingMatrix: React.FC<PackagePricingMatrixProps> = ({
   const hasFloorViolations = useMemo(() => {
     return rows.some((r) => r.isAllowed && r.isFloorViolation);
   }, [rows]);
+
+  const { sortConfig, handleSort, sortedRows } = useTableSort(rows);
 
   const handleApplyBulk = () => {
     const updated: Record<number, number> = {};
@@ -214,24 +218,28 @@ export const PackagePricingMatrix: React.FC<PackagePricingMatrixProps> = ({
           <table className="w-full min-w-[750px] text-left text-xs">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 font-semibold uppercase tracking-wider">
-                <th className="py-3 px-4">Package</th>
-                <th className="py-3 px-3 text-right">Retail Price</th>
-                <th className="py-3 px-3 text-right text-blue-600 dark:text-blue-400">Parent Cost Floor</th>
-                <th className="py-3 px-4 text-center">Child Commission %</th>
-                <th className="py-3 px-3 text-right text-emerald-600 dark:text-emerald-400">Child Buy Cost</th>
-                <th className="py-3 px-3 text-right text-amber-600 dark:text-amber-400">Upstream Margin</th>
-                <th className="py-3 px-3 text-center">Floor Compliance</th>
-                <th className="py-3 px-3 text-center">Status</th>
+                <th className="py-3 px-3 text-center w-10">SL</th>
+                <SortableTableHeader label="Package" sortKey="package_name" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Retail Price" sortKey="retail_price" currentSort={sortConfig} onSort={handleSort} align="right" className="py-3 px-3" />
+                <SortableTableHeader label="Parent Cost Floor" sortKey="parent_cost_floor" currentSort={sortConfig} onSort={handleSort} align="right" className="py-3 px-3 text-blue-600 dark:text-blue-400" />
+                <SortableTableHeader label="Child Commission %" sortKey="comm" currentSort={sortConfig} onSort={handleSort} align="center" className="py-3 px-4" />
+                <SortableTableHeader label="Child Buy Cost" sortKey="childCost" currentSort={sortConfig} onSort={handleSort} align="right" className="py-3 px-3 text-emerald-600 dark:text-emerald-400" />
+                <SortableTableHeader label="Upstream Margin" sortKey="upstreamMargin" currentSort={sortConfig} onSort={handleSort} align="right" className="py-3 px-3 text-amber-600 dark:text-amber-400" />
+                <SortableTableHeader label="Floor Compliance" sortKey="isFloorViolation" currentSort={sortConfig} onSort={handleSort} align="center" className="py-3 px-3" />
+                <SortableTableHeader label="Status" sortKey="isAllowed" currentSort={sortConfig} onSort={handleSort} align="center" className="py-3 px-3" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {rows.map((row) => (
+              {sortedRows.map((row, idx) => (
                 <tr
                   key={row.package_id}
                   className={`hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors ${
                     row.isFloorViolation ? 'bg-rose-50/30 dark:bg-rose-950/10' : ''
                   }`}
                 >
+                  <td className="py-3.5 px-3 text-center font-mono text-slate-400">
+                    {idx + 1}
+                  </td>
                   {/* Package Name */}
                   <td className="py-3.5 px-4">
                     <div className="font-semibold text-slate-800 dark:text-slate-100 text-sm">

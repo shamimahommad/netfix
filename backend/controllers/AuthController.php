@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Authentication Controller
+ * Mugdho ISP SaaS - Authentication Controller
  */
 
 require_once __DIR__ . '/../config/database.php';
@@ -267,6 +267,12 @@ class AuthController {
             $permissions[$pCode] = HierarchySecurityService::hasPermission((int)$user['user_id'], $pCode);
         }
 
+        require_once __DIR__ . '/TenantsController.php';
+        $featureFlags = !empty($user['tenant_id'])
+            ? TenantsController::getTenantFeatureFlags($db, (int)$user['tenant_id'])
+            : null;
+        $hotspotEnabled = $featureFlags ? (bool)$featureFlags['hotspotEnabled'] : false;
+
         Response::json([
             'authenticated' => true,
             'user' => [
@@ -280,6 +286,8 @@ class AuthController {
                 'assigned_server_id' => $assignedServer ? $assignedServer['id'] : null,
                 'assigned_server_name' => $assignedServer ? $assignedServer['name'] : null,
                 'permissions' => $permissions,
+                'hotspot_enabled' => $hotspotEnabled,
+                'feature_flags' => $featureFlags,
             ],
             'redirect_url' => $userType === 'saas' ? '/saas/dashboard' : '/dashboard',
         ]);
@@ -357,6 +365,11 @@ class AuthController {
                 ]);
             } catch (Throwable $ignored) {}
             Response::error('Invalid mobile number or password', 401);
+        }
+
+        if (!empty($customer['tenant_id'])) {
+            require_once __DIR__ . '/TenantsController.php';
+            TenantsController::requireFeature($db, (int)$customer['tenant_id'], 'customer_portal_enabled', true, 'Customer Portal');
         }
 
         $payload = [
@@ -495,6 +508,13 @@ class AuthController {
             $assignedServer = HierarchySecurityService::getAssignedServer($uid);
         }
 
+        require_once __DIR__ . '/TenantsController.php';
+        $effectiveTid = AuthMiddleware::getTenantId() ?? ($tenantId ? (int)$tenantId : null);
+        $featureFlags = $effectiveTid
+            ? TenantsController::getTenantFeatureFlags($db, (int)$effectiveTid)
+            : null;
+        $hotspotEnabled = $featureFlags ? (bool)$featureFlags['hotspotEnabled'] : false;
+
         Response::json([
             'user_id' => (string)$user['user_id'],
             'tenant_id' => $tenantId,
@@ -515,6 +535,8 @@ class AuthController {
             'assigned_server_id' => $assignedServer ? $assignedServer['id'] : null,
             'assigned_server_name' => $assignedServer ? $assignedServer['name'] : null,
             'permissions' => $permissions,
+            'hotspot_enabled' => $hotspotEnabled,
+            'feature_flags' => $featureFlags,
             'impersonated' => !empty($user['impersonated']),
             'impersonated_by' => $user['impersonated_by'] ?? null,
             'impersonated_by_role' => $user['impersonated_by_role'] ?? null,

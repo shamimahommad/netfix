@@ -10,6 +10,7 @@ import { searchService, SearchCustomerResult } from '@/services/search.service';
 import { formatCustomerIdDisplay } from '@/lib/formatCustomerId';
 import { smsService } from '@/services/sms.service';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useFeatureAvailability } from '@/hooks/useTenantSettings';
 import axios, { CancelTokenSource } from 'axios';
 
 interface TopbarProps {
@@ -56,6 +57,7 @@ const getPageTitle = (pathname: string): string => {
     'dashboard/network/mikrotik': 'MikroTik Routers',
     'dashboard/network/package-copy': 'Package Synchronizer',
     'dashboard/network/packages': 'Bandwidth Plans & Packages',
+    'dashboard/network/monitoring': 'Device Health Monitoring',
     'dashboard/network/monitoring/live-traffic': 'Live Traffic Monitor',
     'dashboard/network/olt': 'OLT Infrastructure',
     'dashboard/network': 'Network Infrastructure',
@@ -150,11 +152,12 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
   // Keep browser tab title in sync with current page
   useEffect(() => {
     if (pageTitle) {
-      document.title = `${pageTitle} | NetFix`;
+      document.title = `${pageTitle} | Mugdho`;
     }
   }, [pageTitle]);
   const { user, balance, refreshMe, logout } = useAuthStore();
   const { hideDashboardBalance, canSendSms } = usePermissions();
+  const { isSmsEnabled, isFeaturesLoading } = useFeatureAvailability();
   const [balanceLoading, setBalanceLoading] = useState(false);
   const [smsBalance, setSmsBalance] = useState<number | null>(null);
   const { theme, toggleTheme } = useTheme();
@@ -354,9 +357,13 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
   // Load balance on mount and on refresh for reseller-type (isp) users
   // Load SMS balance for dashboard header (isp/tenant)
   useEffect(() => {
-    if (!user || (userType !== 'isp' && userType !== 'tenant' && userType !== 'saas')) return;
+    if (isFeaturesLoading) return;
+    if (!user || !isSmsEnabled || (userType !== 'isp' && userType !== 'tenant' && userType !== 'saas')) {
+      setSmsBalance(null);
+      return;
+    }
     smsService.getBalance().then((val) => setSmsBalance(val)).catch(() => setSmsBalance(null));
-  }, [user?.user_id, userType]);
+  }, [user?.user_id, userType, isSmsEnabled, isFeaturesLoading]);
 
   const handleRefreshBalance = () => {
     if (userType !== 'isp' && userType !== 'tenant') return;
@@ -727,7 +734,7 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
             <span className="hidden sm:inline-flex items-center px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full text-xs sm:text-sm font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
               P{user.user_id}
             </span>
-            {canSendSms && (
+            {canSendSms && isSmsEnabled && (
               <span className="hidden sm:inline-flex items-center px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full text-xs sm:text-sm font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700" title="SMS credit balance">
                 SMS: {smsBalance != null ? smsBalance.toLocaleString('en-BD') : '—'}
               </span>

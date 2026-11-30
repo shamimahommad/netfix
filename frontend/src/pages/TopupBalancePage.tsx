@@ -19,7 +19,8 @@ import {
 import { useAuthStore } from '@/stores/authStore';
 import { useToastContext } from '@/contexts/ToastContext';
 import api from '@/lib/api';
-import PageHeader from '@/components/common/PageHeader';
+import { PageHeader, SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 
 type PaymentMethodItem = {
   gateway: string;
@@ -281,6 +282,8 @@ export default function TopupBalancePage() {
     });
   }, [ledgerItems, ledgerSearch]);
 
+  const { sortConfig, handleSort, sortedRows: sortedLedger } = useTableSort(filteredLedger);
+
   const copyRefToClipboard = (text: string) => {
     navigator.clipboard.writeText(text);
     setCopiedRef(text);
@@ -292,7 +295,7 @@ export default function TopupBalancePage() {
 
   return (
     <div className="w-full min-w-0 space-y-6">
-      {/* NetFix Standard Page Header */}
+      {/* Mugdho Standard Page Header */}
       <PageHeader
         icon={<Wallet className="w-5 h-5 text-blue-600 dark:text-blue-400" />}
         title="Topup Balance"
@@ -566,7 +569,7 @@ export default function TopupBalancePage() {
         </div>
       </div>
 
-      {/* Bottom Area: Recent Wallet Ledger & Topup History (NetFix Standard Theme Table) */}
+      {/* Bottom Area: Recent Wallet Ledger & Topup History (Mugdho Standard Theme Table) */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-sm space-y-5">
         <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
@@ -625,16 +628,17 @@ export default function TopupBalancePage() {
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-100 dark:border-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  <th className="py-3 px-3">Date & Time</th>
-                  <th className="py-3 px-3">Reference / Trx ID</th>
-                  <th className="py-3 px-3">Type</th>
-                  <th className="py-3 px-3 text-right">Credit (+)</th>
-                  <th className="py-3 px-3 text-right">Debit (-)</th>
-                  <th className="py-3 px-3">Description</th>
+                  <th className="py-3 px-3 text-center w-12">SL</th>
+                  <SortableTableHeader label="Date & Time" sortKey="created_at" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3" />
+                  <SortableTableHeader label="Reference / Trx ID" sortKey="reference_id" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3" />
+                  <SortableTableHeader label="Type" sortKey="reference_type" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3" />
+                  <SortableTableHeader label="Credit (+)" sortKey="credit" currentSort={sortConfig} onSort={handleSort} align="right" className="py-3 px-3" />
+                  <SortableTableHeader label="Debit (-)" sortKey="debit" currentSort={sortConfig} onSort={handleSort} align="right" className="py-3 px-3" />
+                  <SortableTableHeader label="Description" sortKey="notes" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 font-medium">
-                {filteredLedger.slice(0, 15).map((row) => {
+                {sortedLedger.slice(0, 15).map((row, idx) => {
                   const credit = parseFloat(String(row.credit || 0));
                   const debit = parseFloat(String(row.debit || 0));
                   const refId = row.reference_id || `TX-${row.ledger_id}`;
@@ -646,6 +650,9 @@ export default function TopupBalancePage() {
                       key={row.ledger_id}
                       className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors"
                     >
+                      <td className="py-3 px-3 text-center font-mono text-xs text-slate-500 dark:text-slate-400">
+                        {idx + 1}
+                      </td>
                       <td className="py-3 px-3 whitespace-nowrap text-xs text-slate-500 dark:text-slate-400">
                         {formatDate(row.created_at)}
                       </td>

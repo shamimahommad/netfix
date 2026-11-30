@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Health & Diagnostic Telemetry Controller
+ * Mugdho ISP SaaS - Health & Diagnostic Telemetry Controller
  * Implements industry standard RFC-compliant health check endpoints:
  * - Public /health endpoint returns minimal, non-leaking status for load balancers & monitoring.
  * - Detailed diagnostic telemetry is restricted to authenticated SaaS Super Administrators.
@@ -34,7 +34,7 @@ class HealthController {
         http_response_code($statusCode);
         echo json_encode([
             'status' => $isHealthy ? 'ok' : 'degraded',
-            'service' => 'NetFix ISP SaaS Engine',
+            'service' => 'Mugdho ISP SaaS Engine',
             'timestamp' => gmdate('Y-m-d\TH:i:s\Z'),
         ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
         exit;
@@ -212,7 +212,7 @@ class HealthController {
         return [
             'status' => $isHealthy ? 'ok' : 'error',
             'overall' => $isHealthy ? 'healthy' : 'unhealthy',
-            'service' => 'NetFix ISP SaaS Engine',
+            'service' => 'Mugdho ISP SaaS Engine',
             'version' => '1.0.0',
             'environment' => getenv('APP_ENV') ?: 'production',
             'timestamp' => gmdate('Y-m-d\TH:i:s\Z'),

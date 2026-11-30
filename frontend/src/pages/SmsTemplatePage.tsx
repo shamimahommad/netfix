@@ -17,6 +17,7 @@ import {
 import { useToastContext } from '@/contexts/ToastContext';
 import { smsService } from '@/services/sms.service';
 import { PageHeader } from '@/components/common';
+import { useFeatureAvailability } from '@/hooks/useTenantSettings';
 
 type TabId = 'general' | 'ppp' | 'hotspot' | 'alert';
 
@@ -71,6 +72,11 @@ function isPrimarilyBangla(text: string): boolean {
 export default function SmsTemplatePage() {
   const navigate = useNavigate();
   const toast = useToastContext();
+  const { isHotspotEnabled } = useFeatureAvailability();
+  const visibleTabs = useMemo(
+    () => (isHotspotEnabled ? TABS : TABS.filter((t) => t.id !== 'hotspot')),
+    [isHotspotEnabled],
+  );
   const [activeTab, setActiveTab] = useState<TabId>('general');
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -328,9 +334,9 @@ export default function SmsTemplatePage() {
         </div>
       ) : (
         <>
-          {/* Enhanced NetFix Theme Tabs Bar */}
+          {/* Enhanced Mugdho Theme Tabs Bar */}
           <div className="flex items-center gap-2 p-1.5 rounded-2xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-800 w-fit overflow-x-auto max-w-full">
-            {TABS.map((tab) => {
+            {visibleTabs.map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
               return (

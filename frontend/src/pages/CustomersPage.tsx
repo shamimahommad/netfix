@@ -18,8 +18,10 @@ import { openChangePlanModal } from '@/lib/changePlanModal';
 import { openChangeExpiryDateModal } from '@/lib/changeExpiryDateModal';
 import { openLeftCustomerModal } from '@/lib/leftCustomerModal';
 import { openDeleteCustomerModal } from '@/lib/deleteCustomerModal';
-import { PageHeader } from '@/components/common';
+import { PageHeader, BulkDeleteProgressModal } from '@/components/common';
+import type { BulkDeleteProgressState } from '@/components/common';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useFeatureAvailability } from '@/hooks/useTenantSettings';
 import { useAuthStore } from '@/stores/authStore';
 import { smsService } from '@/services/sms.service';
 import ModernCheckbox from '@/components/common/ModernCheckbox';
@@ -193,7 +195,7 @@ function SortableHeader({ label, sortKey, currentSort, onSort, className = '', c
           {children}
           {typeof label === 'string' ? <span>{label}</span> : label}
         </div>
-        <span className={`transition-all duration-200 ${isActive ? 'text-blue-600 dark:text-blue-400 opacity-100' : 'text-gray-400 dark:text-gray-500 opacity-0 group-hover:opacity-100'}`}>
+        <span className={`transition-all duration-200 ${isActive ? 'text-blue-600 dark:text-blue-400 opacity-100' : 'text-gray-400 dark:text-gray-500 opacity-45 group-hover:opacity-100'}`}>
           {getSortIcon()}
         </span>
       </div>
@@ -375,6 +377,7 @@ export default function CustomersPage() {
   const navigate = useNavigate();
   const toast = useToastContext();
   const permissions = usePermissions();
+  const { isSmsEnabled, isResellerEnabled } = useFeatureAvailability();
   const { user } = useAuthStore();
   const isAdmin = user?.role_code === 'admin' || user?.role_code === 'isp_admin';
   const isIspAdminOrManager = ['isp_admin', 'admin', 'manager', 'tenant_admin', 'saas_admin', 'super_admin'].includes(
@@ -403,6 +406,14 @@ export default function CustomersPage() {
   const [isBulkRenewModalOpen, setIsBulkRenewModalOpen] = useState(false);
   const [bulkRenewDuration, setBulkRenewDuration] = useState<string>('full_month');
   const [isSyncingSessions, setIsSyncingSessions] = useState(false);
+  const [deleteProgress, setDeleteProgress] = useState<BulkDeleteProgressState>({
+    isOpen: false,
+    title: 'Deleting Customers...',
+    total: 0,
+    processed: 0,
+    succeeded: 0,
+    failed: 0,
+  });
 
   const handleSyncOnlineSessions = async () => {
     setIsSyncingSessions(true);
@@ -435,11 +446,11 @@ export default function CustomersPage() {
   const actionButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
 
   // Rows per page & Pagination state
-  const [pageSize, setPageSize] = useState<number>(20);
+  const [pageSize, setPageSize] = useState<number | 'all'>(20);
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [showPageSizeMenu, setShowPageSizeMenu] = useState<boolean>(false);
   const pageSizeMenuRef = useRef<HTMLDivElement>(null);
-  const PAGE_SIZE_OPTIONS = [20, 50, 100, 500, 1000, 2000] as const;
+  const PAGE_SIZE_OPTIONS = [20, 50, 100, 500, 1000, 2000, 'all'] as const;
 
   // Close page size menu on outside click
   useEffect(() => {
@@ -663,7 +674,7 @@ export default function CustomersPage() {
     try {
       const filters: any = {
         page: 1,
-        limit: 5000,
+        limit: 100000,
       };
 
       // For online/offline types, don't use statusFilter (it's not a valid status)
@@ -987,10 +998,11 @@ export default function CustomersPage() {
   // Pagination calculations
   const allSortedCustomers = sortedCustomers;
   const totalEntries = allSortedCustomers.length;
-  const totalPages = Math.max(1, Math.ceil(totalEntries / pageSize));
+  const effectivePageSize = pageSize === 'all' ? Math.max(1, totalEntries) : pageSize;
+  const totalPages = pageSize === 'all' ? 1 : Math.max(1, Math.ceil(totalEntries / effectivePageSize));
   const validCurrentPage = Math.min(Math.max(1, currentPage), totalPages);
-  const startIndex = (validCurrentPage - 1) * pageSize;
-  const endIndex = Math.min(startIndex + pageSize, totalEntries);
+  const startIndex = pageSize === 'all' ? 0 : (validCurrentPage - 1) * effectivePageSize;
+  const endIndex = pageSize === 'all' ? totalEntries : Math.min(startIndex + effectivePageSize, totalEntries);
   const paginatedCustomers = allSortedCustomers.slice(startIndex, endIndex);
 
   const startEntryDisplay = totalEntries === 0 ? 0 : startIndex + 1;
@@ -1063,7 +1075,7 @@ export default function CustomersPage() {
 
   const moreMenuItems = [
     'Suspend / Restore',
-    ...(isIspAdminOrManager ? ['Transfer to Reseller'] : []),
+    ...(isIspAdminOrManager && isResellerEnabled ? ['Transfer to Reseller'] : []),
     'Change Area',
     'Change Customer Type',
     'Change Billing Type',
@@ -1333,20 +1345,49 @@ export default function CustomersPage() {
         toast.error('Only Left customers can be deleted. Mark the customer(s) as Left first.');
         return;
       }
-      const confirmed = await openDeleteCustomerModal();
+      const confirmed = await openDeleteCustomerModal(ids.length);
       if (!confirmed) return;
       let successCount = 0;
       const errors: string[] = [];
-      for (const customerId of ids) {
-        try {
-          await customersService.deleteCustomer(customerId);
-          successCount += 1;
-        } catch (e: any) {
-          errors.push(`${customerId}: ${e?.response?.data?.message || e?.message || 'Failed'}`);
+      setDeleteProgress({
+        isOpen: true,
+        title: `Deleting ${ids.length} Customer(s)...`,
+        total: ids.length,
+        processed: 0,
+        succeeded: 0,
+        failed: 0,
+      });
+      try {
+        for (const customerId of ids) {
+          const targetCustomer = customerList.find(
+            (c) => String(c.customer_id ?? c.customerId ?? '') === customerId,
+          );
+          const label = targetCustomer
+            ? `${targetCustomer.name || targetCustomer.username || 'Customer'} (${formatCustomerIdDisplay(targetCustomer.customer_id || targetCustomer.customerId, targetCustomer.customer_code)})`
+            : customerId;
+          setDeleteProgress((prev) => ({ ...prev, currentLabel: label }));
+          try {
+            await customersService.deleteCustomer(customerId);
+            successCount += 1;
+            setDeleteProgress((prev) => ({
+              ...prev,
+              processed: prev.processed + 1,
+              succeeded: prev.succeeded + 1,
+            }));
+          } catch (e: any) {
+            errors.push(`${customerId}: ${e?.response?.data?.message || e?.message || 'Failed'}`);
+            setDeleteProgress((prev) => ({
+              ...prev,
+              processed: prev.processed + 1,
+              failed: prev.failed + 1,
+            }));
+          }
         }
+      } finally {
+        setDeleteProgress((prev) => ({ ...prev, isOpen: false }));
       }
       if (successCount > 0) {
-        toast.success(`Deleted ${successCount} customer(s).`);
+        toast.success(`Deleted ${successCount} of ${ids.length} customer(s).`);
         setSelectedCustomers(new Set());
         loadCustomers();
       }
@@ -1591,7 +1632,7 @@ export default function CustomersPage() {
                 className="px-3 py-1.5 sm:py-2 bg-blue-50 hover:bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:hover:bg-blue-900/50 dark:text-blue-400 font-medium text-xs sm:text-sm rounded-lg border border-blue-200 dark:border-blue-800 transition-colors shadow-2xs flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                 title="Select rows per page"
               >
-                <span>Show {pageSize} rows</span>
+                <span>{pageSize === 'all' ? 'Show All' : `Show ${pageSize} rows`}</span>
                 <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
                 </svg>
@@ -1614,7 +1655,7 @@ export default function CustomersPage() {
                           : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60'
                       }`}
                     >
-                      <span>{opt}</span>
+                      <span>{opt === 'all' ? 'Show All' : opt}</span>
                       {pageSize === opt && (
                         <svg className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
@@ -1694,6 +1735,7 @@ export default function CustomersPage() {
               <RenewIcon className="w-3.5 h-3.5" />
               Bulk Renew
             </button>
+            {permissions.canSendSms && isSmsEnabled && (
             <button
               onClick={handleBulkSMS}
               disabled={selectedCustomers.size === 0}
@@ -1702,6 +1744,7 @@ export default function CustomersPage() {
               <SMSIcon className="w-3.5 h-3.5" />
               Bulk SMS
             </button>
+            )}
             
             {/* More Dropdown */}
             <button
@@ -1784,6 +1827,7 @@ export default function CustomersPage() {
                         title="Select all on this page"
                       />
                     </th>
+                    <th className="px-2 py-2 text-left text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider whitespace-nowrap w-10">SL</th>
                       {type === 'online' || type === 'offline' ? (
                         // Online/Offline Customers columns
                         <>
@@ -1992,7 +2036,7 @@ export default function CustomersPage() {
                       </td>
                     </tr>
                   ) : (
-                    paginatedCustomers.map((customer) => {
+                    paginatedCustomers.map((customer, rowIdx) => {
                     const customerId = String(customer.customer_id ?? customer.customerId ?? '');
                     const customerCode = customer.customer_code || customer.customerCode || '';
                     const displayId = formatCustomerIdDisplay(customerCode);
@@ -2017,6 +2061,9 @@ export default function CustomersPage() {
                             onClick={(e) => e.stopPropagation()}
                             title="Select customer"
                           />
+                        </td>
+                        <td className="px-2 py-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                          {startIndex + rowIdx + 1}
                         </td>
                         {type === 'online' || type === 'offline' ? (
                           // Online/Offline Customers cells
@@ -2383,6 +2430,7 @@ export default function CustomersPage() {
                             title="Select all on this page"
                           />
                         </th>
+                        <th className="px-2 py-2 text-left text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider whitespace-nowrap w-10">SL</th>
                         {type === 'online' || type === 'offline' ? (
                           // Online/Offline Customers columns (mobile)
                           <>
@@ -2591,7 +2639,7 @@ export default function CustomersPage() {
                           </td>
                         </tr>
                       ) : (
-                        paginatedCustomers.map((customer) => {
+                        paginatedCustomers.map((customer, rowIdx) => {
                         const customerId = String(customer.customer_id ?? customer.customerId ?? '');
                         const customerCode = customer.customer_code || customer.customerCode || '';
                         const displayId = formatCustomerIdDisplay(customerCode);
@@ -2615,6 +2663,9 @@ export default function CustomersPage() {
                                 onClick={(e) => e.stopPropagation()}
                                 title="Select customer"
                               />
+                            </td>
+                            <td className="px-2 py-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                              {startIndex + rowIdx + 1}
                             </td>
                             {type === 'online' || type === 'offline' ? (
                               // Online/Offline Customers cells (mobile)
@@ -3119,6 +3170,7 @@ export default function CustomersPage() {
               </button>
 
               {/* 4. Send Info */}
+              {permissions.canSendSms && isSmsEnabled && (
               <button
                 onClick={(e) => {
                   e.stopPropagation();
@@ -3143,6 +3195,7 @@ export default function CustomersPage() {
                 </svg>
                 <span className="font-normal">Send Info</span>
               </button>
+              )}
 
               {/* 5. Edit */}
               <button
@@ -3363,6 +3416,8 @@ export default function CustomersPage() {
         </div>,
         document.body
       )}
+
+      <BulkDeleteProgressModal state={deleteProgress} />
     </div>
   );
 }

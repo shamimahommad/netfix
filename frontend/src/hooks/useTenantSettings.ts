@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { tenantSettingsService } from '@/services/tenant-settings.service';
 import { TenantSettings, PaymentGatewaySettings, SmsGatewaySettings } from '@/types/tenant-profile.types';
+import { useAuthStore } from '@/stores/authStore';
 
 export interface TenantSettingsData {
   settings: TenantSettings | null;
@@ -58,12 +59,18 @@ export function useTenantSettings(): TenantSettingsData {
 
 // Helper functions to check feature availability
 export function useFeatureAvailability() {
-  const { settings, paymentGateways } = useTenantSettings();
+  const { settings, paymentGateways, isLoading } = useTenantSettings();
+  const userHotspotEnabled = useAuthStore((s) => s.user?.hotspot_enabled);
+  const userFeatureFlags = useAuthStore((s) => s.user?.feature_flags);
 
   return {
-    isMapEnabled: settings ? (settings.mapEnabled ?? true) : true,
-    isMonitoringEnabled: settings ? (settings.monitoringEnabled ?? true) : true,
-    isSmsEnabled: settings ? (settings.smsEnabled ?? true) : true,
+    isFeaturesLoading: isLoading,
+    isMapEnabled: settings ? (settings.mapEnabled ?? true) : (userFeatureFlags?.mapEnabled ?? true),
+    isMonitoringEnabled: true,
+    isHotspotEnabled: settings ? Boolean(settings.hotspotEnabled) : Boolean(userHotspotEnabled || userFeatureFlags?.hotspotEnabled),
+    isSmsEnabled: settings ? (settings.smsEnabled ?? true) : (userFeatureFlags?.smsEnabled ?? true),
+    isCustomerPortalEnabled: settings ? (settings.customerPortalEnabled ?? true) : (userFeatureFlags?.customerPortalEnabled ?? true),
+    isResellerEnabled: settings ? (settings.resellerEnabled ?? true) : (userFeatureFlags?.resellerEnabled ?? true),
     enabledPaymentGateways: paymentGateways.filter((pg) => pg.isEnabled).map((pg) => pg.gateway),
     getPaymentGateway: (gateway: 'bkash' | 'surjopay' | 'ssl') =>
       paymentGateways.find((pg) => pg.gateway === gateway),

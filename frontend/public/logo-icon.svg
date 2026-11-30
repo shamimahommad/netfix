@@ -85,38 +85,50 @@
     <path d="M 360 140 A 45 45 0 0 1 372 152" fill="none" stroke="#38BDF8" stroke-width="5.5" stroke-linecap="round" />
   </g>
 
-  <!-- Main NetFix "N" Monogram Group with Shadow -->
+  <!-- Main Mugdho "M" Monogram Group with Shadow -->
   <g filter="url(#shadowFilter)">
-    <!-- 1. Left Pillar (Net Backbone) -->
-    <path d="M 132 154
-             C 132 136, 146 122, 164 122
-             C 182 122, 196 136, 196 154
-             L 196 358
-             C 196 376, 182 390, 164 390
-             C 146 390, 132 376, 132 358
-             Z" 
+    <!-- 1. Left Pillar -->
+    <path d="M 118 154
+             C 118 136, 132 122, 150 122
+             C 168 122, 182 136, 182 154
+             L 182 358
+             C 182 376, 168 390, 150 390
+             C 132 390, 118 376, 118 358
+             Z"
           fill="url(#leftPillar)" />
 
-    <!-- 2. Dynamic Diagonal Connector (High-Speed Fiber Bolt / Fix Beam) -->
-    <path d="M 164 122
-             C 182 122, 196 136, 196 154
-             L 348 358
-             C 348 376, 334 390, 316 390
-             C 298 390, 284 376, 284 358
-             L 132 154
-             C 132 136, 146 122, 164 122
+    <!-- 2. Left V-Beam -->
+    <path d="M 150 122
+             C 168 122, 182 136, 182 154
+             L 276 266
+             C 276 284, 262 298, 244 298
+             C 226 298, 212 284, 212 266
+             L 118 154
+             C 118 136, 132 122, 150 122
              Z"
           fill="url(#diagonalBeam)"
           filter="url(#glowEffect)" />
 
-    <!-- 3. Right Pillar (Fix Anchor) -->
-    <path d="M 316 154
-             C 316 136, 330 122, 348 122
-             C 366 122, 380 136, 380 154
-             L 380 358
-             C 380 376, 366 390, 348 390
-             C 330 390, 316 376, 316 358
-             Z" 
+    <!-- 3. Right V-Beam -->
+    <path d="M 362 122
+             C 344 122, 330 136, 330 154
+             L 236 266
+             C 236 284, 250 298, 268 298
+             C 286 298, 300 284, 300 266
+             L 394 154
+             C 394 136, 380 122, 362 122
+             Z"
+          fill="url(#diagonalBeam)"
+          filter="url(#glowEffect)" />
+
+    <!-- 4. Right Pillar -->
+    <path d="M 330 154
+             C 330 136, 344 122, 362 122
+             C 380 122, 394 136, 394 154
+             L 394 358
+             C 394 376, 380 390, 362 390
+             C 344 390, 330 376, 330 358
+             Z"
           fill="url(#rightPillar)" />
   </g>
 

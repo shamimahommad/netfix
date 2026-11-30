@@ -77,7 +77,12 @@ export const tenantProfileService = {
 
   async updateLogPolicy(
     tenantId: string,
-    payload: { logStorageMode: 'short_term_redis' | 'long_term_victoria' | 'disabled'; logRetentionDays: number; maxLiveLogs: number },
+    payload: {
+      logStorageMode: 'short_term_redis' | 'long_term_victoria' | 'disabled';
+      logRetentionDays: number;
+      maxLiveLogs: number;
+      pppoeSyncMode?: 'polling_5m' | 'syslog_hybrid';
+    },
   ): Promise<{ success: boolean; message: string; data: any }> {
     const response = await api.put<{ success: boolean; message: string; data: any }>(`/tenants/${tenantId}/log-policy`, payload);
     return response.data;

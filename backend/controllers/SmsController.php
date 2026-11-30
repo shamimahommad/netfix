@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - SMS Gateway, Templates & Log Controller
+ * Mugdho ISP SaaS - SMS Gateway, Templates & Log Controller
  */
 
 require_once __DIR__ . '/../config/database.php';
@@ -9,10 +9,18 @@ require_once __DIR__ . '/../lib/AuthMiddleware.php';
 require_once __DIR__ . '/../lib/SmsService.php';
 
 class SmsController {
+    private static function requireSmsModule(?string $tenantId, ?PDO $db = null): void {
+        if (!empty($tenantId)) {
+            require_once __DIR__ . '/TenantsController.php';
+            TenantsController::requireFeature($db ?? Database::getConnection(), (int)$tenantId, 'sms_enabled', true, 'SMS');
+        }
+    }
+
     public static function getTemplates(): void {
         $user = AuthMiddleware::requireAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
+        self::requireSmsModule($tenantId ? (string)$tenantId : null, $db);
 
         $stmt = $db->prepare("SELECT template_key, is_enabled, body FROM sms_templates WHERE tenant_id = :tid");
         $stmt->execute(['tid' => $tenantId]);
@@ -28,7 +36,7 @@ class SmsController {
 
         // Defaults if empty
         if (empty($templates)) {
-            $templates['CUSTOMER_WELCOME'] = ['enabled' => true, 'body' => 'Welcome to NetFix. User: {{username}}, Pass: {{password}}'];
+            $templates['CUSTOMER_WELCOME'] = ['enabled' => true, 'body' => 'Welcome to Mugdho. User: {{username}}, Pass: {{password}}'];
             $templates['BILL_GENERATED'] = ['enabled' => true, 'body' => 'Bill of BDT {{amount}} is due on {{due_date}}.'];
             $templates['PAYMENT_CONFIRMATION'] = ['enabled' => true, 'body' => 'Payment of BDT {{amount}} received for invoice {{invoice_number}}.'];
             $templates['EXPIRY_ALERT'] = ['enabled' => true, 'body' => 'Your subscription expires on {{expiry_date}}. Please renew.'];
@@ -40,6 +48,7 @@ class SmsController {
     public static function saveTemplates(): void {
         $user = AuthMiddleware::requireAuth();
         $tenantId = AuthMiddleware::getTenantId();
+        self::requireSmsModule($tenantId ? (string)$tenantId : null);
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
         $templates = $data['templates'] ?? [];
 
@@ -64,6 +73,7 @@ class SmsController {
         $user = AuthMiddleware::requireAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
+        self::requireSmsModule($tenantId ? (string)$tenantId : null, $db);
 
         $page = isset($_GET['page']) ? max(1, (int)$_GET['page']) : 1;
         $limit = isset($_GET['limit']) ? max(1, (int)$_GET['limit']) : 20;
@@ -122,6 +132,7 @@ class SmsController {
     public static function send(): void {
         $user = AuthMiddleware::requireAuth();
         $tenantId = AuthMiddleware::getTenantId();
+        self::requireSmsModule($tenantId ? (string)$tenantId : null);
 
         require_once __DIR__ . '/../lib/HierarchySecurityService.php';
         HierarchySecurityService::requirePermission((int)$user['user_id'], 'can_send_sms');
@@ -155,6 +166,7 @@ class SmsController {
         $user = AuthMiddleware::requireAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
+        self::requireSmsModule($tenantId ? (string)$tenantId : null, $db);
 
         $balInfo = SmsService::getBalance($db, $tenantId);
 

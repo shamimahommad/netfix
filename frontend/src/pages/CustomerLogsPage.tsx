@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { navigateBack } from '@/lib/navigation';
 import {
   customerLogsService,
   CustomerLogTabType,
@@ -46,6 +47,8 @@ import {
   Download,
   Filter,
 } from 'lucide-react';
+import { SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 
 export default function CustomerLogsPage() {
   const { customerId } = useParams<{ customerId: string }>();
@@ -116,15 +119,12 @@ export default function CustomerLogsPage() {
   }, [activeTab, fetchLogs]);
 
   const handleTabChange = (newTab: CustomerLogTabType) => {
-    setSearchParams({ tab: newTab });
+    setSortConfig({ key: '', direction: null });
+    setSearchParams({ tab: newTab }, { replace: true });
   };
 
   const handleBack = () => {
-    if (customerId) {
-      navigate(`/dashboard/customers/view/${customerId}`);
-    } else {
-      navigate('/dashboard/customers');
-    }
+    navigateBack(navigate, customerId ? `/dashboard/customers/view/${customerId}` : '/dashboard/customers');
   };
 
   const copyToClipboard = (text: string, label = 'Copied') => {
@@ -150,12 +150,25 @@ export default function CustomerLogsPage() {
   }, [data, searchQuery]);
 
   // Paginated rows
+  const {
+    sortConfig,
+    setSortConfig,
+    handleSort,
+    sortedRows,
+  } = useTableSort<any>(filteredRows);
+
+  const {
+    sortConfig: dailySort,
+    handleSort: handleDailySort,
+    sortedRows: sortedDailyBreakdown,
+  } = useTableSort<any>((data as SessionLogsData)?.stats?.dailyBreakdown || []);
+
   const paginatedRows = useMemo(() => {
     const start = (page - 1) * pageSize;
-    return filteredRows.slice(start, start + pageSize);
-  }, [filteredRows, page, pageSize]);
+    return sortedRows.slice(start, start + pageSize);
+  }, [sortedRows, page, pageSize]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+  const totalPages = Math.max(1, Math.ceil(sortedRows.length / pageSize));
 
   // Export functions
   const exportCsv = () => {
@@ -689,16 +702,18 @@ export default function CustomerLogsPage() {
                       <table className="w-full text-left text-xs font-mono">
                         <thead>
                           <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-sans">
-                            <th className="py-2.5 px-3">Date</th>
-                            <th className="py-2.5 px-3">Total Data</th>
-                            <th className="py-2.5 px-3">Time Online</th>
-                            <th className="py-2.5 px-3">Assigned IP(s)</th>
-                            <th className="py-2.5 px-3 text-right">Disconnects</th>
+                            <th className="py-2.5 px-3 text-center w-10">SL</th>
+                            <SortableTableHeader label="Date" sortKey="date" currentSort={dailySort} onSort={handleDailySort} className="py-2.5 px-3" />
+                            <SortableTableHeader label="Total Data" sortKey="totalGb" currentSort={dailySort} onSort={handleDailySort} className="py-2.5 px-3" />
+                            <SortableTableHeader label="Time Online" sortKey="uptimeFormatted" currentSort={dailySort} onSort={handleDailySort} className="py-2.5 px-3" />
+                            <SortableTableHeader label="Assigned IP(s)" sortKey="assignedIps" currentSort={dailySort} onSort={handleDailySort} className="py-2.5 px-3" />
+                            <SortableTableHeader label="Disconnects" sortKey="disconnectCount" currentSort={dailySort} onSort={handleDailySort} align="right" className="py-2.5 px-3" />
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                          {(data as SessionLogsData).stats.dailyBreakdown!.map((d) => (
+                          {sortedDailyBreakdown.map((d: any, dIdx: number) => (
                             <tr key={d.date} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30">
+                              <td className="py-2.5 px-3 text-center text-slate-400">{dIdx + 1}</td>
                               <td className="py-2.5 px-3 font-semibold text-slate-900 dark:text-slate-100 font-sans">
                                 {d.date}
                               </td>
@@ -711,7 +726,7 @@ export default function CustomerLogsPage() {
                               <td className="py-2.5 px-3">
                                 <div className="flex flex-wrap gap-1 max-w-[200px]">
                                   {d.assignedIps && d.assignedIps.length > 0 ? (
-                                    d.assignedIps.map((ip) => (
+                                    d.assignedIps.map((ip: string) => (
                                       <span
                                         key={ip}
                                         className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
@@ -850,79 +865,79 @@ export default function CustomerLogsPage() {
               <table className="w-full text-left border-collapse text-sm">
                 <thead>
                   <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 text-xs font-semibold uppercase tracking-wider">
-                    <th className="py-3 px-4 w-12 text-center">#</th>
+                    <th className="py-3 px-4 w-12 text-center">SL</th>
 
                     {/* TAB SPECIFIC HEADERS */}
                     {activeTab === 'mac' && (
                       <>
-                        <th className="py-3 px-4">MAC Address</th>
-                        <th className="py-3 px-4">Device / Hardware Vendor</th>
-                        <th className="py-3 px-4">Assigned IP</th>
-                        <th className="py-3 px-4">First Seen</th>
-                        <th className="py-3 px-4">Last Seen</th>
-                        <th className="py-3 px-4 text-center">Hits</th>
-                        <th className="py-3 px-4 text-right">Status</th>
+                        <SortableTableHeader label="MAC Address" sortKey="mac" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                        <SortableTableHeader label="Device / Hardware Vendor" sortKey="device" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                        <SortableTableHeader label="Assigned IP" sortKey="ip" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                        <SortableTableHeader label="First Seen" sortKey="firstSeen" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                        <SortableTableHeader label="Last Seen" sortKey="lastSeen" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                        <SortableTableHeader label="Hits" sortKey="hits" currentSort={sortConfig} onSort={handleSort} align="center" className="py-3 px-4" />
+                        <SortableTableHeader label="Status" sortKey="isCurrent" currentSort={sortConfig} onSort={handleSort} align="right" className="py-3 px-4" />
                       </>
                     )}
 
                     {activeTab === 'sms' && (
                       <>
-                        <th className="py-3 px-4">Timestamp</th>
-                        <th className="py-3 px-4">Recipient</th>
-                        <th className="py-3 px-4">Message Content</th>
-                        <th className="py-3 px-4">Gateway</th>
-                        <th className="py-3 px-4 text-center">Status</th>
-                        <th className="py-3 px-4 text-center">Parts</th>
-                        <th className="py-3 px-4">Type</th>
+                        <SortableTableHeader label="Timestamp" sortKey="created_at" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                        <SortableTableHeader label="Recipient" sortKey="to" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                        <SortableTableHeader label="Message Content" sortKey="message" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                        <SortableTableHeader label="Gateway" sortKey="gateway" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                        <SortableTableHeader label="Status" sortKey="status" currentSort={sortConfig} onSort={handleSort} align="center" className="py-3 px-4" />
+                        <SortableTableHeader label="Parts" sortKey="count" currentSort={sortConfig} onSort={handleSort} align="center" className="py-3 px-4" />
+                        <SortableTableHeader label="Type" sortKey="generatedBy" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
                         <th className="py-3 px-4 text-right">Action</th>
                       </>
                     )}
 
                     {activeTab === 'calls' && (
                       <>
-                        <th className="py-3 px-4">Timestamp</th>
-                        <th className="py-3 px-4">Voice ID</th>
-                        <th className="py-3 px-4">Type</th>
-                        <th className="py-3 px-4">Gateway</th>
-                        <th className="py-3 px-4 text-center">Status</th>
-                        <th className="py-3 px-4">Response</th>
+                        <SortableTableHeader label="Timestamp" sortKey="created_at" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                        <SortableTableHeader label="Voice ID" sortKey="voiceId" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                        <SortableTableHeader label="Type" sortKey="type" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                        <SortableTableHeader label="Gateway" sortKey="gateway" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                        <SortableTableHeader label="Status" sortKey="statusLabel" currentSort={sortConfig} onSort={handleSort} align="center" className="py-3 px-4" />
+                        <SortableTableHeader label="Response" sortKey="response" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
                         <th className="py-3 px-4 text-right">Action</th>
                       </>
                     )}
 
                     {activeTab === 'tasks' && (
                       <>
-                        <th className="py-3 px-4">Timestamp</th>
-                        <th className="py-3 px-4">Policy / Event</th>
-                        <th className="py-3 px-4">IP Address</th>
-                        <th className="py-3 px-4">Operator / Name</th>
-                        <th className="py-3 px-4">Action Details</th>
-                        <th className="py-3 px-4 text-right">Status</th>
+                        <SortableTableHeader label="Timestamp" sortKey="created_at" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                        <SortableTableHeader label="Policy / Event" sortKey="policy" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                        <SortableTableHeader label="IP Address" sortKey="ip" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                        <SortableTableHeader label="Operator / Name" sortKey="name" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                        <SortableTableHeader label="Action Details" sortKey="action" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                        <SortableTableHeader label="Status" sortKey="status" currentSort={sortConfig} onSort={handleSort} align="right" className="py-3 px-4" />
                       </>
                     )}
 
                     {activeTab === 'sessions' && (
                       <>
-                        <th className="py-3 px-4">Start Time</th>
-                        <th className="py-3 px-4">End Time</th>
-                        <th className="py-3 px-4">Duration</th>
-                        <th className="py-3 px-4">Upload</th>
-                        <th className="py-3 px-4">Download</th>
-                        <th className="py-3 px-4 font-bold">Total Traffic</th>
-                        <th className="py-3 px-4">IP Address</th>
-                        <th className="py-3 px-4">MAC Address</th>
+                        <SortableTableHeader label="Start Time" sortKey="start" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                        <SortableTableHeader label="End Time" sortKey="end" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                        <SortableTableHeader label="Duration" sortKey="duration" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                        <SortableTableHeader label="Upload" sortKey="upload" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                        <SortableTableHeader label="Download" sortKey="download" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                        <SortableTableHeader label="Total Traffic" sortKey="total" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4 font-bold" />
+                        <SortableTableHeader label="IP Address" sortKey="ip" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                        <SortableTableHeader label="MAC Address" sortKey="mac" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
                       </>
                     )}
 
                     {activeTab === 'recharge' && (
                       <>
-                        <th className="py-3 px-4">Ref / Invoice #</th>
-                        <th className="py-3 px-4 text-rose-600 dark:text-rose-400">Debit</th>
-                        <th className="py-3 px-4 text-emerald-600 dark:text-emerald-400">Credit</th>
-                        <th className="py-3 px-4">Balance</th>
-                        <th className="py-3 px-4">Date / Time</th>
-                        <th className="py-3 px-4">Processed By</th>
-                        <th className="py-3 px-4">Description</th>
+                        <SortableTableHeader label="Ref / Invoice #" sortKey="ref" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                        <SortableTableHeader label="Debit" sortKey="debit" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4 text-rose-600 dark:text-rose-400" />
+                        <SortableTableHeader label="Credit" sortKey="credit" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4 text-emerald-600 dark:text-emerald-400" />
+                        <SortableTableHeader label="Balance" sortKey="balance" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                        <SortableTableHeader label="Date / Time" sortKey="time" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                        <SortableTableHeader label="Processed By" sortKey="by" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                        <SortableTableHeader label="Description" sortKey="description" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
                       </>
                     )}
                   </tr>
@@ -1144,6 +1159,9 @@ export default function CustomerLogsPage() {
                   <option value={25}>25</option>
                   <option value={50}>50</option>
                   <option value={100}>100</option>
+                  <option value={500}>500</option>
+                  <option value={1000}>1000</option>
+                  <option value={100000}>Show All</option>
                 </select>
               </div>
 

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { navigateBack } from '@/lib/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowLeft,
@@ -48,7 +49,9 @@ import {
   TenantDeviceItem,
   TenantUserItem,
 } from '@/types/tenant-profile.types';
-import { LogStorageMode } from '@/types/tenant.types';
+import { LogStorageMode, PppoeSyncMode } from '@/types/tenant.types';
+import { SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 
 type ProfileTab = 'network' | 'limits' | 'features' | 'payment' | 'sms' | 'users' | 'logs';
 
@@ -71,7 +74,10 @@ export default function ISPProfilePage() {
   // Feature toggles state
   const [features, setFeatures] = useState({
     mapEnabled: false,
-    monitoringEnabled: false,
+    hotspotEnabled: false,
+    smsEnabled: true,
+    customerPortalEnabled: true,
+    resellerEnabled: true,
   });
   const [customerViewLayout, setCustomerViewLayout] = useState<CustomerViewTemplate>(() => getCustomerViewTemplate(tenantId));
   const [isSavingFeatures, setIsSavingFeatures] = useState(false);
@@ -127,17 +133,35 @@ export default function ISPProfilePage() {
   const [newAdminPassword, setNewAdminPassword] = useState('');
   const [isResettingPassword, setIsResettingPassword] = useState(false);
 
-  // Syslog Tiered Policy Form
+  // Syslog & Sync Tiered Policy Form
   const [logPolicyForm, setLogPolicyForm] = useState<{
     logStorageMode: LogStorageMode;
     logRetentionDays: number;
     maxLiveLogs: number;
+    pppoeSyncMode: PppoeSyncMode;
   }>({
     logStorageMode: 'short_term_redis',
     logRetentionDays: 1,
     maxLiveLogs: 1000,
+    pppoeSyncMode: 'polling_5m',
   });
   const [isSavingLogPolicy, setIsSavingLogPolicy] = useState(false);
+
+  const {
+    sortConfig: routerSort,
+    handleSort: handleRouterSort,
+    sortedRows: sortedRouters,
+  } = useTableSort(profile?.routers || []);
+  const {
+    sortConfig: oltSort,
+    handleSort: handleOltSort,
+    sortedRows: sortedOlts,
+  } = useTableSort(profile?.olts || []);
+  const {
+    sortConfig: userSort,
+    handleSort: handleUserSort,
+    sortedRows: sortedUsers,
+  } = useTableSort(profile?.users || []);
 
   useEffect(() => {
     if (tenantId) {
@@ -190,7 +214,10 @@ export default function ISPProfilePage() {
       if (pData.settings) {
         setFeatures({
           mapEnabled: Boolean(pData.settings.mapEnabled),
-          monitoringEnabled: Boolean(pData.settings.monitoringEnabled),
+          hotspotEnabled: Boolean(pData.settings.hotspotEnabled),
+          smsEnabled: pData.settings.smsEnabled ?? true,
+          customerPortalEnabled: pData.settings.customerPortalEnabled ?? true,
+          resellerEnabled: pData.settings.resellerEnabled ?? true,
         });
       }
       setCustomerViewLayout(getCustomerViewTemplate(tenantId));
@@ -226,13 +253,14 @@ export default function ISPProfilePage() {
         });
       }
 
-      // Syslog Storage Policy
+      // Syslog & Sync Policy
       if (pData.tenant) {
         const tAny = pData.tenant as any;
         setLogPolicyForm({
           logStorageMode: tAny.logStorageMode || tAny.log_storage_mode || 'short_term_redis',
           logRetentionDays: Number(tAny.logRetentionDays ?? tAny.log_retention_days ?? 1),
           maxLiveLogs: Number(tAny.maxLiveLogs ?? tAny.max_live_logs ?? 1000),
+          pppoeSyncMode: tAny.pppoeSyncMode || tAny.pppoe_sync_mode || 'polling_5m',
         });
       }
     } catch (err: any) {
@@ -501,9 +529,9 @@ export default function ISPProfilePage() {
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="flex items-start sm:items-center gap-4">
             <button
-              onClick={() => navigate('/saas/tenants')}
+              onClick={() => navigateBack(navigate, '/saas/tenants')}
               className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors shrink-0"
-              title="Back to All Tenants"
+              title="Go back"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
@@ -692,7 +720,7 @@ export default function ISPProfilePage() {
           { id: 'payment', label: 'Payment Gateways', icon: CreditCard, count: enabledGateways.length },
           { id: 'sms', label: 'SMS Gateway', icon: MessageSquare },
           { id: 'users', label: 'Tenant Staff & Admins', icon: Users, count: users.length },
-          { id: 'logs', label: 'Syslog Storage Policy', icon: Database, badgeText: logPolicyForm.logStorageMode === 'long_term_victoria' ? 'VictoriaLogs' : logPolicyForm.logStorageMode === 'disabled' ? 'Disabled' : 'Redis' },
+          { id: 'logs', label: 'Sync & Syslog Policy', icon: Database, badgeText: logPolicyForm.pppoeSyncMode === 'syslog_hybrid' ? 'Syslog Hybrid' : '5m Polling' },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -772,18 +800,22 @@ export default function ISPProfilePage() {
                 <table className="w-full text-left text-sm">
                   <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 text-xs uppercase font-semibold border-b border-slate-200 dark:border-slate-700/80">
                     <tr>
-                      <th className="py-3 px-4">Router Name</th>
-                      <th className="py-3 px-4">Device Code</th>
-                      <th className="py-3 px-4">Management Host / IP</th>
-                      <th className="py-3 px-4">API Port</th>
-                      <th className="py-3 px-4">Winbox Port</th>
-                      <th className="py-3 px-4">Customers</th>
-                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-3 text-center w-12">SL</th>
+                      <SortableTableHeader label="Router Name" sortKey="deviceName" currentSort={routerSort} onSort={handleRouterSort} className="py-3 px-4" />
+                      <SortableTableHeader label="Device Code" sortKey="deviceCode" currentSort={routerSort} onSort={handleRouterSort} className="py-3 px-4" />
+                      <SortableTableHeader label="Management Host / IP" sortKey="managementIp" currentSort={routerSort} onSort={handleRouterSort} className="py-3 px-4" />
+                      <SortableTableHeader label="API Port" sortKey="managementPort" currentSort={routerSort} onSort={handleRouterSort} className="py-3 px-4" />
+                      <SortableTableHeader label="Winbox Port" sortKey="winboxPort" currentSort={routerSort} onSort={handleRouterSort} className="py-3 px-4" />
+                      <SortableTableHeader label="Customers" sortKey="totalCustomers" currentSort={routerSort} onSort={handleRouterSort} className="py-3 px-4" />
+                      <SortableTableHeader label="Status" sortKey="status" currentSort={routerSort} onSort={handleRouterSort} className="py-3 px-4" />
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200/80 dark:divide-slate-700/80">
-                    {routers.map((r) => (
+                    {sortedRouters.map((r, idx) => (
                       <tr key={r.networkDeviceId} className="hover:bg-slate-50/50 dark:hover:bg-slate-700/20">
+                        <td className="py-3 px-3 text-center font-mono text-xs text-slate-400">
+                          {idx + 1}
+                        </td>
                         <td className="py-3 px-4 font-semibold text-slate-900 dark:text-slate-100">
                           {r.deviceName}
                         </td>
@@ -851,18 +883,22 @@ export default function ISPProfilePage() {
                 <table className="w-full text-left text-sm">
                   <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 text-xs uppercase font-semibold border-b border-slate-200 dark:border-slate-700/80">
                     <tr>
-                      <th className="py-3 px-4">OLT Name</th>
-                      <th className="py-3 px-4">Vendor</th>
-                      <th className="py-3 px-4">Management IP</th>
-                      <th className="py-3 px-4">PON Standard</th>
-                      <th className="py-3 px-4">PON Ports</th>
-                      <th className="py-3 px-4">Cached ONUs</th>
-                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-3 text-center w-12">SL</th>
+                      <SortableTableHeader label="OLT Name" sortKey="deviceName" currentSort={oltSort} onSort={handleOltSort} className="py-3 px-4" />
+                      <SortableTableHeader label="Vendor" sortKey="vendor" currentSort={oltSort} onSort={handleOltSort} className="py-3 px-4" />
+                      <SortableTableHeader label="Management IP" sortKey="managementIp" currentSort={oltSort} onSort={handleOltSort} className="py-3 px-4" />
+                      <SortableTableHeader label="PON Standard" sortKey="ponType" currentSort={oltSort} onSort={handleOltSort} className="py-3 px-4" />
+                      <SortableTableHeader label="PON Ports" sortKey="totalPonPorts" currentSort={oltSort} onSort={handleOltSort} className="py-3 px-4" />
+                      <SortableTableHeader label="Cached ONUs" sortKey="totalOnus" currentSort={oltSort} onSort={handleOltSort} className="py-3 px-4" />
+                      <SortableTableHeader label="Status" sortKey="status" currentSort={oltSort} onSort={handleOltSort} className="py-3 px-4" />
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200/80 dark:divide-slate-700/80">
-                    {olts.map((o) => (
+                    {sortedOlts.map((o, idx) => (
                       <tr key={o.networkDeviceId} className="hover:bg-slate-50/50 dark:hover:bg-slate-700/20">
+                        <td className="py-3 px-3 text-center font-mono text-xs text-slate-400">
+                          {idx + 1}
+                        </td>
                         <td className="py-3 px-4 font-semibold text-slate-900 dark:text-slate-100">
                           {o.deviceName}
                         </td>
@@ -1024,22 +1060,129 @@ export default function ISPProfilePage() {
 
             <div className="flex items-center justify-between p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/30">
               <div className="flex items-center gap-4">
-                <div className="w-12 h-12 rounded-xl bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-                  <Activity className="w-6 h-6" />
+                <div className="w-12 h-12 rounded-xl bg-orange-50 dark:bg-orange-900/30 text-orange-600 dark:text-orange-400 flex items-center justify-center">
+                  <Radio className="w-6 h-6" />
                 </div>
                 <div>
-                  <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">Network Live Traffic Monitoring</h4>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">Enables high-frequency interface traffic graphing and latency telemetry</p>
+                  <div className="flex items-center gap-2">
+                    <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">Hotspot Module (Card / Voucher)</h4>
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                      features.hotspotEnabled
+                        ? 'bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300'
+                        : 'bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                    }`}>
+                      {features.hotspotEnabled ? 'Enabled' : 'Off by default'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Controls Hotspot sidebar menu, voucher/card tools, Hotspot profiles, and MikroTik Hotspot actions for this ISP
+                  </p>
                 </div>
               </div>
               <label className="relative inline-flex items-center cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={features.monitoringEnabled}
-                  onChange={(e) => setFeatures({ ...features, monitoringEnabled: e.target.checked })}
+                  checked={features.hotspotEnabled}
+                  onChange={(e) => setFeatures({ ...features, hotspotEnabled: e.target.checked })}
                   className="sr-only peer"
                 />
-                <div className="w-12 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600" />
+                <div className="w-12 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-orange-600" />
+              </label>
+            </div>
+
+            <div className="flex items-center justify-between p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/30">
+              <div className="flex items-center gap-4">
+                <div className="w-12 h-12 rounded-xl bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                  <MessageSquare className="w-6 h-6" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">SMS Module (Gateway & Notifications)</h4>
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                      features.smsEnabled
+                        ? 'bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300'
+                        : 'bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                    }`}>
+                      {features.smsEnabled ? 'Enabled' : 'Disabled'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Controls Send SMS, SMS Templates, SMS Logs, topbar SMS balance, and automated SMS dispatch
+                  </p>
+                </div>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={features.smsEnabled}
+                  onChange={(e) => setFeatures({ ...features, smsEnabled: e.target.checked })}
+                  className="sr-only peer"
+                />
+                <div className="w-12 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600" />
+              </label>
+            </div>
+
+            <div className="flex items-center justify-between p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/30">
+              <div className="flex items-center gap-4">
+                <div className="w-12 h-12 rounded-xl bg-cyan-50 dark:bg-cyan-900/30 text-cyan-600 dark:text-cyan-400 flex items-center justify-center">
+                  <Globe className="w-6 h-6" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">Customer Self-Care Portal</h4>
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                      features.customerPortalEnabled
+                        ? 'bg-cyan-100 dark:bg-cyan-900/40 text-cyan-700 dark:text-cyan-300'
+                        : 'bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                    }`}>
+                      {features.customerPortalEnabled ? 'Enabled' : 'Disabled'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Allows subscribers to log in to the customer portal, view bills, live traffic, and submit tickets
+                  </p>
+                </div>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={features.customerPortalEnabled}
+                  onChange={(e) => setFeatures({ ...features, customerPortalEnabled: e.target.checked })}
+                  className="sr-only peer"
+                />
+                <div className="w-12 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-cyan-600" />
+              </label>
+            </div>
+
+            <div className="flex items-center justify-between p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/30">
+              <div className="flex items-center gap-4">
+                <div className="w-12 h-12 rounded-xl bg-purple-50 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 flex items-center justify-center">
+                  <Users className="w-6 h-6" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">Reseller & Multi-Tier Module</h4>
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                      features.resellerEnabled
+                        ? 'bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300'
+                        : 'bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                    }`}>
+                      {features.resellerEnabled ? 'Enabled' : 'Disabled'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Controls Reseller/Sub-Reseller/Agent management, balance transfers, plan permissions, and reseller reports
+                  </p>
+                </div>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={features.resellerEnabled}
+                  onChange={(e) => setFeatures({ ...features, resellerEnabled: e.target.checked })}
+                  className="sr-only peer"
+                />
+                <div className="w-12 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-purple-600" />
               </label>
             </div>
 
@@ -1159,7 +1302,7 @@ export default function ISPProfilePage() {
                 type="button"
                 onClick={() => {
                   const fullText = `================================================
-NETFIX MFS PAY BILL & WEBHOOK INTEGRATION
+MUGDHO MFS PAY BILL & WEBHOOK INTEGRATION
 ================================================
 ISP / Tenant:        ${tenant.tenantName}
 Biller Code:         ${tenant.tenantCode}
@@ -1448,7 +1591,7 @@ Domain / Host:       ${window.location.origin}
                             type="text"
                             value={gateway.credentials?.prefix || 'NOK'}
                             onChange={(e) => updateGatewayCredentials('surjopay', 'prefix', e.target.value)}
-                            placeholder="e.g. NOK / SP / NETFIX"
+                            placeholder="e.g. NOK / SP / MUGDHO"
                             className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100"
                           />
                         </div>
@@ -1555,7 +1698,7 @@ Domain / Host:       ${window.location.origin}
                   type="text"
                   value={smsGateway.credentials?.senderName || smsGateway.credentials?.senderId || ''}
                   onChange={(e) => updateSmsCredentials('senderName', e.target.value)}
-                  placeholder="e.g. NETFIX"
+                  placeholder="e.g. MUGDHO"
                   className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 text-slate-900 dark:text-slate-100 text-sm outline-none focus:ring-2 focus:ring-amber-500"
                 />
               </div>
@@ -1619,18 +1762,22 @@ Domain / Host:       ${window.location.origin}
               <table className="w-full text-left text-sm">
                 <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 text-xs uppercase font-semibold border-b border-slate-200 dark:border-slate-700/80">
                   <tr>
-                    <th className="py-3 px-4">User</th>
-                    <th className="py-3 px-4">Username</th>
-                    <th className="py-3 px-4">Email</th>
-                    <th className="py-3 px-4">Phone</th>
-                    <th className="py-3 px-4">Role</th>
-                    <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4">Last Login</th>
+                    <th className="py-3 px-3 text-center w-12">SL</th>
+                    <SortableTableHeader label="User" sortKey="firstName" currentSort={userSort} onSort={handleUserSort} className="py-3 px-4" />
+                    <SortableTableHeader label="Username" sortKey="username" currentSort={userSort} onSort={handleUserSort} className="py-3 px-4" />
+                    <SortableTableHeader label="Email" sortKey="email" currentSort={userSort} onSort={handleUserSort} className="py-3 px-4" />
+                    <SortableTableHeader label="Phone" sortKey="phone" currentSort={userSort} onSort={handleUserSort} className="py-3 px-4" />
+                    <SortableTableHeader label="Role" sortKey="role" currentSort={userSort} onSort={handleUserSort} className="py-3 px-4" />
+                    <SortableTableHeader label="Status" sortKey="status" currentSort={userSort} onSort={handleUserSort} className="py-3 px-4" />
+                    <SortableTableHeader label="Last Login" sortKey="lastLoginAt" currentSort={userSort} onSort={handleUserSort} className="py-3 px-4" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200/80 dark:divide-slate-700/80">
-                  {users.map((u) => (
+                  {sortedUsers.map((u, idx) => (
                     <tr key={u.userId} className="hover:bg-slate-50/50 dark:hover:bg-slate-700/20">
+                      <td className="py-3 px-3 text-center font-mono text-xs text-slate-400">
+                        {idx + 1}
+                      </td>
                       <td className="py-3 px-4 font-semibold text-slate-900 dark:text-slate-100">
                         {u.firstName} {u.lastName}
                       </td>
@@ -1672,10 +1819,10 @@ Domain / Host:       ${window.location.origin}
             <div>
               <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <Database className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-                Syslog Ingestion & Storage Policy (Tiered Architecture)
+                PPPoE Session Sync &amp; Syslog Storage Policy
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Configure whether this ISP tenant retains ephemeral in-memory live logs in Redis or archives compressed long-term records in VictoriaLogs.
+                Choose how this ISP tenant synchronizes MikroTik online/offline sessions and where syslog streams are stored.
               </p>
             </div>
             <button
@@ -1685,8 +1832,92 @@ Domain / Host:       ${window.location.origin}
               className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs sm:text-sm shadow-sm transition-all active:scale-95 disabled:opacity-50 shrink-0"
             >
               <Save className="w-4 h-4" />
-              <span>{isSavingLogPolicy ? 'Saving Policy...' : 'Save Storage Policy'}</span>
+              <span>{isSavingLogPolicy ? 'Saving Policy...' : 'Save Sync & Storage Policy'}</span>
             </button>
+          </div>
+
+          {/* PPPoE Session Sync Architecture Selector */}
+          <div className="space-y-3">
+            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Select MikroTik PPPoE Sync Mode
+            </label>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Option A: Hybrid Syslog Push + 30m Reconciliation */}
+              <div
+                onClick={() => setLogPolicyForm({ ...logPolicyForm, pppoeSyncMode: 'syslog_hybrid' })}
+                className={`relative p-5 rounded-2xl border-2 cursor-pointer transition-all ${
+                  logPolicyForm.pppoeSyncMode === 'syslog_hybrid'
+                    ? 'border-blue-600 bg-blue-50/50 dark:bg-blue-950/25 shadow-sm'
+                    : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50'
+                }`}
+              >
+                <div className="flex items-start justify-between">
+                  <div className="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                    <Radio className="w-5 h-5" />
+                  </div>
+                  <input
+                    type="radio"
+                    name="pppoeSyncMode"
+                    value="syslog_hybrid"
+                    checked={logPolicyForm.pppoeSyncMode === 'syslog_hybrid'}
+                    onChange={() => {}}
+                    className="w-4 h-4 text-blue-600 focus:ring-blue-500 border-slate-300"
+                  />
+                </div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 mt-3 flex items-center gap-2 flex-wrap">
+                  <span>Syslog Hybrid Push + 30m Reconcile</span>
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 font-bold uppercase">
+                    Zero CPU
+                  </span>
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">
+                  MikroTik pushes connect/disconnect events over UDP (514/5514) with zero open API sessions. Online status, IP, MAC, and logout reason update in real time; a lightweight 30-minute delta reconciliation syncs live bytes and recovers missed packets.
+                </p>
+                <div className="mt-4 pt-3 border-t border-slate-200/60 dark:border-slate-800 flex flex-wrap gap-1.5 text-[11px] font-medium text-blue-800 dark:text-blue-300">
+                  <span className="px-2 py-0.5 rounded bg-blue-100/70 dark:bg-blue-900/40">Real-Time Status</span>
+                  <span className="px-2 py-0.5 rounded bg-blue-100/70 dark:bg-blue-900/40">ROS v6 &amp; v7</span>
+                  <span className="px-2 py-0.5 rounded bg-blue-100/70 dark:bg-blue-900/40">30m Delta Reconcile</span>
+                </div>
+              </div>
+
+              {/* Option B: Standard 5-Minute Polling */}
+              <div
+                onClick={() => setLogPolicyForm({ ...logPolicyForm, pppoeSyncMode: 'polling_5m' })}
+                className={`relative p-5 rounded-2xl border-2 cursor-pointer transition-all ${
+                  logPolicyForm.pppoeSyncMode === 'polling_5m'
+                    ? 'border-indigo-500 bg-indigo-50/40 dark:bg-indigo-950/20 shadow-sm'
+                    : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50'
+                }`}
+              >
+                <div className="flex items-start justify-between">
+                  <div className="w-10 h-10 rounded-xl bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                    <RefreshCw className="w-5 h-5" />
+                  </div>
+                  <input
+                    type="radio"
+                    name="pppoeSyncMode"
+                    value="polling_5m"
+                    checked={logPolicyForm.pppoeSyncMode === 'polling_5m'}
+                    onChange={() => {}}
+                    className="w-4 h-4 text-indigo-600 focus:ring-indigo-500 border-slate-300"
+                  />
+                </div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 mt-3 flex items-center gap-2 flex-wrap">
+                  <span>Standard 5-Minute Polling</span>
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 font-bold uppercase">
+                    API / REST
+                  </span>
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">
+                  Polls MikroTik routers every 5 minutes via API or RouterOS v7 REST to sync active PPPoE sessions, live interface usage, and connect/disconnect events. Ideal when routers sit behind strict firewalls blocking outbound UDP syslog.
+                </p>
+                <div className="mt-4 pt-3 border-t border-slate-200/60 dark:border-slate-800 flex flex-wrap gap-1.5 text-[11px] font-medium text-indigo-800 dark:text-indigo-300">
+                  <span className="px-2 py-0.5 rounded bg-indigo-100/70 dark:bg-indigo-900/40">Every 5 Minutes</span>
+                  <span className="px-2 py-0.5 rounded bg-indigo-100/70 dark:bg-indigo-900/40">No UDP Required</span>
+                  <span className="px-2 py-0.5 rounded bg-indigo-100/70 dark:bg-indigo-900/40">5m Bandwidth Refresh</span>
+                </div>
+              </div>
+            </div>
           </div>
 
           {/* 3 Tier Storage Mode Cards */}

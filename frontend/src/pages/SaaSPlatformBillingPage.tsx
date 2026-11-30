@@ -26,7 +26,8 @@ import {
   SaaSInvoiceItem,
 } from '@/services/saas-billing.service';
 import { useToastContext } from '@/contexts/ToastContext';
-import PageHeader from '@/components/common/PageHeader';
+import { PageHeader, SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 
 type FilterTab = 'all' | 'paid' | 'due' | 'trial' | 'suspended';
 
@@ -121,6 +122,17 @@ export default function SaaSPlatformBillingPage() {
       );
     });
   }, [subscriptions, activeTab, searchQuery]);
+
+  const {
+    sortConfig: subSort,
+    handleSort: handleSubSort,
+    sortedRows: sortedSubscriptions,
+  } = useTableSort(filteredSubscriptions);
+  const {
+    sortConfig: invSort,
+    handleSort: handleInvSort,
+    sortedRows: sortedInvoices,
+  } = useTableSort(invoices);
 
   // Handle Open Record Payment
   const handleOpenPayment = (sub: ISPSubscriptionItem) => {
@@ -228,7 +240,7 @@ export default function SaaSPlatformBillingPage() {
 
   return (
     <div className="w-full min-w-0 space-y-6 pb-12">
-      {/* Page Header conforming to NetFix GEMINI.md design standards */}
+      {/* Page Header conforming to Mugdho GEMINI.md design standards */}
       <PageHeader
         icon={<Wallet className="w-5 h-5 text-blue-600 dark:text-blue-400" />}
         title="Platform Subscriptions & Billing"
@@ -450,23 +462,27 @@ export default function SaaSPlatformBillingPage() {
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50/80 dark:bg-slate-950/50 border-b border-slate-200/80 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider">
                 <tr>
-                  <th className="px-4 py-3">ISP Tenant</th>
-                  <th className="px-4 py-3">Assigned SaaS Plan</th>
-                  <th className="px-4 py-3">Subscription Status</th>
-                  <th className="px-4 py-3">Balance Due</th>
-                  <th className="px-4 py-3">Total Paid</th>
-                  <th className="px-4 py-3">Last Payment</th>
+                  <th className="px-3 py-3 text-center w-12">SL</th>
+                  <SortableTableHeader label="ISP Tenant" sortKey="tenantName" currentSort={subSort} onSort={handleSubSort} className="px-4 py-3" />
+                  <SortableTableHeader label="Assigned SaaS Plan" sortKey="package.name" currentSort={subSort} onSort={handleSubSort} className="px-4 py-3" />
+                  <SortableTableHeader label="Subscription Status" sortKey="billingStatus" currentSort={subSort} onSort={handleSubSort} className="px-4 py-3" />
+                  <SortableTableHeader label="Balance Due" sortKey="balanceDue" currentSort={subSort} onSort={handleSubSort} className="px-4 py-3" />
+                  <SortableTableHeader label="Total Paid" sortKey="totalPaid" currentSort={subSort} onSort={handleSubSort} className="px-4 py-3" />
+                  <SortableTableHeader label="Last Payment" sortKey="lastPaymentDate" currentSort={subSort} onSort={handleSubSort} className="px-4 py-3" />
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 bg-white dark:bg-slate-900">
-                {filteredSubscriptions.map((sub) => {
+                {sortedSubscriptions.map((sub, idx) => {
                   const isPaid = sub.billingStatus === 'paid';
                   const isDue = sub.billingStatus === 'due';
                   const isTrial = sub.isTrial;
 
                   return (
                     <tr key={sub.tenantId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
+                      <td className="px-3 py-3 text-center font-mono text-slate-400">
+                        {idx + 1}
+                      </td>
                       {/* Tenant Identity */}
                       <td className="px-4 py-3">
                         <div className="font-bold text-slate-900 dark:text-slate-100">{sub.tenantName}</div>
@@ -598,20 +614,24 @@ export default function SaaSPlatformBillingPage() {
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50/80 dark:bg-slate-950/50 border-b border-slate-200/80 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider">
                 <tr>
-                  <th className="px-4 py-3">Invoice No</th>
-                  <th className="px-4 py-3">ISP Tenant</th>
-                  <th className="px-4 py-3">Plan Description</th>
-                  <th className="px-4 py-3">Amount</th>
-                  <th className="px-4 py-3">Paid Amount</th>
-                  <th className="px-4 py-3">Balance Due</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Due Date</th>
-                  <th className="px-4 py-3">Paid Date / Method</th>
+                  <th className="px-3 py-3 text-center w-12">SL</th>
+                  <SortableTableHeader label="Invoice No" sortKey="invoiceNo" currentSort={invSort} onSort={handleInvSort} className="px-4 py-3" />
+                  <SortableTableHeader label="ISP Tenant" sortKey="tenantName" currentSort={invSort} onSort={handleInvSort} className="px-4 py-3" />
+                  <SortableTableHeader label="Plan Description" sortKey="packageName" currentSort={invSort} onSort={handleInvSort} className="px-4 py-3" />
+                  <SortableTableHeader label="Amount" sortKey="amount" currentSort={invSort} onSort={handleInvSort} className="px-4 py-3" />
+                  <SortableTableHeader label="Paid Amount" sortKey="paidAmount" currentSort={invSort} onSort={handleInvSort} className="px-4 py-3" />
+                  <SortableTableHeader label="Balance Due" sortKey="balanceDue" currentSort={invSort} onSort={handleInvSort} className="px-4 py-3" />
+                  <SortableTableHeader label="Status" sortKey="status" currentSort={invSort} onSort={handleInvSort} className="px-4 py-3" />
+                  <SortableTableHeader label="Due Date" sortKey="dueDate" currentSort={invSort} onSort={handleInvSort} className="px-4 py-3" />
+                  <SortableTableHeader label="Paid Date / Method" sortKey="paidAt" currentSort={invSort} onSort={handleInvSort} className="px-4 py-3" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 bg-white dark:bg-slate-900">
-                {invoices.map((inv) => (
+                {sortedInvoices.map((inv, idx) => (
                   <tr key={inv.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
+                    <td className="px-3 py-3 text-center font-mono text-slate-400">
+                      {idx + 1}
+                    </td>
                     <td className="px-4 py-3 font-mono font-bold text-blue-600 dark:text-blue-400">
                       {inv.invoiceNo}
                     </td>

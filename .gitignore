@@ -23,7 +23,7 @@ frontend/.env
 *.db
 backend/database/*.sqlite
 backend/database/*.sqlite3
-backend/database/netfix_db_backup_*.sql
+backend/database/mugdho_db_backup_*.sql
 backend/database/backup_*.sql
 
 # Logs & Debug

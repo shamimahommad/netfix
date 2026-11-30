@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Client Task Logs Controller
+ * Mugdho ISP SaaS - Client Task Logs Controller
  */
 
 require_once __DIR__ . '/../config/database.php';

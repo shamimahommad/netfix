@@ -3,9 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import { MessageSquare, Search, Loader2, CheckCircle, XCircle, Send } from 'lucide-react';
 import { smsService, SmsLogEntry } from '@/services/sms.service';
 import { useToastContext } from '@/contexts/ToastContext';
-import { PageHeader, MetricCard, StatusBadge } from '@/components/common';
+import { PageHeader, MetricCard, StatusBadge, SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 
-const PAGE_SIZES = [10, 25, 50] as const;
+const PAGE_SIZES = [10, 25, 50, 100, 500, 1000, 100000] as const;
 
 function formatDate(d: string): string {
   try {
@@ -33,6 +34,7 @@ export default function SmsLogPage() {
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<string>('');
+  const { sortConfig, handleSort, sortedRows: sortedSmsLogs } = useTableSort(data);
 
   const loadLog = useCallback(async () => {
     setIsLoading(true);
@@ -181,7 +183,7 @@ export default function SmsLogPage() {
               className="px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/60 text-slate-900 dark:text-slate-100 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
             >
               {PAGE_SIZES.map((n) => (
-                <option key={n} value={n}>{n}</option>
+                <option key={n} value={n}>{n === 100000 ? 'Show All' : n}</option>
               ))}
             </select>
             <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">rows</span>
@@ -207,27 +209,31 @@ export default function SmsLogPage() {
             <table className="w-full min-w-[800px] border-collapse text-sm">
               <thead>
                 <tr className="bg-slate-50/70 dark:bg-slate-950/50 border-b border-slate-200/80 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
-                  <th className="px-4 py-3.5 text-left">Date & Time</th>
-                  <th className="px-4 py-3.5 text-left">To</th>
-                  <th className="px-4 py-3.5 text-left">Message</th>
-                  <th className="px-4 py-3.5 text-left">Provider</th>
-                  <th className="px-4 py-3.5 text-left">Status</th>
-                  <th className="px-4 py-3.5 text-left">Trxn ID</th>
+                  <th className="px-4 py-3.5 text-center w-12">SL</th>
+                  <SortableTableHeader label="Date & Time" sortKey="createdAt" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3.5" />
+                  <SortableTableHeader label="To" sortKey="toNumber" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3.5" />
+                  <SortableTableHeader label="Message" sortKey="message" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3.5" />
+                  <SortableTableHeader label="Provider" sortKey="providerName" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3.5" />
+                  <SortableTableHeader label="Status" sortKey="status" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3.5" />
+                  <SortableTableHeader label="Trxn ID" sortKey="trxnId" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3.5" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                {data.length === 0 ? (
+                {sortedSmsLogs.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-6 py-12 text-center text-slate-500 dark:text-slate-400 text-sm">
+                    <td colSpan={7} className="px-6 py-12 text-center text-slate-500 dark:text-slate-400 text-sm">
                       No SMS log entries found.
                     </td>
                   </tr>
                 ) : (
-                  data.map((row) => (
+                  sortedSmsLogs.map((row, idx) => (
                     <tr
                       key={row.smsLogId || (row as any).id}
                       className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
                     >
+                      <td className="px-4 py-3.5 text-center font-mono text-xs text-slate-500 dark:text-slate-400">
+                        {(page - 1) * limit + idx + 1}
+                      </td>
                       <td className="px-4 py-3.5 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
                         {formatDate(row.createdAt)}
                       </td>

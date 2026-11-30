@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Create Downline User Endpoint
+ * Mugdho ISP SaaS - Create Downline User Endpoint
  * Strict Tier Chain Enforcement:
  * Level 0 (ISP Admin) -> Level 1 (Reseller)
  * Level 1 (Reseller) -> Level 2 (Sub-Reseller)

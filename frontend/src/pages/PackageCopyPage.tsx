@@ -10,6 +10,10 @@ import {
 } from '@/types/network.types';
 import { showConfirm, showError } from '@/lib/swal';
 import { useToastContext } from '@/contexts/ToastContext';
+import { useFeatureAvailability } from '@/hooks/useTenantSettings';
+import { SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
+import { navigateBack } from '@/lib/navigation';
 
 function ArrowLeftIcon({ className = 'w-5 h-5' }: { className?: string }) {
   return (
@@ -108,6 +112,11 @@ export default function PackageCopyPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const toast = useToastContext();
+  const { isHotspotEnabled } = useFeatureAvailability();
+  const visibleProtocolOptions = useMemo(
+    () => (isHotspotEnabled ? PROTOCOL_OPTIONS : PROTOCOL_OPTIONS.filter((opt) => opt.value !== 'hotspot')),
+    [isHotspotEnabled],
+  );
   const sourceDevice = (location.state as { sourceDevice?: NetworkDevice })?.sourceDevice;
 
   const [packages, setPackages] = useState<NetworkPackage[]>([]);
@@ -165,6 +174,13 @@ export default function PackageCopyPage() {
     if (protocolFilter) list = list.filter((p) => p.protocol === protocolFilter);
     return list;
   }, [packages, search, protocolFilter]);
+
+  const { sortConfig, handleSort, sortedRows: sortedFilteredPackages } = useTableSort(filteredPackages, {
+    accessors: {
+      validity: (p) => p.validity?.days ?? 0,
+      volume: (p) => (p.volume?.type === 'unlimited' ? -1 : (p.volume?.gb ?? 0)),
+    },
+  });
 
   const toggleAll = (checked: boolean) => {
     setRowStates((prev) => {
@@ -257,10 +273,10 @@ export default function PackageCopyPage() {
           <p className="text-gray-700 dark:text-slate-300 mb-6">{error || 'No source server.'}</p>
           <button
             type="button"
-            onClick={() => navigate('/dashboard/network/mikrotik')}
+            onClick={() => navigateBack(navigate, '/dashboard/network/mikrotik')}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition-colors"
           >
-            <ArrowLeftIcon /> Back to MikroTik
+            <ArrowLeftIcon /> Back
           </button>
         </div>
       </div>
@@ -276,7 +292,7 @@ export default function PackageCopyPage() {
             <div className="flex items-center gap-3">
               <button
                 type="button"
-                onClick={() => navigate('/dashboard/network/mikrotik')}
+                onClick={() => navigateBack(navigate, '/dashboard/network/mikrotik')}
                 className="p-2 rounded-xl text-gray-500 hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-indigo-500/10 dark:hover:text-indigo-400 transition-colors"
                 aria-label="Back"
               >
@@ -427,7 +443,7 @@ export default function PackageCopyPage() {
                     onChange={(e) => setProtocolFilter(e.target.value as NetworkProtocol | '')}
                     className="h-9 rounded-xl border border-gray-300 dark:border-slate-600 bg-gray-50 dark:bg-slate-800 px-3 text-sm text-gray-900 dark:text-white focus:ring-2 focus:ring-violet-500 focus:border-violet-500 w-full sm:w-36"
                   >
-                    {PROTOCOL_OPTIONS.map((opt) => (
+                    {visibleProtocolOptions.map((opt) => (
                       <option key={opt.value || 'all'} value={opt.value}>
                         {opt.label}
                       </option>
@@ -458,17 +474,18 @@ export default function PackageCopyPage() {
                   <thead>
                     <tr className="border-b border-gray-200 dark:border-slate-700 bg-gradient-to-r from-gray-50 to-slate-50 dark:from-slate-800/80 dark:to-slate-800/50">
                       <th className="text-left py-3.5 pr-2 w-10"><span className="sr-only">Select</span></th>
-                      <th className="text-left py-3.5 px-2 font-semibold text-gray-600 dark:text-slate-400">Current Name</th>
+                      <th className="text-left py-3.5 px-2 font-semibold text-gray-600 dark:text-slate-400 w-12">SL</th>
+                      <SortableTableHeader label="Current Name" sortKey="name" currentSort={sortConfig} onSort={handleSort} className="py-3.5 px-2 font-semibold text-gray-600 dark:text-slate-400" />
                       <th className="text-left py-3.5 px-2 font-semibold text-gray-600 dark:text-slate-400">New Name</th>
-                      <th className="text-left py-3.5 px-2 font-semibold text-gray-600 dark:text-slate-400">Router Profile</th>
-                      <th className="text-left py-3.5 px-2 font-semibold text-gray-600 dark:text-slate-400">Protocol</th>
-                      <th className="text-right py-3.5 px-2 font-semibold text-gray-600 dark:text-slate-400">Price</th>
-                      <th className="text-left py-3.5 px-2 font-semibold text-gray-600 dark:text-slate-400">Validity</th>
-                      <th className="text-left py-3.5 pl-2 font-semibold text-gray-600 dark:text-slate-400">Data Limit</th>
+                      <SortableTableHeader label="Router Profile" sortKey="mikrotikProfileName" currentSort={sortConfig} onSort={handleSort} className="py-3.5 px-2 font-semibold text-gray-600 dark:text-slate-400" />
+                      <SortableTableHeader label="Protocol" sortKey="protocol" currentSort={sortConfig} onSort={handleSort} className="py-3.5 px-2 font-semibold text-gray-600 dark:text-slate-400" />
+                      <SortableTableHeader label="Price" sortKey="price" currentSort={sortConfig} onSort={handleSort} align="right" className="py-3.5 px-2 font-semibold text-gray-600 dark:text-slate-400" />
+                      <SortableTableHeader label="Validity" sortKey="validity" currentSort={sortConfig} onSort={handleSort} className="py-3.5 px-2 font-semibold text-gray-600 dark:text-slate-400" />
+                      <SortableTableHeader label="Data Limit" sortKey="volume" currentSort={sortConfig} onSort={handleSort} className="py-3.5 pl-2 font-semibold text-gray-600 dark:text-slate-400" />
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100 dark:divide-slate-700/50">
-                    {filteredPackages.map((pkg) => {
+                    {sortedFilteredPackages.map((pkg, idx) => {
                       const state = rowStates[pkg.id] ?? {
                         selected: false,
                         newName: pkg.name,
@@ -500,6 +517,9 @@ export default function PackageCopyPage() {
                               onChange={(e) => toggleOne(pkg.id, e.target.checked)}
                               className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
                             />
+                          </td>
+                          <td className="py-3 px-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                            {idx + 1}
                           </td>
                           <td className="py-3 px-2 font-medium text-gray-900 dark:text-white">{pkg.name}</td>
                           <td className="py-3 px-2">

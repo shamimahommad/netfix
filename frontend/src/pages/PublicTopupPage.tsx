@@ -223,7 +223,7 @@ export default function PublicTopupPage() {
                 </div>
               </div>
               <span className="font-extrabold text-xl tracking-tight bg-gradient-to-r from-white via-slate-100 to-slate-400 bg-clip-text text-transparent">
-                NetFix<span className="text-cyan-400">.</span>
+                Mugdho<span className="text-cyan-400">.</span>
               </span>
             </Link>
 
@@ -347,7 +347,7 @@ export default function PublicTopupPage() {
 
         {/* Minimal Footer */}
         <footer className="relative z-10 py-5 text-center text-xs text-slate-600 border-t border-slate-900">
-          <p>© {new Date().getFullYear()} NetFix Technologies. 256-Bit SSL Encrypted Instant Payment Gateway.</p>
+          <p>© {new Date().getFullYear()} Mugdho Technologies. 256-Bit SSL Encrypted Instant Payment Gateway.</p>
         </footer>
       </div>
     );
@@ -377,7 +377,7 @@ export default function PublicTopupPage() {
               </div>
               <div>
                 <span className="font-extrabold text-xl tracking-tight bg-gradient-to-r from-white via-slate-100 to-slate-400 bg-clip-text text-transparent">
-                  NetFix<span className="text-cyan-400">.</span>
+                  Mugdho<span className="text-cyan-400">.</span>
                 </span>
                 <span className="hidden sm:inline-block ml-2 text-[10px] font-semibold tracking-wider uppercase text-cyan-400 bg-cyan-500/10 border border-cyan-500/20 px-2 py-0.5 rounded-full">
                   Instant Pay
@@ -722,7 +722,7 @@ export default function PublicTopupPage() {
       {/* Footer */}
       <footer className="relative z-10 border-t border-slate-900 bg-slate-950/80 backdrop-blur-sm py-4 px-4 sm:px-8 text-center">
         <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
-          <p>© {new Date().getFullYear()} NetFix Broadband & Billing SaaS. All rights reserved.</p>
+          <p>© {new Date().getFullYear()} Mugdho Broadband & Billing SaaS. All rights reserved.</p>
           <div className="flex items-center gap-4 text-[11px]">
             <Link to="/customer/login" className="hover:text-slate-300 transition-colors">
               Self-Care Portal

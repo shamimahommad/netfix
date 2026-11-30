@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Multi-Provider SMS Service
+ * Mugdho ISP SaaS - Multi-Provider SMS Service
  * Supports MIM SMS, GreenWeb, BulkSMS BD, Infobip & Custom HTTP SMS APIs
  */
 
@@ -44,6 +44,10 @@ class SmsService {
      * Send a single SMS via configured provider
      */
     public static function sendSingle(PDO $db, int $tenantId, string $toNumber, string $message, ?string $smsType = 'general'): array {
+        require_once __DIR__ . '/../controllers/TenantsController.php';
+        if (!TenantsController::isFeatureEnabled($db, $tenantId, 'sms_enabled', true)) {
+            return ['success' => false, 'error' => 'SMS module is disabled for this ISP'];
+        }
         $cleanPhone = self::formatPhoneNumber($toNumber, '880');
         if (empty($cleanPhone) || strlen($cleanPhone) < 11) {
             return [

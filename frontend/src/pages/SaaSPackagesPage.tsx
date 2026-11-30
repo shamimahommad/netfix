@@ -31,7 +31,8 @@ import {
   SaaSPackagePermissions,
 } from '@/services/saas-billing.service';
 import { useToastContext } from '@/contexts/ToastContext';
-import PageHeader from '@/components/common/PageHeader';
+import { PageHeader, SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 
 export default function SaaSPackagesPage() {
   const toast = useToastContext();
@@ -214,9 +215,15 @@ export default function SaaSPackagesPage() {
     }))
   );
 
+  const {
+    sortConfig: assignedSort,
+    handleSort: handleAssignedSort,
+    sortedRows: sortedAssignedTenants,
+  } = useTableSort(allAssignedTenants);
+
   return (
     <div className="w-full min-w-0 space-y-6 pb-12">
-      {/* Page Header conforming to NetFix GEMINI.md design standards */}
+      {/* Page Header conforming to Mugdho GEMINI.md design standards */}
       <PageHeader
         icon={<Package className="w-5 h-5 text-blue-600 dark:text-blue-400" />}
         title="SaaS Subscription Packages & ISP Plan Matrix"
@@ -419,17 +426,6 @@ export default function SaaSPackagesPage() {
                         </div>
 
                         <div className="flex items-center gap-2">
-                          {pkg.permissions.monitoringEnabled ? (
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                          ) : (
-                            <XCircle className="w-3.5 h-3.5 text-slate-300 dark:text-slate-600 shrink-0" />
-                          )}
-                          <span className={pkg.permissions.monitoringEnabled ? 'text-slate-700 dark:text-slate-300 font-medium' : 'text-slate-400 line-through'}>
-                            Live Bandwidth & Device Monitoring
-                          </span>
-                        </div>
-
-                        <div className="flex items-center gap-2">
                           {pkg.permissions.smsEnabled ? (
                             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                           ) : (
@@ -524,19 +520,23 @@ export default function SaaSPackagesPage() {
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50/80 dark:bg-slate-950/50 border-b border-slate-200/80 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider">
               <tr>
-                <th className="px-4 py-3">ISP Tenant</th>
-                <th className="px-4 py-3">Assigned Package</th>
-                <th className="px-4 py-3">Monthly Price</th>
-                <th className="px-4 py-3">Customer Quota</th>
-                <th className="px-4 py-3 text-center">Routers</th>
-                <th className="px-4 py-3 text-center">OLTs</th>
-                <th className="px-4 py-3">Status</th>
+                <th className="px-3 py-3 text-center w-12">SL</th>
+                <SortableTableHeader label="ISP Tenant" sortKey="tenantName" currentSort={assignedSort} onSort={handleAssignedSort} className="px-4 py-3" />
+                <SortableTableHeader label="Assigned Package" sortKey="currentPackage.name" currentSort={assignedSort} onSort={handleAssignedSort} className="px-4 py-3" />
+                <SortableTableHeader label="Monthly Price" sortKey="currentPackage.price" currentSort={assignedSort} onSort={handleAssignedSort} className="px-4 py-3" />
+                <SortableTableHeader label="Customer Quota" sortKey="totalCustomers" currentSort={assignedSort} onSort={handleAssignedSort} className="px-4 py-3" />
+                <SortableTableHeader label="Routers" sortKey="totalRouters" currentSort={assignedSort} onSort={handleAssignedSort} align="center" className="px-4 py-3" />
+                <SortableTableHeader label="OLTs" sortKey="totalOlts" currentSort={assignedSort} onSort={handleAssignedSort} align="center" className="px-4 py-3" />
+                <SortableTableHeader label="Status" sortKey="status" currentSort={assignedSort} onSort={handleAssignedSort} className="px-4 py-3" />
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 bg-white dark:bg-slate-900">
-              {allAssignedTenants.map((t) => (
+              {sortedAssignedTenants.map((t, idx) => (
                 <tr key={t.tenantId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
+                  <td className="px-3 py-3 text-center font-mono text-slate-400">
+                    {idx + 1}
+                  </td>
                   <td className="px-4 py-3">
                     <div className="font-bold text-slate-900 dark:text-slate-100">{t.tenantName}</div>
                     <div className="font-mono text-[10px] text-slate-400">
@@ -827,7 +827,6 @@ export default function SaaSPackagesPage() {
                 <div className="space-y-2">
                   {[
                     { key: 'mapEnabled', label: 'GIS Network Map', icon: MapPin },
-                    { key: 'monitoringEnabled', label: 'Live Bandwidth & Telemetry Monitoring', icon: Activity },
                     { key: 'smsEnabled', label: 'Automated SMS Billing Alerts', icon: MessageSquare },
                     { key: 'customerPortalEnabled', label: 'Self-Care Customer Portal', icon: Globe },
                     { key: 'resellerEnabled', label: 'Multi-Tier Reseller System', icon: Share2 },

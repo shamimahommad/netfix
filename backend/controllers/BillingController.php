@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Billing & Invoices Controller
+ * Mugdho ISP SaaS - Billing & Invoices Controller
  */
 
 require_once __DIR__ . '/../config/database.php';
@@ -16,7 +16,7 @@ class BillingController {
         $db = Database::getConnection();
 
         $page = isset($_GET['page']) ? max(1, (int)$_GET['page']) : 1;
-        $limit = isset($_GET['limit']) ? max(1, min(5000, (int)$_GET['limit'])) : 20;
+        $limit = isset($_GET['limit']) ? max(1, min(100000, (int)$_GET['limit'])) : 20;
         $offset = ($page - 1) * $limit;
 
         $scope = HierarchySecurityService::getDownwardScopeClause((int)$user['user_id'], $tenantId ? (int)$tenantId : null, 'c', 'owner_u');
@@ -735,7 +735,7 @@ class BillingController {
         $db = Database::getConnection();
 
         $page = isset($_GET['page']) ? max(1, (int)$_GET['page']) : 1;
-        $limit = isset($_GET['limit']) ? max(1, min(5000, (int)$_GET['limit'])) : 20;
+        $limit = isset($_GET['limit']) ? max(1, min(100000, (int)$_GET['limit'])) : 20;
         $offset = ($page - 1) * $limit;
 
         $callerId = (int)$user['user_id'];
@@ -808,14 +808,16 @@ class BillingController {
             c.phone as customer_phone,
             COALESCE(na.username, c.customer_code, c.full_name) as username,
             ap.profile_name as package_name,
-            COALESCE(u_coll.first_name, u_coll.username) as collected_by_name
+            u_coll.first_name as collected_by_first_name,
+            u_coll.last_name as collected_by_last_name,
+            u_coll.username as collected_by_username
             FROM invoices i
             LEFT JOIN customers c ON c.customer_id = i.customer_id
             LEFT JOIN users u ON u.user_id = c.owner_id
             LEFT JOIN customer_network_accounts na ON na.customer_id = i.customer_id
             LEFT JOIN customer_services cs ON cs.customer_service_id = i.customer_service_id
             LEFT JOIN access_profiles ap ON ap.access_profile_id = cs.access_profile_id
-            LEFT JOIN users u_coll ON u_coll.user_id = i.collected_by
+            LEFT JOIN users u_coll ON u_coll.user_id = COALESCE(i.collected_by, i.created_by, i.creator_id)
             WHERE {$whereSql}
             ORDER BY i.invoice_id DESC
             LIMIT {$limit} OFFSET {$offset}";
@@ -826,6 +828,8 @@ class BillingController {
 
         $items = array_map(function($r) {
             $userVal = !empty($r['username']) ? $r['username'] : (!empty($r['customer_name']) ? $r['customer_name'] : ($r['customer_code'] ?? '—'));
+            $collectorFull = trim(($r['collected_by_first_name'] ?? '') . ' ' . ($r['collected_by_last_name'] ?? ''));
+            $collectorDisplay = $collectorFull !== '' ? $collectorFull : (!empty($r['collected_by_username']) ? $r['collected_by_username'] : 'System');
             return [
                 'invoiceId' => (string)$r['invoice_id'],
                 'invoice_id' => (string)$r['invoice_id'],
@@ -847,7 +851,8 @@ class BillingController {
                 'balanceDue' => (float)$r['balance_due'],
                 'sellPrice' => (float)($r['sell_price'] ?? $r['total_amount']),
                 'commissionAmount' => (float)($r['commission_amount'] ?? 0),
-                'collectedByName' => $r['collected_by_name'] ?? 'System',
+                'collectedByName' => $collectorDisplay,
+                'doneBy' => $collectorDisplay,
                 'createdAt' => $r['created_at'],
             ];
         }, $rows);
@@ -955,12 +960,13 @@ class BillingController {
             c.phone as customer_phone,
             ap.profile_name as package_name,
             u.first_name as collected_by_name,
-            u.last_name as collected_by_last_name
+            u.last_name as collected_by_last_name,
+            u.username as collected_by_username
             FROM invoices i
             LEFT JOIN customers c ON c.customer_id = i.customer_id
             LEFT JOIN customer_services cs ON cs.customer_service_id = i.customer_service_id
             LEFT JOIN access_profiles ap ON ap.access_profile_id = cs.access_profile_id
-            LEFT JOIN users u ON u.user_id = i.collected_by
+            LEFT JOIN users u ON u.user_id = COALESCE(i.collected_by, i.created_by, i.creator_id)
             WHERE {$whereSql}
             ORDER BY i.invoice_id DESC";
 
@@ -979,6 +985,10 @@ class BillingController {
 
         $items = array_map(function($r) use ($lastPaidInvoiceId) {
             $collector = trim(($r['collected_by_name'] ?? '') . ' ' . ($r['collected_by_last_name'] ?? ''));
+            if ($collector === '' && !empty($r['collected_by_username'])) {
+                $collector = $r['collected_by_username'];
+            }
+            $doneByName = !empty($collector) ? $collector : ($r['renew_mode'] === 'RESELLER' ? 'Reseller' : 'Admin');
             $invId = (string)$r['invoice_id'];
             return [
                 'invoiceId' => $invId,
@@ -1009,7 +1019,8 @@ class BillingController {
                 'notes' => $r['notes'] ?? '',
                 'renewMode' => $r['renew_mode'] ?? 'REGULAR',
                 'renew_mode' => $r['renew_mode'] ?? 'REGULAR',
-                'doneBy' => !empty($collector) ? $collector : ($r['renew_mode'] === 'RESELLER' ? 'Reseller' : 'Admin'),
+                'doneBy' => $doneByName,
+                'collectedByName' => $doneByName,
                 'isLastPaidInvoice' => ($invId === $lastPaidInvoiceId),
                 'createdAt' => $r['created_at'],
                 'created_at' => $r['created_at'],

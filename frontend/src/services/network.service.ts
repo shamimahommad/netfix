@@ -87,12 +87,12 @@ export const networkService = {
     return response.data;
   },
 
-  async getPingStatuses(): Promise<{ success: boolean; data: Array<{ deviceId: string; pingStatus: 'online' | 'auth_failed' | 'offline' | null; latencyMs: number | null; lastCheckedAt: string | null }> }> {
+  async getPingStatuses(): Promise<{ success: boolean; data: Array<{ deviceId: string; pingStatus: 'online' | 'auth_failed' | 'offline' | null; latencyMs: number | null; offlineSince?: string | null; lastCheckedAt: string | null }> }> {
     const response = await api.get('/network/devices/ping-status');
     return response.data;
   },
 
-  async pingNow(deviceId: string): Promise<{ success: boolean; action_status: 'success' | 'failed' | 'timeout'; execution_time: number; error_message: string | null; data?: { status: 'online' | 'auth_failed' | 'offline'; latencyMs: number | null } }> {
+  async pingNow(deviceId: string): Promise<{ success: boolean; action_status: 'success' | 'failed' | 'timeout'; execution_time: number; error_message: string | null; data?: { status: 'online' | 'auth_failed' | 'offline'; latencyMs: number | null; offlineSince?: string | null } }> {
     const response = await api.post(`/network/devices/${deviceId}/ping-now`);
     return response.data;
   },

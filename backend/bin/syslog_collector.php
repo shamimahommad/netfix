@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - High-Throughput Tiered Syslog Ingestion Daemon
+ * Mugdho ISP SaaS - High-Throughput Tiered Syslog Ingestion Daemon
  * Listens on UDP port (default 514 / 5514), parses RouterOS syslog payloads in real time,
  * resolves multi-tenant router mappings via IP / Token, and routes logs according to each
  * tenant's SaaS-Admin-configured Log Storage Policy:
@@ -44,6 +44,7 @@ class MikrotikSyslogCollector {
     private array $redisBuffer = [];    // [tenant_id => [record, record, ...]]
     private array $victoriaBuffer = []; // [record, record, ...]
     private array $mysqlFallbackBuffer = []; // Fallback if storage engines fail
+    private array $stateBuffer = [];    // ['rid|lower_user' => coalesced online/offline state]
     private float $lastFlushTime = 0;
 
     // Telemetry & Metrics
@@ -51,6 +52,7 @@ class MikrotikSyslogCollector {
     private int $totalRedisInserted = 0;
     private int $totalVictoriaInserted = 0;
     private int $totalMysqlInserted = 0;
+    private int $totalStateSynced = 0;
     private int $totalDropped = 0;
     private float $startTime = 0;
     private bool $running = true;
@@ -98,7 +100,7 @@ class MikrotikSyslogCollector {
         stream_set_blocking($this->socket, false);
 
         echo "====================================================================\n";
-        echo "  NetFix ISP SaaS - High-Throughput Tiered Syslog Collector\n";
+        echo "  Mugdho ISP SaaS - High-Throughput Tiered Syslog Collector\n";
         echo "====================================================================\n";
         echo "  [*] Listening on UDP:       {$bindAddress}\n";
         echo "  [*] Ingestion Batch Limit:  {$this->maxBatchSize} items\n";
@@ -161,7 +163,8 @@ class MikrotikSyslogCollector {
             $sql = "SELECT nd.network_device_id, nd.tenant_id, nd.device_name, nd.management_ip, nd.syslog_token,
                            COALESCE(t.log_storage_mode, 'short_term_redis') as log_storage_mode,
                            COALESCE(t.log_retention_days, 1) as log_retention_days,
-                           COALESCE(t.max_live_logs, 1000) as max_live_logs
+                           COALESCE(t.max_live_logs, 1000) as max_live_logs,
+                           COALESCE(t.pppoe_sync_mode, 'polling_5m') as pppoe_sync_mode
                     FROM network_devices nd
                     LEFT JOIN tenants t ON t.tenant_id = nd.tenant_id
                     WHERE nd.device_type = 'router' AND nd.status = 'active'";
@@ -245,11 +248,72 @@ class MikrotikSyslogCollector {
     }
 
     private function countPendingBuffer(): int {
-        $count = count($this->victoriaBuffer) + count($this->mysqlFallbackBuffer);
+        $count = count($this->victoriaBuffer) + count($this->mysqlFallbackBuffer) + count($this->stateBuffer);
         foreach ($this->redisBuffer as $tList) {
             $count += count($tList);
         }
         return $count;
+    }
+
+    /**
+     * Queue & coalesce PPPoE online/offline state updates per (router, username)
+     * Merges MikroTik's 2-packet disconnect sequence (terminating reason + logged out bytes/time).
+     */
+    private function queueStateUpdate(array $router, array $parsed): void {
+        $tenantId = (int)$router['tenant_id'];
+        $routerId = (int)$router['network_device_id'];
+        $username = trim((string)($parsed['username'] ?? ''));
+        if ($username === '') {
+            return;
+        }
+
+        $key = $routerId . '|' . strtolower($username);
+        $eventType = $parsed['event_type'];
+        $now = date('Y-m-d H:i:s');
+        $existing = $this->stateBuffer[$key] ?? null;
+
+        // If two packets of the same event type arrive in the same 1s batch (e.g. terminating + logged out), merge details
+        if ($existing && $existing['event_type'] === $eventType) {
+            $reason = $parsed['disconnect_reason'] ?? null;
+            $existingReason = $existing['disconnect_reason'] ?? null;
+            $bestReason = $existingReason;
+            if (!empty($reason) && (empty($existingReason) || in_array(strtolower($existingReason), ['disconnected', 'normal logout'], true))) {
+                $bestReason = $reason;
+            }
+
+            $this->stateBuffer[$key] = [
+                'tenant_id' => $tenantId,
+                'router_id' => $routerId,
+                'username' => $username,
+                'event_type' => $eventType,
+                'assigned_ip' => $parsed['assigned_ip'] ?: ($existing['assigned_ip'] ?? null),
+                'caller_mac' => $parsed['caller_mac'] ?: ($existing['caller_mac'] ?? null),
+                'interface_name' => $parsed['interface_name'] ?: ($existing['interface_name'] ?? "pppoe-{$username}"),
+                'session_time_seconds' => $parsed['session_time_seconds'] ?? ($existing['session_time_seconds'] ?? null),
+                'bytes_uploaded' => $parsed['bytes_uploaded'] ?? ($existing['bytes_uploaded'] ?? null),
+                'bytes_downloaded' => $parsed['bytes_downloaded'] ?? ($existing['bytes_downloaded'] ?? null),
+                'disconnect_reason' => $bestReason,
+                'raw_message' => substr($parsed['raw_message'], 0, 500),
+                'logged_at' => $now,
+            ];
+            return;
+        }
+
+        $this->stateBuffer[$key] = [
+            'tenant_id' => $tenantId,
+            'router_id' => $routerId,
+            'username' => $username,
+            'event_type' => $eventType,
+            'assigned_ip' => $parsed['assigned_ip'] ?? null,
+            'caller_mac' => $parsed['caller_mac'] ?? null,
+            'interface_name' => $parsed['interface_name'] ?: "pppoe-{$username}",
+            'session_time_seconds' => $parsed['session_time_seconds'] ?? null,
+            'bytes_uploaded' => $parsed['bytes_uploaded'] ?? null,
+            'bytes_downloaded' => $parsed['bytes_downloaded'] ?? null,
+            'disconnect_reason' => $parsed['disconnect_reason'] ?? null,
+            'raw_message' => substr($parsed['raw_message'], 0, 500),
+            'logged_at' => $now,
+        ];
     }
 
     /**
@@ -284,9 +348,15 @@ class MikrotikSyslogCollector {
         $tenantId = (int)$router['tenant_id'];
         $routerId = (int)$router['network_device_id'];
         $storageMode = $router['log_storage_mode'] ?? 'short_term_redis';
+        $syncMode = $router['pppoe_sync_mode'] ?? 'polling_5m';
         $maxLiveLogs = (int)($router['max_live_logs'] ?? 1000);
 
-        // Routing Decision 1: Disabled -> Drop immediately
+        // Real-time online/offline state updates for Hybrid Syslog tenants (regardless of raw log archive mode)
+        if ($syncMode === 'syslog_hybrid' && in_array($parsed['event_type'], ['connected', 'disconnected'], true)) {
+            $this->queueStateUpdate($router, $parsed);
+        }
+
+        // Routing Decision 1: Disabled -> skip log archival
         if ($storageMode === 'disabled') {
             $this->totalDropped++;
             return;
@@ -396,7 +466,15 @@ class MikrotikSyslogCollector {
             }
         }
 
-        // 3. Flush MySQL Fallback Buffer (Only if engines fail or fallback is triggered)
+        // 3. Flush Coalesced Real-Time PPPoE State Updates (Hybrid Syslog Mode)
+        if (!empty($this->stateBuffer)) {
+            $stateRecords = array_values($this->stateBuffer);
+            $this->stateBuffer = [];
+            $this->flushStateUpdates($stateRecords);
+            $flushedCount += count($stateRecords);
+        }
+
+        // 4. Flush MySQL Fallback Buffer (Only if engines fail or fallback is triggered)
         if (!empty($this->mysqlFallbackBuffer)) {
             $mysqlRecords = $this->mysqlFallbackBuffer;
             $this->mysqlFallbackBuffer = [];
@@ -410,15 +488,162 @@ class MikrotikSyslogCollector {
             $totalInserted = $this->totalRedisInserted + $this->totalVictoriaInserted + $this->totalMysqlInserted;
             $rate = ($elapsed > 0) ? round($totalInserted / $elapsed, 1) : $flushedCount;
 
-            echo sprintf("[%s] Flushed: %d | Redis: %d | VictoriaLogs: %d | MySQL Fallback: %d | Dropped: %d | Rate: %s/s\n",
+            echo sprintf("[%s] Flushed: %d | StateSynced: %d | Redis: %d | VictoriaLogs: %d | MySQL Fallback: %d | Dropped: %d | Rate: %s/s\n",
                 date('H:i:s'),
                 $flushedCount,
+                $this->totalStateSynced,
                 $this->totalRedisInserted,
                 $this->totalVictoriaInserted,
                 $this->totalMysqlInserted,
                 $this->totalDropped,
                 $rate
             );
+        }
+    }
+
+    /**
+     * Batch-apply real-time connect/disconnect updates to customer_network_accounts & pppoe_connection_logs
+     */
+    private function flushStateUpdates(array $records): void {
+        if (empty($records)) return;
+
+        for ($attempt = 0; $attempt < 2; $attempt++) {
+            try {
+                if (!$this->db) {
+                    $this->initDatabase();
+                }
+                if (!$this->db) {
+                    return;
+                }
+
+                $this->db->beginTransaction();
+
+                $stmtOnline = $this->db->prepare("
+                    UPDATE customer_network_accounts
+                    SET is_online = 1,
+                        current_ip = COALESCE(:ip, current_ip),
+                        mac_address = COALESCE(:mac, mac_address),
+                        last_online_at = :ts,
+                        uptime_seconds = 0
+                    WHERE tenant_id = :tid
+                      AND network_device_id = :rid
+                      AND LOWER(username) = LOWER(:uname)
+                ");
+
+                $stmtOffline = $this->db->prepare("
+                    UPDATE customer_network_accounts
+                    SET is_online = 0,
+                        uptime_seconds = 0,
+                        last_offline_at = :ts,
+                        last_disconnect_reason = COALESCE(:reason, last_disconnect_reason),
+                        upload_bytes = COALESCE(:up, upload_bytes),
+                        download_bytes = COALESCE(:down, download_bytes)
+                    WHERE tenant_id = :tid
+                      AND network_device_id = :rid
+                      AND LOWER(username) = LOWER(:uname)
+                ");
+
+                $stmtFindRecentLog = $this->db->prepare("
+                    SELECT id, event_type, disconnect_reason
+                    FROM pppoe_connection_logs
+                    WHERE tenant_id = :tid AND LOWER(username) = LOWER(:uname) AND logged_at >= DATE_SUB(:ts, INTERVAL 10 SECOND)
+                    ORDER BY id DESC
+                    LIMIT 1
+                ");
+
+                $stmtEnrichLog = $this->db->prepare("
+                    UPDATE pppoe_connection_logs
+                    SET assigned_ip = COALESCE(:ip, assigned_ip),
+                        caller_mac = COALESCE(:mac, caller_mac),
+                        session_time_seconds = COALESCE(:stime, session_time_seconds),
+                        bytes_uploaded = COALESCE(:up, bytes_uploaded),
+                        bytes_downloaded = COALESCE(:down, bytes_downloaded),
+                        disconnect_reason = COALESCE(:reason, disconnect_reason)
+                    WHERE id = :id
+                ");
+
+                $stmtInsertLog = $this->db->prepare("
+                    INSERT INTO pppoe_connection_logs
+                        (tenant_id, router_id, username, event_type, assigned_ip, caller_mac, interface_name,
+                         session_time_seconds, bytes_uploaded, bytes_downloaded, disconnect_reason, raw_message, logged_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ");
+
+                foreach ($records as $item) {
+                    if ($item['event_type'] === 'connected') {
+                        $stmtOnline->execute([
+                            'ip' => $item['assigned_ip'],
+                            'mac' => $item['caller_mac'],
+                            'ts' => $item['logged_at'],
+                            'tid' => $item['tenant_id'],
+                            'rid' => $item['router_id'],
+                            'uname' => $item['username'],
+                        ]);
+                    } else {
+                        $stmtOffline->execute([
+                            'ts' => $item['logged_at'],
+                            'reason' => $item['disconnect_reason'],
+                            'up' => $item['bytes_uploaded'],
+                            'down' => $item['bytes_downloaded'],
+                            'tid' => $item['tenant_id'],
+                            'rid' => $item['router_id'],
+                            'uname' => $item['username'],
+                        ]);
+                    }
+
+                    // Deduplicate multi-packet events within 10s (e.g. terminating + logged out)
+                    $stmtFindRecentLog->execute([
+                        'tid' => $item['tenant_id'],
+                        'uname' => $item['username'],
+                        'ts' => $item['logged_at'],
+                    ]);
+                    $recent = $stmtFindRecentLog->fetch(PDO::FETCH_ASSOC);
+
+                    if ($recent && ($recent['event_type'] ?? '') === $item['event_type']) {
+                        $newReason = $item['disconnect_reason'];
+                        $oldReason = $recent['disconnect_reason'] ?? null;
+                        $keepReason = $oldReason;
+                        if (!empty($newReason) && (empty($oldReason) || in_array(strtolower($oldReason), ['disconnected', 'normal logout'], true))) {
+                            $keepReason = $newReason;
+                        }
+                        $stmtEnrichLog->execute([
+                            'ip' => $item['assigned_ip'],
+                            'mac' => $item['caller_mac'],
+                            'stime' => $item['session_time_seconds'],
+                            'up' => $item['bytes_uploaded'],
+                            'down' => $item['bytes_downloaded'],
+                            'reason' => $keepReason,
+                            'id' => $recent['id'],
+                        ]);
+                    } else {
+                        $stmtInsertLog->execute([
+                            $item['tenant_id'],
+                            $item['router_id'],
+                            $item['username'],
+                            $item['event_type'],
+                            $item['assigned_ip'],
+                            $item['caller_mac'],
+                            $item['interface_name'],
+                            $item['session_time_seconds'],
+                            $item['bytes_uploaded'],
+                            $item['bytes_downloaded'],
+                            $item['disconnect_reason'],
+                            $item['raw_message'],
+                            $item['logged_at'],
+                        ]);
+                    }
+                }
+
+                $this->db->commit();
+                $this->totalStateSynced += count($records);
+                return;
+            } catch (\Throwable $e) {
+                if ($this->db && $this->db->inTransaction()) {
+                    @$this->db->rollBack();
+                }
+                echo "[WARN] State flush attempt " . ($attempt + 1) . " failed: " . $e->getMessage() . "\n";
+                $this->db = null; // Force clean reconnect on next attempt
+            }
         }
     }
 
@@ -478,7 +703,7 @@ class MikrotikSyslogCollector {
         // 1. Strip Syslog PRI prefix (<14> etc.)
         $clean = preg_replace('/^<[0-9]{1,3}>/', '', $raw);
 
-        // 2. Extract Prefix Token if present (e.g. [NETFIX_R10]: or [RTR_123]:)
+        // 2. Extract Prefix Token if present (e.g. [MUGDHO_R10]: or [RTR_123]:)
         $routerToken = null;
         if (preg_match('/\[([a-zA-Z0-9_\-]+)\]:/', $clean, $tm)) {
             $routerToken = $tm[1];

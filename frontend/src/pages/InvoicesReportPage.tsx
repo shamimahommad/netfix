@@ -8,7 +8,9 @@ import { networkService } from '@/services/network.service';
 import { exportAoaToXlsx } from '@/lib/excel';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { PageHeader, MetricCard } from '@/components/common';
+import { PageHeader, MetricCard, SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
+import { useFeatureAvailability } from '@/hooks/useTenantSettings';
 
 function formatDateTime(s: string) {
   if (!s) return '—';
@@ -51,7 +53,17 @@ type SearchByOption = 'invoice_owner' | 'customer';
 
 export default function InvoicesReportPage() {
   const navigate = useNavigate();
+  const { isHotspotEnabled } = useFeatureAvailability();
   const [invoices, setInvoices] = useState<InvoiceDto[]>([]);
+  const { sortConfig, handleSort, sortedRows: sortedInvoices } = useTableSort(invoices, {
+    accessors: {
+      invId: (inv) => inv.invoiceNumber || inv.invoiceId || '',
+      customer: (inv) => inv.customer?.fullName || inv.customerName || '',
+      username: (inv) => inv.customer?.username || '',
+      mobile: (inv) => inv.customer?.phone || '',
+      doneBy: (inv) => inv.doneBy || '',
+    },
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
@@ -213,7 +225,7 @@ export default function InvoicesReportPage() {
         title="Invoices Report"
         subtitle="Filter and generate reports for tenant invoices with instant export"
         badge={`${total} Invoices`}
-        onBack={() => navigate('/dashboard/report')}
+        backTo="/dashboard/report"
         actions={
           <div className="relative">
             <button
@@ -328,7 +340,7 @@ export default function InvoicesReportPage() {
             >
               <option value="">All Protocols</option>
               <option value="pppoe">PPPoE</option>
-              <option value="hotspot">Hotspot</option>
+              {isHotspotEnabled && <option value="hotspot">Hotspot</option>}
             </select>
           </div>
           <div>
@@ -399,6 +411,9 @@ export default function InvoicesReportPage() {
               <option value={25}>25 rows</option>
               <option value={50}>50 rows</option>
               <option value={100}>100 rows</option>
+              <option value={500}>500 rows</option>
+              <option value={1000}>1000 rows</option>
+              <option value={100000}>Show All</option>
             </select>
           </div>
         </div>
@@ -418,35 +433,36 @@ export default function InvoicesReportPage() {
                     className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                   />
                 </th>
-                <th className="py-3 px-4 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider">Inv ID</th>
-                <th className="py-3 px-4 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider">Inv Time</th>
-                <th className="py-3 px-4 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider">Exp.Date</th>
-                <th className="py-3 px-4 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider">Customer</th>
-                <th className="py-3 px-4 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider">Username</th>
-                <th className="py-3 px-4 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider">Mobile</th>
-                <th className="py-3 px-4 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider text-right">Bill Amount</th>
-                <th className="py-3 px-4 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider text-right">Balance</th>
-                <th className="py-3 px-4 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider">Done By</th>
+                <th className="py-3 px-3 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider w-12">SL</th>
+                <SortableTableHeader label="Inv ID" sortKey="invId" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider" />
+                <SortableTableHeader label="Inv Time" sortKey="invoiceDate" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider" />
+                <SortableTableHeader label="Exp.Date" sortKey="dueDate" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider" />
+                <SortableTableHeader label="Customer" sortKey="customer" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider" />
+                <SortableTableHeader label="Username" sortKey="username" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider" />
+                <SortableTableHeader label="Mobile" sortKey="mobile" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider" />
+                <SortableTableHeader label="Bill Amount" sortKey="totalAmount" currentSort={sortConfig} onSort={handleSort} align="right" className="py-3 px-4 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider" />
+                <SortableTableHeader label="Balance" sortKey="balanceDue" currentSort={sortConfig} onSort={handleSort} align="right" className="py-3 px-4 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider" />
+                <SortableTableHeader label="Done By" sortKey="doneBy" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {loading ? (
                 <tr>
-                  <td colSpan={10} className="py-12 text-center text-slate-500 dark:text-slate-400">
+                  <td colSpan={11} className="py-12 text-center text-slate-500 dark:text-slate-400">
                     <div className="inline-flex items-center gap-2 text-sm">
                       <RefreshCw className="w-4 h-4 animate-spin text-blue-600" />
                       Loading invoices...
                     </div>
                   </td>
                 </tr>
-              ) : invoices.length === 0 ? (
+              ) : sortedInvoices.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="py-12 text-center text-slate-500 dark:text-slate-400 text-sm">
+                  <td colSpan={11} className="py-12 text-center text-slate-500 dark:text-slate-400 text-sm">
                     No invoices found matching criteria
                   </td>
                 </tr>
               ) : (
-                invoices.map((inv) => (
+                sortedInvoices.map((inv, idx) => (
                   <tr
                     key={inv.invoiceId}
                     className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
@@ -458,6 +474,9 @@ export default function InvoicesReportPage() {
                         onChange={() => toggleSelect(inv.invoiceId)}
                         className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                       />
+                    </td>
+                    <td className="py-3 px-3 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                      {(page - 1) * limit + idx + 1}
                     </td>
                     <td className="py-3 px-4 font-medium text-slate-900 dark:text-slate-100 font-mono text-xs">
                       {formatInvoiceIdDisplay(inv.invoiceNumber || inv.invoiceId)}

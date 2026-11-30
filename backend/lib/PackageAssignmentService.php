@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Package Assignment & Cascading Price Floor Validation Service
+ * Mugdho ISP SaaS - Package Assignment & Cascading Price Floor Validation Service
  * Strictly enforces: Child Cost Price >= Parent Cost Price (Never trust frontend input).
  * Inside atomic database transactions.
  */

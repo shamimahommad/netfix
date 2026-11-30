@@ -1,11 +1,175 @@
 <?php
 /**
- * NetFix ISP SaaS - Activity & Audit Logger Service
+ * Mugdho ISP SaaS - Activity & Audit Logger Service
  */
 
 require_once __DIR__ . '/../config/database.php';
 
 class ActivityLogger {
+    private static bool $loggedThisRequest = false;
+
+    /**
+     * Strip sensitive fields before writing request/response metadata to audit logs
+     */
+    private static function sanitizePayload(array $data): array {
+        $sensitive = ['password', 'new_password', 'current_password', 'apipassword', 'api_password', 'token', 'access_token', 'refresh_token', 'secret', 'api_secret', 'pin'];
+        $out = [];
+        foreach ($data as $k => $v) {
+            if (in_array(strtolower((string)$k), $sensitive, true)) {
+                $out[$k] = '******';
+            } elseif (is_array($v)) {
+                $out[$k] = count($v) > 25 ? ['_count' => count($v)] : self::sanitizePayload($v);
+            } else {
+                $out[$k] = $v;
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Automatically log every successful mutating API operation (POST/PUT/PATCH/DELETE)
+     * that did not already record a specific ActivityLogger::log() entry.
+     */
+    public static function autoLogHttpOperation(array $responseData, int $statusCode = 200): void {
+        if (self::$loggedThisRequest || PHP_SAPI === 'cli' || $statusCode >= 400) {
+            return;
+        }
+        if (($responseData['success'] ?? false) !== true) {
+            return;
+        }
+
+        $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+        if (!in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true)) {
+            return;
+        }
+
+        if (!class_exists('AuthMiddleware')) {
+            return;
+        }
+        $user = AuthMiddleware::getCachedUser();
+        if (!$user || ($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
+            return;
+        }
+
+        $rawUri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+        $uri = preg_replace('#^/backend#', '', $rawUri);
+        $uri = preg_replace('#^/api/v1#', '', $uri);
+        $uri = preg_replace('#^/api#', '', $uri);
+        $uri = rtrim($uri, '/') ?: '/';
+
+        // Skip high-frequency non-audit endpoints
+        if (
+            preg_match('#^/(auth/refresh|customers/reserve-id|customers/release-id|network/test-connection)#', $uri) ||
+            preg_match('#^/network/devices/[^/]+/(ping|ping-now)$#', $uri)
+        ) {
+            return;
+        }
+
+        $segments = array_values(array_filter(explode('/', trim($uri, '/'))));
+        $first = strtolower($segments[0] ?? 'system');
+
+        // Module & log_type mapping
+        $moduleMap = [
+            'customers'       => ['customers', 'client_task'],
+            'billing'         => ['billing', 'client_task'],
+            'invoices'        => ['billing', 'client_task'],
+            'payments'        => ['payments', 'client_task'],
+            'paybill'         => ['payments', 'client_task'],
+            'access-profiles' => ['packages', 'plan_update'],
+            'packages'        => ['packages', 'plan_update'],
+            'saas'            => ['saas', 'activity'],
+            'network'         => ['network', 'activity'],
+            'routers'         => ['network', 'activity'],
+            'service-area'    => ['service_areas', 'activity'],
+            'resellers'       => ['resellers', 'activity'],
+            'reseller'        => ['resellers', 'activity'],
+            'users'           => ['users', 'activity'],
+            'tickets'         => ['tickets', 'activity'],
+            'sms'             => ['sms', 'activity'],
+            'ftth'            => ['ftth', 'activity'],
+            'tenants'         => ['settings', 'activity'],
+            'tenant'          => ['settings', 'activity'],
+            'company-profile' => ['settings', 'activity'],
+            'hotspot'         => ['hotspot', 'activity'],
+            'btrc'            => ['reports', 'activity'],
+            'auth'            => ['auth', 'activity'],
+        ];
+
+        [$module, $logType] = $moduleMap[$first] ?? [$first, 'activity'];
+
+        $verb = match ($method) {
+            'POST'   => 'create',
+            'PUT', 'PATCH' => 'update',
+            'DELETE' => 'delete',
+            default  => strtolower($method),
+        };
+
+        $actionParts = array_values(array_filter($segments, fn($s) => !preg_match('/^\d+$/', $s)));
+        $actionBase = strtolower(preg_replace('/[^a-zA-Z0-9]+/', '_', implode('_', array_slice($actionParts, 0, 3))));
+        $actionBase = trim($actionBase, '_') ?: $module;
+        $action = "{$actionBase}_{$verb}";
+
+        // Detect numeric target ID if present in URI or response data
+        $targetId = null;
+        $targetType = rtrim($module, 's') ?: 'record';
+        foreach ($segments as $seg) {
+            if (ctype_digit($seg)) {
+                $targetId = $seg;
+                break;
+            }
+        }
+        $respData = is_array($responseData['data'] ?? null) ? $responseData['data'] : [];
+        if ($targetId === null) {
+            foreach (['customerId', 'deviceId', 'invoiceId', 'ticketId', 'userId', 'id'] as $idKey) {
+                if (!empty($respData[$idKey])) {
+                    $targetId = (string)$respData[$idKey];
+                    break;
+                }
+            }
+        }
+
+        $rawInput = json_decode((string)@file_get_contents('php://input'), true);
+        $safeInput = is_array($rawInput) ? self::sanitizePayload($rawInput) : [];
+
+        $labelParts = [];
+        foreach (['deviceName', 'fullName', 'full_name', 'name', 'profileName', 'username', 'subject', 'title'] as $nameKey) {
+            if (!empty($safeInput[$nameKey]) && is_scalar($safeInput[$nameKey])) {
+                $labelParts[] = (string)$safeInput[$nameKey];
+                break;
+            }
+            if (!empty($respData[$nameKey]) && is_scalar($respData[$nameKey])) {
+                $labelParts[] = (string)$respData[$nameKey];
+                break;
+            }
+        }
+
+        $respMsg = trim((string)($responseData['message'] ?? ''));
+        $targetLabel = !empty($labelParts) ? " ({$labelParts[0]})" : ($targetId ? " #{$targetId}" : '');
+        $description = $respMsg !== ''
+            ? "[{$module}] {$respMsg}{$targetLabel}"
+            : "[{$module}] {$method} {$uri}{$targetLabel}";
+
+        $tenantId = AuthMiddleware::getTenantId();
+        $effectiveTenantId = $tenantId !== null
+            ? (int)$tenantId
+            : (int)($respData['tenantId'] ?? $safeInput['tenantId'] ?? $user['tenant_id'] ?? 1);
+
+        self::log([
+            'tenant_id'   => $effectiveTenantId,
+            'user_id'     => (int)$user['user_id'],
+            'log_type'    => $logType,
+            'action'      => substr($action, 0, 100),
+            'module'      => substr($module, 0, 100),
+            'target_id'   => $targetId,
+            'target_type' => substr($targetType, 0, 50),
+            'description' => $description,
+            'metadata'    => [
+                'method'  => $method,
+                'uri'     => $uri,
+                'payload' => $safeInput,
+            ],
+        ]);
+    }
     /**
      * Parse simple browser and OS from user agent
      */
@@ -74,11 +238,14 @@ class ActivityLogger {
      * Record an audit log entry
      */
     public static function log(array $params): bool {
+        self::$loggedThisRequest = true;
         try {
             $db = Database::getConnection();
             self::ensureTable($db);
 
-            $tenantId = (int)($params['tenant_id'] ?? 1);
+            $tenantId = isset($params['tenant_id']) && $params['tenant_id'] !== null && $params['tenant_id'] !== ''
+                ? (int)$params['tenant_id']
+                : 1;
             $userId = isset($params['user_id']) ? (int)$params['user_id'] : null;
             $logType = $params['log_type'] ?? 'activity';
             $action = $params['action'] ?? 'action';

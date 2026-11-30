@@ -28,6 +28,7 @@ import {
   Clock,
   Layers,
 } from 'lucide-react';
+import { useFeatureAvailability } from '@/hooks/useTenantSettings';
 import { useToastContext } from '@/contexts/ToastContext';
 import { useAuthStore } from '@/stores/authStore';
 import { customersService } from '@/services/customers.service';
@@ -69,6 +70,11 @@ export default function AddClientPage() {
   const navigate = useNavigate();
   const toast = useToastContext();
   const { user } = useAuthStore();
+  const { isHotspotEnabled, isMapEnabled, isResellerEnabled } = useFeatureAvailability();
+  const availableProtocols = useMemo(
+    () => (isHotspotEnabled ? PROTOCOLS : PROTOCOLS.filter((p) => p.value !== 'hotspot')),
+    [isHotspotEnabled],
+  );
   const isAdmin = user?.role_code === 'admin' || user?.role_code === 'isp_admin';
 
   const [step, setStep] = useState<Step>(1);
@@ -885,6 +891,7 @@ export default function AddClientPage() {
               </div>
 
               {/* Geographic Coordinates & Map */}
+              {isMapEnabled && (
               <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
                   <div>
@@ -964,6 +971,7 @@ export default function AddClientPage() {
                   className="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono text-sm outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                 />
               </div>
+              )}
             </div>
           </div>
         )}
@@ -1038,7 +1046,7 @@ export default function AddClientPage() {
                   className={`w-full px-3.5 py-2.5 rounded-lg border bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none ${errors.protocol ? 'border-rose-400' : 'border-slate-200 dark:border-slate-700'
                     }`}
                 >
-                  {PROTOCOLS.map((p) => (
+                  {availableProtocols.map((p) => (
                     <option key={p.value} value={p.value}>
                       {p.label}
                     </option>
@@ -1291,6 +1299,7 @@ export default function AddClientPage() {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               {/* Owner Assignment */}
+              {isResellerEnabled && (
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5 uppercase tracking-wider">
                   {isAgent ? 'Reseller (Agent Parent)' : 'Assign Customer To'}
@@ -1321,6 +1330,7 @@ export default function AddClientPage() {
                 )}
                 <p className="mt-1 text-[11px] text-slate-400">Account billing and commissions will accrue to this owner.</p>
               </div>
+              )}
 
               {/* Billing Cycle */}
               <div>
@@ -1631,6 +1641,7 @@ export default function AddClientPage() {
       </div>
 
       {/* Map Picker Modal */}
+      {isMapEnabled && (
       <MapPickerModal
         isOpen={isMapModalOpen}
         onClose={() => setIsMapModalOpen(false)}
@@ -1643,6 +1654,7 @@ export default function AddClientPage() {
         initialLat={form.latitude ?? undefined}
         initialLng={form.longitude ?? undefined}
       />
+      )}
     </div>
   );
 }

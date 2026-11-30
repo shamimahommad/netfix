@@ -438,7 +438,7 @@ export default function AddISPModal({ isOpen, onClose, onSuccess }: AddISPModalP
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+              <div className="grid grid-cols-1 gap-3 mt-3">
                 <label className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 cursor-pointer">
                   <input
                     type="checkbox"
@@ -449,17 +449,6 @@ export default function AddISPModal({ isOpen, onClose, onSuccess }: AddISPModalP
                     className="w-4 h-4 text-blue-600 rounded"
                   />
                   <span className="font-semibold text-slate-700 dark:text-slate-300">Map / GIS Coverage Active</span>
-                </label>
-                <label className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={formData.limits.monitoringEnabled}
-                    onChange={(e) =>
-                      setFormData((p) => ({ ...p, limits: { ...p.limits, monitoringEnabled: e.target.checked } }))
-                    }
-                    className="w-4 h-4 text-blue-600 rounded"
-                  />
-                  <span className="font-semibold text-slate-700 dark:text-slate-300">Device Ping & Telemetry Monitoring</span>
                 </label>
               </div>
             </div>

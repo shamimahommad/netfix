@@ -108,6 +108,8 @@ export const useAuthStore = create<AuthState>()(
             role_code: me.role_code,
             assigned_server_id: me.assigned_server_id ?? existing?.assigned_server_id ?? null,
             assigned_server_name: me.assigned_server_name ?? existing?.assigned_server_name ?? null,
+            hotspot_enabled: me.hotspot_enabled ?? existing?.hotspot_enabled ?? false,
+            feature_flags: me.feature_flags ?? existing?.feature_flags ?? null,
           };
           set({
             balance: me.balance,

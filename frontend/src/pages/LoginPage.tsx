@@ -53,7 +53,7 @@ export default function LoginPage() {
 
   // Load remembered email on mount
   useEffect(() => {
-    const savedEmail = localStorage.getItem('netfix_remembered_email');
+    const savedEmail = localStorage.getItem('mugdho_remembered_email');
     if (savedEmail) {
       setEmail(savedEmail);
       setRememberMe(true);
@@ -93,9 +93,9 @@ export default function LoginPage() {
 
     try {
       if (rememberMe) {
-        localStorage.setItem('netfix_remembered_email', email.trim());
+        localStorage.setItem('mugdho_remembered_email', email.trim());
       } else {
-        localStorage.removeItem('netfix_remembered_email');
+        localStorage.removeItem('mugdho_remembered_email');
       }
 
       const response = await authService.login({ email: email.trim(), password });
@@ -166,13 +166,13 @@ export default function LoginPage() {
         <Link to="/login" className="flex items-center gap-3 group focus:outline-none">
           <img 
             src="/logo-icon.svg" 
-            alt="NetFix Logo" 
+            alt="Mugdho Logo" 
             className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl shadow-lg shadow-emerald-500/20 group-hover:shadow-emerald-500/40 group-hover:scale-105 transition-all" 
           />
           <div>
             <div className="flex items-center gap-2">
               <span className="text-xl sm:text-2xl font-black tracking-tight text-white font-sans">
-                Net<span className="text-emerald-400">Fix</span>
+                Mug<span className="text-emerald-400">dho</span>
               </span>
               <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                 Next Gen ISP Solution
@@ -660,7 +660,7 @@ export default function LoginPage() {
       {/* Desktop & Mobile Bottom Footer */}
       <footer className="relative z-20 w-full max-w-7xl mx-auto px-4 sm:px-8 py-4 sm:py-6 text-xs text-slate-500 flex flex-col sm:flex-row items-center justify-between gap-2 border-t border-slate-900">
         <div>
-          © 2026 <span className="text-slate-300 font-semibold">NetFix</span> Technologies. All rights reserved.
+          © 2026 <span className="text-slate-300 font-semibold">Mugdho</span> Technologies. All rights reserved.
         </div>
         <div className="flex items-center gap-4 text-[11px]">
           <span className="text-slate-400">RouterOS v7.x Ready</span>
@@ -692,7 +692,7 @@ export default function LoginPage() {
                   <div className="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
                     <HelpCircle className="w-4 h-4" />
                   </div>
-                  <h3 className="font-bold text-white text-base">NetFix Access Guide</h3>
+                  <h3 className="font-bold text-white text-base">Mugdho Access Guide</h3>
                 </div>
                 <button
                   type="button"

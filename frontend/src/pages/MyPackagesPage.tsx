@@ -3,9 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import { Package, Search, Users } from 'lucide-react';
 import { resellerService } from '@/services/reseller.service';
 import { useToastContext } from '@/contexts/ToastContext';
-import { StatusBadge } from '@/components/common';
+import { StatusBadge, SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 
-const ROW_OPTIONS = [10, 25, 50] as const;
+const ROW_OPTIONS = [10, 25, 50, 100, 500, 1000, 100000] as const;
 
 type PackageRow = {
   id: string;
@@ -47,6 +48,7 @@ export default function MyPackagesPage() {
   const [search, setSearch] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const [meta, setMeta] = useState({ total: 0, page: 1, limit: 25, totalPages: 1 });
+  const { sortConfig, handleSort, sortedRows: sortedData } = useTableSort(data);
 
   const fetchPackages = useCallback(async () => {
     setLoading(true);
@@ -172,7 +174,7 @@ export default function MyPackagesPage() {
               className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-3 py-1.5 text-xs font-medium focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none"
             >
               {ROW_OPTIONS.map((n) => (
-                <option key={n} value={n}>{n} rows</option>
+                <option key={n} value={n}>{n === 100000 ? 'Show All' : `${n} rows`}</option>
               ))}
             </select>
           </div>
@@ -216,24 +218,27 @@ export default function MyPackagesPage() {
                 <tr className="bg-slate-100 dark:bg-slate-800/90 border-b border-slate-200 dark:border-slate-700/80 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider">
                   <th className="px-4 py-3 text-left">SL</th>
                   {COLUMNS.map(({ key, label, align = 'left' }) => (
-                    <th
+                    <SortableTableHeader
                       key={key}
-                      className={`px-4 py-3 whitespace-nowrap ${align === 'right' ? 'text-right' : 'text-left'}`}
-                    >
-                      {label}
-                    </th>
+                      label={label}
+                      sortKey={key}
+                      currentSort={sortConfig}
+                      onSort={handleSort}
+                      align={align}
+                      className="px-4 py-3 whitespace-nowrap"
+                    />
                   ))}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                {data.length === 0 && !error ? (
+                {sortedData.length === 0 && !error ? (
                   <tr>
                     <td colSpan={1 + COLUMNS.length} className="px-6 py-12 text-center text-slate-500 dark:text-slate-400 text-sm">
                       No packages found.
                     </td>
                   </tr>
                 ) : (
-                  data.map((row, i) => (
+                  sortedData.map((row, i) => (
                     <tr
                       key={row.id}
                       className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition-colors"

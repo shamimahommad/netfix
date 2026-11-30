@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Payment Split & Double-Entry Ledger Migration Runner
+ * Mugdho ISP SaaS - Payment Split & Double-Entry Ledger Migration Runner
  */
 
 require_once __DIR__ . '/../config/database.php';

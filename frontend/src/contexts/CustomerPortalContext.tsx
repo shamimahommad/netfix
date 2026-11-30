@@ -23,7 +23,7 @@ export interface CustomerPortalContextValue {
   toggleDesignMode: () => void;
 }
 
-const STORAGE_KEY = 'netfix_customer_portal_design_mode';
+const STORAGE_KEY = 'mugdho_customer_portal_design_mode';
 
 const CustomerPortalContext = createContext<CustomerPortalContextValue | null>(null);
 

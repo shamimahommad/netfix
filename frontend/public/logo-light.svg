@@ -66,17 +66,11 @@
     <circle cx="75" cy="77" r="3.5" fill="#0284C7" />
   </g>
 
-  <!-- Typography: NetFix -->
+  <!-- Typography: Mugdho -->
   <g class="font-brand" transform="translate(210, 0)">
-    <!-- "Net" in Ultra-Bold Slate 900 -->
-    <text x="0" y="112" font-size="78" font-weight="900" fill="#0F172A" letter-spacing="-1.5">Net</text>
-
-    <!-- "Fix" in Radiant Gradient -->
-    <text x="146" y="112" font-size="78" font-weight="900" fill="url(#lightFixGrad)" letter-spacing="-1.5">Fix</text>
-
-    <!-- Spark / Pulse on the "i" in Fix -->
-    <circle cx="217" cy="56" r="6.5" fill="#0284C7" />
-    <circle cx="217" cy="56" r="11" fill="none" stroke="#10B981" stroke-width="2" opacity="0.8" />
+    <text x="0" y="112" font-size="74" font-weight="900" letter-spacing="-1.5">
+      <tspan fill="#0F172A">Mug</tspan><tspan fill="url(#lightFixGrad)">dho</tspan>
+    </text>
 
     <!-- Subtitle / Tagline -->
     <text x="4" y="148" font-size="14.5" font-weight="700" fill="#64748B" letter-spacing="4" text-transform="uppercase">
@@ -84,8 +78,8 @@
     </text>
 
     <!-- Small Network Badge Pill -->
-    <rect x="420" y="70" width="84" height="24" rx="12" ry="12" fill="rgba(2, 132, 199, 0.08)" stroke="#0284C7" stroke-width="1.2" stroke-opacity="0.3" />
-    <circle cx="433" cy="82" r="3" fill="#10B981" />
-    <text x="442" y="86" font-size="10" font-weight="800" fill="#0284C7" letter-spacing="1">CLOUD</text>
+    <rect x="330" y="70" width="84" height="24" rx="12" ry="12" fill="rgba(2, 132, 199, 0.08)" stroke="#0284C7" stroke-width="1.2" stroke-opacity="0.3" />
+    <circle cx="343" cy="82" r="3" fill="#10B981" />
+    <text x="352" y="86" font-size="10" font-weight="800" fill="#0284C7" letter-spacing="1">CLOUD</text>
   </g>
 </svg>

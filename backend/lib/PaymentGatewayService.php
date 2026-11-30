@@ -148,7 +148,7 @@ class PaymentGatewayService {
 
         // Token Caching: bKash id_token is valid for 1 hour (3600s).
         // Reuse cached token from Redis to prevent duplicate API requests and rate limits.
-        $cacheKey = "netfix:bkash_id_token:" . md5($appKey . $username . ($isSandbox ? 'sb' : 'live'));
+        $cacheKey = "mugdho:bkash_id_token:" . md5($appKey . $username . ($isSandbox ? 'sb' : 'live'));
         try {
             if (class_exists('RedisClient')) {
                 $redis = RedisClient::getInstance();
@@ -359,7 +359,7 @@ class PaymentGatewayService {
             'cancel_url' => $cancelUrl,
             'ipn_url' => $ipnUrl,
             'cus_name' => $customerInfo['name'] ?? 'Customer',
-            'cus_email' => $customerInfo['email'] ?? 'customer@netfix.local',
+            'cus_email' => $customerInfo['email'] ?? 'customer@mugdho.local',
             'cus_add1' => $customerInfo['address'] ?? 'Dhaka, Bangladesh',
             'cus_city' => 'Dhaka',
             'cus_country' => 'Bangladesh',
@@ -653,7 +653,7 @@ class PaymentGatewayService {
         // Fetch customer details if present
         $custInfo = [
             'name' => 'Broadband Subscriber',
-            'email' => 'subscriber@netfix.local',
+            'email' => 'subscriber@mugdho.local',
             'phone' => '01700000000',
             'address' => 'Dhaka, Bangladesh',
         ];

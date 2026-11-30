@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - MikroTik Syslog Setup & 1-Click Auto Configuration Engine
+ * Mugdho ISP SaaS - MikroTik Syslog Setup & 1-Click Auto Configuration Engine
  * Endpoints:
  *  - GET  /routers/syslog-script?router_id={id}&server_host={host}
  *  - POST /routers/syslog-auto-setup (or POST /routers/syslog-script)
@@ -86,7 +86,7 @@ function resolveServerHost(?string $customHost = null): array {
         return ['host' => trim($envIp), 'source' => 'env'];
     }
 
-    // 3. Browser Host Header (domain or public IP where user is accessing NetFix from)
+    // 3. Browser Host Header (domain or public IP where user is accessing Mugdho from)
     $httpHost = $_SERVER['HTTP_X_FORWARDED_HOST'] ?? $_SERVER['HTTP_HOST'] ?? '';
     if (!empty($httpHost)) {
         $cleanHost = preg_replace('/:[0-9]+$/', '', trim($httpHost));
@@ -100,7 +100,7 @@ function resolveServerHost(?string $customHost = null): array {
     }
 
     // 4. Try discovering server's real public IP via fast WAN lookup (cached 1 hour)
-    $cacheFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'netfix_public_ip.cache';
+    $cacheFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mugdho_public_ip.cache';
     if (file_exists($cacheFile) && (time() - filemtime($cacheFile) < 3600)) {
         $cached = trim((string)@file_get_contents($cacheFile));
         if (filter_var($cached, FILTER_VALIDATE_IP)) {
@@ -140,20 +140,20 @@ $syslogPort = (int)($body['server_port'] ?? $_GET['server_port'] ?? getenv('SYSL
 // Generate RouterOS CLI Script
 $cliScript = <<<ROUTEROS
 # ==============================================================
-# NetFix ISP SaaS - MikroTik PPPoE Syslog Streaming Configuration
+# Mugdho ISP SaaS - MikroTik PPPoE Syslog Streaming Configuration
 # Target Router: {$router['device_name']} (ID: #{$router['network_device_id']})
 # Tenant Token: [{$syslogToken}]
 # ==============================================================
 
-# 1. Create or update Remote Syslog Action pointing to NetFix
+# 1. Create or update Remote Syslog Action pointing to Mugdho
 /system logging action
-add name=netfix_syslog target=remote remote={$serverHost} remote-port={$syslogPort} src-address=0.0.0.0 bsd-syslog=yes
+add name=mugdho_syslog target=remote remote={$serverHost} remote-port={$syslogPort} src-address=0.0.0.0 bsd-syslog=yes
 
 # 2. Forward PPPoE Connection, Disconnection, and Auth Logs with Tenant Identifier
 /system logging
-add topics=pppoe,account action=netfix_syslog prefix="[{$syslogToken}]:"
-add topics=pppoe,info action=netfix_syslog prefix="[{$syslogToken}]:"
-add topics=pppoe,error action=netfix_syslog prefix="[{$syslogToken}]:"
+add topics=pppoe,account action=mugdho_syslog prefix="[{$syslogToken}]:"
+add topics=pppoe,info action=mugdho_syslog prefix="[{$syslogToken}]:"
+add topics=pppoe,error action=mugdho_syslog prefix="[{$syslogToken}]:"
 
 # Verification: View active logs
 /log print where topics~"pppoe"
@@ -186,8 +186,8 @@ if ($method === 'POST') {
     }
 
     try {
-        // Step 1: Check if /system/logging/action with name 'netfix_syslog' exists
-        $existingActions = $api->comm('/system/logging/action/print', ['?name' => 'netfix_syslog']);
+        // Step 1: Check if /system/logging/action with name 'mugdho_syslog' exists
+        $existingActions = $api->comm('/system/logging/action/print', ['?name' => 'mugdho_syslog']);
         if (!empty($existingActions) && isset($existingActions[0]['.id'])) {
             $actionId = $existingActions[0]['.id'];
             $api->comm('/system/logging/action/set', [
@@ -200,7 +200,7 @@ if ($method === 'POST') {
             ]);
         } else {
             $api->comm('/system/logging/action/add', [
-                '=name' => 'netfix_syslog',
+                '=name' => 'mugdho_syslog',
                 '=target' => 'remote',
                 '=remote' => $serverHost,
                 '=remote-port' => (string)$syslogPort,
@@ -211,7 +211,7 @@ if ($method === 'POST') {
 
         // Step 2: Configure logging rules for pppoe,account, pppoe,info, and pppoe,error
         $targetTopics = ['pppoe,account', 'pppoe,info', 'pppoe,error'];
-        $existingRules = $api->comm('/system/logging/print', ['?action' => 'netfix_syslog']);
+        $existingRules = $api->comm('/system/logging/print', ['?action' => 'mugdho_syslog']);
         if (!is_array($existingRules)) {
             $existingRules = [];
         }
@@ -231,7 +231,7 @@ if ($method === 'POST') {
                 $ruleId = $rulesByTopics[$topic]['.id'];
                 $api->comm('/system/logging/set', [
                     '=.id' => $ruleId,
-                    '=action' => 'netfix_syslog',
+                    '=action' => 'mugdho_syslog',
                     '=prefix' => "[{$syslogToken}]:",
                     '=disabled' => 'no',
                 ]);
@@ -239,7 +239,7 @@ if ($method === 'POST') {
                 // Add new rule
                 $api->comm('/system/logging/add', [
                     '=topics' => $topic,
-                    '=action' => 'netfix_syslog',
+                    '=action' => 'mugdho_syslog',
                     '=prefix' => "[{$syslogToken}]:",
                     '=disabled' => 'no',
                 ]);

@@ -1,5 +1,6 @@
 import { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { navigateBack } from '@/lib/navigation';
 
 interface PageHeaderProps {
   title: string;
@@ -28,9 +29,9 @@ export default function PageHeader({
     if (onBack) {
       onBack();
     } else if (backTo) {
-      navigate(backTo);
+      navigateBack(navigate, backTo);
     } else {
-      navigate(-1);
+      navigateBack(navigate, '/dashboard');
     }
   };
 

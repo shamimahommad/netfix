@@ -17,6 +17,8 @@ import {
 } from '@/services/customer-portal.service';
 import { TableRowSkeleton, SessionDateRangeFilter } from '@/components/customer-portal';
 import { useCustomerPortalProfile } from '@/contexts/CustomerPortalContext';
+import { SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 
 interface CraftedCustomerReportProps {
   dashboard: CustomerDashboardData | null;
@@ -103,6 +105,7 @@ export function CraftedCustomerReport({
 }: CraftedCustomerReportProps) {
   const { setDesignMode } = useCustomerPortalProfile();
   const username = dashboard?.network?.username ?? '—';
+  const { sortConfig, handleSort, sortedRows: sortedSessions } = useTableSort(sessions);
   const monthlyUsage = dashboard?.monthlyUsage;
   const download = monthlyUsage ? monthlyUsage.downloadBytes : (dashboard?.network?.downloadBytes ?? 0);
   const upload = monthlyUsage ? monthlyUsage.uploadBytes : (dashboard?.network?.uploadBytes ?? 0);
@@ -336,16 +339,17 @@ export function CraftedCustomerReport({
               <table className="w-full text-left text-xs font-mono min-w-[560px] whitespace-nowrap">
                 <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-500 uppercase text-[10px] tracking-wider border-b border-slate-100 dark:border-slate-800">
                   <tr>
-                    <th className="px-3.5 py-2">Connected At</th>
-                    <th className="px-3.5 py-2">Disconnected At</th>
-                    <th className="px-3.5 py-2">Duration</th>
-                    <th className="px-3.5 py-2">Data (Down/Up)</th>
-                    <th className="px-3.5 py-2">Assigned IP</th>
-                    <th className="px-3.5 py-2 text-right">Termination Cause</th>
+                    <th className="px-2.5 py-2 text-center w-8">SL</th>
+                    <SortableTableHeader label="Connected At" sortKey="connection_date" currentSort={sortConfig} onSort={handleSort} className="px-3.5 py-2" />
+                    <SortableTableHeader label="Disconnected At" sortKey="disconnection_date" currentSort={sortConfig} onSort={handleSort} className="px-3.5 py-2" />
+                    <SortableTableHeader label="Duration" sortKey="session_time" currentSort={sortConfig} onSort={handleSort} className="px-3.5 py-2" />
+                    <SortableTableHeader label="Data (Down/Up)" sortKey="download" currentSort={sortConfig} onSort={handleSort} className="px-3.5 py-2" />
+                    <SortableTableHeader label="Assigned IP" sortKey="assigned_ip" currentSort={sortConfig} onSort={handleSort} className="px-3.5 py-2" />
+                    <SortableTableHeader label="Termination Cause" sortKey="disconnect_reason" currentSort={sortConfig} onSort={handleSort} align="right" className="px-3.5 py-2" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {sessions.map((s, idx) => {
+                  {sortedSessions.map((s, idx) => {
                     const connDate = s.connection_date || s.connectedAt;
                     const discDate = s.disconnection_date || s.disconnectedAt;
                     const isActive = s.status === 'active' || (!discDate && s.status !== 'disconnected');
@@ -357,6 +361,9 @@ export function CraftedCustomerReport({
 
                     return (
                       <tr key={s.session_id || s.id || idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
+                        <td className="px-2.5 py-2.5 text-center text-slate-400">
+                          {(page - 1) * 15 + idx + 1}
+                        </td>
                         <td className="px-3.5 py-2.5 text-slate-700 dark:text-slate-300 font-sans">{formatDate(connDate)}</td>
                         <td className="px-3.5 py-2.5 text-slate-500 font-sans">
                           {discDate ? formatDate(discDate) : (

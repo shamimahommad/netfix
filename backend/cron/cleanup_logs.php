@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - High-Throughput Per-ISP Log Retention Housekeeping Script
+ * Mugdho ISP SaaS - High-Throughput Per-ISP Log Retention Housekeeping Script
  * Purges old PPPoE connection and auth logs based on each ISP tenant's configured
  * `log_retention_days` (configured by SaaS Admin in Tenant Management).
  *
@@ -12,7 +12,7 @@
  *   php backend/cron/cleanup_logs.php [--days=90] [--chunk=5000] [--tenant=ID] [--dry-run]
  *
  * Crontab suggestion:
- *   0 3 * * * php /var/www/html/backend/cron/cleanup_logs.php >> /var/log/netfix_cleanup.log 2>&1
+ *   0 3 * * * php /var/www/html/backend/cron/cleanup_logs.php >> /var/log/mugdho_cleanup.log 2>&1
  */
 
 declare(ticks = 1);
@@ -43,7 +43,7 @@ foreach ($argv as $arg) {
 }
 
 echo "====================================================================\n";
-echo "  NetFix ISP SaaS - Multi-Tenant PPPoE Log Retention Worker\n";
+echo "  Mugdho ISP SaaS - Multi-Tenant PPPoE Log Retention Worker\n";
 echo "====================================================================\n";
 echo "  [*] Mode:            " . ($explicitDays ? "Global Override ({$explicitDays} days)" : "Per-Tenant SaaS Admin Retention Policy") . "\n";
 echo "  [*] Chunk Size:      {$chunkSize} rows per transaction\n";

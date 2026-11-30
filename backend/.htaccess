@@ -1,4 +1,4 @@
-# NetFix Backend Apache Configuration
+# Mugdho Backend Apache Configuration
 <IfModule mod_rewrite.c>
   RewriteEngine On
   SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1

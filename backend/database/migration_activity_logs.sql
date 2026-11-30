@@ -1,5 +1,5 @@
 -- ========================================================
--- NetFix ISP SaaS - Migration: Unified Activity & Audit Logs
+-- Mugdho ISP SaaS - Migration: Unified Activity & Audit Logs
 -- ========================================================
 
 CREATE TABLE IF NOT EXISTS `activity_logs` (

@@ -3,6 +3,8 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { taskLogsService, TaskLog, TaskLogActionType, TaskLogsCheckResponse } from '@/services/task-logs.service';
 import { useToastContext } from '@/contexts/ToastContext';
 import { customersService } from '@/services/customers.service';
+import { SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 
 function BackIcon({ className = 'w-5 h-5' }: { className?: string }) {
   return (
@@ -153,6 +155,7 @@ export default function CustomerTaskLogsPage() {
   const [loading, setLoading] = useState(true);
   const [customerName, setCustomerName] = useState<string | null>(null);
   const [tableCheck, setTableCheck] = useState<TaskLogsCheckResponse | null>(null);
+  const { sortConfig, handleSort, sortedRows: sortedLogs } = useTableSort(logs);
 
   const loadData = useCallback(() => {
     if (!customerId) return;
@@ -244,31 +247,27 @@ export default function CustomerTaskLogsPage() {
               <table className="w-full min-w-[640px]">
                 <thead>
                   <tr className="border-b border-slate-200 dark:border-slate-700/80 bg-sky-50/50 dark:bg-sky-950/20">
-                    <th className="px-5 py-3.5 text-left text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
-                      Time
+                    <th className="px-4 py-3.5 text-center text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider w-12">
+                      SL
                     </th>
-                    <th className="px-5 py-3.5 text-left text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
-                      Action Type
-                    </th>
-                    <th className="px-5 py-3.5 text-left text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
-                      Action Title
-                    </th>
-                    <th className="px-5 py-3.5 text-left text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
-                      Action Details
-                    </th>
-                    <th className="px-5 py-3.5 text-left text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
-                      Performed By
-                    </th>
+                    <SortableTableHeader label="Time" sortKey="createdAt" currentSort={sortConfig} onSort={handleSort} className="px-5 py-3.5 text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider" />
+                    <SortableTableHeader label="Action Type" sortKey="actionType" currentSort={sortConfig} onSort={handleSort} className="px-5 py-3.5 text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider" />
+                    <SortableTableHeader label="Action Title" sortKey="actionTitle" currentSort={sortConfig} onSort={handleSort} className="px-5 py-3.5 text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider" />
+                    <SortableTableHeader label="Action Details" sortKey="actionDetails" currentSort={sortConfig} onSort={handleSort} className="px-5 py-3.5 text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider" />
+                    <SortableTableHeader label="Performed By" sortKey="performedByName" currentSort={sortConfig} onSort={handleSort} className="px-5 py-3.5 text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {logs.map((log) => {
+                  {sortedLogs.map((log, idx) => {
                     const config = getActionTypeConfig(log.actionType);
                     return (
                       <tr
                         key={log.logId}
                         className="hover:bg-sky-50/30 dark:hover:bg-slate-800/40 transition-colors"
                       >
+                        <td className="px-4 py-3.5 text-center font-mono text-xs text-slate-400">
+                          {idx + 1}
+                        </td>
                         <td className="px-5 py-3.5 text-sm text-slate-600 dark:text-slate-300 whitespace-nowrap">
                           {formatTime(log.createdAt)}
                         </td>

@@ -41,6 +41,7 @@ import AgentRestrictedGuard from './components/AgentRestrictedGuard';
 import ServiceAreasPage from './pages/ServiceAreasPage';
 import SubAreasPage from './pages/SubAreasPage';
 import LiveTrafficPage from './pages/LiveTrafficPage';
+import NetworkMonitoringPage from './pages/NetworkMonitoringPage';
 import ResellerPage from './pages/ResellerPage';
 import PlanPermissionPage from './pages/PlanPermissionPage';
 import LoginLogPage from './pages/LoginLogPage';
@@ -235,23 +236,23 @@ function AppContent() {
               <Route path="billing/bulk-renew" element={<BulkCustomerRenewPage />} />
               <Route path="billing/:type" element={<BillingPage />} />
               <Route path="billing" element={<Navigate to="/dashboard/billing/all" replace />} />
-              <Route path="sms/:type" element={<AgentRestrictedGuard><SMSPage /></AgentRestrictedGuard>} />
-              <Route path="sms" element={<AgentRestrictedGuard><Navigate to="/dashboard/sms/send" replace /></AgentRestrictedGuard>} />
-              <Route path="hotspot/card-search" element={<PlaceholderPage title="Card Search" description="Search for hotspot cards by card number, username, or other criteria." />} />
-              <Route path="hotspot/card-generator" element={<PlaceholderPage title="Card Generator" description="Generate new hotspot access cards with customizable validity periods and data limits." />} />
-              <Route path="hotspot/card-print" element={<PlaceholderPage title="Card Print" description="Print hotspot access cards with QR codes and credentials." />} />
-              <Route path="hotspot/online" element={<PlaceholderPage title="Hotspot Online Customers" description="View all currently active hotspot sessions and connected users." />} />
-              <Route path="hotspot/offline" element={<PlaceholderPage title="Hotspot Offline Customers" description="View all disconnected hotspot users and session history." />} />
+              <Route path="sms/:type" element={<FeatureGuard feature="sms"><AgentRestrictedGuard><SMSPage /></AgentRestrictedGuard></FeatureGuard>} />
+              <Route path="sms" element={<FeatureGuard feature="sms"><AgentRestrictedGuard><Navigate to="/dashboard/sms/send" replace /></AgentRestrictedGuard></FeatureGuard>} />
+              <Route path="hotspot/card-search" element={<FeatureGuard feature="hotspot"><PlaceholderPage title="Card Search" description="Search for hotspot cards by card number, username, or other criteria." /></FeatureGuard>} />
+              <Route path="hotspot/card-generator" element={<FeatureGuard feature="hotspot"><PlaceholderPage title="Card Generator" description="Generate new hotspot access cards with customizable validity periods and data limits." /></FeatureGuard>} />
+              <Route path="hotspot/card-print" element={<FeatureGuard feature="hotspot"><PlaceholderPage title="Card Print" description="Print hotspot access cards with QR codes and credentials." /></FeatureGuard>} />
+              <Route path="hotspot/online" element={<FeatureGuard feature="hotspot"><PlaceholderPage title="Hotspot Online Customers" description="View all currently active hotspot sessions and connected users." /></FeatureGuard>} />
+              <Route path="hotspot/offline" element={<FeatureGuard feature="hotspot"><PlaceholderPage title="Hotspot Offline Customers" description="View all disconnected hotspot users and session history." /></FeatureGuard>} />
               <Route path="area" element={<PlaceholderPage title="Area" description="Manage service areas and coverage zones." />} />
               <Route path="my-packages" element={<MyPackagesPage />} />
-              <Route path="reseller" element={<AgentRestrictedGuard><ResellerPage /></AgentRestrictedGuard>} />
+              <Route path="reseller" element={<FeatureGuard feature="reseller"><AgentRestrictedGuard><ResellerPage /></AgentRestrictedGuard></FeatureGuard>} />
               <Route path="topup-balance" element={<TopupBalancePage />} />
               <Route path="billing/topup-balance" element={<TopupBalancePage />} />
-              <Route path="reseller/plan-permission/:userId" element={<AgentRestrictedGuard><PlanPermissionPage /></AgentRestrictedGuard>} />
-              <Route path="reseller/login-log" element={<AgentRestrictedGuard><LoginLogPage /></AgentRestrictedGuard>} />
-              <Route path="reseller/login-log/:userId" element={<AgentRestrictedGuard><LoginLogPage /></AgentRestrictedGuard>} />
+              <Route path="reseller/plan-permission/:userId" element={<FeatureGuard feature="reseller"><AgentRestrictedGuard><PlanPermissionPage /></AgentRestrictedGuard></FeatureGuard>} />
+              <Route path="reseller/login-log" element={<FeatureGuard feature="reseller"><AgentRestrictedGuard><LoginLogPage /></AgentRestrictedGuard></FeatureGuard>} />
+              <Route path="reseller/login-log/:userId" element={<FeatureGuard feature="reseller"><AgentRestrictedGuard><LoginLogPage /></AgentRestrictedGuard></FeatureGuard>} />
               <Route path="report" element={<Navigate to="/dashboard/report/reseller-wise-customers" replace />} />
-              <Route path="report/reseller-wise-customers" element={<ResellerWiseCustomersPage />} />
+              <Route path="report/reseller-wise-customers" element={<FeatureGuard feature="reseller"><ResellerWiseCustomersPage /></FeatureGuard>} />
               <Route path="report/area-wise-customers" element={<AreaWiseCustomersPage />} />
               <Route path="report/server-wise-customers" element={<AdminOnlyGuard><ServerWiseCustomersPage /></AdminOnlyGuard>} />
               <Route path="report/btrc" element={<AdminOnlyGuard><BtrcReportPage /></AdminOnlyGuard>} />
@@ -287,6 +288,7 @@ function AppContent() {
               <Route path="network/mikrotik" element={<AdminOnlyGuard><MikroTikPage /></AdminOnlyGuard>} />
               <Route path="network/package-copy" element={<AdminOnlyGuard><PackageCopyPage /></AdminOnlyGuard>} />
               <Route path="network/packages" element={<AdminOnlyGuard><PackagePlansPage /></AdminOnlyGuard>} />
+              <Route path="network/monitoring" element={<AdminOnlyGuard><NetworkMonitoringPage /></AdminOnlyGuard>} />
               <Route path="network/monitoring/live-traffic" element={<AdminOnlyGuard><LiveTrafficPage /></AdminOnlyGuard>} />
               <Route path="network/olt" element={<AdminOnlyGuard><OltPage /></AdminOnlyGuard>} />
               <Route path="network/olt/:id" element={<AdminOnlyGuard><OltDetailPage /></AdminOnlyGuard>} />

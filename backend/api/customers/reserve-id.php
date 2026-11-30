@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Raw PHP Endpoint: Reserve Customer ID
+ * Mugdho ISP SaaS - Raw PHP Endpoint: Reserve Customer ID
  * POST /api/customers/reserve-id.php
  */
 

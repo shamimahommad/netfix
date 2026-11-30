@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - MikroTik Real Hardware Sync & Provisioning Engine
+ * Mugdho ISP SaaS - MikroTik Real Hardware Sync & Provisioning Engine
  * Communicates with RouterOS v6/v7 to manage PPPoE secrets, active sessions,
  * MAC binding, bandwidth profiles, and live online telemetry.
  */
@@ -110,22 +110,66 @@ class MikrotikSyncService {
         $pass = $router['api_password'] ?: '';
         $port = (int)($router['management_port'] ?: 8728);
         $webPort = (int)($router['web_port'] ?? 0);
+        $explicitApiType = strtolower(trim((string)($router['api_type'] ?? '')));
 
         $envTimeout = (int)(getenv('MIKROTIK_TIMEOUT') ?: 3);
         $effectiveTimeout = max(2, min(max($timeout, $envTimeout), 10));
-
-        // 2. Pre-flight TCP Check (allow up to 2.0s for WAN round-trip)
-        $portsToTry = array_unique(array_filter([$port, $webPort]));
-        $reachable = false;
         $preflightTimeout = max(1.5, min(2.5, (float)$effectiveTimeout));
-        foreach ($portsToTry as $p) {
-            $fp = @fsockopen($ip, $p, $errno, $errstr, $preflightTimeout);
-            if ($fp) {
-                fclose($fp);
-                $reachable = true;
-                break;
+
+        // Explicit Mode Enforcement:
+        // - 'rest': Connect strictly via RouterOS v7 REST API (web_port)
+        // - 'api' / 'api-ssl': Connect strictly via RouterOS binary API (management_port)
+        if ($explicitApiType === 'rest') {
+            $restPort = ($webPort > 0)
+                ? $webPort
+                : ((in_array($port, [80, 443, 8080, 50000], true)) ? $port : 80);
+            $fp = @fsockopen($ip, $restPort, $errno, $errstr, $preflightTimeout);
+            if (!$fp) {
+                if ($routerId > 0) @file_put_contents($offlineFile, time());
+                return null;
+            }
+            fclose($fp);
+            if ($routerId > 0 && file_exists($offlineFile)) @unlink($offlineFile);
+
+            $client = new MikrotikRestClient();
+            $client->timeout = $effectiveTimeout;
+            return $client->connect($ip, $user, $pass, $restPort) ? $client : null;
+        }
+
+        if ($explicitApiType === 'api' || $explicitApiType === 'api-ssl') {
+            $apiPort = $port > 0 ? $port : ($explicitApiType === 'api-ssl' ? 8729 : 8728);
+            $fp = @fsockopen($ip, $apiPort, $errno, $errstr, $preflightTimeout);
+            if (!$fp) {
+                if ($routerId > 0) @file_put_contents($offlineFile, time());
+                return null;
+            }
+            fclose($fp);
+            if ($routerId > 0 && file_exists($offlineFile)) @unlink($offlineFile);
+
+            $api = new RouterosAPI();
+            $api->port = $apiPort;
+            $api->ssl = ($explicitApiType === 'api-ssl' || $apiPort === 8729 || !empty($router['use_ssl']));
+            $api->timeout = $effectiveTimeout;
+            $api->attempts = 1;
+            return $api->connect($ip, $user, $pass, $apiPort) ? $api : null;
+        }
+
+        // Legacy fallback when api_type is unset
+        $portReachable = false;
+        $webPortReachable = false;
+        $primaryFp = @fsockopen($ip, $port, $errno, $errstr, $preflightTimeout);
+        if ($primaryFp) {
+            fclose($primaryFp);
+            $portReachable = true;
+        }
+        if ($webPort > 0 && $webPort !== $port && !$portReachable) {
+            $webFp = @fsockopen($ip, $webPort, $errno, $errstr, $preflightTimeout);
+            if ($webFp) {
+                fclose($webFp);
+                $webPortReachable = true;
             }
         }
+        $reachable = $portReachable || $webPortReachable;
 
         if (!$reachable) {
             if ($routerId > 0) {
@@ -139,11 +183,12 @@ class MikrotikSyncService {
             @unlink($offlineFile);
         }
 
-        // Check if REST API is requested or indicated by port
-        $isRest = (($router['api_type'] ?? '') === 'rest' || in_array($port, [80, 443, 8080, 50000]) || in_array($webPort, [80, 443, 8080, 50000]) || ($webPort > 0 && $port === $webPort));
+        $isRestPrimary = (in_array($port, [80, 443, 8080, 50000], true) || ($webPort > 0 && $port === $webPort) || (!$portReachable && $webPortReachable));
 
-        if ($isRest) {
-            $restPort = ($webPort > 0) ? $webPort : (($port !== 8728 && $port !== 8729) ? $port : 80);
+        if ($isRestPrimary) {
+            $restPort = (!$portReachable && $webPortReachable)
+                ? $webPort
+                : (in_array($port, [80, 443, 8080, 50000], true) ? $port : ($webPort > 0 ? $webPort : 80));
             $client = new MikrotikRestClient();
             $client->timeout = $effectiveTimeout;
             if ($client->connect($ip, $user, $pass, $restPort)) {
@@ -151,19 +196,21 @@ class MikrotikSyncService {
             }
         }
 
-        // Try standard RouterosAPI
-        $api = new RouterosAPI();
-        $api->port = $port;
-        $api->ssl = ($port === 8729 || !empty($router['use_ssl']));
-        $api->timeout = $effectiveTimeout;
-        $api->attempts = 1;
+        if ($portReachable) {
+            // Try standard RouterosAPI
+            $api = new RouterosAPI();
+            $api->port = $port;
+            $api->ssl = ($port === 8729 || !empty($router['use_ssl']));
+            $api->timeout = $effectiveTimeout;
+            $api->attempts = 1;
 
-        if ($api->connect($ip, $user, $pass, $port)) {
-            return $api;
+            if ($api->connect($ip, $user, $pass, $port)) {
+                return $api;
+            }
         }
 
-        // Fallback: If binary API failed and router has web_port (e.g. 50000 or 80), try REST API!
-        if (!$isRest && $webPort > 0) {
+        // Fallback: If binary API failed and router has web_port, try REST API
+        if (!$isRestPrimary && $webPort > 0) {
             $client = new MikrotikRestClient();
             $client->timeout = $effectiveTimeout;
             if ($client->connect($ip, $user, $pass, $webPort)) {
@@ -1794,19 +1841,27 @@ class MikrotikSyncService {
      * detects connects and disconnects, records historical logs into pppoe_connection_logs,
      * and keeps online user count synchronized.
      */
-    public static function pollAndRecordPppoeSessions(PDO $db, ?int $tenantId = null, ?int $routerId = null): array {
-        $where = ["(device_type = 'router' OR vendor = 'mikrotik') AND status NOT IN ('inactive', 'decommissioned')"];
+    public static function pollAndRecordPppoeSessions(PDO $db, ?int $tenantId = null, ?int $routerId = null, string $mode = 'all'): array {
+        $where = ["(nd.device_type = 'router' OR nd.vendor = 'mikrotik') AND nd.status NOT IN ('inactive', 'decommissioned')"];
         $params = [];
         if ($tenantId !== null) {
-            $where[] = "tenant_id = :tid";
+            $where[] = "nd.tenant_id = :tid";
             $params['tid'] = $tenantId;
         }
         if ($routerId !== null) {
-            $where[] = "network_device_id = :did";
+            $where[] = "nd.network_device_id = :did";
             $params['did'] = $routerId;
         }
+        if ($mode === 'polling_5m') {
+            $where[] = "COALESCE(t.pppoe_sync_mode, 'polling_5m') = 'polling_5m'";
+        } elseif ($mode === 'reconcile') {
+            $where[] = "COALESCE(t.pppoe_sync_mode, 'polling_5m') = 'syslog_hybrid'";
+        }
         $whereSql = implode(' AND ', $where);
-        $stmt = $db->prepare("SELECT * FROM network_devices WHERE {$whereSql}");
+        $stmt = $db->prepare("SELECT nd.*, COALESCE(t.pppoe_sync_mode, 'polling_5m') as pppoe_sync_mode
+                              FROM network_devices nd
+                              LEFT JOIN tenants t ON t.tenant_id = nd.tenant_id
+                              WHERE {$whereSql}");
         $stmt->execute($params);
         $routers = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
@@ -1825,6 +1880,7 @@ class MikrotikSyncService {
         foreach ($routers as $router) {
             $rId = (int)$router['network_device_id'];
             $rTenantId = (int)$router['tenant_id'];
+            $isReconcile = ($mode === 'reconcile') || (($router['pppoe_sync_mode'] ?? 'polling_5m') === 'syslog_hybrid');
             $api = self::connect($router, 5, true);
             if (!$api) {
                 $port = $router['management_port'] ?: 8728;
@@ -1952,19 +2008,29 @@ class MikrotikSyncService {
                         $tf = $trafficMap[$lowerU] ?? ['rx' => 0, 'tx' => 0, 'name' => "<pppoe-{$act['name']}>"];
                         $connectTime = date('Y-m-d H:i:s', time() - $uptime);
 
-                        $upOnline->execute([
-                            'ip' => $ip,
-                            'mac' => $mac,
-                            'uptime' => $uptime,
-                            'up' => $tf['rx'],
-                            'down' => $tf['tx'],
-                            'off' => $lastOff,
-                            'reason' => $reason,
-                            'conn_at' => $connectTime,
-                            'conn_at2' => $connectTime,
-                            'nid' => $acct['network_account_id'],
-                        ]);
-                        $totalOnlineUpdated++;
+                        $hasDelta = !$isReconcile
+                            || !$wasOnline
+                            || ($acct['current_ip'] ?? null) !== $ip
+                            || ($mac !== null && ($acct['mac_address'] ?? null) !== $mac)
+                            || (float)($acct['upload_bytes'] ?? 0) !== (float)$tf['rx']
+                            || (float)($acct['download_bytes'] ?? 0) !== (float)$tf['tx']
+                            || abs((int)($acct['uptime_seconds'] ?? 0) - $uptime) >= 30;
+
+                        if ($hasDelta) {
+                            $upOnline->execute([
+                                'ip' => $ip,
+                                'mac' => $mac,
+                                'uptime' => $uptime,
+                                'up' => $tf['rx'],
+                                'down' => $tf['tx'],
+                                'off' => $lastOff,
+                                'reason' => $reason,
+                                'conn_at' => $connectTime,
+                                'conn_at2' => $connectTime,
+                                'nid' => $acct['network_account_id'],
+                            ]);
+                            $totalOnlineUpdated++;
+                        }
 
                         // Upsert active session row instead of creating duplicate 'connected' snapshots
                         try {
@@ -1972,17 +2038,19 @@ class MikrotikSyncService {
                             $latestLog = $findOpenSession->fetch(PDO::FETCH_ASSOC);
                             $isSameOpenSession = $latestLog
                                 && ($latestLog['event_type'] ?? '') === 'connected'
-                                && abs(strtotime((string)$latestLog['logged_at']) - strtotime($connectTime)) <= 300;
+                                && ($wasOnline || abs(strtotime((string)$latestLog['logged_at']) - strtotime($connectTime)) <= 300);
 
                             if ($isSameOpenSession) {
-                                $updateOpenSession->execute([
-                                    'ip' => $ip,
-                                    'mac' => $mac,
-                                    'stime' => $uptime,
-                                    'up' => $tf['rx'],
-                                    'down' => $tf['tx'],
-                                    'id' => $latestLog['id'],
-                                ]);
+                                if ($hasDelta) {
+                                    $updateOpenSession->execute([
+                                        'ip' => $ip,
+                                        'mac' => $mac,
+                                        'stime' => $uptime,
+                                        'up' => $tf['rx'],
+                                        'down' => $tf['tx'],
+                                        'id' => $latestLog['id'],
+                                    ]);
+                                }
                             } elseif (!$wasOnline || !$latestLog || ($latestLog['event_type'] ?? '') !== 'connected') {
                                 $insertLog->execute([
                                     'tid' => $acctTid,
@@ -2004,18 +2072,21 @@ class MikrotikSyncService {
                         } catch (\Throwable $e) {}
                     } else {
                         // User is NOT active in MikroTik
-                        $upOffline->execute([
-                            'off' => $lastOff ?: $now,
-                            'reason' => $reason,
-                            'nid' => $acct['network_account_id'],
-                        ]);
-                        $totalOfflineUpdated++;
+                        // In reconcile mode, skip DB write for users who are already marked offline
+                        if (!$isReconcile || $wasOnline || empty($acct['last_offline_at'])) {
+                            $upOffline->execute([
+                                'off' => $lastOff ?: $now,
+                                'reason' => $reason,
+                                'nid' => $acct['network_account_id'],
+                            ]);
+                            $totalOfflineUpdated++;
+                        }
 
-                        // If user was previously online and just went offline, record 'disconnected' log!
+                        // If user was previously online and just went offline (or missed UDP disconnect), record 'disconnected' log!
                         if ($wasOnline) {
                             try {
                                 $disconnectTime = $lastOff ?: $now;
-                                $disconnectReason = $reason ?: 'Session Terminated';
+                                $disconnectReason = $reason ?: ($isReconcile ? 'Reconciled Offline' : 'Session Terminated');
                                 $insertLog->execute([
                                     'tid' => $acct['tenant_id'] ?: $rTenantId,
                                     'rid' => $rId,

@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Customer Self-Service Portal Controller
+ * Mugdho ISP SaaS - Customer Self-Service Portal Controller
  */
 
 require_once __DIR__ . '/../config/database.php';
@@ -14,6 +14,11 @@ class CustomerPortalController {
         $cid = $user['customer_id'] ?? $user['user_id'] ?? null;
         if (!$cid) {
             Response::error('Customer context not found', 403);
+        }
+        $tenantId = !empty($user['tenant_id']) ? (int)$user['tenant_id'] : null;
+        if ($tenantId) {
+            require_once __DIR__ . '/TenantsController.php';
+            TenantsController::requireFeature(Database::getConnection(), $tenantId, 'customer_portal_enabled', true, 'Customer Portal');
         }
         return (string)$cid;
     }
@@ -182,11 +187,7 @@ class CustomerPortalController {
 
         // 6. Resolve Device / Router Vendor from MAC (TP-Link, Tenda, MikroTik, Mercusys, etc.)
         $effectiveMac = !empty($net['mac_address']) ? $net['mac_address'] : $cleanMac;
-        $deviceVendor = !empty($net['device_vendor']) ? $net['device_vendor'] : null;
-
-        if ((empty($deviceVendor) || $deviceVendor === 'Unknown') && !empty($effectiveMac)) {
-            $deviceVendor = MacVendorService::resolveVendor($effectiveMac, $db);
-        }
+        $deviceVendor = MacVendorService::resolveForCustomer($effectiveMac, $net['device_vendor'] ?? null, (int)$customerId, $db);
 
         // Router & Session info
         $uptimeSeconds = (int)($net['uptime_seconds'] ?? 0);

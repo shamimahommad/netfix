@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - High-Throughput Native Redis Client
+ * Mugdho ISP SaaS - High-Throughput Native Redis Client
  * Lightweight, zero-dependency client with auto-detection for phpredis extension
  * or native RESP TCP socket fallback.
  */
@@ -36,7 +36,7 @@ class RedisClient {
     }
 
     private function getDownMarkerPath(): string {
-        return sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'netfix_redis_down_' . md5($this->host . ':' . $this->port) . '.flag';
+        return sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mugdho_redis_down_' . md5($this->host . ':' . $this->port) . '.flag';
     }
 
     private function connect(): bool {

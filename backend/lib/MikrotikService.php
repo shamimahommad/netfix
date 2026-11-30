@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - MikroTik Automation Service
+ * Mugdho ISP SaaS - MikroTik Automation Service
  * ROS 6 & ROS 7 Compatible Binary API Client
  */
 

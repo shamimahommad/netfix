@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Service Area & Sub-Area Controller
+ * Mugdho ISP SaaS - Service Area & Sub-Area Controller
  */
 
 require_once __DIR__ . '/../config/database.php';

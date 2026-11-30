@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useFeatureAvailability } from '@/hooks/useTenantSettings';
 import {
   LineChart,
   Line,
@@ -43,7 +44,8 @@ import { billingService, InvoiceDto } from '@/services/billing.service';
 import { formatInvoiceIdDisplay } from '@/lib/formatInvoiceId';
 import { useTenantStore } from '@/stores/tenantStore';
 import { useAuthStore } from '@/stores/authStore';
-import PageHeader from '@/components/common/PageHeader';
+import { PageHeader, SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 
 type BillingAccountRow = {
   customer_id?: number | string;
@@ -57,6 +59,7 @@ type BillingAccountRow = {
 export default function TenantDashboard() {
   const { user } = useAuthStore();
   const { hideDashboardSales } = usePermissions();
+  const { isHotspotEnabled, isSmsEnabled, isResellerEnabled } = useFeatureAvailability();
   const role = (user?.role_code || (user as any)?.role || '').toLowerCase();
   const isIspAdmin = user?.user_type === 'saas' || ['admin', 'manager', 'isp_admin', 'tenant_admin', 'saas_admin', 'super_admin'].includes(role);
 
@@ -115,6 +118,22 @@ export default function TenantDashboard() {
   const [loadingExpired, setLoadingExpired] = useState(false);
   const [loadingMoreExpired, setLoadingMoreExpired] = useState(false);
   const [collapsedExpired, setCollapsedExpired] = useState(false);
+
+  const {
+    sortConfig: invoiceSort,
+    handleSort: handleInvoiceSort,
+    sortedRows: sortedUpdateInvoices,
+  } = useTableSort(updateInvoices);
+  const {
+    sortConfig: upcomingSort,
+    handleSort: handleUpcomingSort,
+    sortedRows: sortedUpcomingExpire,
+  } = useTableSort(upcomingExpire);
+  const {
+    sortConfig: expiredSort,
+    handleSort: handleExpiredSort,
+    sortedRows: sortedExpiredList,
+  } = useTableSort(expiredList);
 
   const { selectedTenant } = useTenantStore();
   const navigate = useNavigate();
@@ -412,14 +431,16 @@ export default function TenantDashboard() {
               <Wallet className="w-4 h-4" />
               <span>Collect Bill</span>
             </button>
-            <button
-              type="button"
-              onClick={() => navigate('/dashboard/sms/send')}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-sm transition-colors"
-            >
-              <Send className="w-4 h-4 text-sky-500" />
-              <span>Send SMS</span>
-            </button>
+            {isSmsEnabled && (
+              <button
+                type="button"
+                onClick={() => navigate('/dashboard/sms/send')}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-sm transition-colors"
+              >
+                <Send className="w-4 h-4 text-sky-500" />
+                <span>Send SMS</span>
+              </button>
+            )}
             {/* Sync All button */}
             <button
               type="button"
@@ -588,7 +609,7 @@ export default function TenantDashboard() {
           <span className="text-xs text-slate-400">Auto-calculated live metrics</span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
+        <div className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 ${isHotspotEnabled ? 'xl:grid-cols-6' : 'xl:grid-cols-5'} gap-3 sm:gap-4`}>
           {/* Card 1: Customer Overview */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-4 shadow-sm hover:shadow transition-all">
             <div className="flex items-center justify-between mb-3">
@@ -794,46 +815,48 @@ export default function TenantDashboard() {
             </div>
           </div>
 
-          {/* Card 6: Hotspot */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-4 shadow-sm hover:shadow transition-all">
-            <div className="flex items-center justify-between mb-3">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                Hotspot
-              </span>
-              <div className="w-7 h-7 rounded-lg bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 flex items-center justify-center">
-                <Wifi className="w-4 h-4" />
+          {/* Card 6: Hotspot (only rendered when Hotspot module is enabled) */}
+          {isHotspotEnabled && (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-4 shadow-sm hover:shadow transition-all">
+              <div className="flex items-center justify-between mb-3">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                  Hotspot
+                </span>
+                <div className="w-7 h-7 rounded-lg bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 flex items-center justify-center">
+                  <Wifi className="w-4 h-4" />
+                </div>
+              </div>
+              <div className="space-y-2">
+                <div
+                  onClick={() => navigate('/dashboard/hotspot/card-search')}
+                  className="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
+                >
+                  <span className="text-xs text-slate-600 dark:text-slate-400">Total Customer</span>
+                  <span className="text-xs font-bold text-purple-600 dark:text-purple-400 tabular-nums">
+                    {stats.hotspotTotal.toLocaleString()}
+                  </span>
+                </div>
+                <div
+                  onClick={() => navigate('/dashboard/hotspot/online')}
+                  className="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
+                >
+                  <span className="text-xs text-slate-600 dark:text-slate-400">Active</span>
+                  <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                    {stats.hotspotActive.toLocaleString()}
+                  </span>
+                </div>
+                <div
+                  onClick={() => navigate('/dashboard/hotspot/offline')}
+                  className="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
+                >
+                  <span className="text-xs text-slate-600 dark:text-slate-400">Expired</span>
+                  <span className="text-xs font-bold text-rose-600 dark:text-rose-400 tabular-nums">
+                    {stats.hotspotExpired.toLocaleString()}
+                  </span>
+                </div>
               </div>
             </div>
-            <div className="space-y-2">
-              <div
-                onClick={() => navigate('/dashboard/hotspot/card-search')}
-                className="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
-              >
-                <span className="text-xs text-slate-600 dark:text-slate-400">Total Customer</span>
-                <span className="text-xs font-bold text-purple-600 dark:text-purple-400 tabular-nums">
-                  {stats.hotspotTotal.toLocaleString()}
-                </span>
-              </div>
-              <div
-                onClick={() => navigate('/dashboard/hotspot/online')}
-                className="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
-              >
-                <span className="text-xs text-slate-600 dark:text-slate-400">Active</span>
-                <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                  {stats.hotspotActive.toLocaleString()}
-                </span>
-              </div>
-              <div
-                onClick={() => navigate('/dashboard/hotspot/offline')}
-                className="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
-              >
-                <span className="text-xs text-slate-600 dark:text-slate-400">Expired</span>
-                <span className="text-xs font-bold text-rose-600 dark:text-rose-400 tabular-nums">
-                  {stats.hotspotExpired.toLocaleString()}
-                </span>
-              </div>
-            </div>
-          </div>
+          )}
         </div>
       </div>
 
@@ -1006,14 +1029,18 @@ export default function TenantDashboard() {
                   <table className="w-full text-xs">
                     <thead>
                       <tr className="border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 text-left">
-                        <th className="pb-1.5 font-medium">Inv No</th>
-                        <th className="pb-1.5 font-medium">User</th>
-                        <th className="pb-1.5 font-medium text-right">Amount</th>
+                        <th className="pb-1.5 pr-2 font-medium text-center w-8">SL</th>
+                        <SortableTableHeader label="Inv No" sortKey="invoiceNumber" currentSort={invoiceSort} onSort={handleInvoiceSort} className="pb-1.5 font-medium" />
+                        <SortableTableHeader label="User" sortKey="username" currentSort={invoiceSort} onSort={handleInvoiceSort} className="pb-1.5 font-medium" />
+                        <SortableTableHeader label="Amount" sortKey="totalAmount" currentSort={invoiceSort} onSort={handleInvoiceSort} align="right" className="pb-1.5 font-medium" />
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                      {updateInvoices.map((inv) => (
+                      {sortedUpdateInvoices.map((inv, idx) => (
                         <tr key={inv.invoiceId} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
+                          <td className="py-1.5 pr-2 text-center font-mono text-[11px] text-slate-400">
+                            {idx + 1}
+                          </td>
                           <td className="py-1.5">
                             <button
                               type="button"
@@ -1049,9 +1076,9 @@ export default function TenantDashboard() {
                           </td>
                         </tr>
                       ))}
-                      {!loadingInvoices && updateInvoices.length === 0 && (
+                      {!loadingInvoices && sortedUpdateInvoices.length === 0 && (
                         <tr>
-                          <td colSpan={3} className="py-8 text-center text-slate-400">
+                          <td colSpan={4} className="py-8 text-center text-slate-400">
                             No paid invoices
                           </td>
                         </tr>
@@ -1127,14 +1154,18 @@ export default function TenantDashboard() {
                   <table className="w-full text-xs">
                     <thead>
                       <tr className="border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 text-left">
-                        <th className="pb-1.5 font-medium">Username</th>
-                        <th className="pb-1.5 font-medium">Bill</th>
-                        <th className="pb-1.5 font-medium text-right">Expire</th>
+                        <th className="pb-1.5 pr-2 font-medium text-center w-8">SL</th>
+                        <SortableTableHeader label="Username" sortKey="username" currentSort={upcomingSort} onSort={handleUpcomingSort} className="pb-1.5 font-medium" />
+                        <SortableTableHeader label="Bill" sortKey="bill_amount" currentSort={upcomingSort} onSort={handleUpcomingSort} className="pb-1.5 font-medium" />
+                        <SortableTableHeader label="Expire" sortKey="expiry_date" currentSort={upcomingSort} onSort={handleUpcomingSort} align="right" className="pb-1.5 font-medium" />
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                      {upcomingExpire.map((row, i) => (
+                      {sortedUpcomingExpire.map((row, i) => (
                         <tr key={i} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
+                          <td className="py-1.5 pr-2 text-center font-mono text-[11px] text-slate-400">
+                            {i + 1}
+                          </td>
                           <td className="py-1.5 font-medium truncate max-w-[120px]">
                             {row.customer_id ? (
                               <button
@@ -1159,9 +1190,9 @@ export default function TenantDashboard() {
                           </td>
                         </tr>
                       ))}
-                      {!loadingUpcoming && upcomingExpire.length === 0 && (
+                      {!loadingUpcoming && sortedUpcomingExpire.length === 0 && (
                         <tr>
-                          <td colSpan={3} className="py-8 text-center text-slate-400">
+                          <td colSpan={4} className="py-8 text-center text-slate-400">
                             No upcoming expiries
                           </td>
                         </tr>
@@ -1237,14 +1268,18 @@ export default function TenantDashboard() {
                   <table className="w-full text-xs">
                     <thead>
                       <tr className="border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 text-left">
-                        <th className="pb-1.5 font-medium">Username</th>
-                        <th className="pb-1.5 font-medium">Bill</th>
-                        <th className="pb-1.5 font-medium text-right">Expired On</th>
+                        <th className="pb-1.5 pr-2 font-medium text-center w-8">SL</th>
+                        <SortableTableHeader label="Username" sortKey="username" currentSort={expiredSort} onSort={handleExpiredSort} className="pb-1.5 font-medium" />
+                        <SortableTableHeader label="Bill" sortKey="bill_amount" currentSort={expiredSort} onSort={handleExpiredSort} className="pb-1.5 font-medium" />
+                        <SortableTableHeader label="Expired On" sortKey="expiry_date" currentSort={expiredSort} onSort={handleExpiredSort} align="right" className="pb-1.5 font-medium" />
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                      {expiredList.map((row, i) => (
+                      {sortedExpiredList.map((row, i) => (
                         <tr key={i} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
+                          <td className="py-1.5 pr-2 text-center font-mono text-[11px] text-slate-400">
+                            {i + 1}
+                          </td>
                           <td className="py-1.5 font-medium truncate max-w-[120px]">
                             {row.customer_id ? (
                               <button
@@ -1269,9 +1304,9 @@ export default function TenantDashboard() {
                           </td>
                         </tr>
                       ))}
-                      {!loadingExpired && expiredList.length === 0 && (
+                      {!loadingExpired && sortedExpiredList.length === 0 && (
                         <tr>
-                          <td colSpan={3} className="py-8 text-center text-slate-400">
+                          <td colSpan={4} className="py-8 text-center text-slate-400">
                             No expired accounts
                           </td>
                         </tr>
@@ -1363,8 +1398,8 @@ export default function TenantDashboard() {
           </div>
         </div>
 
-        {/* 3 Charts in 1 row: Active Users Line | SMS Donut | Ticket Donut */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        {/* Charts Row */}
+        <div className={`grid grid-cols-1 ${isSmsEnabled ? 'lg:grid-cols-3' : 'lg:grid-cols-2'} gap-4`}>
           {/* Chart 1: Active & Online Users Trend LineChart */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-4 sm:p-5 shadow-sm flex flex-col min-h-[320px]">
             <div className="flex items-center justify-between mb-4">
@@ -1433,69 +1468,71 @@ export default function TenantDashboard() {
           </div>
 
           {/* Chart 2: SMS Distribution Donut */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-4 sm:p-5 shadow-sm flex flex-col min-h-[320px]">
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-2">
-                <Send className="w-4 h-4 text-sky-500" />
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">SMS Category Distribution</h3>
+          {isSmsEnabled && (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-4 sm:p-5 shadow-sm flex flex-col min-h-[320px]">
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center gap-2">
+                  <Send className="w-4 h-4 text-sky-500" />
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">SMS Category Distribution</h3>
+                </div>
+                <span className="text-[11px] text-slate-400">Monthly</span>
               </div>
-              <span className="text-[11px] text-slate-400">Monthly</span>
+
+              <div className="flex-1 flex items-center justify-center min-h-[220px]">
+                {(() => {
+                  const smsChartData = [
+                    { name: 'Alert SMS', value: charts?.smsAlert ?? 0, fill: '#f59e0b' },
+                    { name: 'Recharge SMS', value: charts?.smsRecharge ?? 0, fill: '#3b82f6' },
+                    { name: 'New Customer', value: charts?.smsNewCustomer ?? 0, fill: '#10b981' },
+                    { name: 'Other', value: charts?.smsOther ?? 0, fill: '#94a3b8' },
+                  ].filter((d) => d.value > 0);
+
+                  const total =
+                    (charts?.smsAlert ?? 0) +
+                    (charts?.smsRecharge ?? 0) +
+                    (charts?.smsNewCustomer ?? 0) +
+                    (charts?.smsOther ?? 0);
+
+                  return total > 0 ? (
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={smsChartData}
+                          cx="50%"
+                          cy="50%"
+                          innerRadius={50}
+                          outerRadius={75}
+                          paddingAngle={3}
+                          dataKey="value"
+                          nameKey="name"
+                        >
+                          {smsChartData.map((d, i) => (
+                            <Cell key={i} fill={d.fill} />
+                          ))}
+                        </Pie>
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: 'rgba(15, 23, 42, 0.95)',
+                            borderRadius: '10px',
+                            border: '1px solid rgba(255, 255, 255, 0.1)',
+                            color: '#fff',
+                            fontSize: '12px',
+                          }}
+                          formatter={(val: any) => [`${val} SMS`, '']}
+                        />
+                        <Legend wrapperStyle={{ fontSize: '11px' }} />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  ) : (
+                    <div className="text-center py-10 space-y-2">
+                      <Send className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto" />
+                      <p className="text-xs text-slate-400">No SMS sent this month</p>
+                    </div>
+                  );
+                })()}
+              </div>
             </div>
-
-            <div className="flex-1 flex items-center justify-center min-h-[220px]">
-              {(() => {
-                const smsChartData = [
-                  { name: 'Alert SMS', value: charts?.smsAlert ?? 0, fill: '#f59e0b' },
-                  { name: 'Recharge SMS', value: charts?.smsRecharge ?? 0, fill: '#3b82f6' },
-                  { name: 'New Customer', value: charts?.smsNewCustomer ?? 0, fill: '#10b981' },
-                  { name: 'Other', value: charts?.smsOther ?? 0, fill: '#94a3b8' },
-                ].filter((d) => d.value > 0);
-
-                const total =
-                  (charts?.smsAlert ?? 0) +
-                  (charts?.smsRecharge ?? 0) +
-                  (charts?.smsNewCustomer ?? 0) +
-                  (charts?.smsOther ?? 0);
-
-                return total > 0 ? (
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={smsChartData}
-                        cx="50%"
-                        cy="50%"
-                        innerRadius={50}
-                        outerRadius={75}
-                        paddingAngle={3}
-                        dataKey="value"
-                        nameKey="name"
-                      >
-                        {smsChartData.map((d, i) => (
-                          <Cell key={i} fill={d.fill} />
-                        ))}
-                      </Pie>
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: 'rgba(15, 23, 42, 0.95)',
-                          borderRadius: '10px',
-                          border: '1px solid rgba(255, 255, 255, 0.1)',
-                          color: '#fff',
-                          fontSize: '12px',
-                        }}
-                        formatter={(val: any) => [`${val} SMS`, '']}
-                      />
-                      <Legend wrapperStyle={{ fontSize: '11px' }} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                ) : (
-                  <div className="text-center py-10 space-y-2">
-                    <Send className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto" />
-                    <p className="text-xs text-slate-400">No SMS sent this month</p>
-                  </div>
-                );
-              })()}
-            </div>
-          </div>
+          )}
 
           {/* Chart 3: Ticket Resolution Donut */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-4 sm:p-5 shadow-sm flex flex-col min-h-[320px]">
@@ -1623,7 +1660,7 @@ export default function TenantDashboard() {
             </div>
           </button>
 
-          {isIspAdmin && (
+          {isIspAdmin && isResellerEnabled && (
             <button
               type="button"
               onClick={() => navigate('/dashboard/reseller')}

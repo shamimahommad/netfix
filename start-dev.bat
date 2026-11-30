@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0"
 echo ========================================================
-echo   NetFix - Enterprise ISP SaaS (Pure PHP + MySQL + React)
+echo   Mugdho - Enterprise ISP SaaS (Pure PHP + MySQL + React)
 echo ========================================================
 echo.
 
@@ -24,7 +24,7 @@ if errorlevel 1 (
 netstat -ano | findstr :4000 >nul
 if errorlevel 1 (
     echo [*] Starting PHP Backend API on http://127.0.0.1:4000 ...
-    start "NetFix PHP Backend (Port 4000)" /min php -S 127.0.0.1:4000 -t backend backend/index.php
+    start "Mugdho PHP Backend (Port 4000)" /min php -S 127.0.0.1:4000 -t backend backend/index.php
     ping 127.0.0.1 -n 2 >nul
 ) else (
     echo [*] PHP API is already active on port 4000.
@@ -34,7 +34,7 @@ if errorlevel 1 (
 netstat -ano | findstr :4001 >nul
 if errorlevel 1 (
     echo [*] Starting React Frontend on http://127.0.0.1:4001 ...
-    start "NetFix React Vite (Port 4001)" /min cmd /c "npm --prefix frontend run dev"
+    start "Mugdho React Vite (Port 4001)" /min cmd /c "npm --prefix frontend run dev"
     ping 127.0.0.1 -n 2 >nul
 ) else (
     echo [*] React Frontend is already active on port 4001.
@@ -42,6 +42,6 @@ if errorlevel 1 (
 
 echo.
 echo ========================================================
-echo   All NetFix Services are UP ^& RUNNING!
+echo   All Mugdho Services are UP ^& RUNNING!
 echo   Open: http://localhost:4001/dashboard
 echo ========================================================

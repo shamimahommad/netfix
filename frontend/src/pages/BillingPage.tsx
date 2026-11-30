@@ -21,8 +21,12 @@ import { openDeleteCustomerModal } from '@/lib/deleteCustomerModal';
 import { customersService } from '@/services/customers.service';
 import { smsService } from '@/services/sms.service';
 import ModernCheckbox from '@/components/common/ModernCheckbox';
+import { SortableTableHeader, BulkDeleteProgressModal } from '@/components/common';
+import type { BulkDeleteProgressState } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 import { useAuthStore } from '@/stores/authStore';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useFeatureAvailability } from '@/hooks/useTenantSettings';
 import { escapeHtml } from '@/lib/swal';
 // page header and metrics integrated directly
 import { Users, Receipt, CreditCard, AlertCircle } from 'lucide-react';
@@ -223,6 +227,7 @@ export default function BillingPage() {
     canCollectPayment,
     hideCustomerPassword,
   } = usePermissions();
+  const { isSmsEnabled, isResellerEnabled } = useFeatureAvailability();
   const isAdmin = user?.role_code === 'admin' || user?.role_code === 'isp_admin';
   const isIspAdminOrManager = ['isp_admin', 'admin', 'manager', 'tenant_admin', 'saas_admin', 'super_admin'].includes(
     (user?.role_code || (user as any)?.role || '').toLowerCase()
@@ -252,13 +257,21 @@ export default function BillingPage() {
 
   const [isBulkRenewModalOpen, setIsBulkRenewModalOpen] = useState(false);
   const [bulkRenewDuration, setBulkRenewDuration] = useState<string>('full_month');
+  const [deleteProgress, setDeleteProgress] = useState<BulkDeleteProgressState>({
+    isOpen: false,
+    title: 'Deleting Customers...',
+    total: 0,
+    processed: 0,
+    succeeded: 0,
+    failed: 0,
+  });
 
   // Rows per page & Pagination state
-  const [pageSize, setPageSize] = useState<number>(20);
+  const [pageSize, setPageSize] = useState<number | 'all'>(20);
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [showPageSizeMenu, setShowPageSizeMenu] = useState<boolean>(false);
   const pageSizeMenuRef = useRef<HTMLDivElement>(null);
-  const PAGE_SIZE_OPTIONS = [20, 50, 100, 500, 1000, 2000] as const;
+  const PAGE_SIZE_OPTIONS = [20, 50, 100, 500, 1000, 2000, 'all'] as const;
 
   // Close page size menu on outside click
   useEffect(() => {
@@ -313,7 +326,7 @@ export default function BillingPage() {
 
   const moreMenuItems = [
     'Suspend / Restore',
-    ...(isIspAdminOrManager ? ['Transfer to Reseller'] : []),
+    ...(isIspAdminOrManager && isResellerEnabled ? ['Transfer to Reseller'] : []),
     ...(canChangeZone ? ['Change Area'] : []),
     ...(canEditCustomer ? ['Change Customer Type', 'Change Billing Type'] : []),
     ...(isAdmin ? ['Change Server'] : []),
@@ -586,20 +599,49 @@ export default function BillingPage() {
         toast.error('Only Left customers can be deleted. Mark the customer(s) as Left first.');
         return;
       }
-      const confirmed = await openDeleteCustomerModal();
+      const confirmed = await openDeleteCustomerModal(ids.length);
       if (!confirmed) return;
       let successCount = 0;
       const errors: string[] = [];
-      for (const customerId of ids) {
-        try {
-          await customersService.deleteCustomer(customerId);
-          successCount += 1;
-        } catch (e: any) {
-          errors.push(`${customerId}: ${e?.response?.data?.message || e?.message || 'Failed'}`);
+      setDeleteProgress({
+        isOpen: true,
+        title: `Deleting ${ids.length} Customer(s)...`,
+        total: ids.length,
+        processed: 0,
+        succeeded: 0,
+        failed: 0,
+      });
+      try {
+        for (const customerId of ids) {
+          const targetCustomer = customerList.find(
+            (c: any) => String(c.customer_id ?? c.customerId ?? '') === customerId,
+          );
+          const label = targetCustomer
+            ? `${targetCustomer.name || targetCustomer.username || 'Customer'} (${formatCustomerIdDisplay(targetCustomer.customer_id || targetCustomer.customerId, targetCustomer.customer_code)})`
+            : customerId;
+          setDeleteProgress((prev) => ({ ...prev, currentLabel: label }));
+          try {
+            await customersService.deleteCustomer(customerId);
+            successCount += 1;
+            setDeleteProgress((prev) => ({
+              ...prev,
+              processed: prev.processed + 1,
+              succeeded: prev.succeeded + 1,
+            }));
+          } catch (e: any) {
+            errors.push(`${customerId}: ${e?.response?.data?.message || e?.message || 'Failed'}`);
+            setDeleteProgress((prev) => ({
+              ...prev,
+              processed: prev.processed + 1,
+              failed: prev.failed + 1,
+            }));
+          }
         }
+      } finally {
+        setDeleteProgress((prev) => ({ ...prev, isOpen: false }));
       }
       if (successCount > 0) {
-        toast.success(`Deleted ${successCount} customer(s).`);
+        toast.success(`Deleted ${successCount} of ${ids.length} customer(s).`);
         setSelectedCustomers(new Set());
         loadCustomers();
       }
@@ -730,7 +772,7 @@ export default function BillingPage() {
       const filterType = billingType.filter as any;
       
       const filters: any = {
-        limit: 5000,
+        limit: 100000,
         search: search || undefined,
       };
 
@@ -953,12 +995,29 @@ export default function BillingPage() {
   const totalAdvance = customers.filter((c: any) => (c.balance ?? 0) > 0).reduce((sum, c: any) => sum + (c.balance ?? 0), 0);
   const totalDue = customers.filter((c: any) => (c.balance ?? 0) < 0).reduce((sum, c: any) => sum + Math.abs(c.balance ?? 0), 0);
 
-  const totalEntries = customers.length;
-  const totalPages = Math.max(1, Math.ceil(totalEntries / pageSize));
+  const { sortConfig, handleSort, sortedRows: sortedCustomers } = useTableSort(customers, {
+    accessors: {
+      id: (c: any) => c.customer_code || c.customerCode || c.customer_id || '',
+      userId: (c: any) => c.username || '',
+      name: (c: any) => c.full_name || c.fullName || '',
+      mobile: (c: any) => c.phone || c.mobile || '',
+      package: (c: any) => c.package_name || c.packageName || '',
+      protocol: (c: any) => c.protocol || 'pppoe',
+      bill: (c: any) => parseFloat(String(c.bill_amount || c.package_price || 0)) || 0,
+      balance: (c: any) => Number(c.balance ?? 0),
+      expiryDate: (c: any) => c.expiry_date || c.expiryDate || '',
+      lastPaymentDate: (c: any) => c.last_payment_date || c.lastPaymentDate || '',
+      billingStatus: (c: any) => c.billing_status || c.billingStatus || '',
+    },
+  });
+
+  const totalEntries = sortedCustomers.length;
+  const effectivePageSize = pageSize === 'all' ? Math.max(1, totalEntries) : pageSize;
+  const totalPages = pageSize === 'all' ? 1 : Math.max(1, Math.ceil(totalEntries / effectivePageSize));
   const validCurrentPage = Math.min(Math.max(1, currentPage), totalPages);
-  const startIndex = (validCurrentPage - 1) * pageSize;
-  const endIndex = Math.min(startIndex + pageSize, totalEntries);
-  const paginatedCustomers = customers.slice(startIndex, endIndex);
+  const startIndex = pageSize === 'all' ? 0 : (validCurrentPage - 1) * effectivePageSize;
+  const endIndex = pageSize === 'all' ? totalEntries : Math.min(startIndex + effectivePageSize, totalEntries);
+  const paginatedCustomers = sortedCustomers.slice(startIndex, endIndex);
 
   const isAllPageSelected = paginatedCustomers.length > 0 && paginatedCustomers.every((c: any) => selectedCustomers.has(String(c.customer_id ?? c.customerId ?? '')));
 
@@ -1112,7 +1171,7 @@ export default function BillingPage() {
                   className="px-3 py-1.5 sm:py-2 bg-blue-50 hover:bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:hover:bg-blue-900/50 dark:text-blue-400 font-medium text-xs sm:text-sm rounded-lg border border-blue-200 dark:border-blue-800 transition-colors shadow-2xs flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                   title="Select rows per page"
                 >
-                  <span>Show {pageSize} rows</span>
+                  <span>{pageSize === 'all' ? 'Show All' : `Show ${pageSize} rows`}</span>
                   <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
                   </svg>
@@ -1135,7 +1194,7 @@ export default function BillingPage() {
                             : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60'
                         }`}
                       >
-                        <span>{opt}</span>
+                        <span>{opt === 'all' ? 'Show All' : opt}</span>
                         {pageSize === opt && (
                           <svg className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
@@ -1233,7 +1292,7 @@ export default function BillingPage() {
                   Bulk Renew
                 </button>
               )}
-              {canSendSms && (
+              {canSendSms && isSmsEnabled && (
                 <button
                   type="button"
                   onClick={() => toast.info('Bulk SMS (not implemented)')}
@@ -1338,64 +1397,47 @@ export default function BillingPage() {
                         title="Select all on this page"
                       />
                     </th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider whitespace-nowrap">ID</th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider whitespace-nowrap">
-                      <span className="inline-flex items-center gap-1.5">
-                        <svg className="w-3.5 h-3.5 text-blue-500 dark:text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                        </svg>
-                        USER ID
-                      </span>
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider whitespace-nowrap">NAME</th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider whitespace-nowrap">MOBILE</th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider whitespace-nowrap">
-                      <span className="inline-flex items-center gap-1.5">
-                        <svg className="w-3.5 h-3.5 text-purple-500 dark:text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
-                        </svg>
-                        PACKAGE
-                      </span>
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider whitespace-nowrap">PROTOCOL</th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider whitespace-nowrap">
-                      <span className="inline-flex items-center gap-1.5">
-                        <svg className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                        </svg>
-                        BILL
-                      </span>
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider whitespace-nowrap">
-                      <span className="inline-flex items-center gap-1.5">
-                        <svg className="w-3.5 h-3.5 text-blue-500 dark:text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                        </svg>
-                        BALANCE
-                      </span>
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider whitespace-nowrap">
-                      <span className="inline-flex items-center gap-1.5">
-                        <svg className="w-3.5 h-3.5 text-orange-500 dark:text-orange-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                        </svg>
-                        EXP DATE
-                      </span>
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider whitespace-nowrap">
-                      <span className="inline-flex items-center gap-1.5">
-                        <svg className="w-3.5 h-3.5 text-teal-500 dark:text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                        </svg>
-                        LAST PAY DATE
-                      </span>
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider whitespace-nowrap">BILLING STATUS</th>
+                    <th className="px-3 py-3 text-left text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider whitespace-nowrap w-12">SL</th>
+                    <SortableTableHeader label="ID" sortKey="id" currentSort={sortConfig} onSort={handleSort} className="px-3 py-3 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider whitespace-nowrap" />
+                    <SortableTableHeader label="USER ID" sortKey="userId" currentSort={sortConfig} onSort={handleSort} className="px-3 py-3 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider whitespace-nowrap">
+                      <svg className="w-3.5 h-3.5 text-blue-500 dark:text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                      </svg>
+                    </SortableTableHeader>
+                    <SortableTableHeader label="NAME" sortKey="name" currentSort={sortConfig} onSort={handleSort} className="px-3 py-3 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider whitespace-nowrap" />
+                    <SortableTableHeader label="MOBILE" sortKey="mobile" currentSort={sortConfig} onSort={handleSort} className="px-3 py-3 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider whitespace-nowrap" />
+                    <SortableTableHeader label="PACKAGE" sortKey="package" currentSort={sortConfig} onSort={handleSort} className="px-3 py-3 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider whitespace-nowrap">
+                      <svg className="w-3.5 h-3.5 text-purple-500 dark:text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+                      </svg>
+                    </SortableTableHeader>
+                    <SortableTableHeader label="PROTOCOL" sortKey="protocol" currentSort={sortConfig} onSort={handleSort} className="px-3 py-3 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider whitespace-nowrap" />
+                    <SortableTableHeader label="BILL" sortKey="bill" currentSort={sortConfig} onSort={handleSort} className="px-3 py-3 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider whitespace-nowrap">
+                      <svg className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                      </svg>
+                    </SortableTableHeader>
+                    <SortableTableHeader label="BALANCE" sortKey="balance" currentSort={sortConfig} onSort={handleSort} className="px-3 py-3 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider whitespace-nowrap">
+                      <svg className="w-3.5 h-3.5 text-blue-500 dark:text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                      </svg>
+                    </SortableTableHeader>
+                    <SortableTableHeader label="EXP DATE" sortKey="expiryDate" currentSort={sortConfig} onSort={handleSort} className="px-3 py-3 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider whitespace-nowrap">
+                      <svg className="w-3.5 h-3.5 text-orange-500 dark:text-orange-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                      </svg>
+                    </SortableTableHeader>
+                    <SortableTableHeader label="LAST PAY DATE" sortKey="lastPaymentDate" currentSort={sortConfig} onSort={handleSort} className="px-3 py-3 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider whitespace-nowrap">
+                      <svg className="w-3.5 h-3.5 text-teal-500 dark:text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                      </svg>
+                    </SortableTableHeader>
+                    <SortableTableHeader label="BILLING STATUS" sortKey="billingStatus" currentSort={sortConfig} onSort={handleSort} className="px-3 py-3 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider whitespace-nowrap" />
                     <th className="px-3 py-3 text-right text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider whitespace-nowrap sticky right-0 z-20 bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700" style={{ minWidth: '64px' }}>ACTION</th>
                   </tr>
                 </thead>
                 <tbody className="bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800">
-                  {paginatedCustomers.map((customer: any) => {
+                  {paginatedCustomers.map((customer: any, idx: number) => {
                     const customerId = String(customer.customer_id || customer.customerId || '');
                     const customerCode = customer.customer_code || customer.customerCode || '';
                     const fullName = customer.full_name || customer.fullName || '—';
@@ -1418,6 +1460,9 @@ export default function BillingPage() {
                             onClick={(e) => e.stopPropagation()}
                             title={`Select ${customer.fullName || customer.full_name || customerId}`}
                           />
+                        </td>
+                        <td className="px-3 py-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                          {startIndex + idx + 1}
                         </td>
                         <td className="px-2 py-2 text-sm font-medium text-slate-900 dark:text-slate-100">
                           <button
@@ -1892,7 +1937,7 @@ export default function BillingPage() {
           )}
 
           {/* 4. Send Info */}
-          {canSendSms && (
+          {canSendSms && isSmsEnabled && (
             <button
               onClick={(e) => {
                 e.stopPropagation();
@@ -2105,6 +2150,8 @@ export default function BillingPage() {
         </div>,
         document.body
       )}
+
+      <BulkDeleteProgressModal state={deleteProgress} />
     </div>
   );
 }

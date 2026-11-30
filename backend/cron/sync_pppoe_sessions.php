@@ -1,15 +1,15 @@
 <?php
 /**
- * NetFix ISP SaaS - 5-Minute MikroTik PPPoE Active Sessions & Disconnect Logger
+ * Mugdho ISP SaaS - 5-Minute MikroTik PPPoE Active Sessions & Disconnect Logger
  * 
  * Periodically polls active PPPoE sessions from MikroTik routers, tracks dynamic traffic/GB usage,
  * detects who connected and who disconnected, and writes session logs into pppoe_connection_logs.
  * 
  * Crontab (every 5 minutes):
- *   star/5 star star star star php /var/www/html/backend/cron/sync_pppoe_sessions.php >> /var/log/netfix_pppoe_sync.log 2>&1
+ *   star/5 star star star star php /var/www/html/backend/cron/sync_pppoe_sessions.php >> /var/log/mugdho_pppoe_sync.log 2>&1
  * 
  * Usage via CLI:
- *   php backend/cron/sync_pppoe_sessions.php [--tenant=ID] [--router=ID]
+ *   php backend/cron/sync_pppoe_sessions.php [--tenant=ID] [--router=ID] [--mode=polling_5m|reconcile|all]
  */
 
 declare(ticks = 1);
@@ -24,18 +24,24 @@ $db = Database::getConnection();
 // Parse CLI flags
 $tenantFilter = null;
 $routerFilter = null;
+$mode = 'all';
 foreach ($argv as $arg) {
     if (str_starts_with($arg, '--tenant=')) {
         $tenantFilter = (int)substr($arg, 9);
     } elseif (str_starts_with($arg, '--router=')) {
         $routerFilter = (int)substr($arg, 9);
+    } elseif (str_starts_with($arg, '--mode=')) {
+        $cand = trim(substr($arg, 7));
+        if (in_array($cand, ['polling_5m', 'reconcile', 'all'], true)) {
+            $mode = $cand;
+        }
     }
 }
 
-echo "[" . date('Y-m-d H:i:s') . "] Starting 5-Minute MikroTik PPPoE Session Ingestion...\n";
+echo "[" . date('Y-m-d H:i:s') . "] Starting MikroTik PPPoE Session Sync (mode={$mode})...\n";
 
 try {
-    $result = MikrotikSyncService::pollAndRecordPppoeSessions($db, $tenantFilter, $routerFilter);
+    $result = MikrotikSyncService::pollAndRecordPppoeSessions($db, $tenantFilter, $routerFilter, $mode);
 
     $totalActive = $result['totalActive'] ?? 0;
     $onlineUp = $result['totalOnlineUpdated'] ?? 0;

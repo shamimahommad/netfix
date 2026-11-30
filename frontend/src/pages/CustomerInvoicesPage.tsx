@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { navigateBack } from '@/lib/navigation';
 import Swal from 'sweetalert2';
 import { 
   FileText, 
@@ -21,6 +22,8 @@ import {
 import { billingService, InvoiceDto } from '@/services/billing.service';
 import { formatInvoiceIdDisplay } from '@/lib/formatInvoiceId';
 import { useAuthStore } from '@/stores/authStore';
+import { SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 
 function formatDateTime(s?: string) {
   if (!s) return '—';
@@ -132,9 +135,11 @@ export default function CustomerInvoicesPage() {
     );
   }, [invoices, search]);
 
+  const { sortConfig, handleSort, sortedRows: sortedInvoices } = useTableSort(filteredInvoices);
+
   const paginatedInvoices = useMemo(() => {
-    return filteredInvoices.slice(0, entriesPerPage);
-  }, [filteredInvoices, entriesPerPage]);
+    return sortedInvoices.slice(0, entriesPerPage);
+  }, [sortedInvoices, entriesPerPage]);
 
   // Aggregate stats
   const stats = useMemo(() => {
@@ -299,7 +304,7 @@ export default function CustomerInvoicesPage() {
       <html>
       <head>
         <meta charset="utf-8" />
-        <title>Invoice #${invNum} - NetFix</title>
+        <title>Invoice #${invNum} - Mugdho</title>
         <style>
           * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
           body { background: #fff; color: #1e293b; padding: 40px; margin: 0 auto; max-width: 720px; font-size: 13px; line-height: 1.5; }
@@ -326,7 +331,7 @@ export default function CustomerInvoicesPage() {
       <body>
         <div class="header">
           <div>
-            <div class="brand">NetFix ISP Billing</div>
+            <div class="brand">Mugdho ISP Billing</div>
             <div style="color: #64748b; font-size: 12px; margin-top: 4px;">High-Speed Fiber Broadband</div>
           </div>
           <div style="text-align: right;">
@@ -395,7 +400,7 @@ export default function CustomerInvoicesPage() {
         </div>
 
         <div class="footer">
-          This is a computer-generated invoice from NetFix ISP Network Automation Platform. No signature is required.
+          This is a computer-generated invoice from Mugdho ISP Network Automation Platform. No signature is required.
         </div>
       </body>
       </html>
@@ -444,10 +449,10 @@ export default function CustomerInvoicesPage() {
         <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={() => navigate(`/dashboard/customers/view/${id}`)}
+            onClick={() => navigateBack(navigate, id ? `/dashboard/customers/view/${id}` : '/dashboard/customers')}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs sm:text-sm font-semibold shadow-sm transition-colors"
           >
-            <ArrowLeft className="w-4 h-4" /> Back to Customer
+            <ArrowLeft className="w-4 h-4" /> Back
           </button>
           <div>
             <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
@@ -539,6 +544,10 @@ export default function CustomerInvoicesPage() {
               <option value={15}>15</option>
               <option value={25}>25</option>
               <option value={50}>50</option>
+              <option value={100}>100</option>
+              <option value={500}>500</option>
+              <option value={1000}>1000</option>
+              <option value={100000}>Show All</option>
             </select>
             <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">entries</span>
           </div>
@@ -589,19 +598,20 @@ export default function CustomerInvoicesPage() {
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-slate-800 uppercase font-semibold tracking-wider text-[11px]">
                     <tr>
-                      <th className="py-3 px-4">Inv #</th>
-                      <th className="py-3 px-3">Date & Time</th>
-                      <th className="py-3 px-3">Expire Time</th>
-                      <th className="py-3 px-3">Description</th>
-                      <th className="py-3 px-3">Method</th>
-                      <th className="py-3 px-3 text-right">Amount</th>
-                      <th className="py-3 px-3 text-center">Status</th>
-                      <th className="py-3 px-3">Collected By</th>
+                      <th className="py-3 px-3 text-center w-12">SL</th>
+                      <SortableTableHeader label="Inv #" sortKey="invoiceNumber" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                      <SortableTableHeader label="Date & Time" sortKey="createdAt" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3" />
+                      <SortableTableHeader label="Expire Time" sortKey="dueDate" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3" />
+                      <SortableTableHeader label="Description" sortKey="notes" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3" />
+                      <SortableTableHeader label="Method" sortKey="paymentMethod" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3" />
+                      <SortableTableHeader label="Amount" sortKey="totalAmount" currentSort={sortConfig} onSort={handleSort} align="right" className="py-3 px-3" />
+                      <SortableTableHeader label="Status" sortKey="status" currentSort={sortConfig} onSort={handleSort} align="center" className="py-3 px-3" />
+                      <SortableTableHeader label="Collected By" sortKey="doneBy" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3" />
                       <th className="py-3 px-4 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                    {paginatedInvoices.map((inv) => {
+                    {paginatedInvoices.map((inv, idx) => {
                       const invId = inv.invoiceId || (inv as any).invoice_id;
                       const invNum = formatInvoiceIdDisplay(inv.invoiceNumber || (inv as any).invoice_number || invId);
                       const amount = Number(inv.totalAmount || (inv as any).total_amount || 0);
@@ -613,6 +623,9 @@ export default function CustomerInvoicesPage() {
                           key={invId}
                           className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
                         >
+                          <td className="py-3 px-3 text-center font-mono text-slate-400">
+                            {idx + 1}
+                          </td>
                           <td className="py-3 px-4">
                             <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
                               #{invNum}

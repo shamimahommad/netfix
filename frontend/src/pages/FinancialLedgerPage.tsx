@@ -22,6 +22,8 @@ import ledgerService, { LedgerEntry, LedgerStatementResponse } from '@/services/
 import resellerService, { Reseller } from '@/services/reseller.service';
 import { useToastContext } from '@/contexts/ToastContext';
 import PageHeader from '@/components/common/PageHeader';
+import { SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 
 export default function FinancialLedgerPage() {
   const toast = useToastContext();
@@ -126,6 +128,8 @@ export default function FinancialLedgerPage() {
       (r.customer_full_name && r.customer_full_name.toLowerCase().includes(q))
     );
   }, [statement?.data, searchKeyword]);
+
+  const { sortConfig, handleSort, sortedRows } = useTableSort(filteredRows);
 
   // Export CSV
   const handleExportCSV = () => {
@@ -422,26 +426,27 @@ export default function FinancialLedgerPage() {
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50/80 dark:bg-slate-950/80 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider">
               <tr>
-                <th className="py-3 px-4">Date & Time</th>
-                <th className="py-3 px-4">Txn Group ID</th>
-                <th className="py-3 px-4">Description / Customer</th>
-                <th className="py-3 px-4">Purpose</th>
-                <th className="py-3 px-4 text-center">Type</th>
-                <th className="py-3 px-4 text-right">Amount</th>
-                <th className="py-3 px-4 text-right">Running Balance</th>
+                <th className="py-3 px-4 w-12">SL</th>
+                <SortableTableHeader label="Date & Time" sortKey="created_at" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Txn Group ID" sortKey="txn_group_id" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Description / Customer" sortKey="description" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Purpose" sortKey="purpose" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Type" sortKey="type" currentSort={sortConfig} onSort={handleSort} align="center" className="py-3 px-4" />
+                <SortableTableHeader label="Amount" sortKey="amount" currentSort={sortConfig} onSort={handleSort} align="right" className="py-3 px-4" />
+                <SortableTableHeader label="Running Balance" sortKey="balance_after" currentSort={sortConfig} onSort={handleSort} align="right" className="py-3 px-4" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 text-slate-700 dark:text-slate-200">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-400">
+                  <td colSpan={8} className="py-12 text-center text-slate-400">
                     <RefreshCw className="w-6 h-6 animate-spin mx-auto text-blue-500 mb-2" />
                     <span>Loading double-entry ledger statement...</span>
                   </td>
                 </tr>
-              ) : filteredRows.length === 0 ? (
+              ) : sortedRows.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-400">
+                  <td colSpan={8} className="py-12 text-center text-slate-400">
                     <Receipt className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
                     <p className="font-semibold text-slate-700 dark:text-slate-300">No ledger transactions found</p>
                     <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">
@@ -450,13 +455,16 @@ export default function FinancialLedgerPage() {
                   </td>
                 </tr>
               ) : (
-                filteredRows.map((row: LedgerEntry) => {
+                sortedRows.map((row: LedgerEntry, idx: number) => {
                   const isCredit = row.type === 'credit';
                   return (
                     <tr
                       key={row.id}
                       className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors"
                     >
+                      <td className="py-3 px-4 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                        {(page - 1) * limit + idx + 1}
+                      </td>
                       {/* Date & Time */}
                       <td className="py-3 px-4 whitespace-nowrap font-mono text-slate-600 dark:text-slate-300">
                         {row.created_at}

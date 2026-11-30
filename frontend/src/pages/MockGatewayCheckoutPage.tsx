@@ -62,7 +62,7 @@ export default function MockGatewayCheckoutPage() {
       {/* Simulation Sandbox Badge */}
       <div className="mb-4 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs font-semibold">
         <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
-        NetFix Sandbox Simulator • {gateway.toUpperCase()} Gateway
+        Mugdho Sandbox Simulator • {gateway.toUpperCase()} Gateway
       </div>
 
       <motion.div
@@ -106,7 +106,7 @@ export default function MockGatewayCheckoutPage() {
             </div>
             <div className="flex justify-between text-slate-400">
               <span>Merchant:</span>
-              <span className="text-slate-200 font-medium">NetFix ISP Solutions</span>
+              <span className="text-slate-200 font-medium">Mugdho ISP Solutions</span>
             </div>
           </div>
 
@@ -245,7 +245,7 @@ export default function MockGatewayCheckoutPage() {
         {/* Footer */}
         <div className="p-3 bg-slate-950 border-t border-slate-800/80 text-center text-[10px] text-slate-500 flex items-center justify-center gap-1.5">
           <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-          <span>256-bit TLS Encrypted Transaction • Powered by NetFix Billing Engine</span>
+          <span>256-bit TLS Encrypted Transaction • Powered by Mugdho Billing Engine</span>
         </div>
       </motion.div>
     </div>

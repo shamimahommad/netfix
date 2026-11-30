@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Hierarchy & Downward-Only Access Control Security Service
+ * Mugdho ISP SaaS - Hierarchy & Downward-Only Access Control Security Service
  * Implements strict Materialized Path access control (RBAC & ABAC),
  * IDOR prevention, and granular permissions enforcement.
  */

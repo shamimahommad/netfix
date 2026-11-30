@@ -30,6 +30,21 @@ class Response {
             $data['error'] = self::sanitizeMessage($data['error']);
         }
 
+        // Automatically record A-to-Z mutating operations for authenticated dashboard users
+        if ($statusCode < 400 && ($data['success'] ?? false) === true) {
+            try {
+                if (!class_exists('ActivityLogger')) {
+                    $loggerFile = __DIR__ . '/ActivityLogger.php';
+                    if (file_exists($loggerFile)) {
+                        require_once $loggerFile;
+                    }
+                }
+                if (class_exists('ActivityLogger')) {
+                    ActivityLogger::autoLogHttpOperation($data, $statusCode);
+                }
+            } catch (Throwable $ignore) {}
+        }
+
         echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
         exit;
     }

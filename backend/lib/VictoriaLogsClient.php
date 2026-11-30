@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - High-Throughput VictoriaLogs HTTP Client
+ * Mugdho ISP SaaS - High-Throughput VictoriaLogs HTTP Client
  * Integrates with VictoriaLogs Single-Node or Cluster for compressed, long-term log storage.
  * Ingestion: POST /insert/jsonline (NDJSON stream)
  * Query: GET /select/logsql/query (LogsQL engine)
@@ -147,7 +147,7 @@ class VictoriaLogsClient {
             if ($line === '') continue;
             $row = json_decode($line, true);
             if ($row) {
-                // Map VictoriaLogs row to NetFix unified log record format
+                // Map VictoriaLogs row to Mugdho unified log record format
                 $results[] = [
                     'id' => $row['_msg_id'] ?? $row['id'] ?? md5($row['_time'] . ($row['username'] ?? '')),
                     'tenant_id' => (int)($row['tenant_id'] ?? 0),

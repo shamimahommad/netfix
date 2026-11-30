@@ -32,7 +32,10 @@ import {
   UpdateNetworkPackagePayload,
 } from '@/types/network.types';
 import { showDeleteConfirm, showError, showSuccess } from '@/lib/swal';
-import { PageHeader, StatusBadge, ModernCheckbox } from '@/components/common';
+import { PageHeader, StatusBadge, ModernCheckbox, SortableTableHeader, BulkDeleteProgressModal } from '@/components/common';
+import type { BulkDeleteProgressState } from '@/components/common';
+import { useFeatureAvailability } from '@/hooks/useTenantSettings';
+import { useTableSort } from '@/hooks/useTableSort';
 
 const protocolOptions: { label: string; value: NetworkProtocol | '' }[] = [
   { label: 'All Protocols', value: '' },
@@ -69,6 +72,11 @@ interface ScannedMikrotikProfile {
 
 export default function PackagePlansPage() {
   const toast = useToastContext();
+  const { isHotspotEnabled } = useFeatureAvailability();
+  const visibleProtocolOptions = useMemo(
+    () => (isHotspotEnabled ? protocolOptions : protocolOptions.filter((opt) => opt.value !== 'hotspot')),
+    [isHotspotEnabled],
+  );
 
   const [packages, setPackages] = useState<NetworkPackage[]>([]);
   const [servers, setServers] = useState<NetworkDevice[]>([]);
@@ -80,7 +88,27 @@ export default function PackagePlansPage() {
 
   const [pagination, setPagination] = useState({ page: 1, limit: 10, total: 0 });
   const [loading, setLoading] = useState(false);
+
+  const { sortConfig, handleSort, sortedRows: sortedPackages } = useTableSort(packages, {
+    accessors: {
+      name: (p) => p.name || (p as any).profileName || '',
+      serverName: (p) => (p as any).serverName || '',
+      speed: (p) => p.download_speed ?? ((p as any).downloadSpeedKbps ? Math.round((p as any).downloadSpeedKbps / 1024) : 0),
+      validity: (p) => p.validity?.days ?? (p as any).validityDays ?? 30,
+      subscribers: (p) => p.count ?? (p as any).activeSubscribers ?? 0,
+    },
+  });
   const [error, setError] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [deleteProgress, setDeleteProgress] = useState<BulkDeleteProgressState>({
+    isOpen: false,
+    title: 'Deleting Packages...',
+    total: 0,
+    processed: 0,
+    succeeded: 0,
+    failed: 0,
+  });
 
   // Manual Add / Edit Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -209,6 +237,7 @@ export default function PackagePlansPage() {
 
       const list = Array.isArray(res.data) ? res.data : [];
       setPackages(list);
+      setSelectedIds([]);
       setPagination((prev) => ({
         ...prev,
         page,
@@ -315,6 +344,97 @@ export default function PackagePlansPage() {
       loadPackages(pagination.page);
     } catch (err: any) {
       await showError('Error', err.response?.data?.message || err.message || 'Failed to delete package');
+    }
+  };
+
+  const allPageSelected =
+    sortedPackages.length > 0 && sortedPackages.every((p) => selectedIds.includes(p.id));
+  const somePageSelected =
+    sortedPackages.some((p) => selectedIds.includes(p.id)) && !allPageSelected;
+
+  const toggleSelectAll = (checked: boolean) => {
+    setSelectedIds(checked ? sortedPackages.map((p) => p.id) : []);
+  };
+
+  const toggleSelectOne = (id: string, checked: boolean) => {
+    setSelectedIds((prev) =>
+      checked ? (prev.includes(id) ? prev : [...prev, id]) : prev.filter((item) => item !== id),
+    );
+  };
+
+  const handleBulkDelete = async () => {
+    const selectedPackages = packages.filter((p) => selectedIds.includes(p.id));
+    if (selectedPackages.length === 0) return;
+
+    const deletable = selectedPackages.filter(
+      (p) => (p.count ?? (p as any).activeSubscribers ?? 0) === 0,
+    );
+    const blockedCount = selectedPackages.length - deletable.length;
+
+    if (deletable.length === 0) {
+      await showError(
+        'Blocked',
+        'Selected package(s) have assigned active customer(s) and cannot be deleted.',
+      );
+      return;
+    }
+
+    const message =
+      blockedCount > 0
+        ? `${deletable.length} package(s) will be deleted. ${blockedCount} package(s) with assigned customers will be skipped.`
+        : `Are you sure you want to delete ${deletable.length} selected package plan(s)?`;
+
+    const result = await showDeleteConfirm(`${deletable.length} package(s)`, message);
+    if (!result.isConfirmed) return;
+
+    setBulkDeleting(true);
+    setDeleteProgress({
+      isOpen: true,
+      title: `Deleting ${deletable.length} Package(s)...`,
+      total: deletable.length,
+      processed: 0,
+      succeeded: 0,
+      failed: 0,
+    });
+    let succeeded = 0;
+    let failed = 0;
+    try {
+      for (const pkg of deletable) {
+        setDeleteProgress((prev) => ({ ...prev, currentLabel: pkg.name }));
+        try {
+          await networkPackagesService.delete(pkg.id);
+          succeeded += 1;
+          setDeleteProgress((prev) => ({
+            ...prev,
+            processed: prev.processed + 1,
+            succeeded: prev.succeeded + 1,
+          }));
+        } catch {
+          failed += 1;
+          setDeleteProgress((prev) => ({
+            ...prev,
+            processed: prev.processed + 1,
+            failed: prev.failed + 1,
+          }));
+        }
+      }
+      setDeleteProgress((prev) => ({ ...prev, isOpen: false }));
+
+      if (succeeded > 0 && failed === 0) {
+        await showSuccess('Deleted', `${succeeded} package plan(s) deleted successfully.`);
+      } else if (succeeded > 0) {
+        await showSuccess(
+          'Partially Deleted',
+          `${succeeded} package plan(s) deleted, ${failed} failed to delete.`,
+        );
+      } else {
+        await showError('Error', 'Failed to delete selected package plan(s).');
+      }
+      setSelectedIds([]);
+      loadPackages(pagination.page);
+    } finally {
+      setDeleteProgress((prev) => ({ ...prev, isOpen: false }));
+      setBulkDeleting(false);
     }
   };
 
@@ -558,7 +678,7 @@ export default function PackagePlansPage() {
                     required
                   >
                     <option value="pppoe">PPPoE (Broadband)</option>
-                    <option value="hotspot">Hotspot (Card / Voucher)</option>
+                    {isHotspotEnabled && <option value="hotspot">Hotspot (Card / Voucher)</option>}
                     <option value="static">Static IP</option>
                     <option value="ovpn">OpenVPN</option>
                     <option value="pptp">PPTP</option>
@@ -893,7 +1013,7 @@ export default function PackagePlansPage() {
                   </span>
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Scan bandwidth profiles from your MikroTik router and import as NetFix billing plans
+                  Scan bandwidth profiles from your MikroTik router and import as Mugdho billing plans
                 </p>
               </div>
             </div>
@@ -944,7 +1064,7 @@ export default function PackagePlansPage() {
                   className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs sm:text-sm font-medium outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
                 >
                   <option value="pppoe">PPPoE (Broadband Profiles)</option>
-                  <option value="hotspot">Hotspot (User Profiles)</option>
+                  {isHotspotEnabled && <option value="hotspot">Hotspot (User Profiles)</option>}
                 </select>
               </div>
             </div>
@@ -1035,7 +1155,7 @@ export default function PackagePlansPage() {
                           <th className="py-2.5 px-3.5 text-center">DOWNLOAD (MBPS)</th>
                           <th className="py-2.5 px-3.5 text-center">UPLOAD (MBPS)</th>
                           <th className="py-2.5 px-3.5 text-center">PRICE (৳)</th>
-                          <th className="py-2.5 px-3.5 text-right">NETFIX STATUS</th>
+                          <th className="py-2.5 px-3.5 text-right">MUGDHO STATUS</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900 font-medium">
@@ -1116,7 +1236,7 @@ export default function PackagePlansPage() {
                               {p.is_existing ? (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
                                   <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                                  Already in NetFix
+                                  Already in Mugdho
                                 </span>
                               ) : (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
@@ -1177,6 +1297,7 @@ export default function PackagePlansPage() {
 
   return (
     <div className="w-full min-w-0 space-y-6">
+      <BulkDeleteProgressModal state={deleteProgress} />
       {/* Page Header */}
       <PageHeader
         icon={<Package className="w-5 h-5 text-blue-600 dark:text-blue-400" />}
@@ -1185,6 +1306,18 @@ export default function PackagePlansPage() {
         badge={`${pagination.total} Plans`}
         actions={
           <div className="flex items-center gap-2 flex-wrap">
+            {selectedIds.length > 0 && (
+              <button
+                type="button"
+                onClick={handleBulkDelete}
+                disabled={bulkDeleting}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-sm font-medium shadow-sm transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
+                title="Delete selected packages"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>{bulkDeleting ? 'Deleting...' : `Delete (${selectedIds.length})`}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => loadPackages(pagination.page)}
@@ -1238,15 +1371,17 @@ export default function PackagePlansPage() {
           </div>
         </div>
 
-        <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-            <Radio className="w-5 h-5" />
+        {isHotspotEnabled && (
+          <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center gap-3.5">
+            <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+              <Radio className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Hotspot Cards</p>
+              <p className="text-xl font-bold text-slate-900 dark:text-slate-100">{stats.hotspotCount}</p>
+            </div>
           </div>
-          <div className="min-w-0">
-            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Hotspot Cards</p>
-            <p className="text-xl font-bold text-slate-900 dark:text-slate-100">{stats.hotspotCount}</p>
-          </div>
-        </div>
+        )}
 
         <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center gap-3.5">
           <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
@@ -1289,7 +1424,7 @@ export default function PackagePlansPage() {
               onChange={(e) => setFilters((prev) => ({ ...prev, protocol: e.target.value as NetworkProtocol | '' }))}
               className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200 text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none"
             >
-              {protocolOptions.map((opt) => (
+              {visibleProtocolOptions.map((opt) => (
                 <option key={opt.value} value={opt.value}>
                   {opt.label}
                 </option>
@@ -1322,28 +1457,38 @@ export default function PackagePlansPage() {
           <table className="w-full text-left text-xs sm:text-sm">
             <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-semibold uppercase tracking-wider text-[11px] sticky top-0 z-10">
               <tr>
-                <th className="py-3 px-4">Plan Name & Code</th>
-                <th className="py-3 px-4">Router / Server</th>
-                <th className="py-3 px-4">Protocol</th>
-                <th className="py-3 px-4">Speed (DL / UL)</th>
-                <th className="py-3 px-4">Price</th>
-                <th className="py-3 px-4">Validity</th>
-                <th className="py-3 px-4">Customers</th>
-                <th className="py-3 px-4">Status</th>
+                <th className="py-3 px-4 w-10 text-center">
+                  <ModernCheckbox
+                    checked={allPageSelected}
+                    indeterminate={somePageSelected}
+                    onChange={toggleSelectAll}
+                    ariaLabel="Select all packages"
+                    size="sm"
+                  />
+                </th>
+                <th className="py-3 px-4 w-12">SL</th>
+                <SortableTableHeader label="Plan Name & Code" sortKey="name" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Router / Server" sortKey="serverName" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Protocol" sortKey="protocol" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Speed (DL / UL)" sortKey="speed" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Price" sortKey="price" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Validity" sortKey="validity" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Customers" sortKey="subscribers" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Status" sortKey="status" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
                 <th className="py-3 px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
               {loading ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-slate-400">
+                  <td colSpan={11} className="py-12 text-center text-slate-400">
                     <RefreshCw className="w-6 h-6 animate-spin mx-auto text-blue-600 mb-2" />
                     <span>Loading package plans...</span>
                   </td>
                 </tr>
               ) : packages.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-slate-400">
+                  <td colSpan={11} className="py-12 text-center text-slate-400">
                     <Package className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600 mb-2" />
                     <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">No package plans found</p>
                     <p className="text-xs text-slate-400 mt-1">
@@ -1371,7 +1516,7 @@ export default function PackagePlansPage() {
                   </td>
                 </tr>
               ) : (
-                packages.map((pkg) => {
+                sortedPackages.map((pkg, idx) => {
                   const subscriberCount = pkg.count ?? (pkg as any).activeSubscribers ?? 0;
                   const dlSpeed =
                     pkg.download_speed ??
@@ -1380,12 +1525,28 @@ export default function PackagePlansPage() {
                     pkg.upload_speed ??
                     ((pkg as any).uploadSpeedKbps ? Math.round((pkg as any).uploadSpeedKbps / 1024) : 10);
                   const validityDays = pkg.validity?.days ?? (pkg as any).validityDays ?? 30;
+                  const isSelected = selectedIds.includes(pkg.id);
 
                   return (
                     <tr
                       key={pkg.id}
-                      className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
+                      className={`transition-colors ${
+                        isSelected
+                          ? 'bg-blue-50/40 dark:bg-blue-950/20 hover:bg-blue-50/70 dark:hover:bg-blue-950/30'
+                          : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40'
+                      }`}
                     >
+                      <td className="py-3.5 px-4 text-center">
+                        <ModernCheckbox
+                          checked={isSelected}
+                          onChange={(checked) => toggleSelectOne(pkg.id, checked)}
+                          ariaLabel={`Select ${pkg.name}`}
+                          size="sm"
+                        />
+                      </td>
+                      <td className="py-3.5 px-4 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                        {(pagination.page - 1) * pagination.limit + idx + 1}
+                      </td>
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-2.5">
                           <span

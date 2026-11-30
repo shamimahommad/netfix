@@ -1,11 +1,12 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { MapPin, Search, ChevronLeft, ChevronRight, ChevronsUpDown, RefreshCw } from 'lucide-react';
+import { MapPin, Search, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import { customersService, AreaWiseReportRow } from '@/services/customers.service';
 import { useToastContext } from '@/contexts/ToastContext';
-import { PageHeader, MetricCard } from '@/components/common';
+import { PageHeader, MetricCard, SortableTableHeader } from '@/components/common';
+import { useFeatureAvailability } from '@/hooks/useTenantSettings';
 
-const ROW_OPTIONS = [10, 25, 50] as const;
+const ROW_OPTIONS = [10, 25, 50, 100, 500, 1000, 100000] as const;
 
 type SortKey = keyof AreaWiseReportRow;
 
@@ -36,6 +37,11 @@ function getCustomerListUrl(areaName: string, columnKey: SortKey): string | null
 export default function AreaWiseCustomersPage() {
   const navigate = useNavigate();
   const toast = useToastContext();
+  const { isHotspotEnabled } = useFeatureAvailability();
+  const visibleColumns = useMemo(
+    () => (isHotspotEnabled ? COLUMNS : COLUMNS.filter((c) => c.key !== 'hotspot')),
+    [isHotspotEnabled],
+  );
   const [rows, setRows] = useState<AreaWiseReportRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -116,7 +122,7 @@ export default function AreaWiseCustomersPage() {
         title="Area Wise Customers"
         subtitle="Customer distribution and account statuses grouped by service area"
         badge={`${totalAreas} Areas`}
-        onBack={() => navigate('/dashboard/report')}
+        backTo="/dashboard/report"
       />
 
       {error && (
@@ -159,7 +165,7 @@ export default function AreaWiseCustomersPage() {
               className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium focus:ring-2 focus:ring-blue-500/20 outline-none"
             >
               {ROW_OPTIONS.map((n) => (
-                <option key={n} value={n}>{n} rows</option>
+                <option key={n} value={n}>{n === 100000 ? 'Show All' : `${n} rows`}</option>
               ))}
             </select>
           </div>
@@ -180,26 +186,26 @@ export default function AreaWiseCustomersPage() {
           <table className="w-full min-w-[850px] text-left">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-800/50">
-                {COLUMNS.map((col) => (
-                  <th
+                <th className="py-3 px-4 text-center w-12 text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">
+                  SL
+                </th>
+                {visibleColumns.map((col) => (
+                  <SortableTableHeader
                     key={col.key}
-                    onClick={() => handleSort(col.key)}
-                    className={`py-3 px-4 text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider cursor-pointer select-none hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors ${
-                      col.align === 'right' ? 'text-right' : 'text-left'
-                    }`}
-                  >
-                    <div className={`inline-flex items-center gap-1.5 ${col.align === 'right' ? 'flex-row-reverse' : ''}`}>
-                      <span>{col.label}</span>
-                      <ChevronsUpDown className="w-3.5 h-3.5 text-slate-400" />
-                    </div>
-                  </th>
+                    label={col.label}
+                    sortKey={col.key}
+                    currentSort={{ key: sortKey, direction: sortAsc ? 'asc' : 'desc' }}
+                    onSort={(k) => handleSort(k as SortKey)}
+                    align={col.align === 'right' ? 'right' : 'left'}
+                    className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                  />
                 ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {isLoading ? (
                 <tr>
-                  <td colSpan={COLUMNS.length} className="py-12 text-center text-slate-500 dark:text-slate-400">
+                  <td colSpan={visibleColumns.length + 1} className="py-12 text-center text-slate-500 dark:text-slate-400">
                     <div className="inline-flex items-center gap-2 text-sm">
                       <RefreshCw className="w-4 h-4 animate-spin text-blue-600" />
                       Loading area report...
@@ -208,17 +214,20 @@ export default function AreaWiseCustomersPage() {
                 </tr>
               ) : paginated.length === 0 ? (
                 <tr>
-                  <td colSpan={COLUMNS.length} className="py-12 text-center text-slate-500 dark:text-slate-400 text-sm">
+                  <td colSpan={visibleColumns.length + 1} className="py-12 text-center text-slate-500 dark:text-slate-400 text-sm">
                     No service areas found
                   </td>
                 </tr>
               ) : (
-                paginated.map((row) => (
+                paginated.map((row, idx) => (
                   <tr
                     key={row.areaName}
                     className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
                   >
-                    {COLUMNS.map((col) => {
+                    <td className="py-3 px-4 text-center font-mono text-xs text-slate-500 dark:text-slate-400">
+                      {(currentPage - 1) * pageSize + idx + 1}
+                    </td>
+                    {visibleColumns.map((col) => {
                       const val = row[col.key];
                       const drillUrl = getCustomerListUrl(row.areaName, col.key);
                       const isClickable = Boolean(drillUrl && Number(val) > 0);

@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Migration: Create pppoe_connection_logs & add syslog_token to network_devices
+ * Mugdho ISP SaaS - Migration: Create pppoe_connection_logs & add syslog_token to network_devices
  */
 
 require_once __DIR__ . '/../config/database.php';

@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Billing Cron & Auto-Cutoff Controller
+ * Mugdho ISP SaaS - Billing Cron & Auto-Cutoff Controller
  */
 
 require_once __DIR__ . '/../config/database.php';

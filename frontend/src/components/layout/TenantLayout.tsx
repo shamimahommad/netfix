@@ -55,7 +55,12 @@ function isIspAdminRole(roleCode: string | undefined, userType?: string): boolea
 }
 
 export default function TenantLayout() {
-  const { isMapEnabled, isMonitoringEnabled, isSmsEnabled } = useFeatureAvailability();
+  const {
+    isMapEnabled,
+    isHotspotEnabled,
+    isSmsEnabled,
+    isResellerEnabled,
+  } = useFeatureAvailability();
   const { user } = useAuthStore();
   const {
     canCreateCustomer,
@@ -118,7 +123,9 @@ export default function TenantLayout() {
         label: 'Report',
         icon: <ReportIcon />,
         submenu: [
-          { label: getResellerWiseReportLabel(user?.role_code), path: '/dashboard/report/reseller-wise-customers' },
+          ...(isResellerEnabled
+            ? [{ label: getResellerWiseReportLabel(user?.role_code), path: '/dashboard/report/reseller-wise-customers' }]
+            : []),
           { label: 'Area Wise Customers', path: '/dashboard/report/area-wise-customers' },
           ...(canSeeAdminTabs
             ? [
@@ -141,23 +148,27 @@ export default function TenantLayout() {
         icon: <CardIcon />,
         path: '/dashboard/my-packages',
       },
-      {
-        label: 'Hotspot',
-        icon: <HotspotIcon />,
-        submenu: [
-          { label: 'Card Search', path: '/dashboard/hotspot/card-search', icon: <CardIcon /> },
-          { label: 'Card Generator', path: '/dashboard/hotspot/card-generator', icon: <CardIcon /> },
-          { label: 'Card Print', path: '/dashboard/hotspot/card-print', icon: <CardIcon /> },
-          { label: 'Online Customers', path: '/dashboard/hotspot/online', icon: <OnlineIcon /> },
-          { label: 'Offline Customers', path: '/dashboard/hotspot/offline', icon: <OfflineIcon /> },
-        ],
-      },
+      ...(isHotspotEnabled
+        ? [
+            {
+              label: 'Hotspot',
+              icon: <HotspotIcon />,
+              submenu: [
+                { label: 'Card Search', path: '/dashboard/hotspot/card-search', icon: <CardIcon /> },
+                { label: 'Card Generator', path: '/dashboard/hotspot/card-generator', icon: <CardIcon /> },
+                { label: 'Card Print', path: '/dashboard/hotspot/card-print', icon: <CardIcon /> },
+                { label: 'Online Customers', path: '/dashboard/hotspot/online', icon: <OnlineIcon /> },
+                { label: 'Offline Customers', path: '/dashboard/hotspot/offline', icon: <OfflineIcon /> },
+              ],
+            },
+          ]
+        : []),
     );
 
     const isAgent = (user?.role_code ?? '').toLowerCase() === 'agent';
 
-    // Reseller menu: not shown for agent and only if has permission can_manage_sub_tier
-    if (!isAgent && canManageSubTier) {
+    // Reseller menu: not shown for agent, disabled when reseller module is off, and only if has permission can_manage_sub_tier
+    if (!isAgent && isResellerEnabled && canManageSubTier) {
       items.push({
         label: resellerLabels.menu,
         icon: <ResellerIcon />,
@@ -220,13 +231,9 @@ export default function TenantLayout() {
         { label: 'Mikrotik', path: '/dashboard/network/mikrotik' },
         { label: 'OLT', path: '/dashboard/network/olt' },
         { label: 'Packages', path: '/dashboard/network/packages' },
+        { label: 'Monitoring', path: '/dashboard/network/monitoring' },
+        { label: 'Live Traffic', path: '/dashboard/network/monitoring/live-traffic' },
       ];
-      if (isMonitoringEnabled) {
-        networkSubmenu.push(
-          { label: 'Monitoring', path: '/dashboard/network/monitoring' },
-          { label: 'Live Traffic', path: '/dashboard/network/monitoring/live-traffic' },
-        );
-      }
       items.push({
         label: 'Network',
         icon: <NetworkIcon />,
@@ -248,7 +255,7 @@ export default function TenantLayout() {
     }
 
     return items;
-  }, [isMapEnabled, isMonitoringEnabled, isSmsEnabled, resellerLabels.menu, resellerLabels.list, user?.role_code, (user as any)?.role, user?.user_type]);
+  }, [isMapEnabled, isHotspotEnabled, isSmsEnabled, isResellerEnabled, resellerLabels.menu, resellerLabels.list, user?.role_code, (user as any)?.role, user?.user_type]);
 
   const userType = user?.user_type || 'isp';
 

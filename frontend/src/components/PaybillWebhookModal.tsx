@@ -55,7 +55,7 @@ export default function PaybillWebhookModal({ isOpen, tenant, onClose }: Paybill
 
   const copyAllDetails = () => {
     const fullText = `================================================
-NETFIX MFS PAY BILL & WEBHOOK INTEGRATION
+MUGDHO MFS PAY BILL & WEBHOOK INTEGRATION
 ================================================
 ISP / Tenant Name:   ${tenant.tenantName}
 Biller Code / ID:    ${tenantCode}

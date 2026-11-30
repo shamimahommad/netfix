@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - OLT Cron Scheduling & Settings Controller
+ * Mugdho ISP SaaS - OLT Cron Scheduling & Settings Controller
  * Handles SaaS Admin configuration for OLT sync interval, live status, and manual trigger.
  */
 

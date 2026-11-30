@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Raw PHP Endpoint: Release Reserved Customer ID
+ * Mugdho ISP SaaS - Raw PHP Endpoint: Release Reserved Customer ID
  * POST /api/customers/release-id.php
  */
 

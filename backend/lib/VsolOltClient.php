@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - VSOL OLT API Client
+ * Mugdho ISP SaaS - VSOL OLT API Client
  * Compatible with VSOL V1600D / V1600G / V1601E EPON & GPON Web Management Engine
  * Handles session login cookies and scrapes live telemetry, PON ports, and ONUs.
  */

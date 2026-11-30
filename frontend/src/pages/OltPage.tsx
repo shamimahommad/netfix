@@ -11,8 +11,32 @@ import { showDeleteConfirm, showSuccess, showError, showConfirm, showLoading, cl
 import { ActionDropdown } from '@/components/ui/ActionDropdown';
 import { usePingStatus } from '@/hooks/usePingStatus';
 import { usePingStatusStore } from '@/stores/pingStatusStore';
-import { PageHeader } from '@/components/common';
-import { Lock, Zap, Radio, Key, RefreshCw, X, CheckCircle2, AlertTriangle, Globe, Terminal, Building2, Search } from 'lucide-react';
+import { PageHeader, SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
+import {
+  Lock,
+  Zap,
+  Radio,
+  Key,
+  RefreshCw,
+  X,
+  CheckCircle2,
+  AlertTriangle,
+  Globe,
+  Terminal,
+  Building2,
+  Search,
+  Cpu,
+  Clock,
+  Server,
+  Pencil,
+  MoreVertical,
+  Activity,
+  RotateCcw,
+  Power,
+  Trash2,
+  Check,
+} from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
 import { useTenantStore } from '@/stores/tenantStore';
 import { tenantsService } from '@/services/tenants.service';
@@ -91,7 +115,7 @@ PingStatusIndicator.displayName = 'PingStatusIndicator';
 
 const getCachedOltDevices = (): NetworkDevice[] => {
   try {
-    const raw = localStorage.getItem('netfix_olt_devices_cache');
+    const raw = localStorage.getItem('mugdho_olt_devices_cache');
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) return parsed;
@@ -279,6 +303,13 @@ export default function OltPage() {
     });
   }, [devices, searchQuery, isSaas]);
 
+  const { sortConfig, handleSort, sortedRows: sortedDevices } = useTableSort(filteredDevices, {
+    accessors: {
+      ping: (d) => d.pingLatencyMs ?? 999999,
+      vendor: (d) => `${d.vendor || ''} ${d.ponType || ''}`,
+    },
+  });
+
   const deviceIds = useMemo(() => devices.map((d) => d.networkDeviceId), [devices]);
   const minInterval = useMemo(() => {
     const intervals = devices
@@ -290,24 +321,77 @@ export default function OltPage() {
   usePingStatus(deviceIds, devices.length > 0, minInterval);
 
   const [isSyncingAll, setIsSyncingAll] = useState(false);
+  const [syncingDeviceIds, setSyncingDeviceIds] = useState<Record<string, boolean>>({});
+  const [showSyncAllModal, setShowSyncAllModal] = useState(false);
+  const [syncAllState, setSyncAllState] = useState<'syncing' | 'completed' | 'error'>('syncing');
+  const [syncAllMessage, setSyncAllMessage] = useState('Dispatching synchronization to all active OLT devices...');
+  const [syncAllSeconds, setSyncAllSeconds] = useState(0);
+
+  useEffect(() => {
+    if (!showSyncAllModal || syncAllState !== 'syncing') return;
+    setSyncAllSeconds(0);
+    const t = window.setInterval(() => setSyncAllSeconds((s) => s + 1), 1000);
+    return () => window.clearInterval(t);
+  }, [showSyncAllModal, syncAllState]);
+
+  const monitorOltSync = (deviceId: string, deviceName: string) => {
+    setSyncingDeviceIds((prev) => ({ ...prev, [deviceId]: true }));
+    let attempts = 0;
+    const poll = async () => {
+      attempts += 1;
+      try {
+        const statusRes = await networkService.getSyncStatus(deviceId);
+        const st = statusRes?.data?.status;
+        if (st && st !== 'running') {
+          setSyncingDeviceIds((prev) => {
+            const next = { ...prev };
+            delete next[deviceId];
+            return next;
+          });
+          if (st === 'completed') {
+            toast.success(`${deviceName}: Initial OLT sync completed.`);
+          } else if (st === 'failed') {
+            toast.error(`${deviceName}: ${statusRes?.data?.step || 'Initial OLT sync failed.'}`);
+          }
+          loadDevices(selectedTenantFilter);
+          return;
+        }
+      } catch {
+        // Ignore transient polling errors
+      }
+      if (attempts < 40) {
+        setTimeout(poll, 3000);
+      } else {
+        setSyncingDeviceIds((prev) => {
+          const next = { ...prev };
+          delete next[deviceId];
+          return next;
+        });
+      }
+    };
+    setTimeout(poll, 3000);
+  };
 
   const handleSyncAllOlts = async () => {
     if (isSyncingAll) return;
     setIsSyncingAll(true);
-    showLoading('Syncing OLTs...', 'Triggering hardware synchronization for all active OLT devices...');
+    setShowSyncAllModal(true);
+    setSyncAllState('syncing');
+    setSyncAllMessage('Connecting to active OLT hardware and polling PON optical telemetry...');
     try {
       const res = await oltCronService.runSync(true);
-      closeAlert();
       if (res.success) {
-        showSuccess('Sync Complete', res.message || 'All active OLTs synchronized successfully');
+        setSyncAllState('completed');
+        setSyncAllMessage(res.message || 'All active OLTs synchronized successfully.');
         loadDevices(selectedTenantFilter);
       } else {
-        showError('Sync Issue', res.message || 'Some OLTs failed to sync');
+        setSyncAllState('error');
+        setSyncAllMessage(res.message || 'Some OLT devices failed to synchronize.');
         loadDevices(selectedTenantFilter);
       }
     } catch (e: any) {
-      closeAlert();
-      showError('Sync Failed', e?.response?.data?.message || e?.message || 'Failed to trigger OLT sync');
+      setSyncAllState('error');
+      setSyncAllMessage(e?.response?.data?.message || e?.message || 'Failed to trigger OLT synchronization.');
     } finally {
       setIsSyncingAll(false);
     }
@@ -326,7 +410,7 @@ export default function OltPage() {
       const list = response.data || [];
       setDevices(list);
       try {
-        localStorage.setItem('netfix_olt_devices_cache', JSON.stringify(list));
+        localStorage.setItem('mugdho_olt_devices_cache', JSON.stringify(list));
       } catch {}
     } catch (err: any) {
       const errorMessage = err.message || 'Failed to load OLT devices';
@@ -364,10 +448,11 @@ export default function OltPage() {
 
     setIsSubmitting(true);
     try {
-      await networkService.createOltDevice({
+      const addedName = formData.deviceName.trim();
+      const createRes: any = await networkService.createOltDevice({
         tenantId: formData.tenantId,
         deviceCode: formData.deviceCode.trim(),
-        deviceName: formData.deviceName.trim(),
+        deviceName: addedName,
         vendor: formData.vendor || 'vsol',
         ponType: formData.ponType || 'gpon',
         totalPonPorts: formData.totalPonPorts || 8,
@@ -379,9 +464,16 @@ export default function OltPage() {
         snmpPort: formData.snmpPort ?? 161,
         apiUsername: formData.apiUsername?.trim() || undefined,
         apiPassword: formData.apiPassword || undefined,
-        isProduction: formData.isProduction ?? true,
+        isProduction: true,
       });
-      await showSuccess('Success!', 'OLT device added successfully.', { timer: 1500 });
+      const newDeviceId = createRes?.data?.deviceId ? String(createRes.data.deviceId) : '';
+      if (newDeviceId) {
+        if (!createRes?.syncStarted) {
+          networkService.syncOlt(newDeviceId).catch(() => {});
+        }
+        monitorOltSync(newDeviceId, addedName);
+      }
+      await showSuccess('Success!', 'OLT device added and synchronization started automatically.', { timer: 1800 });
       setShowAddModal(false);
       resetForm();
       loadDevices();
@@ -411,7 +503,7 @@ export default function OltPage() {
         snmpPort: formData.snmpPort ?? 161,
         apiUsername: formData.apiUsername?.trim() || undefined,
         ...(formData.apiPassword ? { apiPassword: formData.apiPassword } : {}),
-        isProduction: formData.isProduction ?? false,
+        isProduction: true,
       };
       await networkService.updateNetworkDevice(editingDevice.networkDeviceId, payload);
       await showSuccess('Success!', 'OLT device updated successfully.', { timer: 1500 });
@@ -452,9 +544,38 @@ export default function OltPage() {
       snmpPort: device.snmpPort ?? 161,
       apiUsername: device.apiUsername || '',
       apiPassword: '',
-      isProduction: device.isProduction ?? false,
+      isProduction: true,
     });
     setShowEditModal(true);
+  };
+
+  const handleSyncSingleOlt = async (device: NetworkDevice) => {
+    setOpenPingMenuId(null);
+    const deviceId = device.networkDeviceId;
+    if (!deviceId || syncingDeviceIds[deviceId]) return;
+    setSyncingDeviceIds((prev) => ({ ...prev, [deviceId]: true }));
+    try {
+      const res = await networkService.syncOlt(deviceId);
+      if (res.isBackground || res.status === 'running') {
+        toast.info(`${device.deviceName}: ONU synchronization started in background`);
+        monitorOltSync(deviceId, device.deviceName);
+      } else {
+        setSyncingDeviceIds((prev) => {
+          const next = { ...prev };
+          delete next[deviceId];
+          return next;
+        });
+        toast.success(res.message || `${device.deviceName}: OLT synchronized successfully`);
+        loadDevices(selectedTenantFilter);
+      }
+    } catch (err: any) {
+      setSyncingDeviceIds((prev) => {
+        const next = { ...prev };
+        delete next[deviceId];
+        return next;
+      });
+      toast.error(err?.response?.data?.message || err?.message || `Failed to sync ${device.deviceName}`);
+    }
   };
 
   const handlePingNow = async (device: NetworkDevice) => {
@@ -741,446 +862,545 @@ export default function OltPage() {
 
         {/* Add OLT Modal */}
         {showAddModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xl w-full max-w-2xl overflow-hidden [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
-              {/* Header */}
-              <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/60 dark:bg-slate-900/60">
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400 flex items-center justify-center">
-                    <Zap className="w-5 h-5" />
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-sm animate-in fade-in duration-200">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+              {/* Clean Header */}
+              <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-white dark:bg-slate-900 shrink-0">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border border-blue-100 dark:border-blue-900/50 flex items-center justify-center shrink-0">
+                    <Cpu className="w-5 h-5" />
                   </div>
-                  <div>
-                    <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <div className="min-w-0">
+                    <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 truncate">
                       Add OLT Device
-                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-900/40 text-teal-600 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
-                        Optical Line Terminal
-                      </span>
                     </h2>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">Configure OLT hardware, vendor protocol and ports</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                      Configure OLT hardware, vendor protocol, and ports — auto-sync starts on save
+                    </p>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => { setShowAddModal(false); resetForm(); }}
-                  className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                  className="p-2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
+                  aria-label="Close modal"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              {/* Form Body */}
-              <form onSubmit={handleAddSubmit} className="p-5 space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {/* SaaS Admin: Select ISP */}
-                  {isSaas && (
-                    <div className="sm:col-span-2">
-                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                        Assigned ISP / Tenant Organization <span className="text-red-500">*</span>
-                      </label>
-                      <div className="relative">
-                        <select
+              {/* Scrollable Form Body */}
+              <form onSubmit={handleAddSubmit} className="flex flex-col flex-1 min-h-0">
+                <div className="p-6 space-y-5 overflow-y-auto flex-1">
+                  {/* Section 1: Hardware Identity */}
+                  <div className="space-y-3.5">
+                    <div className="border-b border-slate-100 dark:border-slate-800 pb-2">
+                      <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                        <Server className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                        Hardware Identity
+                      </h3>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      {isSaas && (
+                        <div className="sm:col-span-2">
+                          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                            ISP / Tenant Organization <span className="text-red-500">*</span>
+                          </label>
+                          <div className="relative">
+                            <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                              <Building2 className="w-4 h-4" />
+                            </span>
+                            <select
+                              required
+                              value={formData.tenantId || ''}
+                              onChange={(e) => {
+                                const tid = e.target.value;
+                                setFormData((prev) => ({ ...prev, tenantId: tid }));
+                                networkService.getNextDeviceCode(tid).then((res) => {
+                                  if (res?.deviceCode) {
+                                    setFormData((prev) => ({ ...prev, deviceCode: res.deviceCode }));
+                                  }
+                                }).catch(() => {});
+                              }}
+                              className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium cursor-pointer"
+                            >
+                              <option value="" disabled>Select ISP / Tenant Organization</option>
+                              {tenantsList.map((t) => (
+                                <option key={t.tenantId} value={t.tenantId}>
+                                  {t.tenantName} ({t.tenantCode || `ID: ${t.tenantId}`})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+                      )}
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                          Device Name <span className="text-red-500">*</span>
+                        </label>
+                        <input
+                          type="text"
                           required
-                          value={formData.tenantId || ''}
+                          value={formData.deviceName}
+                          onChange={(e) => setFormData((p) => ({ ...p, deviceName: e.target.value }))}
+                          className={`w-full px-3.5 py-2.5 rounded-xl border bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium ${
+                            formErrors.deviceName ? 'border-red-500' : 'border-slate-200 dark:border-slate-800'
+                          }`}
+                          placeholder="e.g. Main OLT - Gulshan POP"
+                        />
+                        {formErrors.deviceName && <p className="mt-1 text-xs text-red-500">{formErrors.deviceName}</p>}
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                          Device ID (Auto-assigned)
+                        </label>
+                        <div className="relative">
+                          <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                            <Lock className="w-4 h-4" />
+                          </span>
+                          <input
+                            type="text"
+                            readOnly
+                            tabIndex={-1}
+                            value={formData.deviceCode || ''}
+                            className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100/70 dark:bg-slate-800/50 text-slate-700 dark:text-slate-300 cursor-not-allowed font-mono font-semibold text-sm select-none"
+                            placeholder="Auto-generating..."
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                          OLT Vendor <span className="text-red-500">*</span>
+                        </label>
+                        <select
+                          value={formData.vendor || 'vsol'}
                           onChange={(e) => {
-                            const tid = e.target.value;
-                            setFormData((prev) => ({ ...prev, tenantId: tid }));
-                            networkService.getNextDeviceCode(tid).then((res) => {
-                              if (res?.deviceCode) {
-                                setFormData((prev) => ({ ...prev, deviceCode: res.deviceCode }));
-                              }
-                            }).catch(() => {});
+                            const v = e.target.value;
+                            setFormData((p) => ({
+                              ...p,
+                              vendor: v,
+                              webPort: v === 'atop' ? 2000 : (v === 'btpon' ? 16148 : (v === 'focuscom' ? 2322 : (v === 'cdata' ? 1014 : (v === 'bdcom' ? (bdcomMode === 'web' ? 2321 : 0) : 80)))),
+                              managementPort: v === 'bdcom' ? (bdcomMode === 'telnet' ? 23 : 0) : p.managementPort,
+                              totalPonPorts: (v === 'cdata' || v === 'focuscom') ? 4 : (v === 'bdcom' ? 4 : p.totalPonPorts),
+                              apiUsername: (v === 'atop' || v === 'cdata') && !p.apiUsername ? (v === 'atop' ? 'root' : 'admin') : p.apiUsername,
+                              apiPassword: (v === 'atop' || v === 'cdata') && !p.apiPassword ? 'admin' : p.apiPassword,
+                            }));
                           }}
-                          className="w-full pl-9 pr-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-medium text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition-all cursor-pointer"
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
                         >
-                          <option value="" disabled>-- Select ISP / Tenant Organization --</option>
-                          {tenantsList.map((t) => (
-                            <option key={t.tenantId} value={t.tenantId}>
-                              {t.tenantName} ({t.tenantCode || `ID: ${t.tenantId}`})
-                            </option>
-                          ))}
+                          <option value="vsol">VSOL (V1600 EPON/GPON)</option>
+                          <option value="cdata">C-Data / IT-Link / ITCOM</option>
+                          <option value="atop">ATOP (PPSL Series)</option>
+                          <option value="bdcom">BDCOM (P3310 / GP3600)</option>
+                          <option value="btpon">BTPON / TBS (PTF)</option>
+                          <option value="focuscom">Focuscom (EP5800)</option>
+                          <option value="huawei">Huawei (MA5608T / MA5800)</option>
+                          <option value="zte">ZTE (C300 / C320)</option>
+                          <option value="syrotech">Syrotech</option>
+                          <option value="other">Generic / Other OLT</option>
                         </select>
-                        <Building2 className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                          PON Technology
+                        </label>
+                        <select
+                          value={formData.ponType || 'epon'}
+                          onChange={(e) => setFormData((p) => ({ ...p, ponType: e.target.value }))}
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                        >
+                          <option value="epon">EPON (1.25G)</option>
+                          <option value="gpon">GPON (2.5G / 1.25G)</option>
+                          <option value="xgs-pon">XGS-PON (10G)</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                          PON Ports
+                        </label>
+                        <select
+                          value={formData.totalPonPorts || 8}
+                          onChange={(e) => setFormData((p) => ({ ...p, totalPonPorts: parseInt(e.target.value) || 8 }))}
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                        >
+                          <option value={4}>4 PON Ports</option>
+                          <option value={8}>8 PON Ports</option>
+                          <option value={16}>16 PON Ports</option>
+                          <option value={32}>32 PON Ports</option>
+                        </select>
                       </div>
                     </div>
-                  )}
-
-                  {/* Device ID */}
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      Device ID (System Locked)
-                    </label>
-                    <div className="relative">
-                      <input
-                        type="text"
-                        readOnly
-                        tabIndex={-1}
-                        value={formData.deviceCode || ''}
-                        className="w-full pl-8 pr-3 py-1.5 bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-800 dark:text-slate-200 font-mono text-xs font-bold tracking-wider cursor-not-allowed select-none"
-                        placeholder="Auto-generating..."
-                      />
-                      <Lock className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    </div>
                   </div>
 
-                  {/* Device Name */}
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      Device Name <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={formData.deviceName}
-                      onChange={(e) => setFormData((p) => ({ ...p, deviceName: e.target.value }))}
-                      className={`w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-900 border rounded-xl text-sm outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 text-slate-900 dark:text-slate-100 transition-all ${
-                        formErrors.deviceName ? 'border-red-500' : 'border-slate-200 dark:border-slate-700'
-                      }`}
-                      placeholder="e.g., Main OLT (Gulshan POP)"
-                    />
-                    {formErrors.deviceName && <p className="mt-0.5 text-[11px] text-red-500">{formErrors.deviceName}</p>}
-                  </div>
-                </div>
-
-                {/* Vendor & PON Architecture Grid */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      OLT Brand / Vendor <span className="text-red-500">*</span>
-                    </label>
-                    <select
-                      value={formData.vendor || 'vsol'}
-                      onChange={(e) => {
-                        const v = e.target.value;
-                        setFormData((p) => ({
-                          ...p,
-                          vendor: v,
-                          webPort: v === 'atop' ? 2000 : (v === 'btpon' ? 16148 : (v === 'focuscom' ? 2322 : (v === 'cdata' ? 1014 : (v === 'bdcom' ? (bdcomMode === 'web' ? 2321 : 0) : 80)))),
-                          managementPort: v === 'bdcom' ? (bdcomMode === 'telnet' ? 23 : 0) : p.managementPort,
-                          totalPonPorts: (v === 'cdata' || v === 'focuscom') ? 4 : (v === 'bdcom' ? 4 : p.totalPonPorts),
-                          apiUsername: (v === 'atop' || v === 'cdata') && !p.apiUsername ? (v === 'atop' ? 'root' : 'admin') : p.apiUsername,
-                          apiPassword: (v === 'atop' || v === 'cdata') && !p.apiPassword ? 'admin' : p.apiPassword,
-                        }));
-                      }}
-                      className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 text-slate-900 dark:text-slate-100 font-medium"
-                    >
-                      <option value="vsol">VSOL (V1600 Series EPON/GPON)</option>
-                      <option value="cdata">C-Data / IT-Link / ITCOM (FD1104, FD1204, FD1208)</option>
-                      <option value="atop">ATOP (PPSL Series EPON/GPON)</option>
-                      <option value="bdcom">BDCOM (P3310, GP3600 Series)</option>
-                      <option value="btpon">BTPON / TBS (PTF Series)</option>
-                      <option value="focuscom">Focuscom (EP5800 Series)</option>
-                      <option value="huawei">Huawei (MA5608T / MA5800)</option>
-                      <option value="zte">ZTE (C300 / C320)</option>
-                      <option value="syrotech">Syrotech</option>
-                      <option value="other">Generic / Other OLT</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      PON Type
-                    </label>
-                    <select
-                      value={formData.ponType || 'epon'}
-                      onChange={(e) => setFormData((p) => ({ ...p, ponType: e.target.value }))}
-                      className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 text-slate-900 dark:text-slate-100 font-medium"
-                    >
-                      <option value="epon">EPON (1.25G)</option>
-                      <option value="gpon">GPON (2.5G/1.25G)</option>
-                      <option value="xgs-pon">XGS-PON (10G)</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      PON Ports
-                    </label>
-                    <select
-                      value={formData.totalPonPorts || 8}
-                      onChange={(e) => setFormData((p) => ({ ...p, totalPonPorts: parseInt(e.target.value) || 8 }))}
-                      className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 text-slate-900 dark:text-slate-100 font-medium"
-                    >
-                      <option value={4}>4 PON Ports</option>
-                      <option value={8}>8 PON Ports</option>
-                      <option value={16}>16 PON Ports</option>
-                      <option value={32}>32 PON Ports</option>
-                    </select>
-                  </div>
-                </div>
-
-                {/* BDCOM Protocol Mode Checkmark / Radio Selector */}
-                {formData.vendor === 'bdcom' && (
-                  <div className="p-2.5 bg-teal-500/10 dark:bg-teal-950/30 border border-teal-500/30 rounded-xl space-y-2 animate-in fade-in duration-200">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold text-teal-800 dark:text-teal-200 flex items-center gap-1.5">
-                        <Zap className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                        Select BDCOM Connection Mode:
-                      </span>
-                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-teal-100 dark:bg-teal-900/60 text-teal-700 dark:text-teal-300 font-bold">
-                        {bdcomMode === 'web' ? 'Web Mode (Port 2321 / 80)' : 'Telnet Mode (Port 23)'}
-                      </span>
+                  {/* Section 2: Network, Ports & Credentials */}
+                  <div className="space-y-3.5">
+                    <div className="border-b border-slate-100 dark:border-slate-800 pb-2">
+                      <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                        <Globe className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                        Network, Ports & Access Credentials
+                      </h3>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setBdcomMode('web');
-                          setFormData((p) => ({ ...p, webPort: p.webPort || 2321, managementPort: 0 }));
-                        }}
-                        className={`flex items-center gap-2.5 p-2 rounded-xl border text-left cursor-pointer transition-all ${
-                          bdcomMode === 'web'
-                            ? 'bg-teal-600 text-white border-teal-600 shadow-sm ring-2 ring-teal-500/20'
-                            : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-teal-400'
-                        }`}
-                      >
-                        <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
-                          bdcomMode === 'web' ? 'border-white bg-white' : 'border-slate-400'
-                        }`}>
-                          {bdcomMode === 'web' && <div className="w-2 h-2 rounded-full bg-teal-600" />}
-                        </div>
-                        <Globe className={`w-4 h-4 shrink-0 ${bdcomMode === 'web' ? 'text-white' : 'text-teal-600 dark:text-teal-400'}`} />
-                        <div>
-                          <div className="text-xs font-bold leading-tight">Web Management (HTTP)</div>
-                          <div className={`text-[10px] leading-tight ${bdcomMode === 'web' ? 'text-teal-100' : 'text-slate-400'}`}>
-                            GoAhead Web GUI (Port 2321 / 80)
+                    {formData.vendor === 'bdcom' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-1.5 rounded-xl bg-slate-100/80 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBdcomMode('web');
+                            setFormData((p) => ({ ...p, webPort: p.webPort || 2321, managementPort: 0 }));
+                          }}
+                          className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-all ${
+                            bdcomMode === 'web'
+                              ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-sm border border-slate-200/70 dark:border-slate-700'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                          }`}
+                        >
+                          <Globe className="w-4 h-4 shrink-0" />
+                          <div>
+                            <div className="text-xs font-bold">Web Management (HTTP)</div>
+                            <div className="text-[11px] opacity-75">GoAhead GUI (2321 / 80)</div>
                           </div>
-                        </div>
-                      </button>
+                        </button>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setBdcomMode('telnet');
-                          setFormData((p) => ({ ...p, managementPort: p.managementPort || 23, webPort: 0 }));
-                        }}
-                        className={`flex items-center gap-2.5 p-2 rounded-xl border text-left cursor-pointer transition-all ${
-                          bdcomMode === 'telnet'
-                            ? 'bg-teal-600 text-white border-teal-600 shadow-sm ring-2 ring-teal-500/20'
-                            : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-teal-400'
-                        }`}
-                      >
-                        <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
-                          bdcomMode === 'telnet' ? 'border-white bg-white' : 'border-slate-400'
-                        }`}>
-                          {bdcomMode === 'telnet' && <div className="w-2 h-2 rounded-full bg-teal-600" />}
-                        </div>
-                        <Terminal className={`w-4 h-4 shrink-0 ${bdcomMode === 'telnet' ? 'text-white' : 'text-teal-600 dark:text-teal-400'}`} />
-                        <div>
-                          <div className="text-xs font-bold leading-tight">Telnet CLI Socket</div>
-                          <div className={`text-[10px] leading-tight ${bdcomMode === 'telnet' ? 'text-teal-100' : 'text-slate-400'}`}>
-                            CLI Console Socket (Port 23 / 1081)
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBdcomMode('telnet');
+                            setFormData((p) => ({ ...p, managementPort: p.managementPort || 23, webPort: 0 }));
+                          }}
+                          className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-all ${
+                            bdcomMode === 'telnet'
+                              ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-sm border border-slate-200/70 dark:border-slate-700'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                          }`}
+                        >
+                          <Terminal className="w-4 h-4 shrink-0" />
+                          <div>
+                            <div className="text-xs font-bold">Telnet CLI Socket</div>
+                            <div className="text-[11px] opacity-75">Console CLI (23 / 1081)</div>
                           </div>
-                        </div>
-                      </button>
-                    </div>
-                  </div>
-                )}
+                        </button>
+                      </div>
+                    )}
 
-                {/* Network & Ports Grid */}
-                <div className={`grid grid-cols-1 ${formData.vendor === 'bdcom' ? 'sm:grid-cols-2' : 'sm:grid-cols-3'} gap-2.5`}>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      Management IP <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={formData.managementIp}
-                      onChange={(e) => setFormData((p) => ({ ...p, managementIp: e.target.value }))}
-                      className={`w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-900 border rounded-xl font-mono text-sm outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 text-slate-900 dark:text-slate-100 transition-all ${
-                        formErrors.managementIp ? 'border-red-500' : 'border-slate-200 dark:border-slate-700'
-                      }`}
-                      placeholder="e.g., 192.168.1.10"
-                    />
-                    {formErrors.managementIp && <p className="mt-0.5 text-[11px] text-red-500">{formErrors.managementIp}</p>}
-                  </div>
-
-                  {formData.vendor === 'bdcom' ? (
-                    bdcomMode === 'web' ? (
+                    <div className={`grid grid-cols-1 ${formData.vendor === 'bdcom' ? 'sm:grid-cols-2' : 'sm:grid-cols-3'} gap-3.5`}>
                       <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1 flex items-center justify-between">
-                          <span>Web Management Port <span className="text-red-500">*</span></span>
-                          <span className="text-[10px] text-teal-600 dark:text-teal-400 font-bold">(HTTP GoAhead)</span>
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                          Management IP <span className="text-red-500">*</span>
                         </label>
                         <input
-                          type="number"
-                          min={1}
-                          max={65535}
-                          value={formData.webPort ?? 2321}
-                          onChange={(e) => setFormData((p) => ({ ...p, webPort: parseInt(e.target.value) || 2321, managementPort: 0 }))}
-                          className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl font-mono text-xs outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 text-slate-900 dark:text-slate-100"
-                          placeholder="2321 (or 80)"
+                          type="text"
+                          required
+                          value={formData.managementIp}
+                          onChange={(e) => setFormData((p) => ({ ...p, managementIp: e.target.value }))}
+                          className={`w-full px-3.5 py-2.5 rounded-xl border bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium ${
+                            formErrors.managementIp ? 'border-red-500' : 'border-slate-200 dark:border-slate-800'
+                          }`}
+                          placeholder="192.168.1.10"
                         />
-                      </div>
-                    ) : (
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1 flex items-center justify-between">
-                          <span>Telnet CLI Port <span className="text-red-500">*</span></span>
-                          <span className="text-[10px] text-teal-600 dark:text-teal-400 font-bold">(CLI Socket)</span>
-                        </label>
-                        <input
-                          type="number"
-                          min={1}
-                          max={65535}
-                          value={formData.managementPort ?? 23}
-                          onChange={(e) => setFormData((p) => ({ ...p, managementPort: parseInt(e.target.value) || 23, webPort: 0 }))}
-                          className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl font-mono text-xs outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 text-slate-900 dark:text-slate-100"
-                          placeholder="23 (or 1081)"
-                        />
-                      </div>
-                    )
-                  ) : (
-                    <>
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                          Web API Port
-                        </label>
-                        <input
-                          type="number"
-                          min={1}
-                          max={65535}
-                          value={formData.webPort ?? (formData.vendor === 'cdata' ? 1014 : 80)}
-                          onChange={(e) => setFormData((p) => ({ ...p, webPort: parseInt(e.target.value) || (formData.vendor === 'cdata' ? 1014 : 80) }))}
-                          className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl font-mono text-xs outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 text-slate-900 dark:text-slate-100"
-                          placeholder={formData.vendor === 'cdata' ? "1014 (Web Management)" : "80 (or 1010/2322)"}
-                        />
+                        {formErrors.managementIp && <p className="mt-1 text-xs text-red-500">{formErrors.managementIp}</p>}
                       </div>
 
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                          Telnet / CLI Port
-                        </label>
-                        <input
-                          type="number"
-                          min={1}
-                          max={65535}
-                          value={formData.managementPort ?? 23}
-                          onChange={(e) => setFormData((p) => ({ ...p, managementPort: parseInt(e.target.value) || 23 }))}
-                          className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl font-mono text-xs outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 text-slate-900 dark:text-slate-100"
-                          placeholder="23 (or 1081)"
-                        />
-                      </div>
-                    </>
-                  )}
-                </div>
-
-                {/* Credentials */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      CLI / API Username
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.apiUsername || ''}
-                      onChange={(e) => setFormData((p) => ({ ...p, apiUsername: e.target.value }))}
-                      className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 text-slate-900 dark:text-slate-100"
-                      placeholder="admin"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      CLI / API Password
-                    </label>
-                    <input
-                      type="password"
-                      value={formData.apiPassword || ''}
-                      onChange={(e) => setFormData((p) => ({ ...p, apiPassword: e.target.value }))}
-                      className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 text-slate-900 dark:text-slate-100"
-                      placeholder="Enter password"
-                    />
-                  </div>
-                </div>
-
-                {/* Pre-flight Testing & Verification Section */}
-                <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <div className="w-2 h-2 rounded-full bg-teal-500 animate-pulse"></div>
-                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                        Pre-flight OLT Verification:
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleTestPing(formData)}
-                        disabled={isTestingPing || isTestingLogin || !formData.managementIp}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 transition-all shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        {isTestingPing ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Radio className="w-3.5 h-3.5" />}
-                        <span>{isTestingPing ? 'Pinging...' : 'PING Test'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleTestLogin(formData)}
-                        disabled={isTestingPing || isTestingLogin || !formData.managementIp || !formData.apiUsername}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-teal-200 dark:border-teal-800 bg-white dark:bg-slate-800 text-teal-600 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-900/30 transition-all shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        {isTestingLogin ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Key className="w-3.5 h-3.5" />}
-                        <span>{isTestingLogin ? 'Checking...' : 'Login Test'}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {testResult && (
-                    <div className={`mt-2 px-3 py-1.5 rounded-lg text-xs font-medium flex items-center justify-between border ${
-                      testResult.success
-                        ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
-                        : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
-                    }`}>
-                      <div className="flex items-center gap-2">
-                        {testResult.success ? (
-                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                      {formData.vendor === 'bdcom' ? (
+                        bdcomMode === 'web' ? (
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                              Web Management Port <span className="text-red-500">*</span>
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={65535}
+                              value={formData.webPort ?? 2321}
+                              onChange={(e) => setFormData((p) => ({ ...p, webPort: parseInt(e.target.value) || 2321, managementPort: 0 }))}
+                              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                              placeholder="2321"
+                            />
+                          </div>
                         ) : (
-                          <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
-                        )}
-                        <span>{testResult.message}</span>
-                      </div>
-                      {testResult.latencyMs !== undefined && testResult.latencyMs !== null && (
-                        <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-white/70 dark:bg-slate-900/70">
-                          {testResult.latencyMs} ms
-                        </span>
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                              Telnet CLI Port <span className="text-red-500">*</span>
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={65535}
+                              value={formData.managementPort ?? 23}
+                              onChange={(e) => setFormData((p) => ({ ...p, managementPort: parseInt(e.target.value) || 23, webPort: 0 }))}
+                              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                              placeholder="23"
+                            />
+                          </div>
+                        )
+                      ) : (
+                        <>
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                              Web API Port
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={65535}
+                              value={formData.webPort ?? (formData.vendor === 'cdata' ? 1014 : 80)}
+                              onChange={(e) => setFormData((p) => ({ ...p, webPort: parseInt(e.target.value) || (formData.vendor === 'cdata' ? 1014 : 80) }))}
+                              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                              placeholder={formData.vendor === 'cdata' ? '1014' : '80'}
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                              Telnet / CLI Port
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={65535}
+                              value={formData.managementPort ?? 23}
+                              onChange={(e) => setFormData((p) => ({ ...p, managementPort: parseInt(e.target.value) || 23 }))}
+                              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                              placeholder="23"
+                            />
+                          </div>
+                        </>
                       )}
                     </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-3.5">
+                      <div className="sm:col-span-1">
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                          Username
+                        </label>
+                        <input
+                          type="text"
+                          value={formData.apiUsername || ''}
+                          onChange={(e) => setFormData((p) => ({ ...p, apiUsername: e.target.value }))}
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                          placeholder="admin"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-1">
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                          Password
+                        </label>
+                        <input
+                          type="password"
+                          value={formData.apiPassword || ''}
+                          onChange={(e) => setFormData((p) => ({ ...p, apiPassword: e.target.value }))}
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                          placeholder="Password"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-1">
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                          SNMP Community
+                        </label>
+                        <input
+                          type="text"
+                          value={formData.snmpCommunity || 'public'}
+                          onChange={(e) => setFormData((p) => ({ ...p, snmpCommunity: e.target.value }))}
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                          placeholder="public"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-1">
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                          SNMP Port
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={65535}
+                          value={formData.snmpPort ?? 161}
+                          onChange={(e) => setFormData((p) => ({ ...p, snmpPort: parseInt(e.target.value) || 161 }))}
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                          placeholder="161"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Section 3: Connection Verification */}
+                  <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div>
+                        <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                          Connection Pre-Flight Check
+                        </h4>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Verify reachability and credentials before adding the OLT
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleTestPing(formData)}
+                          disabled={isTestingPing || isTestingLogin || !formData.managementIp}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          {isTestingPing ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Radio className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />}
+                          <span>{isTestingPing ? 'Pinging...' : 'Ping Test'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleTestLogin(formData)}
+                          disabled={isTestingPing || isTestingLogin || !formData.managementIp || !formData.apiUsername}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          {isTestingLogin ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Key className="w-3.5 h-3.5" />}
+                          <span>{isTestingLogin ? 'Verifying...' : 'Login Test'}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {testResult && (
+                      <div
+                        className={`px-3.5 py-2.5 rounded-xl text-xs font-medium flex items-center justify-between border ${
+                          testResult.success
+                            ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                            : 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-800 text-red-800 dark:text-red-200'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          {testResult.success ? (
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          ) : (
+                            <AlertTriangle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0" />
+                          )}
+                          <span className="truncate">{testResult.message}</span>
+                        </div>
+                        {testResult.latencyMs !== undefined && testResult.latencyMs !== null && (
+                          <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 shrink-0">
+                            {testResult.latencyMs} ms
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Sticky Footer */}
+                <div className="px-6 py-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/60 flex items-center justify-between gap-3 shrink-0">
+                  <span className="text-xs text-slate-500 dark:text-slate-400 hidden sm:inline-flex items-center gap-1.5">
+                    <Zap className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                    Auto-sync begins right after saving
+                  </span>
+                  <div className="flex items-center gap-2.5 ml-auto">
+                    <button
+                      type="button"
+                      onClick={() => { setShowAddModal(false); resetForm(); }}
+                      className="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isSubmitting}
+                      className="inline-flex items-center gap-2 px-6 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-sm transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {isSubmitting ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4" />}
+                      <span>{isSubmitting ? 'Adding OLT...' : 'Add OLT Device'}</span>
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Sync All OLTs Modal */}
+        {showSyncAllModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm animate-in fade-in duration-200">
+            <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden">
+              <div className="h-1 w-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                <div
+                  className={`h-full transition-all duration-500 ${
+                    syncAllState === 'error'
+                      ? 'w-full bg-red-600'
+                      : syncAllState === 'completed'
+                        ? 'w-full bg-emerald-500'
+                        : 'w-2/3 bg-blue-600 animate-pulse'
+                  }`}
+                />
+              </div>
+
+              <div className="p-6 space-y-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3.5">
+                    <div
+                      className={`w-11 h-11 rounded-xl flex items-center justify-center border shrink-0 ${
+                        syncAllState === 'error'
+                          ? 'bg-red-50 dark:bg-red-950/50 border-red-200 dark:border-red-800 text-red-600 dark:text-red-400'
+                          : syncAllState === 'completed'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400'
+                            : 'bg-blue-50 dark:bg-blue-950/50 border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400'
+                      }`}
+                    >
+                      {syncAllState === 'error' ? (
+                        <AlertTriangle className="w-5 h-5" />
+                      ) : syncAllState === 'completed' ? (
+                        <CheckCircle2 className="w-5 h-5" />
+                      ) : (
+                        <RefreshCw className="w-5 h-5 animate-spin" />
+                      )}
+                    </div>
+                    <div>
+                      <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                        {syncAllState === 'syncing'
+                          ? 'Synchronizing All OLTs'
+                          : syncAllState === 'completed'
+                            ? 'OLT Sync Complete'
+                            : 'OLT Sync Completed With Issues'}
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5" />
+                        <span>
+                          {devices.length} OLT {devices.length === 1 ? 'device' : 'devices'} • {syncAllSeconds}s elapsed
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+
+                  {syncAllState !== 'syncing' && (
+                    <button
+                      type="button"
+                      onClick={() => setShowSyncAllModal(false)}
+                      className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
                   )}
                 </div>
 
-                {/* Inline SNMP & Production Row */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 py-1.5 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200/60 dark:border-slate-700/60">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">SNMP: {formData.snmpCommunity || 'public'}:{formData.snmpPort ?? 161}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-medium text-slate-700 dark:text-slate-300">Production Device</span>
-                    <label className="relative inline-flex items-center cursor-pointer">
-                      <input type="checkbox" checked={formData.isProduction || false} onChange={(e) => setFormData((p) => ({ ...p, isProduction: e.target.checked }))} className="sr-only peer" />
-                      <div className="w-8 h-4 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all dark:border-slate-600 peer-checked:bg-teal-600"></div>
-                    </label>
-                  </div>
+                <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-4 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                  {syncAllMessage}
                 </div>
 
-                {/* Form Actions Footer */}
-                <div className="flex items-center justify-end gap-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
+                <div className="flex justify-end">
                   <button
                     type="button"
-                    onClick={() => { setShowAddModal(false); resetForm(); }}
-                    className="px-4 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold rounded-xl hover:bg-slate-50 dark:hover:bg-slate-700 transition-all"
+                    disabled={syncAllState === 'syncing'}
+                    onClick={() => setShowSyncAllModal(false)}
+                    className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="px-5 py-1.5 bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold rounded-xl transition-all shadow-sm hover:shadow active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    {isSubmitting ? 'Adding...' : 'Add OLT'}
+                    {syncAllState === 'syncing' ? 'Syncing in progress...' : 'Done'}
                   </button>
                 </div>
-              </form>
+              </div>
             </div>
           </div>
         )}
@@ -1480,17 +1700,6 @@ export default function OltPage() {
                   )}
                 </div>
 
-                {/* Inline Production Row */}
-                <div className="flex items-center justify-between px-3 py-1.5 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200/60 dark:border-slate-700/60">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-medium text-slate-700 dark:text-slate-300">Mark as Production Device</span>
-                  </div>
-                  <label className="relative inline-flex items-center cursor-pointer">
-                    <input type="checkbox" checked={formData.isProduction || false} onChange={(e) => setFormData((p) => ({ ...p, isProduction: e.target.checked }))} className="sr-only peer" />
-                    <div className="w-8 h-4 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all dark:border-slate-600 peer-checked:bg-teal-600"></div>
-                  </label>
-                </div>
-
                 {/* Form Actions Footer */}
                 <div className="flex items-center justify-end gap-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
                   <button
@@ -1550,26 +1759,30 @@ export default function OltPage() {
               </div>
             ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[900px]" style={{ tableLayout: 'fixed' }}>
+              <table className="w-full min-w-[960px]" style={{ tableLayout: 'fixed' }}>
                 <thead className="bg-gradient-to-r from-slate-50 to-slate-100 dark:from-slate-700/50 dark:to-slate-800/50 border-b border-slate-200 dark:border-slate-700">
                   <tr>
-                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '9%' }}>Device ID</th>
-                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '15%' }}>Name</th>
-                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '15%' }}>Brand & PON</th>
-                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '9%' }}>Status</th>
-                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '9%' }}>Health</th>
-                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '15%' }}>Management IP</th>
-                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '12%' }}>SNMP</th>
-                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '16%' }}>Actions</th>
+                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '5%' }}>SL</th>
+                    <SortableTableHeader label="Device ID" sortKey="deviceCode" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
+                    <SortableTableHeader label="Name" sortKey="deviceName" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
+                    <SortableTableHeader label="Brand & PON" sortKey="vendor" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
+                    <SortableTableHeader label="Status" sortKey="status" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
+                    <SortableTableHeader label="Health" sortKey="ping" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
+                    <SortableTableHeader label="Management IP" sortKey="managementIp" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
+                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '11%' }}>SNMP</th>
+                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '15%' }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody className="bg-white dark:bg-slate-800 divide-y divide-slate-200 dark:divide-slate-700">
-                  {filteredDevices.map((device) => {
+                  {sortedDevices.map((device, idx) => {
                     const vendorLabel = device.vendor === 'cdata' ? 'C-DATA / IT-LINK' : (device.vendor || 'olt').toUpperCase();
                     const ponInfo = `${(device.ponType || 'gpon').toUpperCase()} (${device.totalPonPorts || 8} Ports)`;
 
                     return (
                       <tr key={device.networkDeviceId} className="hover:bg-gradient-to-r hover:from-teal-50/50 hover:to-cyan-50/50 dark:hover:from-teal-900/10 dark:hover:to-cyan-900/10 transition-all duration-200">
+                        <td className="px-3 py-4 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                          {idx + 1}
+                        </td>
                         <td className="px-3 py-4 text-sm font-semibold text-slate-900 dark:text-slate-100 font-mono">
                           {device.deviceCode || `#${device.networkDeviceId}`}
                         </td>
@@ -1581,6 +1794,14 @@ export default function OltPage() {
                           >
                             {device.deviceName}
                           </button>
+                          {syncingDeviceIds[device.networkDeviceId] && (
+                            <div className="mt-1">
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                                <RefreshCw className="w-2.5 h-2.5 animate-spin flex-shrink-0" />
+                                <span>Syncing ONUs...</span>
+                              </span>
+                            </div>
+                          )}
                           {isSaas && device.tenantName && (
                             <div className="mt-1">
                               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300 border border-teal-200 dark:border-teal-800" title={`ISP: ${device.tenantName} (${device.tenantCode || device.tenantId})`}>
@@ -1617,58 +1838,187 @@ export default function OltPage() {
                           {device.snmpCommunity || 'public'}:{device.snmpPort || 161}
                         </td>
                         <td className="px-3 py-4">
-                          <div className="flex items-center gap-1.5 flex-wrap">
+                          <div className="flex items-center gap-1.5">
                             <button
+                              type="button"
                               onClick={() => navigate(`/dashboard/network/olt/${device.networkDeviceId}`)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:hover:bg-blue-900/50 dark:text-blue-300 border border-blue-200 dark:border-blue-800 rounded-lg text-xs font-semibold shadow-2xs transition-all active:scale-95"
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:hover:bg-blue-900/50 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800 rounded-xl text-xs font-semibold transition-all active:scale-95"
                               title="View connected ONUs & system telemetry"
                             >
                               <Zap className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                               <span>ONUs</span>
                             </button>
-                            <button onClick={() => handleEdit(device)} className="p-2 text-teal-600 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-900/20 rounded-lg transition-colors" title="Edit">
-                              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
+                            <button
+                              type="button"
+                              onClick={() => handleEdit(device)}
+                              className="p-1.5 text-teal-600 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-900/30 border border-transparent hover:border-teal-200/80 dark:hover:border-teal-800/60 rounded-xl transition-colors"
+                              title="Edit OLT settings"
+                            >
+                              <Pencil className="w-4 h-4" />
                             </button>
                             <div className="relative">
                               <button
+                                type="button"
                                 ref={(el) => (pingMenuRefs.current[device.networkDeviceId] = el)}
                                 onClick={() => setOpenPingMenuId(openPingMenuId === device.networkDeviceId ? null : device.networkDeviceId)}
-                                className="p-2 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg"
-                                title="More"
+                                className={`p-1.5 rounded-xl border transition-colors ${
+                                  openPingMenuId === device.networkDeviceId
+                                    ? 'bg-slate-100 dark:bg-slate-700 text-slate-900 dark:text-slate-100 border-slate-200 dark:border-slate-600'
+                                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700/70 border-transparent'
+                                }`}
+                                title="More actions"
                               >
-                                <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z" /></svg>
+                                <MoreVertical className="w-4 h-4" />
                               </button>
                               <ActionDropdown isOpen={openPingMenuId === device.networkDeviceId} onClose={() => setOpenPingMenuId(null)} triggerButton={pingMenuRefs.current[device.networkDeviceId]}>
-                                <button
-                                  onClick={() => {
-                                    setOpenPingMenuId(null);
-                                    navigate(`/dashboard/network/olt/${device.networkDeviceId}`);
-                                  }}
-                                  className="w-full px-3 py-1.5 text-left text-sm text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 flex items-center gap-2 font-medium"
-                                >
-                                  <Zap className="w-4 h-4" /> View ONUs & Details
-                                </button>
-                                <div className="border-t border-slate-200 dark:border-slate-700 my-1" />
-                                <div className="px-2 py-1 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase">Health Check</div>
-                                <button onClick={() => handlePingNow(device)} className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-green-50 dark:hover:bg-green-900/20 flex items-center gap-2">
-                                  <span className="w-2 h-2 rounded-full bg-green-500" /> Ping Now
-                                </button>
-                                <button onClick={() => handleSetPingInterval(device)} className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-blue-50 dark:hover:bg-blue-900/20 flex items-center gap-2">
-                                  Set Ping Interval {device.customPingInterval && `(${device.customPingInterval}s)`}
-                                </button>
-                                {device.customPingInterval && (
-                                  <button onClick={() => handleResetPingInterval(device)} className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-amber-50 dark:hover:bg-amber-900/20">Reset to Default</button>
-                                )}
-                                <div className="border-t border-slate-200 dark:border-slate-700 my-1" />
-                                <div className="px-2 py-1 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase">Status</div>
-                                {(['active', 'inactive', 'maintenance', 'offline', 'decommissioned'] as const).map((s) => (
-                                  <button key={s} onClick={() => { setOpenPingMenuId(null); handleStatusChange(device, s); }} className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700" disabled={device.status === s}>
-                                    {getStatusLabel(s)} {device.status === s && '✓'}
+                                {/* Contextual OLT Header */}
+                                <div className="px-3 py-2.5 bg-slate-50/90 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-700/80">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                                      {device.deviceName}
+                                    </span>
+                                    <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase bg-blue-100/80 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 shrink-0">
+                                      {(device.vendor || 'OLT').toUpperCase()}
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                    {device.managementIp || 'No IP configured'}
+                                  </div>
+                                </div>
+
+                                {/* Primary OLT Operations */}
+                                <div className="p-1.5 space-y-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenPingMenuId(null);
+                                      navigate(`/dashboard/network/olt/${device.networkDeviceId}`);
+                                    }}
+                                    className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/25 flex items-center gap-2.5 transition-colors"
+                                  >
+                                    <Zap className="w-4 h-4 shrink-0" />
+                                    <span>View ONUs & Details</span>
                                   </button>
-                                ))}
-                                <div className="border-t border-slate-200 dark:border-slate-700 my-1" />
-                                <button onClick={() => handleDisable(device)} disabled={device.status !== 'active'} className="w-full px-3 py-1.5 text-left text-sm text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-900/20 disabled:opacity-50">Disable</button>
-                                <button onClick={() => handleDeletePermanent(device)} className="w-full px-3 py-1.5 text-left text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20">Delete</button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSyncSingleOlt(device)}
+                                    disabled={Boolean(syncingDeviceIds[device.networkDeviceId])}
+                                    className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-indigo-900/25 flex items-center gap-2.5 transition-colors disabled:opacity-50"
+                                  >
+                                    <RefreshCw className={`w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0 ${syncingDeviceIds[device.networkDeviceId] ? 'animate-spin' : ''}`} />
+                                    <span>{syncingDeviceIds[device.networkDeviceId] ? 'Syncing ONUs...' : 'Sync ONUs Now'}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenPingMenuId(null);
+                                      handleEdit(device);
+                                    }}
+                                    className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-teal-50 dark:hover:bg-teal-900/25 flex items-center gap-2.5 transition-colors"
+                                  >
+                                    <Pencil className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+                                    <span>Edit OLT Settings</span>
+                                  </button>
+                                </div>
+
+                                {/* Health & Monitoring */}
+                                <div className="p-1.5 border-t border-slate-100 dark:border-slate-700/80 space-y-0.5">
+                                  <div className="px-2.5 py-1 text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
+                                    Health & Ping
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => handlePingNow(device)}
+                                    className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-900/25 flex items-center gap-2.5 transition-colors"
+                                  >
+                                    <Activity className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                    <span>Ping Now</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSetPingInterval(device)}
+                                    className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-blue-900/25 flex items-center justify-between gap-2 transition-colors"
+                                  >
+                                    <span className="inline-flex items-center gap-2.5">
+                                      <Clock className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                                      <span>Ping Interval</span>
+                                    </span>
+                                    <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
+                                      {device.customPingInterval ? `${device.customPingInterval}s` : 'Default'}
+                                    </span>
+                                  </button>
+                                  {device.customPingInterval && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleResetPingInterval(device)}
+                                      className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-medium text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-900/25 flex items-center gap-2.5 transition-colors"
+                                    >
+                                      <RotateCcw className="w-4 h-4 shrink-0" />
+                                      <span>Reset Ping Interval</span>
+                                    </button>
+                                  )}
+                                </div>
+
+                                {/* Compact Status Switcher */}
+                                <div className="p-1.5 border-t border-slate-100 dark:border-slate-700/80">
+                                  <div className="px-2.5 py-1 text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
+                                    Device Status
+                                  </div>
+                                  <div className="grid grid-cols-2 gap-1 px-1 pb-1">
+                                    {([
+                                      { key: 'active', dot: 'bg-emerald-500' },
+                                      { key: 'inactive', dot: 'bg-slate-400' },
+                                      { key: 'maintenance', dot: 'bg-amber-500' },
+                                      { key: 'offline', dot: 'bg-red-500' },
+                                      { key: 'decommissioned', dot: 'bg-zinc-500' },
+                                    ] as const).map(({ key, dot }) => {
+                                      const isCurrent = device.status === key;
+                                      return (
+                                        <button
+                                          key={key}
+                                          type="button"
+                                          onClick={() => {
+                                            setOpenPingMenuId(null);
+                                            handleStatusChange(device, key);
+                                          }}
+                                          disabled={isCurrent}
+                                          className={`px-2 py-1.5 rounded-lg text-[11px] font-medium flex items-center justify-between gap-1 transition-colors ${
+                                            isCurrent
+                                              ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 cursor-default'
+                                              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/70 border border-transparent'
+                                          } ${key === 'decommissioned' ? 'col-span-2' : ''}`}
+                                        >
+                                          <span className="inline-flex items-center gap-1.5 truncate">
+                                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot}`} />
+                                            <span className="truncate">{getStatusLabel(key)}</span>
+                                          </span>
+                                          {isCurrent && <Check className="w-3 h-3 shrink-0" />}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+
+                                {/* Danger Zone */}
+                                <div className="p-1.5 border-t border-slate-100 dark:border-slate-700/80 space-y-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDisable(device)}
+                                    disabled={device.status !== 'active'}
+                                    className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-medium text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-900/20 flex items-center gap-2.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                                  >
+                                    <Power className="w-4 h-4 shrink-0" />
+                                    <span>Disable OLT</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeletePermanent(device)}
+                                    className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center gap-2.5 transition-colors"
+                                  >
+                                    <Trash2 className="w-4 h-4 shrink-0" />
+                                    <span>Delete OLT</span>
+                                  </button>
+                                </div>
                               </ActionDropdown>
                             </div>
                           </div>

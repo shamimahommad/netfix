@@ -11,6 +11,10 @@ require_once __DIR__ . '/TokenRevocationService.php';
 class AuthMiddleware {
     private static ?array $currentUser = null;
 
+    public static function getCachedUser(): ?array {
+        return self::$currentUser;
+    }
+
     public static function getUser(): ?array {
         if (self::$currentUser !== null) {
             return self::$currentUser;

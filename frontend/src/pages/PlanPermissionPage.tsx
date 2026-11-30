@@ -21,7 +21,8 @@ import {
   Info,
   Check,
 } from 'lucide-react';
-import { PageHeader } from '@/components/common';
+import { PageHeader, SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 import { resellerService, Reseller } from '@/services/reseller.service';
 import { networkPackagesService } from '@/services/network-packages.service';
 import { NetworkPackage, NetworkPackagesResponse } from '@/types/network.types';
@@ -252,6 +253,13 @@ export default function PlanPermissionPage() {
     });
   }, [packages, selectedIds, filterMode, searchQuery]);
 
+  const { sortConfig, handleSort, sortedRows: sortedPackages } = useTableSort(filteredPackages, {
+    accessors: {
+      sellPrice: (pkg) => sellPrices[String(pkg?.id ?? '')] ?? (Number(pkg.price) || 0),
+      profit: (pkg) => (Number(pkg.price) || 0) - (sellPrices[String(pkg?.id ?? '')] ?? (Number(pkg.price) || 0)),
+    },
+  });
+
   // Statistics
   const stats = useMemo(() => {
     const total = packages.length;
@@ -309,7 +317,7 @@ export default function PlanPermissionPage() {
   return (
     <div className="w-full min-w-0 space-y-6 pb-20 relative">
       
-      {/* Standard NetFix PageHeader */}
+      {/* Standard Mugdho PageHeader */}
       <PageHeader
         backTo="/dashboard/reseller"
         icon={<ShieldCheck className="w-5 h-5 text-blue-600 dark:text-blue-400" />}
@@ -592,17 +600,18 @@ export default function PlanPermissionPage() {
                     className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
                   />
                 </th>
-                <th className="py-3 px-4">Package Plan</th>
-                <th className="py-3 px-4">Server / POP</th>
-                <th className="py-3 px-4">Protocol</th>
-                <th className="py-3 px-4 text-right">Retail (MRP)</th>
-                <th className="py-3 px-4 text-right">Reseller Sell Price</th>
-                <th className="py-3 px-4 text-right">POP Profit</th>
-                <th className="py-3 px-4 text-center">Profit %</th>
+                <th className="py-3 px-3 w-12">SL</th>
+                <SortableTableHeader label="Package Plan" sortKey="name" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Server / POP" sortKey="serverName" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Protocol" sortKey="protocol" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Retail (MRP)" sortKey="price" currentSort={sortConfig} onSort={handleSort} align="right" className="py-3 px-4" />
+                <SortableTableHeader label="Reseller Sell Price" sortKey="sellPrice" currentSort={sortConfig} onSort={handleSort} align="right" className="py-3 px-4" />
+                <SortableTableHeader label="POP Profit" sortKey="profit" currentSort={sortConfig} onSort={handleSort} align="right" className="py-3 px-4" />
+                <SortableTableHeader label="Profit %" sortKey="profit" currentSort={sortConfig} onSort={handleSort} align="center" className="py-3 px-4" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60">
-              {filteredPackages.map((pkg) => {
+              {sortedPackages.map((pkg, idx) => {
                 const pkgId = String(pkg?.id ?? '');
                 const price = Number(pkg.price) || 0;
                 const sell = sellPrices[pkgId] ?? price;
@@ -625,6 +634,9 @@ export default function PlanPermissionPage() {
                         onChange={() => toggleOne(pkgId)}
                         className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
                       />
+                    </td>
+                    <td className="py-3 px-3 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                      {idx + 1}
                     </td>
 
                     {/* Package Name */}

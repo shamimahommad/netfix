@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Reseller Hierarchy & Downline Tree Endpoint
+ * Mugdho ISP SaaS - Reseller Hierarchy & Downline Tree Endpoint
  * Returns downward-scoped downline tree and flat list for UI visualization.
  * Endpoint: GET /api/reseller/hierarchy.php (or GET /api/reseller/hierarchy)
  */

@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Activity & Audit Logs Controller
+ * Mugdho ISP SaaS - Activity & Audit Logs Controller
  */
 
 require_once __DIR__ . '/../config/database.php';
@@ -67,14 +67,20 @@ class ActivityLogsController {
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
-        self::syncInitialLogsIfEmpty($db, $tenantId);
+        if ($tenantId !== null) {
+            self::syncInitialLogsIfEmpty($db, (int)$tenantId);
+        }
 
         $callerId = (int)$user['user_id'];
         $role = strtolower($user['role'] ?? '');
         $isLevel0 = (HierarchySecurityService::getHierarchyLevel($role) === 0 || $role === 'saas_admin');
 
-        $where = ["l.tenant_id = :tid"];
-        $params = ['tid' => $tenantId];
+        $where = [];
+        $params = [];
+        if ($tenantId !== null) {
+            $where[] = "l.tenant_id = :tid";
+            $params['tid'] = $tenantId;
+        }
 
         if (!$isLevel0) {
             $rawPath = $user['hierarchy_path'] ?? "/{$callerId}/";
@@ -84,7 +90,7 @@ class ActivityLogsController {
             $where[] = "(l.user_id = :scope_uid OR u.hierarchy_path LIKE :scope_path_wildcard)";
         }
 
-        $whereSql = implode(' AND ', $where);
+        $whereSql = !empty($where) ? implode(' AND ', $where) : '1=1';
 
         $sql = "SELECT 
             COUNT(*) as all_total,
@@ -135,14 +141,20 @@ class ActivityLogsController {
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
-        self::syncInitialLogsIfEmpty($db, $tenantId);
+        if ($tenantId !== null) {
+            self::syncInitialLogsIfEmpty($db, (int)$tenantId);
+        }
 
         $callerId = (int)$user['user_id'];
         $role = strtolower($user['role'] ?? '');
         $isLevel0 = (HierarchySecurityService::getHierarchyLevel($role) === 0 || $role === 'saas_admin');
 
-        $userWhere = ["tenant_id = :tid"];
-        $userParams = ['tid' => $tenantId];
+        $userWhere = [];
+        $userParams = [];
+        if ($tenantId !== null) {
+            $userWhere[] = "tenant_id = :tid";
+            $userParams['tid'] = $tenantId;
+        }
 
         if (!$isLevel0) {
             $rawPath = $user['hierarchy_path'] ?? "/{$callerId}/";
@@ -152,20 +164,25 @@ class ActivityLogsController {
             $userWhere[] = "(user_id = :scope_uid OR hierarchy_path LIKE :scope_path_wildcard)";
         }
 
+        $userWhereSql = !empty($userWhere) ? implode(' AND ', $userWhere) : '1=1';
         $userSql = "SELECT user_id, username, first_name, last_name, role 
             FROM users 
-            WHERE " . implode(' AND ', $userWhere) . " 
+            WHERE {$userWhereSql} 
             ORDER BY username ASC";
         $uStmt = $db->prepare($userSql);
         $uStmt->execute($userParams);
         $users = $uStmt->fetchAll();
 
-        $stmtMod = $db->prepare("SELECT DISTINCT module FROM activity_logs WHERE tenant_id = :tid AND module IS NOT NULL AND module != '' ORDER BY module ASC");
-        $stmtMod->execute(['tid' => $tenantId]);
+        if ($tenantId !== null) {
+            $stmtMod = $db->prepare("SELECT DISTINCT module FROM activity_logs WHERE tenant_id = :tid AND module IS NOT NULL AND module != '' ORDER BY module ASC");
+            $stmtMod->execute(['tid' => $tenantId]);
+            $stmtAct = $db->prepare("SELECT DISTINCT action FROM activity_logs WHERE tenant_id = :tid AND action IS NOT NULL AND action != '' ORDER BY action ASC");
+            $stmtAct->execute(['tid' => $tenantId]);
+        } else {
+            $stmtMod = $db->query("SELECT DISTINCT module FROM activity_logs WHERE module IS NOT NULL AND module != '' ORDER BY module ASC");
+            $stmtAct = $db->query("SELECT DISTINCT action FROM activity_logs WHERE action IS NOT NULL AND action != '' ORDER BY action ASC");
+        }
         $modules = $stmtMod->fetchAll(PDO::FETCH_COLUMN) ?: [];
-
-        $stmtAct = $db->prepare("SELECT DISTINCT action FROM activity_logs WHERE tenant_id = :tid AND action IS NOT NULL AND action != '' ORDER BY action ASC");
-        $stmtAct->execute(['tid' => $tenantId]);
         $actions = $stmtAct->fetchAll(PDO::FETCH_COLUMN) ?: [];
 
         Response::json([
@@ -195,14 +212,20 @@ class ActivityLogsController {
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
-        self::syncInitialLogsIfEmpty($db, $tenantId);
+        if ($tenantId !== null) {
+            self::syncInitialLogsIfEmpty($db, (int)$tenantId);
+        }
 
         $callerId = (int)$user['user_id'];
         $role = strtolower($user['role'] ?? '');
         $isLevel0 = (HierarchySecurityService::getHierarchyLevel($role) === 0 || $role === 'saas_admin');
 
-        $where = ["l.tenant_id = :tid"];
-        $params = ['tid' => $tenantId];
+        $where = [];
+        $params = [];
+        if ($tenantId !== null) {
+            $where[] = "l.tenant_id = :tid";
+            $params['tid'] = $tenantId;
+        }
 
         if (!$isLevel0) {
             $rawPath = $user['hierarchy_path'] ?? "/{$callerId}/";
@@ -261,7 +284,7 @@ class ActivityLogsController {
             $params['search_q'] = "%{$q}%";
         }
 
-        $whereSql = implode(' AND ', $where);
+        $whereSql = !empty($where) ? implode(' AND ', $where) : '1=1';
 
         // Count total
         $countSql = "SELECT COUNT(*) FROM activity_logs l LEFT JOIN users u ON u.user_id = l.user_id WHERE {$whereSql}";
@@ -271,7 +294,7 @@ class ActivityLogsController {
 
         // Pagination
         $page = max(1, (int)($_GET['page'] ?? 1));
-        $limit = max(1, min(200, (int)($_GET['limit'] ?? 20)));
+        $limit = max(1, min(100000, (int)($_GET['limit'] ?? 20)));
         $offset = ($page - 1) * $limit;
         $totalPages = max(1, ceil($total / $limit));
 
@@ -367,11 +390,19 @@ class ActivityLogsController {
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
-        $stmt = $db->prepare("SELECT l.*, u.username, u.first_name, u.last_name, u.role, u.avatar_url 
-            FROM activity_logs l 
-            LEFT JOIN users u ON u.user_id = l.user_id 
-            WHERE l.id = :id AND l.tenant_id = :tid LIMIT 1");
-        $stmt->execute(['id' => $id, 'tid' => $tenantId]);
+        if ($tenantId !== null) {
+            $stmt = $db->prepare("SELECT l.*, u.username, u.first_name, u.last_name, u.role, u.avatar_url 
+                FROM activity_logs l 
+                LEFT JOIN users u ON u.user_id = l.user_id 
+                WHERE l.id = :id AND l.tenant_id = :tid LIMIT 1");
+            $stmt->execute(['id' => $id, 'tid' => $tenantId]);
+        } else {
+            $stmt = $db->prepare("SELECT l.*, u.username, u.first_name, u.last_name, u.role, u.avatar_url 
+                FROM activity_logs l 
+                LEFT JOIN users u ON u.user_id = l.user_id 
+                WHERE l.id = :id LIMIT 1");
+            $stmt->execute(['id' => $id]);
+        }
         $row = $stmt->fetch();
 
         if (!$row) {

@@ -26,12 +26,14 @@ import {
 } from 'lucide-react';
 import { readSpreadsheetFile } from '@/lib/excel';
 import Swal from 'sweetalert2';
+import { escapeHtml } from '@/lib/swal';
 import { useToastContext } from '@/contexts/ToastContext';
 import { useAuthStore } from '@/stores/authStore';
 import { networkService } from '@/services/network.service';
 import { networkPackagesService } from '@/services/network-packages.service';
 import { serviceAreaService } from '@/services/service-area.service';
 import { resellerService, Reseller } from '@/services/reseller.service';
+import { usersService, ReceivedByOption } from '@/services/users.service';
 import {
   importService,
   MikrotikPreviewUser,
@@ -40,6 +42,8 @@ import {
 import { NetworkDevice, NetworkPackage } from '@/types/network.types';
 import { ServiceArea } from '@/types/service-area.types';
 import { BD_DISTRICTS, getThanaNamesForDistrict } from '@/data/bd-districts-thanas';
+import { SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 
 type ImportTab = 'mikrotik' | 'csv';
 
@@ -55,7 +59,13 @@ export default function ImportPage() {
   const [packages, setPackages] = useState<NetworkPackage[]>([]);
   const [areas, setAreas] = useState<ServiceArea[]>([]);
   const [resellers, setResellers] = useState<Reseller[]>([]);
+  const [receivedByOptions, setReceivedByOptions] = useState<ReceivedByOption[]>([]);
   const [isLoadingMeta, setIsLoadingMeta] = useState(true);
+
+  const loggedInDisplayName = useMemo(() => {
+    const full = [user?.first_name, user?.last_name].filter(Boolean).join(' ').trim();
+    return full || user?.email || 'Logged User';
+  }, [user]);
 
   // -------------------------------------------------------------
   // TAB 1: MIKROTIK PPPOE USERS STATE
@@ -78,6 +88,7 @@ export default function ImportPage() {
 
   // Additional options
   const [mtTargetReseller, setMtTargetReseller] = useState<string>('admin');
+  const [mtTopupByUserId, setMtTopupByUserId] = useState<string>(() => (user?.user_id ? String(user.user_id) : ''));
   const [mtDefaultArea, setMtDefaultArea] = useState<string>('');
   const [mtDefaultPackage, setMtDefaultPackage] = useState<string>('');
   const [mtDistrict, setMtDistrict] = useState<string>('');
@@ -99,6 +110,7 @@ export default function ImportPage() {
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const [csvFileName, setCsvFileName] = useState<string>('');
   const [csvImportTarget, setCsvImportTarget] = useState<string>('admin');
+  const [csvTopupByUserId, setCsvTopupByUserId] = useState<string>(() => (user?.user_id ? String(user.user_id) : ''));
   const [csvImportAs, setCsvImportAs] = useState<'prepaid' | 'postpaid'>('prepaid');
   const [csvExpiryDate, setCsvExpiryDate] = useState<string>('');
   const [csvInvoiceMonth, setCsvInvoiceMonth] = useState<string>(
@@ -131,7 +143,8 @@ export default function ImportPage() {
       networkPackagesService.list({ limit: 100 }),
       serviceAreaService.listAreas(),
       resellerService.list(),
-    ]).then(([devRes, pkgRes, areaRes, resRes]) => {
+      usersService.getReceivedByOptions(),
+    ]).then(([devRes, pkgRes, areaRes, resRes, recRes]) => {
       if (!isMounted) return;
 
       if (devRes.status === 'fulfilled') {
@@ -159,6 +172,15 @@ export default function ImportPage() {
 
       if (resRes.status === 'fulfilled' && resRes.value.data) {
         setResellers(resRes.value.data);
+      }
+
+      if (recRes.status === 'fulfilled' && Array.isArray(recRes.value)) {
+        setReceivedByOptions(recRes.value);
+        const selfOpt = recRes.value.find((o) => String(o.userId) === String(user?.user_id)) || recRes.value[0];
+        if (selfOpt) {
+          setMtTopupByUserId((prev) => prev || String(selfOpt.userId));
+          setCsvTopupByUserId((prev) => prev || String(selfOpt.userId));
+        }
       }
 
       setIsLoadingMeta(false);
@@ -256,6 +278,8 @@ export default function ImportPage() {
     });
   }, [mtPreviewList, mtStatusFilter, mtSearchQuery]);
 
+  const { sortConfig: mtSort, handleSort: handleMtSort, sortedRows: sortedMtList } = useTableSort(filteredMtList);
+
   const mtSelectedCount = useMemo(() => {
     return Object.values(mtSelectedUsers).filter(Boolean).length;
   }, [mtSelectedUsers]);
@@ -283,7 +307,7 @@ export default function ImportPage() {
 
     const result = await Swal.fire({
       title: 'Confirm MikroTik Import',
-      text: `Are you sure you want to import ${toImport.length} PPPoE client(s) into NetFix?`,
+      text: `Are you sure you want to import ${toImport.length} PPPoE client(s) into Mugdho?`,
       icon: 'question',
       showCancelButton: true,
       confirmButtonText: `Yes, Import ${toImport.length} Clients`,
@@ -302,11 +326,12 @@ export default function ImportPage() {
         district: mtDistrict || undefined,
         thana: mtThana || undefined,
         invoiceMonth: mtImportAs === 'postpaid' ? mtInvoiceMonth : undefined,
-        generateInvoice: mtImportAs === 'postpaid' ? mtGenerateFirstInvoice : false,
+        generateInvoice: mtGenerateFirstInvoice,
         deductResellerBalance: mtResellerAutoMinus,
         savePasswords: mtSavePasswords,
         doNotOverwriteExisting: mtDoNotOverwrite,
         resellerId: mtTargetReseller === 'admin' ? null : mtTargetReseller,
+        topupByUserId: mtTopupByUserId || (user?.user_id ? String(user.user_id) : null),
         areaId: mtDefaultArea || null,
         defaultPackageId: mtDefaultPackage || null,
         users: toImport.map((u) => ({
@@ -331,6 +356,7 @@ export default function ImportPage() {
           title: 'Import Completed!',
           html: `<div class="text-left text-sm space-y-1">
             <p class="text-emerald-600 font-semibold">✓ ${res.importedCount} client(s) successfully created.</p>
+            ${(res.invoicedCount ?? 0) > 0 ? `<p class="text-cyan-600 font-medium">🧾 ${res.invoicedCount} top-up invoice(s) recorded under <strong>${escapeHtml(res.topupByName || loggedInDisplayName)}</strong>.</p>` : ''}
             ${res.skippedCount > 0 ? `<p class="text-amber-600">⚠ ${res.skippedCount} existing client(s) skipped.</p>` : ''}
           </div>`,
           icon: 'success',
@@ -500,6 +526,8 @@ export default function ImportPage() {
     });
   }, [csvRows, csvStatusFilter, csvSearchQuery]);
 
+  const { sortConfig: csvSort, handleSort: handleCsvSort, sortedRows: sortedCsvRows } = useTableSort(filteredCsvRows);
+
   const csvSelectedCount = useMemo(() => {
     return csvRows.filter((r) => r._selected && r._isValid).length;
   }, [csvRows]);
@@ -536,7 +564,7 @@ export default function ImportPage() {
 
     const result = await Swal.fire({
       title: 'Confirm Customer Import',
-      text: `Ready to import ${toImport.length} customer(s) into NetFix?`,
+      text: `Ready to import ${toImport.length} customer(s) into Mugdho?`,
       icon: 'question',
       showCancelButton: true,
       confirmButtonText: `Yes, Import ${toImport.length} Customers`,
@@ -554,7 +582,8 @@ export default function ImportPage() {
         importAs: csvImportAs,
         expiryDate: csvImportAs === 'prepaid' ? csvExpiryDate : undefined,
         invoiceMonth: csvImportAs === 'postpaid' ? csvInvoiceMonth : undefined,
-        createInvoice: csvImportAs === 'postpaid' ? csvCreateFirstInvoice : false,
+        createInvoice: csvCreateFirstInvoice,
+        topupByUserId: csvTopupByUserId || (user?.user_id ? String(user.user_id) : null),
         defaultDeviceId: csvDefaultRouter || undefined,
         defaultPackageId: csvDefaultPackage || undefined,
         defaultAreaId: csvDefaultArea || undefined,
@@ -565,6 +594,7 @@ export default function ImportPage() {
           title: 'Batch Import Complete!',
           html: `<div class="text-left text-sm space-y-1">
             <p class="text-emerald-600 font-semibold">✓ ${res.importedCount} client(s) successfully created.</p>
+            ${(res.invoicedCount ?? 0) > 0 ? `<p class="text-cyan-600 font-medium">🧾 ${res.invoicedCount} top-up invoice(s) recorded under <strong>${escapeHtml(res.topupByName || loggedInDisplayName)}</strong>.</p>` : ''}
             ${res.skippedCount > 0 ? `<p class="text-amber-600">⚠ ${res.skippedCount} client(s) skipped (duplicates/errors).</p>` : ''}
           </div>`,
           icon: 'success',
@@ -820,8 +850,8 @@ export default function ImportPage() {
               </div>
             </div>
 
-            {/* District & Thana/Upazila Row (Optional) */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mt-4">
+            {/* District, Thana/Upazila & Top-up By Row */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mt-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                   District (Optional)
@@ -862,6 +892,31 @@ export default function ImportPage() {
                     ))}
                 </select>
               </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Top-up / Activated By (Invoice &amp; Logs)
+                </label>
+                <select
+                  value={mtTopupByUserId}
+                  onChange={(e) => setMtTopupByUserId(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm outline-none focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
+                >
+                  {receivedByOptions.length === 0 ? (
+                    <option value={user?.user_id || ''}>{loggedInDisplayName} (Logged User)</option>
+                  ) : (
+                    receivedByOptions.map((opt) => (
+                      <option key={opt.userId} value={opt.userId}>
+                        {opt.fullName} ({opt.roleCode.replace(/_/g, ' ')})
+                        {String(opt.userId) === String(user?.user_id) ? ' — Logged User' : ''}
+                      </option>
+                    ))
+                  )}
+                </select>
+                <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">
+                  Invoices &amp; top-up logs will be recorded in this user&apos;s name (Logged: {loggedInDisplayName}).
+                </p>
+              </div>
             </div>
 
             {/* Checkboxes matching Photo 1 & Photo 2 */}
@@ -886,28 +941,26 @@ export default function ImportPage() {
                 <span>Save PPPoE passwords</span>
               </label>
 
-              {mtImportAs === 'postpaid' && (
-                <>
-                  <label className="flex items-center gap-2.5 cursor-pointer text-xs sm:text-sm text-slate-700 dark:text-slate-300 select-none">
-                    <input
-                      type="checkbox"
-                      checked={mtGenerateFirstInvoice}
-                      onChange={(e) => setMtGenerateFirstInvoice(e.target.checked)}
-                      className="w-4 h-4 rounded text-cyan-600 focus:ring-cyan-500 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-                    />
-                    <span>Generate first invoice</span>
-                  </label>
+              <label className="flex items-center gap-2.5 cursor-pointer text-xs sm:text-sm text-slate-700 dark:text-slate-300 select-none">
+                <input
+                  type="checkbox"
+                  checked={mtGenerateFirstInvoice}
+                  onChange={(e) => setMtGenerateFirstInvoice(e.target.checked)}
+                  className="w-4 h-4 rounded text-cyan-600 focus:ring-cyan-500 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+                <span>Generate activation / top-up invoice (active expiry users &amp; postpaid)</span>
+              </label>
 
-                  <label className="flex items-center gap-2.5 cursor-pointer text-xs sm:text-sm text-slate-700 dark:text-slate-300 select-none">
-                    <input
-                      type="checkbox"
-                      checked={mtResellerAutoMinus}
-                      onChange={(e) => setMtResellerAutoMinus(e.target.checked)}
-                      className="w-4 h-4 rounded text-cyan-600 focus:ring-cyan-500 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-                    />
-                    <span>For reseller import, auto minus reseller balance with first invoice</span>
-                  </label>
-                </>
+              {mtImportAs === 'postpaid' && (
+                <label className="flex items-center gap-2.5 cursor-pointer text-xs sm:text-sm text-slate-700 dark:text-slate-300 select-none">
+                  <input
+                    type="checkbox"
+                    checked={mtResellerAutoMinus}
+                    onChange={(e) => setMtResellerAutoMinus(e.target.checked)}
+                    className="w-4 h-4 rounded text-cyan-600 focus:ring-cyan-500 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  />
+                  <span>For reseller import, auto minus reseller balance with first invoice</span>
+                </label>
               )}
 
               <label className="flex items-center gap-2.5 cursor-pointer text-xs sm:text-sm text-slate-700 dark:text-slate-300 select-none">
@@ -1057,18 +1110,19 @@ export default function ImportPage() {
                           className="rounded text-cyan-600 focus:ring-cyan-500"
                         />
                       </th>
-                      <th className="p-3">Status</th>
-                      <th className="p-3">PPPoE Username</th>
-                      <th className="p-3">Password</th>
-                      <th className="p-3">Customer Name</th>
-                      <th className="p-3">Mobile</th>
-                      <th className="p-3">MikroTik Profile</th>
-                      <th className="p-3">Matched Package</th>
-                      <th className="p-3">Address (Comment)</th>
+                      <th className="p-3 w-12 text-center">SL</th>
+                      <SortableTableHeader label="Status" sortKey="exists_in_db" currentSort={mtSort} onSort={handleMtSort} className="p-3" />
+                      <SortableTableHeader label="PPPoE Username" sortKey="username" currentSort={mtSort} onSort={handleMtSort} className="p-3" />
+                      <SortableTableHeader label="Password" sortKey="password" currentSort={mtSort} onSort={handleMtSort} className="p-3" />
+                      <SortableTableHeader label="Customer Name" sortKey="suggested_name" currentSort={mtSort} onSort={handleMtSort} className="p-3" />
+                      <SortableTableHeader label="Mobile" sortKey="suggested_phone" currentSort={mtSort} onSort={handleMtSort} className="p-3" />
+                      <SortableTableHeader label="MikroTik Profile" sortKey="profile" currentSort={mtSort} onSort={handleMtSort} className="p-3" />
+                      <SortableTableHeader label="Matched Package" sortKey="matched_package_name" currentSort={mtSort} onSort={handleMtSort} className="p-3" />
+                      <SortableTableHeader label="Address (Comment)" sortKey="comment" currentSort={mtSort} onSort={handleMtSort} className="p-3" />
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                    {filteredMtList.map((u) => {
+                    {sortedMtList.map((u, idx) => {
                       const isSelected = Boolean(mtSelectedUsers[u.username]);
                       return (
                         <tr
@@ -1089,6 +1143,9 @@ export default function ImportPage() {
                               }
                               className="rounded text-cyan-600 focus:ring-cyan-500"
                             />
+                          </td>
+                          <td className="p-3 text-center font-mono text-slate-400">
+                            {idx + 1}
                           </td>
                           <td className="p-3 whitespace-nowrap">
                             {u.exists_in_db ? (
@@ -1238,26 +1295,53 @@ export default function ImportPage() {
                 </p>
               </div>
 
-              {/* Import target (reseller) */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Import target (reseller)
-                </label>
-                <select
-                  value={csvImportTarget}
-                  onChange={(e) => setCsvImportTarget(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm outline-none focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
-                >
-                  <option value="admin">Admin (company clients)</option>
-                  {resellers.map((r) => (
-                    <option key={r.userId} value={r.userId}>
-                      {r.name} ({r.role})
-                    </option>
-                  ))}
-                </select>
-                <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">
-                  Optional. Assigns imported clients to the selected reseller and uses reseller client-code prefixes when set. Reseller imports are always prepaid.
-                </p>
+              {/* Import target (reseller) & Top-up / Activated By */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Import target (reseller)
+                  </label>
+                  <select
+                    value={csvImportTarget}
+                    onChange={(e) => setCsvImportTarget(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm outline-none focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
+                  >
+                    <option value="admin">Admin (company clients)</option>
+                    {resellers.map((r) => (
+                      <option key={r.userId} value={r.userId}>
+                        {r.name} ({r.role})
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">
+                    Assigns imported clients to the selected reseller. Reseller imports are always prepaid.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Top-up / Activated By (Invoice &amp; Logs)
+                  </label>
+                  <select
+                    value={csvTopupByUserId}
+                    onChange={(e) => setCsvTopupByUserId(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm outline-none focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
+                  >
+                    {receivedByOptions.length === 0 ? (
+                      <option value={user?.user_id || ''}>{loggedInDisplayName} (Logged User)</option>
+                    ) : (
+                      receivedByOptions.map((opt) => (
+                        <option key={opt.userId} value={opt.userId}>
+                          {opt.fullName} ({opt.roleCode.replace(/_/g, ' ')})
+                          {String(opt.userId) === String(user?.user_id) ? ' — Logged User' : ''}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                  <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">
+                    Invoices &amp; logs will show in this user&apos;s name (Logged: {loggedInDisplayName}).
+                  </p>
+                </div>
               </div>
 
               {/* Import as: Prepaid / Postpaid */}
@@ -1306,20 +1390,18 @@ export default function ImportPage() {
                 )}
               </div>
 
-              {/* Postpaid First Invoice Checkbox (Photo 4) */}
-              {csvImportAs === 'postpaid' && (
-                <div className="pt-2">
-                  <label className="flex items-center gap-2.5 cursor-pointer text-xs sm:text-sm text-slate-700 dark:text-slate-300 select-none">
-                    <input
-                      type="checkbox"
-                      checked={csvCreateFirstInvoice}
-                      onChange={(e) => setCsvCreateFirstInvoice(e.target.checked)}
-                      className="w-4 h-4 rounded text-cyan-600 focus:ring-cyan-500 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-                    />
-                    <span>Create first invoice</span>
-                  </label>
-                </div>
-              )}
+              {/* Top-up / First Invoice Checkbox */}
+              <div className="pt-2">
+                <label className="flex items-center gap-2.5 cursor-pointer text-xs sm:text-sm text-slate-700 dark:text-slate-300 select-none">
+                  <input
+                    type="checkbox"
+                    checked={csvCreateFirstInvoice}
+                    onChange={(e) => setCsvCreateFirstInvoice(e.target.checked)}
+                    className="w-4 h-4 rounded text-cyan-600 focus:ring-cyan-500 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  />
+                  <span>Create activation / top-up invoice (for active expiry users &amp; postpaid)</span>
+                </label>
+              </div>
 
               {/* Fallback Defaults (Smart ISP feature) */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-3 border-t border-slate-100 dark:border-slate-800">
@@ -1542,23 +1624,25 @@ export default function ImportPage() {
                           className="rounded text-cyan-600 focus:ring-cyan-500"
                         />
                       </th>
-                      <th className="p-3">Status</th>
-                      <th className="p-3">Customer Name</th>
-                      <th className="p-3">PPPoE ID</th>
-                      <th className="p-3">Password</th>
-                      <th className="p-3">Package / Plan</th>
-                      <th className="p-3">Mobile</th>
-                      <th className="p-3">Area / Zone</th>
-                      <th className="p-3">Address</th>
-                      <th className="p-3">Expiry Date</th>
+                      <th className="p-3 w-12 text-center">SL</th>
+                      <SortableTableHeader label="Status" sortKey="_isValid" currentSort={csvSort} onSort={handleCsvSort} className="p-3" />
+                      <SortableTableHeader label="Customer Name" sortKey="name" currentSort={csvSort} onSort={handleCsvSort} className="p-3" />
+                      <SortableTableHeader label="PPPoE ID" sortKey="pppoe_id" currentSort={csvSort} onSort={handleCsvSort} className="p-3" />
+                      <SortableTableHeader label="Password" sortKey="pppoe_pass" currentSort={csvSort} onSort={handleCsvSort} className="p-3" />
+                      <SortableTableHeader label="Package / Plan" sortKey="package" currentSort={csvSort} onSort={handleCsvSort} className="p-3" />
+                      <SortableTableHeader label="Mobile" sortKey="mobile" currentSort={csvSort} onSort={handleCsvSort} className="p-3" />
+                      <SortableTableHeader label="Area / Zone" sortKey="area" currentSort={csvSort} onSort={handleCsvSort} className="p-3" />
+                      <SortableTableHeader label="Address" sortKey="address" currentSort={csvSort} onSort={handleCsvSort} className="p-3" />
+                      <SortableTableHeader label="Expiry Date" sortKey="expiry_date" currentSort={csvSort} onSort={handleCsvSort} className="p-3" />
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                    {filteredCsvRows.map((r, i) => {
+                    {sortedCsvRows.map((r, i) => {
                       const isSelected = Boolean(r._selected);
+                      const origIdx = csvRows.indexOf(r);
                       return (
                         <tr
-                          key={i}
+                          key={origIdx >= 0 ? origIdx : i}
                           className={`hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors ${
                             !r._isValid
                               ? 'bg-rose-50/30 dark:bg-rose-950/20'
@@ -1572,9 +1656,12 @@ export default function ImportPage() {
                               type="checkbox"
                               checked={isSelected}
                               disabled={!r._isValid}
-                              onChange={() => handleToggleCsvRow(i)}
+                              onChange={() => handleToggleCsvRow(origIdx >= 0 ? origIdx : i)}
                               className="rounded text-cyan-600 focus:ring-cyan-500 disabled:opacity-30"
                             />
+                          </td>
+                          <td className="p-3 text-center font-mono text-slate-400">
+                            {i + 1}
                           </td>
                           <td className="p-3 whitespace-nowrap">
                             {r._isValid ? (

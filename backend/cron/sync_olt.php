@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - OLT Periodic Cron Sync Engine
+ * Mugdho ISP SaaS - OLT Periodic Cron Sync Engine
  * Scheduled to run every 15-30 minutes via Crontab or Windows Task Scheduler.
  * 
  * Logic:
@@ -36,7 +36,7 @@ foreach ($args as $arg) {
 }
 
 echo "====================================================================\n";
-echo "  NetFix ISP SaaS - OLT Hardware Automated Cron Sync Engine\n";
+echo "  Mugdho ISP SaaS - OLT Hardware Automated Cron Sync Engine\n";
 echo "====================================================================\n";
 echo "  [*] Time:     " . date('Y-m-d H:i:s') . "\n";
 echo "  [*] Force:    " . ($force ? 'YES (All active OLTs)' : 'NO (Due OLTs only)') . "\n";
@@ -72,7 +72,7 @@ try {
     }
 
     echo "====================================================================\n";
-    echo "  NetFix OLT Sync Run #{$result['runId']} completed with status: " . strtoupper($result['status']) . "\n";
+    echo "  Mugdho OLT Sync Run #{$result['runId']} completed with status: " . strtoupper($result['status']) . "\n";
     echo "====================================================================\n";
     exit($result['failedOlts'] > 0 && $result['syncedOlts'] === 0 ? 1 : 0);
 

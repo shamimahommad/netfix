@@ -14,6 +14,8 @@ import {
   Loader2,
 } from 'lucide-react';
 import { customerPortalService } from '@/services/customer-portal.service';
+import { SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 
 function formatDate(s: string | null): string {
   if (!s) return '—';
@@ -76,6 +78,7 @@ export default function CustomerTicketPage() {
   const [createDesc, setCreateDesc] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const { sortConfig, handleSort, sortedRows: sortedTickets } = useTableSort(tickets);
 
   const loadTickets = () => {
     setLoading(true);
@@ -221,19 +224,23 @@ export default function CustomerTicketPage() {
               <table className="w-full text-left text-xs font-mono min-w-[540px] whitespace-nowrap">
                 <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-500 uppercase text-[10px] tracking-wider border-b border-slate-100 dark:border-slate-800">
                   <tr>
-                    <th className="px-4 py-3">Ticket #</th>
-                    <th className="px-4 py-3">Subject / Issue</th>
-                    <th className="px-4 py-3">Date</th>
-                    <th className="px-4 py-3">Desk</th>
-                    <th className="px-4 py-3 text-right">Status</th>
+                    <th className="px-3 py-3 text-center w-10">SL</th>
+                    <SortableTableHeader label="Ticket #" sortKey="ticket_number" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3" />
+                    <SortableTableHeader label="Subject / Issue" sortKey="title" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3" />
+                    <SortableTableHeader label="Date" sortKey="created_at" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3" />
+                    <SortableTableHeader label="Desk" sortKey="assigned_to" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3" />
+                    <SortableTableHeader label="Status" sortKey="status" currentSort={sortConfig} onSort={handleSort} align="right" className="px-4 py-3" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {tickets.map((t) => (
+                  {sortedTickets.map((t, idx) => (
                     <tr
                       key={t.ticket_id}
                       className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30 transition-colors"
                     >
+                      <td className="px-3 py-3 text-center text-slate-400">
+                        {(page - 1) * 10 + idx + 1}
+                      </td>
                       <td className="px-4 py-3 font-bold text-blue-600 dark:text-blue-400">
                         {t.ticket_number}
                       </td>

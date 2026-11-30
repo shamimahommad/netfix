@@ -25,7 +25,8 @@ import {
 import { serviceAreaService } from '@/services/service-area.service';
 import { ServiceArea } from '@/types/service-area.types';
 import { useToastContext } from '@/contexts/ToastContext';
-import { PageHeader, MetricCard } from '@/components/common';
+import { PageHeader, MetricCard, SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 
 const stagger = { animate: { transition: { staggerChildren: 0.04 } } };
 const itemUp = {
@@ -96,6 +97,8 @@ export default function ServiceAreasPage() {
         (a.description && a.description.toLowerCase().includes(q))
     );
   }, [areas, search]);
+
+  const { sortConfig, handleSort, sortedRows: sortedAreas } = useTableSort(filteredAreas);
 
   // Aggregate metrics
   const totals = useMemo(() => {
@@ -352,23 +355,24 @@ export default function ServiceAreasPage() {
               )}
             </motion.div>
           ) : (
-            <table className="w-full min-w-[980px] text-left border-collapse">
+            <table className="w-full min-w-[1020px] text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-800/50 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                  <th className="py-3 px-4">Area / Zone</th>
-                  <th className="py-3 px-3 text-center">Total Customers</th>
-                  <th className="py-3 px-3 text-center">Active</th>
-                  <th className="py-3 px-3 text-center">Expired</th>
-                  <th className="py-3 px-3 text-center">Left</th>
-                  <th className="py-3 px-3 text-center">PPPoE</th>
-                  <th className="py-3 px-3 text-center">Hotspot</th>
-                  <th className="py-3 px-3 text-center">Free Line</th>
-                  <th className="py-3 px-3 text-center">VIP</th>
+                  <th className="py-3 px-4 w-12">SL</th>
+                  <SortableTableHeader label="Area / Zone" sortKey="name" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                  <SortableTableHeader label="Total Customers" sortKey="totalUsers" currentSort={sortConfig} onSort={handleSort} align="center" className="py-3 px-3" />
+                  <SortableTableHeader label="Active" sortKey="activeUsers" currentSort={sortConfig} onSort={handleSort} align="center" className="py-3 px-3" />
+                  <SortableTableHeader label="Expired" sortKey="expiredUsers" currentSort={sortConfig} onSort={handleSort} align="center" className="py-3 px-3" />
+                  <SortableTableHeader label="Left" sortKey="leftUsers" currentSort={sortConfig} onSort={handleSort} align="center" className="py-3 px-3" />
+                  <SortableTableHeader label="PPPoE" sortKey="pppoeUsers" currentSort={sortConfig} onSort={handleSort} align="center" className="py-3 px-3" />
+                  <SortableTableHeader label="Hotspot" sortKey="hotspotUsers" currentSort={sortConfig} onSort={handleSort} align="center" className="py-3 px-3" />
+                  <SortableTableHeader label="Free Line" sortKey="freeUsers" currentSort={sortConfig} onSort={handleSort} align="center" className="py-3 px-3" />
+                  <SortableTableHeader label="VIP" sortKey="vipUsers" currentSort={sortConfig} onSort={handleSort} align="center" className="py-3 px-3" />
                   <th className="py-3 px-4 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
-                {filteredAreas.map((area, index) => {
+                {sortedAreas.map((area, index) => {
                   const areaId = area.serviceAreaId || area.id;
                   const total = area.totalUsers || 0;
                   const active = area.activeUsers || 0;
@@ -385,6 +389,9 @@ export default function ServiceAreasPage() {
                       variants={itemUp}
                       className="group hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
                     >
+                      <td className="py-3.5 px-4 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                        {index + 1}
+                      </td>
                       {/* Area Name & Info */}
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-3">

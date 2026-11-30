@@ -1,6 +1,6 @@
-# NetFix ISP SaaS - Project Guidelines & Frontend Design System
+# Mugdho ISP SaaS - Project Guidelines & Frontend Design System
 
-This file serves as the permanent source of truth for all coding and UI design standards in the NetFix codebase. Every new page, modal, and component must strictly follow these rules to maintain 100% design uniformity.
+This file serves as the permanent source of truth for all coding and UI design standards in the Mugdho codebase. Every new page, modal, and component must strictly follow these rules to maintain 100% design uniformity.
 
 ---
 

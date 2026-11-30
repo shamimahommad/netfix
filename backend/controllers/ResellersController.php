@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Resellers Controller
+ * Mugdho ISP SaaS - Resellers Controller
  * Includes Hierarchy Management and Commission % Cap Rule Enforcements
  */
 
@@ -12,10 +12,18 @@ require_once __DIR__ . '/../lib/PackageAssignmentService.php';
 require_once __DIR__ . '/../lib/WalletLedgerService.php';
 
 class ResellersController {
+    private static function requireResellerModule(?string $tenantId, ?PDO $db = null): void {
+        if (!empty($tenantId)) {
+            require_once __DIR__ . '/TenantsController.php';
+            TenantsController::requireFeature($db ?? Database::getConnection(), (int)$tenantId, 'reseller_enabled', true, 'Reseller');
+        }
+    }
+
     public static function index(): void {
         $user = AuthMiddleware::requireAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
+        self::requireResellerModule($tenantId ? (string)$tenantId : null, $db);
 
         $where = [
             "u.role IN ('admin', 'isp_admin', 'reseller', 'sub_reseller', 'dealer', 'agent')",
@@ -164,6 +172,7 @@ class ResellersController {
         }
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
+        self::requireResellerModule($tenantId ? (string)$tenantId : null, $db);
 
         $stmt = $db->prepare("SELECT u.*, COALESCE(SUM(l.credit - l.debit), 0) as balance 
             FROM users u
@@ -204,6 +213,7 @@ class ResellersController {
         }
         HierarchySecurityService::requirePermission((int)$currentUser['user_id'], 'can_manage_sub_tier');
         $tenantId = AuthMiddleware::getTenantId();
+        self::requireResellerModule($tenantId ? (string)$tenantId : null);
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
 
         $name = trim($data['name'] ?? '');
@@ -246,7 +256,7 @@ class ResellersController {
         }
 
         $hash = password_hash($password, PASSWORD_BCRYPT);
-        $email = $username . '@ispnetfix.local';
+        $email = $username . '@ispmugdho.local';
         $parentId = !empty($data['parentId']) ? (int)$data['parentId'] : (int)$currentUser['user_id'];
         if (!$isLevel0 && !HierarchySecurityService::canAccessUser((int)$currentUser['user_id'], $parentId)) {
             Response::error('Forbidden parent user assignment', 403);
@@ -369,6 +379,7 @@ class ResellersController {
         $tenantId = AuthMiddleware::getTenantId();
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
         $db = Database::getConnection();
+        self::requireResellerModule($tenantId ? (string)$tenantId : null, $db);
 
         // 1. Verify user exists
         $stmt = $db->prepare("SELECT user_id, tenant_id, username, email, role, hierarchy_path, metadata FROM users WHERE user_id = :id LIMIT 1");
@@ -426,9 +437,9 @@ class ResellersController {
 
                 // Sync default generated email if applicable
                 $currentEmail = $targetUser['email'] ?? '';
-                if (empty($currentEmail) || str_ends_with($currentEmail, '@ispnetfix.local') || str_ends_with($currentEmail, '@reseller.local')) {
+                if (empty($currentEmail) || str_ends_with($currentEmail, '@ispmugdho.local') || str_ends_with($currentEmail, '@reseller.local')) {
                     $fields[] = "email = :new_email";
-                    $params['new_email'] = strtolower($newUsername) . '@ispnetfix.local';
+                    $params['new_email'] = strtolower($newUsername) . '@ispmugdho.local';
                 }
             }
         }
@@ -553,6 +564,7 @@ class ResellersController {
             Response::error('Forbidden', 403);
         }
         $tenantId = AuthMiddleware::getTenantId();
+        self::requireResellerModule($tenantId ? (string)$tenantId : null);
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
         $password = trim((string)($data['password'] ?? ''));
 
@@ -609,6 +621,7 @@ class ResellersController {
             Response::error('Forbidden', 403);
         }
         $tenantId = AuthMiddleware::getTenantId();
+        self::requireResellerModule($tenantId ? (string)$tenantId : null);
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
         $status = $data['status'] ?? 'active';
 
@@ -660,6 +673,7 @@ class ResellersController {
         }
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
+        self::requireResellerModule($tenantId ? (string)$tenantId : null, $db);
 
         $stmt = $db->prepare("SELECT user_id, tenant_id, role, username, parent_id FROM users WHERE user_id = :id LIMIT 1");
         $stmt->execute(['id' => $id]);
@@ -750,6 +764,9 @@ class ResellersController {
     }
 
     public static function loginAs(string $id): void {
+        $user = AuthMiddleware::requireAuth();
+        $tenantId = AuthMiddleware::getTenantId();
+        self::requireResellerModule($tenantId ? (string)$tenantId : null);
         AuthController::impersonate($id);
     }
 
@@ -757,6 +774,7 @@ class ResellersController {
         $currentUser = AuthMiddleware::requireAuth();
         HierarchySecurityService::requirePermission((int)$currentUser['user_id'], 'can_transfer_balance');
         $tenantId = AuthMiddleware::getTenantId();
+        self::requireResellerModule($tenantId ? (string)$tenantId : null);
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
 
         $userId = (int)($data['userId'] ?? 0);
@@ -851,6 +869,7 @@ class ResellersController {
     public static function updateBalance(string|int $resellerId): void {
         $currentUser = AuthMiddleware::requireAuth();
         $tenantId = AuthMiddleware::getTenantId();
+        self::requireResellerModule($tenantId ? (string)$tenantId : null);
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
 
         $operation = strtolower(trim($data['operation'] ?? 'credit'));
@@ -1005,6 +1024,7 @@ class ResellersController {
         $currentUser = AuthMiddleware::requireAuth();
         HierarchySecurityService::requirePermission((int)$currentUser['user_id'], 'can_transfer_balance');
         $tenantId = AuthMiddleware::getTenantId();
+        self::requireResellerModule($tenantId ? (string)$tenantId : null);
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
 
         $fromUserId = (int)($data['fromUserId'] ?? 0);
@@ -1092,6 +1112,7 @@ class ResellersController {
         $currentUser = AuthMiddleware::requireAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
+        self::requireResellerModule($tenantId ? (string)$tenantId : null, $db);
 
         require_once __DIR__ . '/../lib/HierarchySecurityService.php';
         $callerRole = strtolower($currentUser['role'] ?? '');
@@ -1180,6 +1201,7 @@ class ResellersController {
         $currentUser = AuthMiddleware::requireAuth();
         HierarchySecurityService::requirePermission((int)$currentUser['user_id'], 'can_assign_package');
         $tenantId = AuthMiddleware::getTenantId();
+        self::requireResellerModule($tenantId ? (string)$tenantId : null);
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
         $items = $data['items'] ?? [];
         $targetUserId = (int)$userId;
@@ -1237,6 +1259,7 @@ class ResellersController {
         $currentUser = AuthMiddleware::requireAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
+        self::requireResellerModule($tenantId ? (string)$tenantId : null, $db);
 
         $targetUserId = (int)$userId;
         $stmt = $db->prepare("SELECT user_id, username, first_name, last_name, role, tenant_id FROM users WHERE user_id = :uid LIMIT 1");
@@ -1292,6 +1315,7 @@ class ResellersController {
         $currentUser = AuthMiddleware::requireAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
+        self::requireResellerModule($tenantId ? (string)$tenantId : null, $db);
 
         $targetUserId = (int)$userId;
         $stmt = $db->prepare("SELECT user_id, username, role, tenant_id FROM users WHERE user_id = :uid LIMIT 1");
@@ -1525,6 +1549,7 @@ class ResellersController {
         $currentUser = AuthMiddleware::requireAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
+        self::requireResellerModule($tenantId ? (string)$tenantId : null, $db);
 
         $stmt = $db->prepare("SELECT * FROM reseller_ledger WHERE user_id = :uid AND tenant_id = :tid ORDER BY ledger_id DESC");
         $stmt->execute(['uid' => $userId, 'tid' => $tenantId]);
@@ -1537,6 +1562,7 @@ class ResellersController {
         $currentUser = AuthMiddleware::requireAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
+        self::requireResellerModule($tenantId ? (string)$tenantId : null, $db);
 
         $uid = $userId ?? $_GET['userId'] ?? null;
         if (!empty($uid) && $uid !== 'all') {

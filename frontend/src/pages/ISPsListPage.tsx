@@ -35,6 +35,8 @@ import { useToastContext } from '@/contexts/ToastContext';
 import { showDeleteConfirm, showError, showSuccess } from '@/lib/swal';
 import AddISPModal from '@/components/AddISPModal';
 import PaybillWebhookModal from '@/components/PaybillWebhookModal';
+import { SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 
 const CARD_COLORS = [
   'from-blue-600 to-indigo-600',
@@ -513,6 +515,8 @@ export default function ISPsListPage() {
     });
   }, [tenants, statusFilter, searchQuery]);
 
+  const { sortConfig, handleSort, sortedRows: sortedTenants } = useTableSort(filteredTenants);
+
   return (
     <div className="w-full min-w-0 space-y-6 pb-12">
       {/* Hero Header */}
@@ -776,18 +780,19 @@ export default function ISPsListPage() {
             <table className="w-full text-left text-xs" style={{ tableLayout: 'fixed' }}>
               <thead className="bg-slate-50/80 dark:bg-slate-900/70 border-b border-slate-200/80 dark:border-slate-700/80 text-slate-600 dark:text-slate-400 font-semibold uppercase tracking-wider">
                 <tr>
-                  <th className="px-4 py-3.5 font-bold" style={{ width: '22%' }}>ISP / Tenant Name</th>
-                  <th className="px-4 py-3.5 font-bold" style={{ width: '11%' }}>Status</th>
-                  <th className="px-4 py-3.5 font-bold" style={{ width: '18%' }}>Customers & Quota</th>
-                  <th className="px-4 py-3.5 font-bold text-center" style={{ width: '9%' }}>Routers</th>
-                  <th className="px-4 py-3.5 font-bold text-center" style={{ width: '8%' }}>OLTs</th>
-                  <th className="px-4 py-3.5 font-bold text-center" style={{ width: '8%' }}>Staff</th>
-                  <th className="px-4 py-3.5 font-bold" style={{ width: '12%' }}>Created</th>
-                  <th className="px-4 py-3.5 font-bold text-right" style={{ width: '12%' }}>Actions</th>
+                  <th className="px-3 py-3.5 font-bold text-center" style={{ width: '5%' }}>SL</th>
+                  <SortableTableHeader label="ISP / Tenant Name" sortKey="tenantName" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3.5 font-bold" />
+                  <SortableTableHeader label="Status" sortKey="status" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3.5 font-bold" />
+                  <SortableTableHeader label="Customers & Quota" sortKey="totalCustomers" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3.5 font-bold" />
+                  <SortableTableHeader label="Routers" sortKey="totalRouters" currentSort={sortConfig} onSort={handleSort} align="center" className="px-4 py-3.5 font-bold" />
+                  <SortableTableHeader label="OLTs" sortKey="totalOlts" currentSort={sortConfig} onSort={handleSort} align="center" className="px-4 py-3.5 font-bold" />
+                  <SortableTableHeader label="Staff" sortKey="totalUsers" currentSort={sortConfig} onSort={handleSort} align="center" className="px-4 py-3.5 font-bold" />
+                  <SortableTableHeader label="Created" sortKey="createdAt" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3.5 font-bold" />
+                  <th className="px-4 py-3.5 font-bold text-right" style={{ width: '11%' }}>Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60 bg-white dark:bg-slate-800">
-                {filteredTenants.map((t, idx) => {
+                {sortedTenants.map((t, idx) => {
                   const st = getStatusBadge(t.status);
                   const maxSubs = t.limits?.maxCustomers || 5000;
                   const currentSubs = t.totalCustomers || 0;
@@ -800,6 +805,9 @@ export default function ISPsListPage() {
                       className="hover:bg-slate-50/80 dark:hover:bg-slate-700/40 transition-colors cursor-pointer"
                       onClick={() => navigate(`/saas/tenants/${t.tenantId}`)}
                     >
+                      <td className="px-3 py-3 text-center font-mono text-slate-400">
+                        {idx + 1}
+                      </td>
                       {/* Name & Code */}
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2.5 min-w-0">
@@ -923,7 +931,7 @@ export default function ISPsListPage() {
             <span>
               Showing <strong>{filteredTenants.length}</strong> of <strong>{tenants.length}</strong> total ISP tenants
             </span>
-            <span className="font-mono">NetFix Multi-Tenant Core</span>
+            <span className="font-mono">Mugdho Multi-Tenant Core</span>
           </div>
         </div>
       )}

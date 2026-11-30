@@ -1,11 +1,13 @@
 export type TenantStatus = 'active' | 'suspended' | 'trial' | 'expired' | 'terminated';
 
 export type LogStorageMode = 'short_term_redis' | 'long_term_victoria' | 'disabled';
+export type PppoeSyncMode = 'polling_5m' | 'syslog_hybrid';
 
 export interface LogStoragePolicy {
   logStorageMode: LogStorageMode;
   logRetentionDays: number;
   maxLiveLogs: number;
+  pppoeSyncMode?: PppoeSyncMode;
 }
 
 export interface Tenant {
@@ -32,6 +34,7 @@ export interface Tenant {
   logStorageMode?: LogStorageMode;
   logRetentionDays?: number;
   maxLiveLogs?: number;
+  pppoeSyncMode?: PppoeSyncMode;
 }
 
 export interface TenantsResponse {

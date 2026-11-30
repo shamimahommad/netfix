@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Ledger Statement & Financial Audit API
+ * Mugdho ISP SaaS - Ledger Statement & Financial Audit API
  * 
  * Enforces Downward-Only Access Control:
  * Users can only inspect their own ledger or downline descendants' ledgers.

@@ -27,7 +27,8 @@ import {
   Sparkles,
   Layers,
 } from 'lucide-react';
-import { PageHeader } from '@/components/common';
+import { PageHeader, SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 import { networkService } from '@/services/network.service';
 import { NetworkDevice } from '@/types/network.types';
 import { useToastContext } from '@/contexts/ToastContext';
@@ -551,6 +552,14 @@ export default function OltDetailPage() {
     });
   }, [onus, selectedPon, statusFilter, signalFilter, searchQuery]);
 
+  const { sortConfig, handleSort, sortedRows: sortedOnus } = useTableSort(filteredOnus, {
+    accessors: {
+      portOnu: (o) => `${String(o.ponPort || 0).padStart(4, '0')}:${String(o.onuId || '').padStart(6, '0')}`,
+      rxPower: (o) => o.rxPowerDbm ?? -999,
+      pppoe: (o) => o.customer?.customerName || o.customer?.username || o.pppoe || '',
+    },
+  });
+
   const getPowerColor = (power: number | null | undefined) => {
     if (power === null || power === undefined || isNaN(power)) {
       return {
@@ -1017,7 +1026,7 @@ export default function OltDetailPage() {
       {/* Main Section: Connected ONUs List */}
       <div className="bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 rounded-2xl shadow-sm overflow-hidden">
         
-        {/* Filter and Search Bar - Harmonious NetFix dark & light palette */}
+        {/* Filter and Search Bar - Harmonious Mugdho dark & light palette */}
         <div className="p-4 sm:p-5 border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-50/60 dark:bg-slate-900/50 space-y-3">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             
@@ -1253,27 +1262,16 @@ export default function OltDetailPage() {
           <table className="w-full text-left text-xs" style={{ tableLayout: 'fixed' }}>
             <thead className="bg-slate-50/80 dark:bg-slate-900/70 border-b border-slate-200/80 dark:border-slate-700/80 text-slate-600 dark:text-slate-400 font-semibold uppercase tracking-wider">
               <tr>
-                <th className="px-4 py-3.5 font-bold" style={{ width: '12%' }}>
-                  Port & ONU ID
+                <th className="px-3 py-3.5 font-bold" style={{ width: '5%' }}>
+                  SL
                 </th>
-                <th className="px-4 py-3.5 font-bold" style={{ width: '15%' }}>
-                  ONU MAC
-                </th>
-                <th className="px-4 py-3.5 font-bold" style={{ width: '13%' }}>
-                  Optical Rx Power
-                </th>
-                <th className="px-4 py-3.5 font-bold" style={{ width: '8%' }}>
-                  Status
-                </th>
-                <th className="px-4 py-3.5 font-bold" style={{ width: '14%' }}>
-                  Router MAC
-                </th>
-                <th className="px-4 py-3.5 font-bold" style={{ width: '22%' }}>
-                  PPPoE
-                </th>
-                <th className="px-4 py-3.5 font-bold" style={{ width: '10%' }}>
-                  Uptime
-                </th>
+                <SortableTableHeader label="Port & ONU ID" sortKey="portOnu" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3.5 font-bold" />
+                <SortableTableHeader label="ONU MAC" sortKey="macAddress" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3.5 font-bold" />
+                <SortableTableHeader label="Optical Rx Power" sortKey="rxPower" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3.5 font-bold" />
+                <SortableTableHeader label="Status" sortKey="status" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3.5 font-bold" />
+                <SortableTableHeader label="Router MAC" sortKey="routerMac" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3.5 font-bold" />
+                <SortableTableHeader label="PPPoE" sortKey="pppoe" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3.5 font-bold" />
+                <SortableTableHeader label="Uptime" sortKey="uptime" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3.5 font-bold" />
                 <th className="px-3 py-3.5 font-bold text-right" style={{ width: '6%' }}>
                   Action
                 </th>
@@ -1282,14 +1280,14 @@ export default function OltDetailPage() {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60 bg-white dark:bg-slate-800">
               {isLoading ? (
                 <tr>
-                  <td colSpan={8} className="text-center py-16 text-slate-400">
+                  <td colSpan={9} className="text-center py-16 text-slate-400">
                     <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-blue-500" />
                     <span className="font-medium text-xs">Loading device records...</span>
                   </td>
                 </tr>
-              ) : filteredOnus.length === 0 ? (
+              ) : sortedOnus.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="text-center py-16 text-slate-400">
+                  <td colSpan={9} className="text-center py-16 text-slate-400">
                     <div className="w-10 h-10 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center mx-auto mb-2">
                       {statusFilter === 'offline' ? (
                         <CheckCircle2 className="w-5 h-5 text-emerald-500" />
@@ -1312,7 +1310,7 @@ export default function OltDetailPage() {
                   </td>
                 </tr>
               ) : (
-                filteredOnus.map((onu, idx) => {
+                sortedOnus.map((onu, idx) => {
                   const pwr = getPowerColor(onu.rxPowerDbm);
                   const isMatched = !!onu.customer;
 
@@ -1321,6 +1319,9 @@ export default function OltDetailPage() {
                       key={`${onu.ponPort}-${onu.onuId}-${idx}`}
                       className="hover:bg-slate-50/80 dark:hover:bg-slate-700/40 transition-colors"
                     >
+                      <td className="px-3 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                        {idx + 1}
+                      </td>
                       {/* Port & ONU ID */}
                       <td className="px-4 py-3 font-mono font-medium text-slate-900 dark:text-slate-100">
                         <div className="flex items-center gap-1.5">
@@ -1490,111 +1491,92 @@ export default function OltDetailPage() {
 
       {/* Full Screen Sync Loading Modal */}
       {isSyncing && !isSyncMinimized && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="relative w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200">
-            
-            {/* Top Animated Gradient Accent Bar */}
-            <div className="h-1.5 w-full bg-gradient-to-r from-blue-500 via-indigo-500 to-cyan-400 animate-pulse" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="relative w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden">
+            {/* Clean Top Progress Track */}
+            <div className="h-1 w-full bg-slate-100 dark:bg-slate-800">
+              <div
+                className="h-full bg-blue-600 transition-all duration-700"
+                style={{ width: `${progressPercent}%` }}
+              />
+            </div>
 
-            {/* Modal Header */}
-            <div className="p-5 sm:p-6 pb-4 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-3.5 min-w-0">
-                  <div className="relative flex items-center justify-center w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800/60 shrink-0">
-                    <span className="absolute inset-0 rounded-2xl bg-blue-500/20 animate-ping" />
-                    <RefreshCw className="w-6 h-6 text-blue-600 dark:text-blue-400 animate-spin" style={{ animationDuration: '2.5s' }} />
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 truncate">
-                        Hardware Synchronizing
-                      </h3>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border border-blue-300 dark:border-blue-800">
-                        LIVE DDM
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                      {device?.deviceName || 'OLT'} • {device?.vendor?.toUpperCase() || 'VSOL'} {telemetry?.model || device?.model || ''} ({totalPonPorts} PON Ports)
-                    </p>
-                    <div className="flex items-center gap-3 mt-1.5 text-[11px] text-slate-500 dark:text-slate-400 font-mono">
-                      <span className="flex items-center gap-1">
-                        <Radio className="w-3.5 h-3.5 text-emerald-500" />
-                        {device?.managementIp}:{device?.webPort || 80}
-                      </span>
-                      <span>•</span>
-                      <span className="flex items-center gap-1 text-blue-600 dark:text-blue-400 font-semibold">
-                        <Clock className="w-3.5 h-3.5" />
-                        {syncSeconds}s elapsed
-                      </span>
-                    </div>
-                  </div>
+            {/* Clean Header */}
+            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 border border-blue-100 dark:border-blue-900/50 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                  <RefreshCw className="w-5 h-5 animate-spin" style={{ animationDuration: '2s' }} />
                 </div>
-
-                {/* Minimize & Close Action Controls */}
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    onClick={() => setIsSyncMinimized(true)}
-                    className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-                    title="Minimize to Background"
-                  >
-                    <Minimize2 className="w-4 h-4" />
-                  </button>
-                  <button
-                    onClick={() => setIsSyncMinimized(true)}
-                    className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-                    title="Close Dialog (continues in background)"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                <div className="min-w-0">
+                  <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 truncate">
+                    Synchronizing OLT Hardware
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                    {device?.deviceName || 'OLT'} • {device?.vendor?.toUpperCase() || 'VSOL'} • {device?.managementIp || '—'}
+                  </p>
                 </div>
               </div>
 
-              {/* Live Status Ticker & Diagnostics Box */}
-              <div className="mt-4 p-3 rounded-2xl bg-slate-900 dark:bg-slate-950 border border-slate-800 text-white shadow-inner">
-                <div className="flex items-center justify-between text-[11px] text-slate-400 font-medium mb-1">
-                  <span className="flex items-center gap-1.5 text-cyan-400 font-semibold">
-                    <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping inline-block" />
-                    Active Pipeline Activity
-                  </span>
-                  <span className="font-mono text-slate-300">
-                    Step {currentStageIndex + 1} of {syncStages.length}
-                  </span>
-                </div>
-                <p className="text-xs font-semibold text-slate-100 truncate">
-                  {liveStatusText}
-                </p>
-                <div className="flex items-center gap-3 mt-2 pt-2 border-t border-slate-800/80 text-[10px] text-slate-400 font-mono">
-                  <span>Target: <strong className="text-slate-200">{device?.managementIp}</strong></span>
-                  <span>•</span>
-                  <span>PON Ports: <strong className="text-slate-200">{totalPonPorts}</strong></span>
-                  <span>•</span>
-                  <span>Known ONUs: <strong className="text-slate-200">{onus.length}</strong></span>
-                </div>
-              </div>
-
-              {/* Progress Bar with Asymptotic Flow */}
-              <div className="mt-4">
-                <div className="flex items-center justify-between text-xs mb-1.5 font-medium">
-                  <span className="text-slate-700 dark:text-slate-300 font-semibold">Telemetry Ingestion Progress</span>
-                  <span className="font-mono font-bold text-blue-600 dark:text-blue-400">{progressPercent}%</span>
-                </div>
-                <div className="h-2.5 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden p-0.5 border border-slate-200/50 dark:border-slate-700/50">
-                  <div
-                    className="h-full bg-gradient-to-r from-blue-600 via-indigo-500 to-cyan-400 rounded-full transition-all duration-700 shadow-sm"
-                    style={{ width: `${progressPercent}%` }}
-                  />
-                </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-mono">
+                  <Clock className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                  {syncSeconds}s
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsSyncMinimized(true)}
+                  className="p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                  title="Run in background"
+                  aria-label="Run in background"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
             </div>
 
-            {/* Diagnostic Stages List */}
-            <div className="p-5 sm:p-6 pt-3 space-y-2 bg-slate-50/60 dark:bg-slate-900/40 max-h-[300px] overflow-y-auto">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 block">
-                Ingestion Workflow Stages
-              </span>
+            {/* Live Progress Summary Card */}
+            <div className="p-6 space-y-5">
+              <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
+                    {liveStatusText}
+                  </span>
+                  <span className="font-mono text-xs font-bold text-blue-600 dark:text-blue-400 shrink-0">
+                    {progressPercent}%
+                  </span>
+                </div>
 
-              <div className="space-y-2">
+                <div className="h-2 w-full bg-slate-200/70 dark:bg-slate-800 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-blue-600 rounded-full transition-all duration-700"
+                    style={{ width: `${progressPercent}%` }}
+                  />
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 pt-1 text-xs">
+                  <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 px-3 py-2">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">Host IP</div>
+                    <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      {device?.managementIp || '—'}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 px-3 py-2">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">PON Ports</div>
+                    <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                      {totalPonPorts}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 px-3 py-2">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">Known ONUs</div>
+                    <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                      {onus.length}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Clean Vertical Workflow Timeline */}
+              <div className="space-y-1.5 max-h-[240px] overflow-y-auto pr-1">
                 {syncStages.map((stage, idx) => {
                   const isDone = syncSeconds >= stage.doneAt;
                   const isCurrent = !isDone && (idx === 0 || syncSeconds >= syncStages[idx - 1].doneAt);
@@ -1602,49 +1584,48 @@ export default function OltDetailPage() {
                   return (
                     <div
                       key={idx}
-                      className={`flex items-start gap-3 p-2.5 rounded-xl transition-all ${
+                      className={`flex items-start gap-3 px-3.5 py-2.5 rounded-xl border transition-all ${
                         isCurrent
-                          ? 'bg-blue-50/90 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800/80 shadow-xs'
+                          ? 'bg-blue-50/70 dark:bg-blue-950/35 border-blue-200 dark:border-blue-800/80'
                           : isDone
-                          ? 'bg-white/80 dark:bg-slate-800/40 border border-slate-200/50 dark:border-slate-800/50'
-                          : 'opacity-40'
+                            ? 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-800/80'
+                            : 'border-transparent opacity-50'
                       }`}
                     >
                       <div className="mt-0.5 shrink-0">
                         {isDone ? (
-                          <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                         ) : isCurrent ? (
                           <Loader2 className="w-4 h-4 text-blue-600 dark:text-blue-400 animate-spin" />
                         ) : (
-                          <div className="w-4 h-4 rounded-full border-2 border-slate-300 dark:border-slate-600 flex items-center justify-center">
-                            <div className="w-1.5 h-1.5 rounded-full bg-slate-300 dark:bg-slate-600" />
-                          </div>
+                          <div className="w-4 h-4 rounded-full border-2 border-slate-300 dark:border-slate-600" />
                         )}
                       </div>
 
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
-                          <p className={`text-xs font-semibold truncate ${
-                            isCurrent
-                              ? 'text-blue-700 dark:text-blue-300'
-                              : isDone
-                              ? 'text-slate-700 dark:text-slate-300'
-                              : 'text-slate-400 dark:text-slate-500'
-                          }`}>
+                          <p
+                            className={`text-xs font-semibold truncate ${
+                              isCurrent
+                                ? 'text-blue-700 dark:text-blue-300'
+                                : isDone
+                                  ? 'text-slate-800 dark:text-slate-200'
+                                  : 'text-slate-400 dark:text-slate-500'
+                            }`}
+                          >
                             {stage.title}
                           </p>
-                          {isDone && (
-                            <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
-                              ✓ Completed
-                            </span>
-                          )}
-                          {isCurrent && (
-                            <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 animate-pulse shrink-0">
-                              In Progress...
-                            </span>
-                          )}
+                          <span className="text-[11px] font-medium shrink-0">
+                            {isDone ? (
+                              <span className="text-emerald-600 dark:text-emerald-400">Done</span>
+                            ) : isCurrent ? (
+                              <span className="text-blue-600 dark:text-blue-400">Active</span>
+                            ) : (
+                              <span className="text-slate-400">Pending</span>
+                            )}
+                          </span>
                         </div>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1">
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
                           {stage.description}
                         </p>
                       </div>
@@ -1654,22 +1635,20 @@ export default function OltDetailPage() {
               </div>
             </div>
 
-            {/* Footer with Run in Background Button */}
-            <div className="p-3.5 px-6 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-              <span className="flex items-center gap-1.5 text-[11px]">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                Live socket stream active
+            {/* Clean Footer */}
+            <div className="px-6 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/60 flex items-center justify-between gap-3">
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                Step {currentStageIndex + 1} of {syncStages.length}
               </span>
               <button
                 type="button"
                 onClick={() => setIsSyncMinimized(true)}
-                className="px-3.5 py-1.5 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 rounded-xl font-bold text-xs transition flex items-center gap-1.5 shadow-xs cursor-pointer active:scale-95"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors"
               >
                 <Minimize2 className="w-3.5 h-3.5" />
                 <span>Run in Background</span>
               </button>
             </div>
-
           </div>
         </div>
       )}

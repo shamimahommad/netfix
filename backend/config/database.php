@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Database Connection using PDO MySQL
+ * Mugdho ISP SaaS - Database Connection using PDO MySQL
  */
 
 function loadEnvFile(string $path): void {
@@ -33,7 +33,7 @@ class Database {
 
         $host = getenv('DB_HOST') ?: '127.0.0.1';
         $port = getenv('DB_PORT') ?: '3306';
-        $db   = getenv('DB_NAME') ?: 'netfix_db';
+        $db   = getenv('DB_NAME') ?: 'mugdho_db';
         $user = getenv('DB_USER') ?: 'root';
         $pass = getenv('DB_PASS') !== false ? getenv('DB_PASS') : '';
 
@@ -98,8 +98,8 @@ class Database {
         if ($checked && !$force) return;
         $checked = true;
 
-        $cacheKey = md5((getenv('DB_HOST') ?: '127.0.0.1') . '|' . (getenv('DB_PORT') ?: '3306') . '|' . (getenv('DB_NAME') ?: 'netfix_db') . '|' . (@filemtime(__FILE__) ?: 0));
-        $markerFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'netfix_schema_' . $cacheKey . '.ok';
+        $cacheKey = md5((getenv('DB_HOST') ?: '127.0.0.1') . '|' . (getenv('DB_PORT') ?: '3306') . '|' . (getenv('DB_NAME') ?: 'mugdho_db') . '|' . (@filemtime(__FILE__) ?: 0));
+        $markerFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mugdho_schema_' . $cacheKey . '.ok';
         if (!$force && @file_exists($markerFile)) {
             return;
         }
@@ -147,10 +147,14 @@ class Database {
                 KEY `idx_assigned_ip` (`assigned_ip`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
 
-            // Ensure company profile columns on tenants
+            // Ensure company profile & sync policy columns on tenants
             self::ensureColumn($pdo, 'tenants', 'support_phone', 'VARCHAR(50) DEFAULT NULL');
             self::ensureColumn($pdo, 'tenants', 'logo_url', 'VARCHAR(255) DEFAULT NULL');
             self::ensureColumn($pdo, 'tenants', 'metadata', 'LONGTEXT DEFAULT NULL');
+            self::ensureColumn($pdo, 'tenants', 'log_storage_mode', "ENUM('short_term_redis', 'long_term_victoria', 'disabled') NOT NULL DEFAULT 'short_term_redis'");
+            self::ensureColumn($pdo, 'tenants', 'log_retention_days', 'INT UNSIGNED NOT NULL DEFAULT 1');
+            self::ensureColumn($pdo, 'tenants', 'max_live_logs', 'INT UNSIGNED NOT NULL DEFAULT 1000');
+            self::ensureColumn($pdo, 'tenants', 'pppoe_sync_mode', "ENUM('polling_5m', 'syslog_hybrid') NOT NULL DEFAULT 'polling_5m'");
 
             // Ensure payment_gateway_settings table
             $pdo->exec("CREATE TABLE IF NOT EXISTS `payment_gateway_settings` (
@@ -447,6 +451,9 @@ class Database {
                             require_once $ledgerMig;
                         }
                     }
+
+                    // Ensure explicit MikroTik API mode column exists ('api' | 'api-ssl' | 'rest')
+                    self::ensureColumn($pdo, 'network_devices', 'api_type', "VARCHAR(20) NULL DEFAULT NULL AFTER web_port");
                 } catch (Throwable $t) {
                     error_log('Multi-tier tables ensure notice: ' . $t->getMessage());
                 }

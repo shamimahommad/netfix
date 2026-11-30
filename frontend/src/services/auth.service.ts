@@ -7,6 +7,15 @@ export interface LoginCredentials {
   password: string;
 }
 
+export interface TenantFeatureFlags {
+  mapEnabled: boolean;
+  monitoringEnabled: boolean;
+  hotspotEnabled: boolean;
+  smsEnabled: boolean;
+  customerPortalEnabled: boolean;
+  resellerEnabled: boolean;
+}
+
 export interface LoginResponse {
   access_token: string;
   user: {
@@ -21,6 +30,8 @@ export interface LoginResponse {
     role_code: string;
     assigned_server_id?: string | null;
     assigned_server_name?: string | null;
+    hotspot_enabled?: boolean;
+    feature_flags?: TenantFeatureFlags | null;
   };
 }
 
@@ -33,6 +44,8 @@ export interface MeResponse {
   role_code: string;
   assigned_server_id?: string | null;
   assigned_server_name?: string | null;
+  hotspot_enabled?: boolean;
+  feature_flags?: TenantFeatureFlags | null;
   balance: number;
   first_name?: string;
   last_name?: string;

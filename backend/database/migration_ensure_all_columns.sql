@@ -1,7 +1,7 @@
 -- =========================================================================
--- NetFix ISP SaaS - Ensure All Missing Columns & Tables Migration
+-- Mugdho ISP SaaS - Ensure All Missing Columns & Tables Migration
 -- Run this on production database (e.g. phpMyAdmin / MySQL CLI) if needed:
--- mysql -u root -p netfix_db < migration_ensure_all_columns.sql
+-- mysql -u root -p mugdho_db < migration_ensure_all_columns.sql
 -- =========================================================================
 
 -- 1. Ensure columns in customer_network_accounts

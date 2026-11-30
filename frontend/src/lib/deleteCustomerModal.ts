@@ -13,10 +13,17 @@ const CUSTOM_CLASS = {
  * - Only call when all selected customers are Left.
  * @returns Promise<boolean> - true if confirmed, false if cancelled
  */
-export async function openDeleteCustomerModal(): Promise<boolean> {
+export async function openDeleteCustomerModal(count?: number): Promise<boolean> {
+  const targetText =
+    count && count > 1
+      ? `${count} selected Left customers`
+      : count === 1
+        ? '1 selected Left customer'
+        : 'selected Left customers';
+
   const result = await Swal.fire({
-    title: 'Delete Customer',
-    text: 'Permanently delete selected Left customers? This cannot be undone.',
+    title: count && count > 1 ? `Delete ${count} Customers` : 'Delete Customer',
+    text: `Permanently delete ${targetText}? This cannot be undone.`,
     icon: 'warning',
     showCancelButton: true,
     showCloseButton: false,

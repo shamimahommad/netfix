@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP Billing & Bandwidth Management SaaS - Core PHP API Engine
+ * Mugdho ISP Billing & Bandwidth Management SaaS - Core PHP API Engine
  * Unified Single Entry Point with Clean URL Routing
  * Full REST API Implementation matching NestJS and React contracts
  */

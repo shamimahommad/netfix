@@ -6,7 +6,8 @@ import { paymentsService } from '@/services/payments.service';
 import { usersService } from '@/services/users.service';
 import { useToastContext } from '@/contexts/ToastContext';
 import { formatRealTrxId } from '@/lib/formatInvoiceId';
-import { PageHeader, MetricCard } from '@/components/common';
+import { PageHeader, MetricCard, SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 
 export interface LedgerRow {
   sl: number;
@@ -43,6 +44,7 @@ export default function RechargeHistoryPage() {
   const [popOptions, setPopOptions] = useState<PopOption[]>([]);
   const [initiatorOptions, setInitiatorOptions] = useState<PopOption[]>([]);
   const [data, setData] = useState<LedgerRow[]>([]);
+  const { sortConfig, handleSort, sortedRows: sortedData } = useTableSort(data);
   const [total, setTotal] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -299,30 +301,30 @@ export default function RechargeHistoryPage() {
               <thead>
                 <tr className="bg-slate-100 dark:bg-slate-800/90 border-b border-slate-200 dark:border-slate-700/80 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider">
                   <th className="px-4 py-3 text-left">SL</th>
-                  <th className="px-4 py-3 text-left">TRX ID</th>
-                  <th className="px-4 py-3 text-left">Initiator</th>
-                  <th className="px-4 py-3 text-left">POP In-Charge</th>
-                  <th className="px-4 py-3 text-right">Debit</th>
-                  <th className="px-4 py-3 text-right">Credit</th>
-                  <th className="px-4 py-3 text-right">Balance</th>
-                  <th className="px-4 py-3 text-left">Time</th>
-                  <th className="px-4 py-3 text-left">Description</th>
+                  <SortableTableHeader label="TRX ID" sortKey="ref" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3" />
+                  <SortableTableHeader label="Initiator" sortKey="initiator_name" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3" />
+                  <SortableTableHeader label="POP In-Charge" sortKey="pop_in_charge_name" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3" />
+                  <SortableTableHeader label="Debit" sortKey="debit" currentSort={sortConfig} onSort={handleSort} align="right" className="px-4 py-3" />
+                  <SortableTableHeader label="Credit" sortKey="credit" currentSort={sortConfig} onSort={handleSort} align="right" className="px-4 py-3" />
+                  <SortableTableHeader label="Balance" sortKey="balance_after" currentSort={sortConfig} onSort={handleSort} align="right" className="px-4 py-3" />
+                  <SortableTableHeader label="Time" sortKey="created_at" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3" />
+                  <SortableTableHeader label="Description" sortKey="description" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                {data.length === 0 ? (
+                {sortedData.length === 0 ? (
                   <tr>
                     <td colSpan={9} className="px-6 py-12 text-center text-slate-500 dark:text-slate-400 text-sm">
                       No recharge records found.
                     </td>
                   </tr>
                 ) : (
-                  data.map((row) => (
+                  sortedData.map((row, idx) => (
                     <tr
                       key={`${row.sl}-${row.ref}-${row.created_at}`}
                       className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition-colors"
                     >
-                      <td className="px-4 py-3 text-xs text-slate-500 dark:text-slate-400">{row.sl}</td>
+                      <td className="px-4 py-3 text-xs text-slate-500 dark:text-slate-400">{(page - 1) * limit + idx + 1}</td>
                       <td className="px-4 py-3 font-mono text-xs font-semibold text-slate-700 dark:text-slate-300">
                         {formatRealTrxId(row.ref)}
                       </td>

@@ -1,0 +1,785 @@
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  Activity,
+  RefreshCw,
+  Router,
+  Cpu,
+  Network,
+  Wifi,
+  Shield,
+  Server,
+  WifiOff,
+  CheckCircle2,
+  AlertTriangle,
+  Search,
+  Plus,
+  Trash2,
+  Clock,
+  Pause,
+  Play,
+  ArrowUpRight,
+  X,
+} from 'lucide-react';
+import PageHeader from '@/components/common/PageHeader';
+import { networkService } from '@/services/network.service';
+import { NetworkDevice } from '@/types/network.types';
+import { useToastContext } from '@/contexts/ToastContext';
+
+type DeviceCategoryFilter = 'all' | 'router' | 'olt' | 'switch' | 'other';
+type StatusFilter = 'all' | 'online' | 'offline';
+
+function getNormalizedCategory(device: NetworkDevice): 'router' | 'olt' | 'switch' | 'other' {
+  const dt = (device.deviceType || '').toLowerCase();
+  const vendor = (device.vendor || '').toLowerCase();
+  if (dt === 'olt' || vendor === 'olt') return 'olt';
+  if (dt === 'switch') return 'switch';
+  if (dt === 'router' || vendor === 'mikrotik') return 'router';
+  return 'other';
+}
+
+function getEffectivePingStatus(device: NetworkDevice): 'online' | 'offline' | 'auth_failed' {
+  if (device.pingStatus === 'online') return 'online';
+  if (device.pingStatus === 'auth_failed' || (device.status as string) === 'auth_failed') return 'auth_failed';
+  if (device.pingStatus === 'offline') return 'offline';
+  return device.status === 'active' ? 'online' : 'offline';
+}
+
+function getDeviceTypeLabel(device: NetworkDevice): string {
+  const cat = getNormalizedCategory(device);
+  if (cat === 'olt') {
+    const v = (device.vendor || '').toUpperCase();
+    return v && v !== 'OLT' ? `OLT • ${v}` : 'OLT';
+  }
+  if (cat === 'router') return 'MikroTik';
+  if (cat === 'switch') {
+    const v = (device.vendor || '').toUpperCase();
+    return v && v !== 'OTHER' ? `Switch • ${v}` : 'Switch';
+  }
+  const dt = (device.deviceType || 'other').replace('_', ' ');
+  return dt.charAt(0).toUpperCase() + dt.slice(1);
+}
+
+function DeviceCategoryIcon({ device, className }: { device: NetworkDevice; className?: string }) {
+  const dt = (device.deviceType || '').toLowerCase();
+  const cat = getNormalizedCategory(device);
+  if (cat === 'olt') return <Cpu className={className} />;
+  if (cat === 'router') return <Router className={className} />;
+  if (cat === 'switch') return <Network className={className} />;
+  if (dt === 'access_point') return <Wifi className={className} />;
+  if (dt === 'firewall') return <Shield className={className} />;
+  return <Server className={className} />;
+}
+
+function formatOfflineDuration(offlineSince?: string | null, nowMs: number = Date.now()): string | null {
+  if (!offlineSince) return null;
+  const startedMs = Date.parse(offlineSince);
+  if (!Number.isFinite(startedMs)) return null;
+  const diffSec = Math.max(0, Math.floor((nowMs - startedMs) / 1000));
+  if (diffSec < 1) return 'just now';
+  if (diffSec < 60) return `${diffSec}s ago`;
+  const totalMin = Math.floor(diffSec / 60);
+  if (totalMin < 60) return `${totalMin}m ago`;
+  const totalHours = Math.floor(totalMin / 60);
+  const remMin = totalMin % 60;
+  if (totalHours < 24) return remMin > 0 ? `${totalHours}h ${remMin}m ago` : `${totalHours}h ago`;
+  const days = Math.floor(totalHours / 24);
+  const remHours = totalHours % 24;
+  return remHours > 0 ? `${days}d ${remHours}h ago` : `${days}d ago`;
+}
+
+export default function NetworkMonitoringPage() {
+  const navigate = useNavigate();
+  const toast = useToastContext();
+
+  const [devices, setDevices] = useState<NetworkDevice[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isPolling, setIsPolling] = useState(false);
+  const [pingingIds, setPingingIds] = useState<Record<string, boolean>>({});
+  const [autoRefresh, setAutoRefresh] = useState(true);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
+
+  const [categoryFilter, setCategoryFilter] = useState<DeviceCategoryFilter>('all');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Quick Add Switch / Network Device Modal
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [newDevice, setNewDevice] = useState({
+    deviceName: '',
+    deviceType: 'switch' as NetworkDevice['deviceType'],
+    vendor: 'cisco',
+    managementIp: '',
+    managementPort: '80',
+  });
+
+  const pollTimeoutRef = useRef<number | null>(null);
+
+  const runLivePingPoll = useCallback(async (silent = true) => {
+    if (!silent) setIsPolling(true);
+    try {
+      const res = await networkService.getPingStatuses();
+      const list = res.data || [];
+      const pingMap = new Map(list.map((item) => [String(item.deviceId), item]));
+
+      setDevices((prev) =>
+        prev.map((d) => {
+          const id = String(d.networkDeviceId || (d as any).deviceId || (d as any).id);
+          const ping = pingMap.get(id);
+          if (!ping) return d;
+          return {
+            ...d,
+            pingStatus: ping.pingStatus,
+            latencyMs: ping.latencyMs,
+            lastCheckedAt: ping.lastCheckedAt,
+            offlineSince:
+              ping.pingStatus === 'online'
+                ? null
+                : (ping.offlineSince ?? d.offlineSince ?? ping.lastCheckedAt ?? null),
+          };
+        }),
+      );
+      setLastUpdatedAt(new Date().toLocaleTimeString());
+    } catch (err) {
+      if (!silent) {
+        toast.error('Failed to check live device status');
+      }
+    } finally {
+      if (!silent) setIsPolling(false);
+    }
+  }, [toast]);
+
+  const loadDevices = useCallback(async (withPing = true) => {
+    try {
+      const res = await networkService.getNetworkDevices();
+      setDevices(res.data || []);
+      if (withPing && (res.data || []).length > 0) {
+        await runLivePingPoll(false);
+      } else {
+        setLastUpdatedAt(new Date().toLocaleTimeString());
+      }
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Failed to load network devices');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [runLivePingPoll, toast]);
+
+  useEffect(() => {
+    loadDevices(true);
+  }, [loadDevices]);
+
+  useEffect(() => {
+    if (!autoRefresh) {
+      if (pollTimeoutRef.current) window.clearInterval(pollTimeoutRef.current);
+      return;
+    }
+    pollTimeoutRef.current = window.setInterval(() => {
+      runLivePingPoll(true);
+    }, 10000);
+
+    return () => {
+      if (pollTimeoutRef.current) window.clearInterval(pollTimeoutRef.current);
+    };
+  }, [autoRefresh, runLivePingPoll]);
+
+  const hasOfflineDevice = useMemo(
+    () => devices.some((d) => getEffectivePingStatus(d) !== 'online'),
+    [devices],
+  );
+
+  useEffect(() => {
+    if (!hasOfflineDevice) return;
+    setNowTick(Date.now());
+    const timer = window.setInterval(() => {
+      setNowTick(Date.now());
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [hasOfflineDevice]);
+
+  const handlePingSingle = async (device: NetworkDevice) => {
+    const id = String(device.networkDeviceId);
+    setPingingIds((prev) => ({ ...prev, [id]: true }));
+    try {
+      const res = await networkService.pingNow(id);
+      const nextStatus = res.data?.status ?? 'offline';
+      const nextLatency = res.data?.latencyMs ?? null;
+
+      setDevices((prev) =>
+        prev.map((d) =>
+          String(d.networkDeviceId) === id
+            ? {
+                ...d,
+                pingStatus: nextStatus,
+                latencyMs: nextLatency,
+                lastCheckedAt: new Date().toISOString(),
+                status: nextStatus === 'online' ? 'active' : 'offline',
+                offlineSince:
+                  nextStatus === 'online'
+                    ? null
+                    : (res.data?.offlineSince ?? d.offlineSince ?? new Date().toISOString()),
+              }
+            : d,
+        ),
+      );
+
+      if (nextStatus === 'online') {
+        toast.success(`${device.deviceName} is Online (${nextLatency ?? 0} ms)`);
+      } else {
+        toast.error(`${device.deviceName} is Offline`);
+      }
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || `Failed to ping ${device.deviceName}`);
+    } finally {
+      setPingingIds((prev) => ({ ...prev, [id]: false }));
+    }
+  };
+
+  const handleAddDevice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newDevice.deviceName.trim() || !newDevice.managementIp.trim()) {
+      toast.error('Device name and IP address are required');
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      const codeRes = await networkService.getNextDeviceCode();
+      await networkService.createNetworkDevice({
+        deviceCode: codeRes.deviceCode,
+        deviceName: newDevice.deviceName.trim(),
+        deviceType: newDevice.deviceType,
+        vendor: newDevice.vendor.trim() || 'other',
+        managementIp: newDevice.managementIp.trim(),
+        managementPort: parseInt(newDevice.managementPort, 10) || 80,
+      });
+      toast.success(`${newDevice.deviceName} added to monitoring`);
+      setIsAddModalOpen(false);
+      setNewDevice({
+        deviceName: '',
+        deviceType: 'switch',
+        vendor: 'cisco',
+        managementIp: '',
+        managementPort: '80',
+      });
+      await loadDevices(true);
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Failed to add device');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleDeleteDevice = async (device: NetworkDevice) => {
+    try {
+      await networkService.deleteNetworkDevice(device.networkDeviceId);
+      toast.success(`${device.deviceName} removed`);
+      setDevices((prev) => prev.filter((d) => d.networkDeviceId !== device.networkDeviceId));
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Failed to remove device');
+    }
+  };
+
+  const stats = useMemo(() => {
+    let online = 0;
+    let offline = 0;
+    devices.forEach((d) => {
+      const st = getEffectivePingStatus(d);
+      if (st === 'online') online += 1;
+      else offline += 1;
+    });
+    return { total: devices.length, online, offline };
+  }, [devices]);
+
+  const filteredDevices = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return devices
+      .filter((d) => {
+        if (categoryFilter !== 'all' && getNormalizedCategory(d) !== categoryFilter) {
+          return false;
+        }
+        const st = getEffectivePingStatus(d);
+        if (statusFilter === 'online' && st !== 'online') return false;
+        if (statusFilter === 'offline' && st === 'online') return false;
+
+        if (q) {
+          const hay = `${d.deviceName} ${d.deviceCode} ${d.managementIp || ''} ${d.vendor || ''} ${d.deviceType || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        // Show offline devices first so outages stand out immediately
+        const stA = getEffectivePingStatus(a) === 'online' ? 1 : 0;
+        const stB = getEffectivePingStatus(b) === 'online' ? 1 : 0;
+        if (stA !== stB) return stA - stB;
+        return a.deviceName.localeCompare(b.deviceName);
+      });
+  }, [devices, categoryFilter, statusFilter, searchQuery]);
+
+  return (
+    <div className="w-full min-w-0 space-y-6">
+      <PageHeader
+        icon={<Activity className="w-5 h-5 text-blue-600 dark:text-blue-400" />}
+        title="Device Health Monitoring"
+        subtitle="Real-time online and offline status of all MikroTik routers, OLTs, switches, and network nodes"
+        badge={`${stats.total} Devices`}
+        actions={
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setAutoRefresh((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors ${
+                autoRefresh
+                  ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
+                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+              }`}
+              title={autoRefresh ? 'Auto-checking every 10s' : 'Auto-check paused'}
+            >
+              {autoRefresh ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+              <span>{autoRefresh ? 'Live (10s)' : 'Paused'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => runLivePingPoll(false)}
+              disabled={isPolling || isLoading}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors disabled:opacity-50"
+            >
+              <RefreshCw className={`w-4 h-4 ${isPolling ? 'animate-spin' : ''}`} />
+              <span>Check All Now</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsAddModalOpen(true)}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-sm transition-all active:scale-95"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add Switch / Device</span>
+            </button>
+          </div>
+        }
+      />
+
+      {/* Summary Status Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <button
+          type="button"
+          onClick={() => setStatusFilter('all')}
+          className={`text-left rounded-2xl p-4 sm:p-5 border transition-all shadow-sm ${
+            statusFilter === 'all'
+              ? 'bg-white dark:bg-slate-900 border-blue-500 ring-2 ring-blue-500/15'
+              : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Monitored Devices</span>
+            <Server className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+          </div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="text-2xl font-bold text-slate-900 dark:text-white">{stats.total}</span>
+            {lastUpdatedAt && (
+              <span className="text-[11px] text-slate-400 flex items-center gap-1">
+                <Clock className="w-3 h-3" /> {lastUpdatedAt}
+              </span>
+            )}
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStatusFilter('online')}
+          className={`text-left rounded-2xl p-4 sm:p-5 border transition-all shadow-sm ${
+            statusFilter === 'online'
+              ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-500 ring-2 ring-emerald-500/15'
+              : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 hover:border-emerald-300 dark:hover:border-emerald-800'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">Online Devices</span>
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+          </div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">{stats.online}</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">Reachable & healthy</span>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStatusFilter('offline')}
+          className={`text-left rounded-2xl p-4 sm:p-5 border transition-all shadow-sm ${
+            statusFilter === 'offline'
+              ? 'bg-red-50 dark:bg-red-950/40 border-red-500 ring-2 ring-red-500/20'
+              : stats.offline > 0
+                ? 'bg-red-50/70 dark:bg-red-950/25 border-red-300 dark:border-red-800/80 hover:border-red-400'
+                : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 hover:border-slate-300'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className={`text-xs font-semibold ${stats.offline > 0 ? 'text-red-700 dark:text-red-400' : 'text-slate-500 dark:text-slate-400'}`}>
+              Offline / Unreachable
+            </span>
+            <WifiOff className={`w-4 h-4 ${stats.offline > 0 ? 'text-red-600 dark:text-red-400' : 'text-slate-400'}`} />
+          </div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className={`text-2xl font-bold ${stats.offline > 0 ? 'text-red-600 dark:text-red-400' : 'text-slate-900 dark:text-white'}`}>
+              {stats.offline}
+            </span>
+            <span className={`text-xs ${stats.offline > 0 ? 'text-red-600 dark:text-red-400 font-medium' : 'text-slate-500 dark:text-slate-400'}`}>
+              {stats.offline > 0 ? 'Attention required' : 'All devices online'}
+            </span>
+          </div>
+        </button>
+      </div>
+
+      {/* Filters & Search Bar */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {(
+            [
+              { key: 'all', label: 'All Types' },
+              { key: 'router', label: 'MikroTik' },
+              { key: 'olt', label: 'OLT' },
+              { key: 'switch', label: 'Switch' },
+              { key: 'other', label: 'Other' },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setCategoryFilter(tab.key)}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
+                categoryFilter === tab.key
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="relative w-full md:w-72">
+          <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+            <Search className="w-4 h-4" />
+          </span>
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search name, IP, vendor..."
+            className="w-full pl-10 pr-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+          />
+        </div>
+      </div>
+
+      {/* Devices Grid */}
+      {isLoading ? (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-16 flex flex-col items-center justify-center gap-3 shadow-sm">
+          <div className="w-8 h-8 rounded-full border-2 border-slate-200 border-t-blue-600 animate-spin" />
+          <p className="text-sm text-slate-500 dark:text-slate-400">Checking live status of all devices...</p>
+        </div>
+      ) : filteredDevices.length === 0 ? (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-14 text-center shadow-sm space-y-2">
+          <Server className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto" />
+          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">No Devices Found</h3>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Add MikroTik routers, OLTs, or network switches to monitor their real-time status here.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          {filteredDevices.map((device) => {
+            const effectiveStatus = getEffectivePingStatus(device);
+            const isOnline = effectiveStatus === 'online';
+            const isAuthFailed = effectiveStatus === 'auth_failed';
+            const isOffline = !isOnline;
+            const cat = getNormalizedCategory(device);
+            const targetDeviceId = String(device.networkDeviceId || (device as any).deviceId || (device as any).id || '');
+            const isSinglePinging = Boolean(pingingIds[targetDeviceId]);
+            const offlineSinceIso = isOffline
+              ? (device.offlineSince || (device.status === 'offline' ? device.lastSyncAt : null) || null)
+              : null;
+            const offlineAgoText = isOffline ? formatOfflineDuration(offlineSinceIso, nowTick) : null;
+
+            return (
+              <div
+                key={device.networkDeviceId}
+                className={`rounded-2xl p-5 transition-all flex flex-col justify-between gap-4 shadow-sm ${
+                  isOffline
+                    ? 'bg-red-50/90 dark:bg-red-950/35 border-2 border-red-400 dark:border-red-600/80 shadow-red-500/10'
+                    : 'bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 hover:border-emerald-300 dark:hover:border-emerald-700'
+                }`}
+              >
+                <div className="space-y-3.5">
+                  {/* Card Top: Icon + Name + Clear Status Pill */}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 border ${
+                          isOffline
+                            ? 'bg-red-100 dark:bg-red-900/50 text-red-600 dark:text-red-400 border-red-200 dark:border-red-800'
+                            : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border-emerald-200/80 dark:border-emerald-800/60'
+                        }`}
+                      >
+                        <DeviceCategoryIcon device={device} className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3
+                          className={`text-sm font-bold truncate ${
+                            isOffline ? 'text-red-950 dark:text-red-100' : 'text-slate-900 dark:text-slate-100'
+                          }`}
+                          title={device.deviceName}
+                        >
+                          {device.deviceName}
+                        </h3>
+                        <p
+                          className={`text-xs font-medium truncate ${
+                            isOffline ? 'text-red-700/80 dark:text-red-300/80' : 'text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          {getDeviceTypeLabel(device)} • #{device.deviceCode}
+                        </p>
+                      </div>
+                    </div>
+
+                    {isOffline ? (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-red-600 text-white shrink-0 shadow-sm">
+                        {isAuthFailed ? <AlertTriangle className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
+                        <span>{isAuthFailed ? 'AUTH FAIL' : 'OFFLINE'}</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 shrink-0">
+                        <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                        <span>ONLINE</span>
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Device Details Box */}
+                  <div
+                    className={`rounded-xl p-3 text-xs space-y-1.5 border ${
+                      isOffline
+                        ? 'bg-white/75 dark:bg-red-950/50 border-red-200/80 dark:border-red-900/60'
+                        : 'bg-slate-50 dark:bg-slate-950/60 border-slate-100 dark:border-slate-800'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-500 dark:text-slate-400">IP Address</span>
+                      <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                        {device.managementIp || 'Not set'}
+                        {device.managementPort ? `:${device.managementPort}` : ''}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-500 dark:text-slate-400">Ping / Latency</span>
+                      {isOnline ? (
+                        <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                          {device.latencyMs != null ? `${device.latencyMs} ms` : 'Reachable'}
+                        </span>
+                      ) : (
+                        <span className="font-bold text-red-600 dark:text-red-400">
+                          {isAuthFailed ? 'Auth failed' : 'Device Offline'}
+                        </span>
+                      )}
+                    </div>
+                    {isOffline && offlineAgoText && (
+                      <div
+                        className="flex items-center justify-between gap-2 pt-1 border-t border-red-200/70 dark:border-red-900/50"
+                        title={offlineSinceIso ? `Offline since ${new Date(offlineSinceIso).toLocaleString()}` : undefined}
+                      >
+                        <span className="text-red-700/80 dark:text-red-300/80 inline-flex items-center gap-1">
+                          <Clock className="w-3 h-3 shrink-0" />
+                          <span>Offline Duration</span>
+                        </span>
+                        <span className="font-bold text-red-700 dark:text-red-300">
+                          Offline {offlineAgoText}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Card Footer Actions */}
+                <div
+                  className={`flex items-center justify-between gap-2 pt-2 border-t ${
+                    isOffline ? 'border-red-200/80 dark:border-red-900/60' : 'border-slate-100 dark:border-slate-800'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => handlePingSingle(device)}
+                    disabled={isSinglePinging}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors disabled:opacity-50 ${
+                      isOffline
+                        ? 'border-red-300 dark:border-red-700 bg-white dark:bg-red-950 text-red-700 dark:text-red-200 hover:bg-red-100 dark:hover:bg-red-900/60'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isSinglePinging ? 'animate-spin' : ''}`} />
+                    <span>{isSinglePinging ? 'Checking...' : 'Ping Now'}</span>
+                  </button>
+
+                  <div className="flex items-center gap-1.5">
+                    {cat === 'olt' && targetDeviceId && (
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/dashboard/network/olt/${targetDeviceId}`)}
+                        title={`Open ${device.deviceName} ONUs & details`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors"
+                      >
+                        <span>View OLT</span>
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    {cat === 'router' && (
+                      <button
+                        type="button"
+                        onClick={() => navigate('/dashboard/network/mikrotik')}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors"
+                      >
+                        <span>Manage</span>
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    {(cat === 'switch' || cat === 'other') && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteDevice(device)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
+                        title="Remove device"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Add Switch / Network Device Modal */}
+      {isAddModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl w-full max-w-md shadow-xl overflow-hidden">
+            <div className="border-b border-slate-100 dark:border-slate-800 p-5 flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <Network className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                  Add Network Device
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Add a managed Switch, Access Point, or Firewall to monitor live status
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAddModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAddDevice} className="p-5 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Device Type
+                </label>
+                <select
+                  value={newDevice.deviceType}
+                  onChange={(e) => setNewDevice({ ...newDevice, deviceType: e.target.value as NetworkDevice['deviceType'] })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                >
+                  <option value="switch">Managed Switch</option>
+                  <option value="access_point">Access Point / Radio</option>
+                  <option value="firewall">Firewall / Gateway</option>
+                  <option value="other">Other Device</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Device Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Core Switch Floor-1"
+                  value={newDevice.deviceName}
+                  onChange={(e) => setNewDevice({ ...newDevice, deviceName: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div className="col-span-2">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Management IP
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="192.168.10.2"
+                    value={newDevice.managementIp}
+                    onChange={(e) => setNewDevice({ ...newDevice, managementIp: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Port
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="65535"
+                    value={newDevice.managementPort}
+                    onChange={(e) => setNewDevice({ ...newDevice, managementPort: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Vendor / Brand
+                </label>
+                <input
+                  type="text"
+                  placeholder="cisco, mikrotik, tp-link, bdcom..."
+                  value={newDevice.vendor}
+                  onChange={(e) => setNewDevice({ ...newDevice, vendor: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setIsAddModalOpen(false)}
+                  className="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="inline-flex items-center gap-2 px-6 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-sm transition-all active:scale-95 disabled:opacity-50"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>{isSubmitting ? 'Saving...' : 'Add Device'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

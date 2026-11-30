@@ -21,7 +21,7 @@ export const useTenantStore = create<TenantState>()(
       },
     }),
     {
-      name: 'netfix_selected_tenant',
+      name: 'mugdho_selected_tenant',
     }
   )
 );

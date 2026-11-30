@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - OLT Background & Scheduled Sync Service
+ * Mugdho ISP SaaS - OLT Background & Scheduled Sync Service
  * Manages periodic (1-3 hours) OLT telemetry syncing and fast local DB storage
  */
 
@@ -797,7 +797,7 @@ class OltSyncService {
             'lastRun' => $lastRun,
             'history' => $history,
             'cronCommands' => [
-                'linux' => "*/15 * * * * php " . $cronScriptPath . " >> /var/log/netfix_olt_sync.log 2>&1",
+                'linux' => "*/15 * * * * php " . $cronScriptPath . " >> /var/log/mugdho_olt_sync.log 2>&1",
                 'windows' => 'php "' . $cronScriptPath . '"',
                 'webUrl' => '/cron/sync-olt',
             ],

@@ -1,11 +1,13 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import {
   ResponsiveContainer,
   BarChart,
   Bar,
   AreaChart,
   Area,
+  LineChart,
+  Line,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -13,33 +15,127 @@ import {
 } from 'recharts';
 import {
   Activity,
-  RotateCw,
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  BarChart3,
+  Gauge,
+  Pause,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  TrendingUp,
+  Waves,
+  Wifi,
 } from 'lucide-react';
 import PageHeader from '@/components/common/PageHeader';
+import { useTheme } from '@/contexts/ThemeContext';
 import { monitoringService } from '@/services/monitoring.service';
 import { networkService } from '@/services/network.service';
-import { useToastContext } from '@/contexts/ToastContext';
-
-interface NetworkDevice {
-  networkDeviceId: string;
-  deviceName: string;
-  deviceCode: string;
-  managementIp?: string;
-}
+import { NetworkDevice } from '@/types/network.types';
 
 interface TrafficDataPoint {
   time: string;
   timestamp: number;
-  tx: number; // bps (Upload - Red)
-  rx: number; // bps (Download - Blue)
+  tx: number; // bps (Upload - Rose)
+  rx: number; // bps (Download - Sky)
   txFormatted: string;
   rxFormatted: string;
 }
 
+type ChartMode = 'area' | 'line' | 'bar';
+
+function formatSpeed(bps: number): string {
+  if (bps == null || isNaN(bps) || bps <= 0) return '0.00 kbps';
+  if (bps >= 1_000_000_000) {
+    return `${(bps / 1_000_000_000).toFixed(2)} Gbps`;
+  }
+  if (bps >= 1_000_000) {
+    return `${(bps / 1_000_000).toFixed(2)} Mbps`;
+  }
+  if (bps >= 1_000) {
+    return `${(bps / 1_000).toFixed(2)} kbps`;
+  }
+  return `${bps.toFixed(0)} bps`;
+}
+
+function formatSpeedY(val: number): string {
+  if (val >= 1_000_000_000) return `${(val / 1_000_000_000).toFixed(1)}G`;
+  if (val >= 1_000_000) {
+    const num = val / 1_000_000;
+    return `${Number.isInteger(num) ? num : num.toFixed(1)}M`;
+  }
+  if (val >= 1_000) return `${(val / 1_000).toFixed(0)}k`;
+  return String(val);
+}
+
+interface CustomTooltipProps {
+  active?: boolean;
+  payload?: Array<{
+    dataKey?: string;
+    value?: number;
+    payload?: TrafficDataPoint;
+  }>;
+  label?: string;
+  isDark: boolean;
+}
+
+function TrafficTooltip({ active, payload, label, isDark }: CustomTooltipProps) {
+  if (!active || !payload || payload.length === 0) return null;
+
+  const point = payload[0]?.payload;
+  const rxVal = point?.rx ?? 0;
+  const txVal = point?.tx ?? 0;
+  const totalVal = rxVal + txVal;
+
+  return (
+    <div
+      className={`min-w-[205px] rounded-xl border px-3.5 py-2.5 shadow-xl backdrop-blur-md text-xs ${
+        isDark
+          ? 'bg-slate-950/90 border-slate-700/80 text-slate-100'
+          : 'bg-white/95 border-slate-200 text-slate-900'
+      }`}
+    >
+      <div className="flex items-center justify-between border-b border-slate-200/70 dark:border-slate-800 pb-1.5 mb-2">
+        <span className="font-semibold text-slate-500 dark:text-slate-400">Timestamp</span>
+        <span className="font-mono font-bold tabular-nums">{label}</span>
+      </div>
+
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-4">
+          <span className="inline-flex items-center gap-2 text-slate-600 dark:text-slate-300 font-medium">
+            <span className="w-2.5 h-2.5 rounded-full bg-sky-500 shadow-[0_0_8px_rgba(56,189,248,0.65)]" />
+            Download (Rx)
+          </span>
+          <span className="font-mono font-bold tabular-nums text-sky-600 dark:text-sky-400">
+            {formatSpeed(rxVal)}
+          </span>
+        </div>
+
+        <div className="flex items-center justify-between gap-4">
+          <span className="inline-flex items-center gap-2 text-slate-600 dark:text-slate-300 font-medium">
+            <span className="w-2.5 h-2.5 rounded-full bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.65)]" />
+            Upload (Tx)
+          </span>
+          <span className="font-mono font-bold tabular-nums text-rose-600 dark:text-rose-400">
+            {formatSpeed(txVal)}
+          </span>
+        </div>
+
+        <div className="flex items-center justify-between gap-4 pt-1.5 border-t border-slate-200/70 dark:border-slate-800">
+          <span className="text-slate-500 dark:text-slate-400 font-medium">Total</span>
+          <span className="font-mono font-bold tabular-nums text-indigo-600 dark:text-indigo-400">
+            {formatSpeed(totalVal)}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function LiveTrafficPage() {
-  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const toast = useToastContext();
+  const { theme } = useTheme();
+  const isDark = theme === 'dark';
 
   // Query parameters passed from Customer View or Router
   const paramServerId = searchParams.get('serverId') || searchParams.get('router_id');
@@ -47,77 +143,68 @@ export default function LiveTrafficPage() {
   const paramUsername = searchParams.get('username');
   const paramUserId = searchParams.get('user_id');
 
-  // State
-  const [servers, setServers] = useState<NetworkDevice[]>([]);
+  // Target selection state
   const [selectedServerId, setSelectedServerId] = useState<string>(paramServerId || '');
   const [routerName, setRouterName] = useState<string>(paramServerName || '');
   const [username, setUsername] = useState<string>(paramUsername || '');
-  const [trafficData, setTrafficData] = useState<TrafficDataPoint[]>([]);
 
-  // Real-time rates
-  const [currentTx, setCurrentTx] = useState<number>(0); // Upload bps
-  const [currentRx, setCurrentRx] = useState<number>(0); // Download bps
+  // Chart & Telemetry state
+  const [trafficData, setTrafficData] = useState<TrafficDataPoint[]>([]);
+  const [currentTx, setCurrentTx] = useState<number>(0);
+  const [currentRx, setCurrentRx] = useState<number>(0);
   const [peakTx, setPeakTx] = useState<number>(0);
   const [peakRx, setPeakRx] = useState<number>(0);
 
-  // Status & Telemetry
   const [sessionStatus, setSessionStatus] = useState<'online' | 'offline' | 'checking'>('checking');
   const [sessionIp, setSessionIp] = useState<string>('');
   const [sessionMac, setSessionMac] = useState<string>('');
   const [sessionUptime, setSessionUptime] = useState<string>('');
 
-  // UI state
-  const [chartType, setChartType] = useState<'bar' | 'area'>('bar');
+  // UI controls
+  const [chartType, setChartType] = useState<ChartMode>('area');
+  const [maxHistoryPoints, setMaxHistoryPoints] = useState<number>(60);
+  const [showRx, setShowRx] = useState<boolean>(true);
+  const [showTx, setShowTx] = useState<boolean>(true);
+  const [isPaused, setIsPaused] = useState<boolean>(false);
   const [isPolling, setIsPolling] = useState<boolean>(false);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<string>('');
+  const [connectionError, setConnectionError] = useState<string>('');
 
-  const pollingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pollingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const isFetchingRef = useRef<boolean>(false);
-  const maxHistoryPoints = 40; // Number of bars shown on graph
 
-  // Format speed (bps -> kbps / mbps / gbps) matching the user's demo graph
-  const formatSpeed = (bps: number): string => {
-    if (bps == null || isNaN(bps) || bps <= 0) return '0.00 kbps';
-    if (bps >= 1000000000) {
-      return `${(bps / 1000000000).toFixed(2)} gbps`;
-    }
-    if (bps >= 1000000) {
-      return `${(bps / 1000000).toFixed(2)} mbps`;
-    }
-    if (bps >= 1000) {
-      return `${(bps / 1000).toFixed(2)} kbps`;
-    }
-    return `${bps.toFixed(0)} bps`;
-  };
+  // Palette adapted to dark & light modes
+  const chartColors = useMemo(
+    () => ({
+      rxStroke: isDark ? '#38bdf8' : '#0284c7',
+      txStroke: isDark ? '#fb7185' : '#e11d48',
+      gridStroke: isDark ? 'rgba(148, 163, 184, 0.12)' : '#e2e8f0',
+      axisStroke: isDark ? 'rgba(148, 163, 184, 0.2)' : '#cbd5e1',
+      tickFill: isDark ? '#94a3b8' : '#64748b',
+      cursorStroke: isDark ? 'rgba(148, 163, 184, 0.35)' : 'rgba(100, 116, 139, 0.35)',
+      cursorFill: isDark ? 'rgba(56, 189, 248, 0.06)' : 'rgba(2, 132, 199, 0.05)',
+      dotBorder: isDark ? '#0f172a' : '#ffffff',
+    }),
+    [isDark],
+  );
 
-  // Y-axis tick formatter matching demo graph: 0, 2.5M, 5M, 7.5M, 10M, 12.5M, 15M
-  const formatSpeedY = (val: number): string => {
-    if (val >= 1000000000) return `${(val / 1000000000).toFixed(1)}G`;
-    if (val >= 1000000) {
-      const num = val / 1000000;
-      return `${Number.isInteger(num) ? num : num.toFixed(1)}M`;
-    }
-    if (val >= 1000) return `${(val / 1000).toFixed(0)}k`;
-    return String(val);
-  };
-
-  // 1. Initial Load: Fetch MikroTik routers if needed
+  // 1. Resolve MikroTik router info for the selected customer
   useEffect(() => {
     const loadRouters = async () => {
       try {
         const res = await networkService.getNetworkDevices('mikrotik');
         if (res.success && res.data) {
-          setServers(res.data);
-
           let targetRouter: NetworkDevice | undefined;
           if (paramServerId) {
             targetRouter = res.data.find(
-              (d) => String(d.networkDeviceId) === String(paramServerId) || d.deviceCode === paramServerId
+              (d) => String(d.networkDeviceId) === String(paramServerId) || d.deviceCode === paramServerId,
             );
           }
           if (!targetRouter && paramServerName) {
             targetRouter = res.data.find(
-              (d) => d.deviceName?.toLowerCase() === paramServerName.toLowerCase() ||
-                     d.deviceCode?.toLowerCase() === paramServerName.toLowerCase()
+              (d) =>
+                d.deviceName?.toLowerCase() === paramServerName.toLowerCase() ||
+                d.deviceCode?.toLowerCase() === paramServerName.toLowerCase(),
             );
           }
 
@@ -137,25 +224,22 @@ export default function LiveTrafficPage() {
     loadRouters();
   }, [paramServerId, paramServerName]);
 
-  // Sync params when URL changes
+  // Sync URL params
   useEffect(() => {
-    if (paramUsername) setUsername(paramUsername);
+    setUsername(paramUsername || '');
     if (paramServerName) setRouterName(paramServerName);
     if (paramServerId) setSelectedServerId(paramServerId);
   }, [paramUsername, paramServerName, paramServerId]);
 
-  // 2. Real-time Live Polling Loop
+  // 2. Real-time Polling Loop
   useEffect(() => {
     if (pollingTimerRef.current) {
       clearInterval(pollingTimerRef.current);
       pollingTimerRef.current = null;
     }
 
-    if (username || selectedServerId) {
-      // Immediate initial fetch
+    if (username && !isPaused) {
       executePoll();
-
-      // Poll every 2 seconds
       pollingTimerRef.current = setInterval(() => {
         executePoll();
       }, 2000);
@@ -167,11 +251,10 @@ export default function LiveTrafficPage() {
         pollingTimerRef.current = null;
       }
     };
-  }, [selectedServerId, username, routerName]);
+  }, [selectedServerId, username, isPaused, maxHistoryPoints]);
 
   const executePoll = async () => {
-    if (isFetchingRef.current) return;
-    if (!username) return;
+    if (isFetchingRef.current || !username) return;
 
     try {
       isFetchingRef.current = true;
@@ -187,19 +270,24 @@ export default function LiveTrafficPage() {
       if (res.success && res.data) {
         const d = res.data;
         const now = new Date();
-        const timeStr = now.toLocaleTimeString([], { hour12: false });
+        const timeStr = now.toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: false,
+        });
 
-        // Tx = Upload (Router Rx), Rx = Download (Router Tx)
         const txBps = d.tx_bps ?? d.upload_bps ?? 0;
         const rxBps = d.rx_bps ?? d.download_bps ?? 0;
 
+        setConnectionError('');
         setCurrentTx(txBps);
         setCurrentRx(rxBps);
-
         setPeakTx((prev) => Math.max(prev, txBps));
         setPeakRx((prev) => Math.max(prev, rxBps));
+        setLastUpdatedAt(timeStr);
 
-        if (d.router_name) {
+        if (d.router_name && d.router_name !== routerName) {
           setRouterName(d.router_name);
         }
 
@@ -224,6 +312,7 @@ export default function LiveTrafficPage() {
       }
     } catch (err: any) {
       console.warn('Traffic polling error:', err);
+      setConnectionError(err?.response?.data?.message || err?.message || 'Unable to reach MikroTik router');
       setSessionStatus('offline');
     } finally {
       isFetchingRef.current = false;
@@ -231,304 +320,497 @@ export default function LiveTrafficPage() {
     }
   };
 
-  // Y-axis maximum dynamic scale with 25% headroom
+  const handleResetHistory = () => {
+    setTrafficData([]);
+    setPeakTx(0);
+    setPeakRx(0);
+    setCurrentTx(0);
+    setCurrentRx(0);
+  };
+
+  // Average stats over buffered window
+  const { avgRx, avgTx } = useMemo(() => {
+    if (trafficData.length === 0) return { avgRx: 0, avgTx: 0 };
+    let sumRx = 0;
+    let sumTx = 0;
+    for (const pt of trafficData) {
+      sumRx += pt.rx;
+      sumTx += pt.tx;
+    }
+    return {
+      avgRx: Math.round(sumRx / trafficData.length),
+      avgTx: Math.round(sumTx / trafficData.length),
+    };
+  }, [trafficData]);
+
+  // Dynamic Y-axis upper bound respecting visible series
   const maxRecordedSpeed = useMemo(() => {
-    const max = Math.max(peakRx, peakTx, currentRx, currentTx, 500000);
-    return Math.ceil(max * 1.25);
-  }, [peakRx, peakTx, currentRx, currentTx]);
+    let maxVal = 250_000;
+    for (const pt of trafficData) {
+      if (showRx && pt.rx > maxVal) maxVal = pt.rx;
+      if (showTx && pt.tx > maxVal) maxVal = pt.tx;
+    }
+    if (showRx) maxVal = Math.max(maxVal, currentRx);
+    if (showTx) maxVal = Math.max(maxVal, currentTx);
+    return Math.ceil(maxVal * 1.2);
+  }, [trafficData, currentRx, currentTx, showRx, showTx]);
 
   return (
-    <div className="w-full min-w-0 overflow-x-hidden space-y-3 sm:space-y-4 pb-2 sm:pb-4 relative">
-      
-      {/* Standard NetFix PageHeader */}
+    <div className="w-full min-w-0 space-y-6">
       <PageHeader
-        backTo={paramUserId ? `/dashboard/customers/${paramUserId}` : '/dashboard/customers'}
-        icon={<Activity className="w-5 h-5 text-emerald-500" />}
+        backTo={paramUserId ? `/dashboard/customers/view/${paramUserId}` : '/dashboard/customers'}
+        icon={<Activity className="w-5 h-5 text-blue-600 dark:text-blue-400" />}
         title="Live Traffic Monitor"
-        subtitle={
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            <span>
-              Customer: <strong className="font-mono text-slate-800 dark:text-slate-200">{username || '—'}</strong>
-            </span>
-            <span>•</span>
-            <span>
-              Router: <strong className="text-slate-800 dark:text-slate-200">{routerName || 'MikroTik Router'}</strong>
-            </span>
-          </div>
-        }
+        subtitle={`Subscriber: ${username || '—'} • Router: ${routerName || 'MikroTik Router'}`}
         badge={
-          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg border ${
-            sessionStatus === 'online'
-              ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800/60'
-              : 'bg-slate-100 dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700'
-          }`}>
-            <span className={`w-2 h-2 rounded-full ${sessionStatus === 'online' ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
-            {sessionStatus === 'online' ? 'Active Session' : 'Offline / Idle'}
+          <span className="inline-flex items-center gap-1.5">
+            <span
+              className={`w-2 h-2 rounded-full ${
+                isPaused
+                  ? 'bg-amber-500'
+                  : sessionStatus === 'online'
+                    ? 'bg-emerald-500 animate-pulse'
+                    : 'bg-slate-400'
+              }`}
+            />
+            {isPaused ? 'Paused' : sessionStatus === 'online' ? 'Active Session' : 'Offline / Idle'}
           </span>
+        }
+        actions={
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setIsPaused((prev) => !prev)}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold border transition-all ${
+                isPaused
+                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 shadow-sm'
+                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60'
+              }`}
+            >
+              {isPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
+              <span>{isPaused ? 'Resume' : 'Pause'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleResetHistory}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>Reset</span>
+            </button>
+          </div>
         }
       />
 
-      {/* Compact Session Telemetry & Peak Throughput Strip */}
-      <div className="bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 rounded-xl px-4 py-2.5 shadow-2xs flex flex-wrap items-center justify-between gap-2.5 text-xs">
-        <div className="flex flex-wrap items-center gap-3 text-slate-600 dark:text-slate-300">
-          {sessionIp && (
-            <span>
-              IP: <strong className="font-mono text-slate-900 dark:text-slate-100">{sessionIp}</strong>
-            </span>
-          )}
-          {sessionMac && (
-            <span className="hidden sm:inline">
-              MAC: <strong className="font-mono text-slate-900 dark:text-slate-100">{sessionMac}</strong>
-            </span>
-          )}
-          {sessionUptime && (
-            <span className="hidden md:inline">
-              Uptime: <strong className="text-slate-900 dark:text-slate-100">{sessionUptime}</strong>
-            </span>
-          )}
-        </div>
-        <div className="flex items-center gap-3 font-mono text-xs">
-          <span className="text-red-600 dark:text-red-400 font-semibold">
-            Peak Tx: {formatSpeed(peakTx)}
-          </span>
-          <span className="text-slate-300 dark:text-slate-600">•</span>
-          <span className="text-blue-600 dark:text-blue-400 font-semibold">
-            Peak Rx: {formatSpeed(peakRx)}
-          </span>
-        </div>
-      </div>
-
-      {/* ============================================================== */}
-      {/* Main Chart Box - EXACT Match of User Demo Image (media_...)    */}
-      {/* ============================================================== */}
-      <div className="bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 rounded-2xl p-4 sm:p-5 shadow-xs min-w-0 overflow-hidden">
-        
-        {/* Centered Title Header matching demo graph */}
-        <div className="text-center mb-3 sm:mb-4">
-          <h2 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 font-sans">
-            Real Time Download-Upload Graph
-          </h2>
-          <div className="mt-1 space-y-0.5 text-xs text-slate-500 dark:text-slate-400">
-            <p>
-              Username:{' '}
-              <span className="font-semibold text-slate-900 dark:text-slate-100">
-                {username || '—'}
-              </span>
+      {/* Live Telemetry Summary Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        {/* Download (Rx) */}
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm flex items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Download (Rx)</p>
+            <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-sky-600 dark:text-sky-400 truncate">
+              {formatSpeed(currentRx)}
             </p>
-            <p>
-              Router name:{' '}
-              <span className="font-semibold text-slate-900 dark:text-slate-100">
-                {routerName || 'MikroTik Router'}
-              </span>
+            <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+              Peak: {formatSpeed(peakRx)}
             </p>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-sky-50 dark:bg-sky-500/10 border border-sky-200/70 dark:border-sky-500/20 flex items-center justify-center shrink-0">
+            <ArrowDownToLine className="w-5 h-5 text-sky-600 dark:text-sky-400" />
           </div>
         </div>
 
-        {/* Graph Section */}
-        <div className="w-full h-[260px] sm:h-[280px] lg:h-[300px] relative min-w-0 overflow-hidden">
-          {trafficData.length === 0 ? (
-            <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-400">
-              <RotateCw className="w-7 h-7 animate-spin text-blue-500 mb-2" />
-              <span className="text-xs font-medium">Connecting to MikroTik & waiting for traffic stream...</span>
-            </div>
-          ) : chartType === 'bar' ? (
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={trafficData}
-                margin={{ top: 10, right: 15, left: 5, bottom: 10 }}
-                barCategoryGap="15%"
-                barGap={1}
+        {/* Upload (Tx) */}
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm flex items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Upload (Tx)</p>
+            <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-rose-600 dark:text-rose-400 truncate">
+              {formatSpeed(currentTx)}
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+              Peak: {formatSpeed(peakTx)}
+            </p>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200/70 dark:border-rose-500/20 flex items-center justify-center shrink-0">
+            <ArrowUpFromLine className="w-5 h-5 text-rose-600 dark:text-rose-400" />
+          </div>
+        </div>
+
+        {/* Total / Average Throughput */}
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm flex items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Combined Rate</p>
+            <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-indigo-600 dark:text-indigo-400 truncate">
+              {formatSpeed(currentRx + currentTx)}
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums truncate">
+              Avg: {formatSpeed(avgRx)} / {formatSpeed(avgTx)}
+            </p>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200/70 dark:border-indigo-500/20 flex items-center justify-center shrink-0">
+            <Gauge className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+          </div>
+        </div>
+
+        {/* Session Details */}
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm flex items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Session Telemetry</p>
+            <p className="text-sm sm:text-base font-bold font-mono text-slate-900 dark:text-slate-100 truncate">
+              {sessionIp || 'No Active IP'}
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 font-mono truncate">
+              {sessionUptime ? `Up ${sessionUptime}` : sessionMac || 'Waiting for session'}
+            </p>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200/70 dark:border-emerald-500/20 flex items-center justify-center shrink-0">
+            <Wifi className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+          </div>
+        </div>
+      </div>
+
+      {/* Main Modern Chart Card */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-sm space-y-5 min-w-0">
+        {/* Card Section Header + Interactive Controls */}
+        <div className="border-b border-slate-100 dark:border-slate-800 pb-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div>
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <Activity className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+              <span>Real-Time Download & Upload Graph</span>
+              {!isPaused && sessionStatus === 'online' && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                  <span className={`w-1.5 h-1.5 rounded-full bg-emerald-500 ${isPolling ? 'animate-ping' : 'animate-pulse'}`} />
+                  Live
+                </span>
+              )}
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              {username ? (
+                <>
+                  Interface <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">&lt;pppoe-{username}&gt;</span> on{' '}
+                  <span className="font-semibold text-slate-700 dark:text-slate-300">{routerName || 'MikroTik Router'}</span>
+                  {sessionMac ? ` • MAC ${sessionMac}` : ''}
+                </>
+              ) : (
+                'Select an active subscriber to stream live interface throughput'
+              )}
+            </p>
+          </div>
+
+          {/* Series Toggles, Window Size & Chart Mode */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Clickable Legend Pills */}
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setShowRx((prev) => (!prev || showTx ? !prev : prev))}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
+                  showRx
+                    ? 'bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-500/30'
+                    : 'bg-slate-50 dark:bg-slate-800/60 text-slate-400 border-slate-200 dark:border-slate-700 opacity-60'
+                }`}
               >
-                <CartesianGrid strokeDasharray="3 3" vertical={true} horizontal={true} stroke="#e2e8f0" className="dark:stroke-slate-700/60" />
+                <span className="w-2 h-2 rounded-full bg-sky-500" />
+                <span>Rx</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowTx((prev) => (!prev || showRx ? !prev : prev))}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
+                  showTx
+                    ? 'bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/30'
+                    : 'bg-slate-50 dark:bg-slate-800/60 text-slate-400 border-slate-200 dark:border-slate-700 opacity-60'
+                }`}
+              >
+                <span className="w-2 h-2 rounded-full bg-rose-500" />
+                <span>Tx</span>
+              </button>
+            </div>
+
+            {/* History Window Selector */}
+            <div className="inline-flex items-center rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-0.5">
+              {[30, 60, 120].map((pts) => (
+                <button
+                  key={pts}
+                  type="button"
+                  onClick={() => setMaxHistoryPoints(pts)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
+                    maxHistoryPoints === pts
+                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {pts}s
+                </button>
+              ))}
+            </div>
+
+            {/* Chart Style Segmented Control */}
+            <div className="inline-flex items-center rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-0.5">
+              <button
+                type="button"
+                onClick={() => setChartType('area')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
+                  chartType === 'area'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                }`}
+              >
+                <Waves className="w-3.5 h-3.5" />
+                <span>Area</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setChartType('line')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
+                  chartType === 'line'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                }`}
+              >
+                <TrendingUp className="w-3.5 h-3.5" />
+                <span>Line</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setChartType('bar')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
+                  chartType === 'bar'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                }`}
+              >
+                <BarChart3 className="w-3.5 h-3.5" />
+                <span>Bar</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Chart Canvas */}
+        <div className="w-full h-[300px] sm:h-[360px] lg:h-[390px] relative min-w-0 rounded-xl bg-slate-50/60 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800/80 p-3 sm:p-4">
+          {trafficData.length === 0 ? (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-slate-500 dark:text-slate-400">
+              {username ? (
+                connectionError ? (
+                  <span className="text-xs font-medium text-rose-600 dark:text-rose-400 text-center px-4">
+                    {connectionError}
+                  </span>
+                ) : (
+                  <>
+                    <div className="w-8 h-8 rounded-full border-2 border-slate-200 dark:border-slate-700 border-t-blue-600 animate-spin" />
+                    <span className="text-xs font-medium">
+                      {isPaused ? 'Stream paused — press Resume to start polling' : 'Connecting to MikroTik & waiting for traffic stream...'}
+                    </span>
+                  </>
+                )
+              ) : (
+                <span className="text-xs font-medium">
+                  Select a customer to view their live traffic stream.
+                </span>
+              )}
+            </div>
+          ) : chartType === 'area' ? (
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={trafficData} margin={{ top: 12, right: 12, left: 0, bottom: 4 }}>
+                <defs>
+                  <linearGradient id="liveTrafficRxGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={chartColors.rxStroke} stopOpacity={isDark ? 0.42 : 0.35} />
+                    <stop offset="75%" stopColor={chartColors.rxStroke} stopOpacity={0.08} />
+                    <stop offset="100%" stopColor={chartColors.rxStroke} stopOpacity={0.01} />
+                  </linearGradient>
+                  <linearGradient id="liveTrafficTxGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={chartColors.txStroke} stopOpacity={isDark ? 0.38 : 0.3} />
+                    <stop offset="75%" stopColor={chartColors.txStroke} stopOpacity={0.07} />
+                    <stop offset="100%" stopColor={chartColors.txStroke} stopOpacity={0.01} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={chartColors.gridStroke} />
                 <XAxis
                   dataKey="time"
-                  stroke="#94a3b8"
-                  tick={{ fontSize: 10 }}
+                  stroke={chartColors.axisStroke}
+                  tick={{ fill: chartColors.tickFill, fontSize: 11 }}
                   tickLine={false}
-                  interval="preserveStartEnd"
+                  axisLine={{ stroke: chartColors.gridStroke }}
+                  minTickGap={28}
                 />
                 <YAxis
-                  stroke="#94a3b8"
-                  tick={{ fontSize: 10 }}
+                  stroke={chartColors.axisStroke}
+                  tick={{ fill: chartColors.tickFill, fontSize: 11 }}
                   tickLine={false}
+                  axisLine={false}
+                  width={52}
                   domain={[0, maxRecordedSpeed]}
                   tickFormatter={formatSpeedY}
-                  label={{
-                    value: 'Speed',
-                    angle: -90,
-                    position: 'insideLeft',
-                    offset: 5,
-                    style: { fontSize: 11, fill: '#64748b', fontWeight: 600 },
-                  }}
                 />
                 <Tooltip
-                  contentStyle={{
-                    backgroundColor: 'rgba(15, 23, 42, 0.95)',
-                    borderRadius: '10px',
-                    border: '1px solid #334155',
-                    color: '#f8fafc',
-                    fontSize: '11px',
-                  }}
-                  formatter={(val: number, name: string) => [
-                    formatSpeed(val),
-                    name === 'rx' ? 'Rx (Download)' : 'Tx (Upload)',
-                  ]}
+                  cursor={{ stroke: chartColors.cursorStroke, strokeWidth: 1, strokeDasharray: '4 4' }}
+                  content={<TrafficTooltip isDark={isDark} />}
                 />
-                {/* Tx = Red bar */}
-                <Bar
-                  dataKey="tx"
-                  name="tx"
-                  fill="#ef4444"
-                  radius={[2, 2, 0, 0]}
-                  maxBarSize={8}
-                  isAnimationActive={false}
+                {showRx && (
+                  <Area
+                    type="monotone"
+                    dataKey="rx"
+                    name="rx"
+                    stroke={chartColors.rxStroke}
+                    strokeWidth={2.5}
+                    fill="url(#liveTrafficRxGrad)"
+                    activeDot={{ r: 5, fill: chartColors.rxStroke, stroke: chartColors.dotBorder, strokeWidth: 2 }}
+                    isAnimationActive={false}
+                  />
+                )}
+                {showTx && (
+                  <Area
+                    type="monotone"
+                    dataKey="tx"
+                    name="tx"
+                    stroke={chartColors.txStroke}
+                    strokeWidth={2.5}
+                    fill="url(#liveTrafficTxGrad)"
+                    activeDot={{ r: 5, fill: chartColors.txStroke, stroke: chartColors.dotBorder, strokeWidth: 2 }}
+                    isAnimationActive={false}
+                  />
+                )}
+              </AreaChart>
+            </ResponsiveContainer>
+          ) : chartType === 'line' ? (
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={trafficData} margin={{ top: 12, right: 12, left: 0, bottom: 4 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={chartColors.gridStroke} />
+                <XAxis
+                  dataKey="time"
+                  stroke={chartColors.axisStroke}
+                  tick={{ fill: chartColors.tickFill, fontSize: 11 }}
+                  tickLine={false}
+                  axisLine={{ stroke: chartColors.gridStroke }}
+                  minTickGap={28}
                 />
-                {/* Rx = Blue bar */}
-                <Bar
-                  dataKey="rx"
-                  name="rx"
-                  fill="#2563eb"
-                  radius={[2, 2, 0, 0]}
-                  maxBarSize={8}
-                  isAnimationActive={false}
+                <YAxis
+                  stroke={chartColors.axisStroke}
+                  tick={{ fill: chartColors.tickFill, fontSize: 11 }}
+                  tickLine={false}
+                  axisLine={false}
+                  width={52}
+                  domain={[0, maxRecordedSpeed]}
+                  tickFormatter={formatSpeedY}
                 />
-              </BarChart>
+                <Tooltip
+                  cursor={{ stroke: chartColors.cursorStroke, strokeWidth: 1, strokeDasharray: '4 4' }}
+                  content={<TrafficTooltip isDark={isDark} />}
+                />
+                {showRx && (
+                  <Line
+                    type="monotone"
+                    dataKey="rx"
+                    name="rx"
+                    stroke={chartColors.rxStroke}
+                    strokeWidth={2.5}
+                    dot={false}
+                    activeDot={{ r: 5, fill: chartColors.rxStroke, stroke: chartColors.dotBorder, strokeWidth: 2 }}
+                    isAnimationActive={false}
+                  />
+                )}
+                {showTx && (
+                  <Line
+                    type="monotone"
+                    dataKey="tx"
+                    name="tx"
+                    stroke={chartColors.txStroke}
+                    strokeWidth={2.5}
+                    dot={false}
+                    activeDot={{ r: 5, fill: chartColors.txStroke, stroke: chartColors.dotBorder, strokeWidth: 2 }}
+                    isAnimationActive={false}
+                  />
+                )}
+              </LineChart>
             </ResponsiveContainer>
           ) : (
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart
+              <BarChart
                 data={trafficData}
-                margin={{ top: 10, right: 15, left: 5, bottom: 10 }}
+                margin={{ top: 12, right: 12, left: 0, bottom: 4 }}
+                barCategoryGap="20%"
+                barGap={2}
               >
                 <defs>
-                  <linearGradient id="colorRx" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#2563eb" stopOpacity={0.8} />
-                    <stop offset="95%" stopColor="#2563eb" stopOpacity={0.05} />
+                  <linearGradient id="liveTrafficRxBar" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={chartColors.rxStroke} stopOpacity={0.95} />
+                    <stop offset="100%" stopColor={chartColors.rxStroke} stopOpacity={0.45} />
                   </linearGradient>
-                  <linearGradient id="colorTx" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#ef4444" stopOpacity={0.8} />
-                    <stop offset="95%" stopColor="#ef4444" stopOpacity={0.05} />
+                  <linearGradient id="liveTrafficTxBar" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={chartColors.txStroke} stopOpacity={0.95} />
+                    <stop offset="100%" stopColor={chartColors.txStroke} stopOpacity={0.45} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" vertical={true} horizontal={true} stroke="#e2e8f0" className="dark:stroke-slate-700/60" />
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={chartColors.gridStroke} />
                 <XAxis
                   dataKey="time"
-                  stroke="#94a3b8"
-                  tick={{ fontSize: 10 }}
+                  stroke={chartColors.axisStroke}
+                  tick={{ fill: chartColors.tickFill, fontSize: 11 }}
                   tickLine={false}
-                  interval="preserveStartEnd"
+                  axisLine={{ stroke: chartColors.gridStroke }}
+                  minTickGap={28}
                 />
                 <YAxis
-                  stroke="#94a3b8"
-                  tick={{ fontSize: 10 }}
+                  stroke={chartColors.axisStroke}
+                  tick={{ fill: chartColors.tickFill, fontSize: 11 }}
                   tickLine={false}
+                  axisLine={false}
+                  width={52}
                   domain={[0, maxRecordedSpeed]}
                   tickFormatter={formatSpeedY}
-                  label={{
-                    value: 'Speed',
-                    angle: -90,
-                    position: 'insideLeft',
-                    offset: 5,
-                    style: { fontSize: 11, fill: '#64748b', fontWeight: 600 },
-                  }}
                 />
                 <Tooltip
-                  contentStyle={{
-                    backgroundColor: 'rgba(15, 23, 42, 0.95)',
-                    borderRadius: '10px',
-                    border: '1px solid #334155',
-                    color: '#f8fafc',
-                    fontSize: '11px',
-                  }}
-                  formatter={(val: number, name: string) => [
-                    formatSpeed(val),
-                    name === 'rx' ? 'Rx (Download)' : 'Tx (Upload)',
-                  ]}
+                  cursor={{ fill: chartColors.cursorFill }}
+                  content={<TrafficTooltip isDark={isDark} />}
                 />
-                <Area
-                  type="monotone"
-                  dataKey="rx"
-                  name="rx"
-                  stroke="#2563eb"
-                  strokeWidth={2}
-                  fill="url(#colorRx)"
-                  isAnimationActive={false}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="tx"
-                  name="tx"
-                  stroke="#ef4444"
-                  strokeWidth={2}
-                  fill="url(#colorTx)"
-                  isAnimationActive={false}
-                />
-              </AreaChart>
+                {showRx && (
+                  <Bar
+                    dataKey="rx"
+                    name="rx"
+                    fill="url(#liveTrafficRxBar)"
+                    radius={[4, 4, 0, 0]}
+                    maxBarSize={10}
+                    isAnimationActive={false}
+                  />
+                )}
+                {showTx && (
+                  <Bar
+                    dataKey="tx"
+                    name="tx"
+                    fill="url(#liveTrafficTxBar)"
+                    radius={[4, 4, 0, 0]}
+                    maxBarSize={10}
+                    isAnimationActive={false}
+                  />
+                )}
+              </BarChart>
             </ResponsiveContainer>
           )}
         </div>
 
-        {/* Bottom Live Meter Indicator - EXACT Match of User Demo Image */}
-        <div className="mt-3 sm:mt-4 flex flex-col items-center justify-center space-y-1.5">
-          {/* Spinning refresh icon */}
-          <div className="flex items-center justify-center">
-            <RotateCw className={`w-4 h-4 text-slate-500 dark:text-slate-400 transition-all ${
-              isPolling ? 'animate-spin text-blue-500' : ''
-            }`} />
+        {/* Footer Status Strip */}
+        <div className="pt-1 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+          <div className="flex items-center gap-3">
+            <span className="inline-flex items-center gap-1.5">
+              <RefreshCw className={`w-3.5 h-3.5 ${isPolling && !isPaused ? 'animate-spin text-blue-500' : ''}`} />
+              <span>{isPaused ? 'Polling paused' : '2s real-time interval'}</span>
+            </span>
+            {lastUpdatedAt && (
+              <>
+                <span className="text-slate-300 dark:text-slate-700">•</span>
+                <span className="font-mono tabular-nums">Updated {lastUpdatedAt}</span>
+              </>
+            )}
           </div>
 
-          {/* Red Tx dot and Blue Rx dot with exact spacing & typography */}
-          <div className="flex flex-col items-center justify-center space-y-1 text-xs sm:text-sm font-semibold">
-            {/* Tx (Upload) - Red dot */}
-            <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-red-500 inline-block shrink-0 shadow-xs" />
-              <span className="text-slate-900 dark:text-slate-100 font-sans">
-                Tx: {formatSpeed(currentTx)}
-              </span>
-            </div>
-
-            {/* Rx (Download) - Blue dot */}
-            <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block shrink-0 shadow-xs" />
-              <span className="text-slate-900 dark:text-slate-100 font-sans">
-                Rx: {formatSpeed(currentRx)}
-              </span>
-            </div>
+          <div className="flex items-center gap-4 font-mono tabular-nums">
+            <span>Samples: {trafficData.length} / {maxHistoryPoints}</span>
           </div>
         </div>
-
-        {/* Bottom Chart View Toggle */}
-        <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-700/60 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-          <div className="flex items-center gap-2">
-            <span>View Style:</span>
-            <button
-              onClick={() => setChartType('bar')}
-              className={`px-2 py-0.5 rounded-md font-semibold transition-colors ${
-                chartType === 'bar'
-                  ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800'
-                  : 'hover:text-slate-800 dark:hover:text-slate-200'
-              }`}
-            >
-              Bar Graph
-            </button>
-            <button
-              onClick={() => setChartType('area')}
-              className={`px-2 py-0.5 rounded-md font-semibold transition-colors ${
-                chartType === 'area'
-                  ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800'
-                  : 'hover:text-slate-800 dark:hover:text-slate-200'
-              }`}
-            >
-              Area Waves
-            </button>
-          </div>
-          <div>
-            <span>Data Points: {trafficData.length} / {maxHistoryPoints}</span>
-          </div>
-        </div>
-
       </div>
-
     </div>
   );
 }

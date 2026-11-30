@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Automated Database Schema Export Tool
+ * Mugdho ISP SaaS - Automated Database Schema Export Tool
  *
  * Exports the live database schema (structure only) to:
  * - backend/database/schema_structure_only.sql
@@ -20,7 +20,7 @@ try {
 
 $dbHost = getenv('DB_HOST') ?: '127.0.0.1';
 $dbPort = getenv('DB_PORT') ?: '3306';
-$dbName = getenv('DB_NAME') ?: 'netfix_db';
+$dbName = getenv('DB_NAME') ?: 'mugdho_db';
 $dbUser = getenv('DB_USER') ?: 'root';
 $dbPass = getenv('DB_PASS') !== false ? getenv('DB_PASS') : '';
 
@@ -55,7 +55,7 @@ if (!empty($mysqldump) && !str_starts_with($mysqldump, 'INFO:')) {
 // Fallback to pure PDO export if mysqldump is not available
 if (!$success) {
     $tables = $pdo->query("SHOW TABLES")->fetchAll(PDO::FETCH_COLUMN);
-    $out = "-- NetFix ISP SaaS Schema Dump (Structure Only)\n";
+    $out = "-- Mugdho ISP SaaS Schema Dump (Structure Only)\n";
     $out .= "-- Database: {$dbName}\n\n";
     $out .= "SET FOREIGN_KEY_CHECKS=0;\n\n";
 

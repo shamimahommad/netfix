@@ -15,7 +15,8 @@ import {
 import ledgerService, { ReconciliationResponse } from '@/services/ledger.service';
 import resellerService, { Reseller } from '@/services/reseller.service';
 import { useToastContext } from '@/contexts/ToastContext';
-import PageHeader from '@/components/common/PageHeader';
+import { PageHeader, SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 
 export default function ReconciliationReportPage() {
   const toast = useToastContext();
@@ -30,6 +31,22 @@ export default function ReconciliationReportPage() {
   const [endDate, setEndDate] = useState<string>('');
   const [downlineUserId, setDownlineUserId] = useState<string>('');
   const [activeTab, setActiveTab] = useState<'downlines' | 'packages' | 'timeline'>('downlines');
+
+  const {
+    sortConfig: downlineSort,
+    handleSort: handleDownlineSort,
+    sortedRows: sortedDownlines,
+  } = useTableSort(data?.downline_reconciliation || []);
+  const {
+    sortConfig: packageSort,
+    handleSort: handlePackageSort,
+    sortedRows: sortedPackages,
+  } = useTableSort(data?.package_reconciliation || []);
+  const {
+    sortConfig: timelineSort,
+    handleSort: handleTimelineSort,
+    sortedRows: sortedTimeline,
+  } = useTableSort(data?.daily_timeline || []);
 
   useEffect(() => {
     resellerService.list().then((res) => {
@@ -302,27 +319,31 @@ export default function ReconciliationReportPage() {
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50/80 dark:bg-slate-950/80 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider">
                 <tr>
-                  <th className="py-3 px-4">User</th>
-                  <th className="py-3 px-4">Role Tier</th>
-                  <th className="py-3 px-4 text-center">Settled Txns</th>
-                  <th className="py-3 px-4 text-right">Commissions Earned</th>
-                  <th className="py-3 px-4 text-right">Direct Bill Collected</th>
-                  <th className="py-3 px-4 text-right">Total Disbursed</th>
-                  <th className="py-3 px-4 text-right">Current Balance</th>
+                  <th className="py-3 px-4 text-center w-12">SL</th>
+                  <SortableTableHeader label="User" sortKey="username" currentSort={downlineSort} onSort={handleDownlineSort} className="py-3 px-4" />
+                  <SortableTableHeader label="Role Tier" sortKey="role" currentSort={downlineSort} onSort={handleDownlineSort} className="py-3 px-4" />
+                  <SortableTableHeader label="Settled Txns" sortKey="txn_count" currentSort={downlineSort} onSort={handleDownlineSort} align="center" className="py-3 px-4" />
+                  <SortableTableHeader label="Commissions Earned" sortKey="commission_earned" currentSort={downlineSort} onSort={handleDownlineSort} align="right" className="py-3 px-4" />
+                  <SortableTableHeader label="Direct Bill Collected" sortKey="direct_payment_received" currentSort={downlineSort} onSort={handleDownlineSort} align="right" className="py-3 px-4" />
+                  <SortableTableHeader label="Total Disbursed" sortKey="total_credited" currentSort={downlineSort} onSort={handleDownlineSort} align="right" className="py-3 px-4" />
+                  <SortableTableHeader label="Current Balance" sortKey="current_wallet_balance" currentSort={downlineSort} onSort={handleDownlineSort} align="right" className="py-3 px-4" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 text-slate-700 dark:text-slate-200">
                 {loading ? (
                   <tr>
-                    <td colSpan={7} className="py-8 text-center text-slate-400">Loading downline audit...</td>
+                    <td colSpan={8} className="py-8 text-center text-slate-400">Loading downline audit...</td>
                   </tr>
-                ) : data?.downline_reconciliation.length === 0 ? (
+                ) : sortedDownlines.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-8 text-center text-slate-400">No downline activity in this period.</td>
+                    <td colSpan={8} className="py-8 text-center text-slate-400">No downline activity in this period.</td>
                   </tr>
                 ) : (
-                  data?.downline_reconciliation.map((dl) => (
+                  sortedDownlines.map((dl, idx) => (
                     <tr key={dl.user_id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors">
+                      <td className="py-3 px-4 text-center font-mono text-xs text-slate-500 dark:text-slate-400">
+                        {idx + 1}
+                      </td>
                       <td className="py-3 px-4 font-semibold text-slate-900 dark:text-white">
                         {dl.username}
                         {dl.full_name && <span className="text-slate-400 text-[11px] block font-normal">{dl.full_name}</span>}
@@ -361,25 +382,29 @@ export default function ReconciliationReportPage() {
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50/80 dark:bg-slate-950/80 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider">
                 <tr>
-                  <th className="py-3 px-4">Package Name</th>
-                  <th className="py-3 px-4 text-right">Retail Price</th>
-                  <th className="py-3 px-4 text-center">Invoices Paid</th>
-                  <th className="py-3 px-4 text-right">Gross Retail Volume</th>
-                  <th className="py-3 px-4 text-center">Active Customers</th>
+                  <th className="py-3 px-4 text-center w-12">SL</th>
+                  <SortableTableHeader label="Package Name" sortKey="package_name" currentSort={packageSort} onSort={handlePackageSort} className="py-3 px-4" />
+                  <SortableTableHeader label="Retail Price" sortKey="retail_price" currentSort={packageSort} onSort={handlePackageSort} align="right" className="py-3 px-4" />
+                  <SortableTableHeader label="Invoices Paid" sortKey="total_invoices_paid" currentSort={packageSort} onSort={handlePackageSort} align="center" className="py-3 px-4" />
+                  <SortableTableHeader label="Gross Retail Volume" sortKey="total_retail_volume" currentSort={packageSort} onSort={handlePackageSort} align="right" className="py-3 px-4" />
+                  <SortableTableHeader label="Active Customers" sortKey="active_subscribers" currentSort={packageSort} onSort={handlePackageSort} align="center" className="py-3 px-4" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 text-slate-700 dark:text-slate-200">
                 {loading ? (
                   <tr>
-                    <td colSpan={5} className="py-8 text-center text-slate-400">Loading package audit...</td>
+                    <td colSpan={6} className="py-8 text-center text-slate-400">Loading package audit...</td>
                   </tr>
-                ) : data?.package_reconciliation.length === 0 ? (
+                ) : sortedPackages.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-8 text-center text-slate-400">No package invoices found in this period.</td>
+                    <td colSpan={6} className="py-8 text-center text-slate-400">No package invoices found in this period.</td>
                   </tr>
                 ) : (
-                  data?.package_reconciliation.map((pkg) => (
+                  sortedPackages.map((pkg, idx) => (
                     <tr key={pkg.access_profile_id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors">
+                      <td className="py-3 px-4 text-center font-mono text-xs text-slate-500 dark:text-slate-400">
+                        {idx + 1}
+                      </td>
                       <td className="py-3 px-4 font-semibold text-slate-900 dark:text-white">{pkg.package_name}</td>
                       <td className="py-3 px-4 text-right font-mono">{formatBDT(pkg.retail_price)}</td>
                       <td className="py-3 px-4 text-center font-mono">{pkg.total_invoices_paid}</td>
@@ -403,25 +428,29 @@ export default function ReconciliationReportPage() {
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50/80 dark:bg-slate-950/80 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider">
                 <tr>
-                  <th className="py-3 px-4">Date</th>
-                  <th className="py-3 px-4 text-center">Settlements</th>
-                  <th className="py-3 px-4 text-right">Daily Commissions</th>
-                  <th className="py-3 px-4 text-right">Daily ISP Revenue</th>
-                  <th className="py-3 px-4 text-right">Daily Total Disbursed</th>
+                  <th className="py-3 px-4 text-center w-12">SL</th>
+                  <SortableTableHeader label="Date" sortKey="txn_date" currentSort={timelineSort} onSort={handleTimelineSort} className="py-3 px-4" />
+                  <SortableTableHeader label="Settlements" sortKey="settlements_count" currentSort={timelineSort} onSort={handleTimelineSort} align="center" className="py-3 px-4" />
+                  <SortableTableHeader label="Daily Commissions" sortKey="daily_commissions" currentSort={timelineSort} onSort={handleTimelineSort} align="right" className="py-3 px-4" />
+                  <SortableTableHeader label="Daily ISP Revenue" sortKey="daily_isp_revenue" currentSort={timelineSort} onSort={handleTimelineSort} align="right" className="py-3 px-4" />
+                  <SortableTableHeader label="Daily Total Disbursed" sortKey="daily_total_disbursed" currentSort={timelineSort} onSort={handleTimelineSort} align="right" className="py-3 px-4" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 text-slate-700 dark:text-slate-200">
                 {loading ? (
                   <tr>
-                    <td colSpan={5} className="py-8 text-center text-slate-400">Loading timeline audit...</td>
+                    <td colSpan={6} className="py-8 text-center text-slate-400">Loading timeline audit...</td>
                   </tr>
-                ) : data?.daily_timeline.length === 0 ? (
+                ) : sortedTimeline.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-8 text-center text-slate-400">No settlements found in this period.</td>
+                    <td colSpan={6} className="py-8 text-center text-slate-400">No settlements found in this period.</td>
                   </tr>
                 ) : (
-                  data?.daily_timeline.map((tl) => (
+                  sortedTimeline.map((tl, idx) => (
                     <tr key={tl.txn_date} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 font-mono transition-colors">
+                      <td className="py-3 px-4 text-center text-xs text-slate-500 dark:text-slate-400">
+                        {idx + 1}
+                      </td>
                       <td className="py-3 px-4 font-medium text-slate-700 dark:text-slate-300">{tl.txn_date}</td>
                       <td className="py-3 px-4 text-center">{tl.settlements_count}</td>
                       <td className="py-3 px-4 text-right text-emerald-600 dark:text-emerald-400">{formatBDT(tl.daily_commissions)}</td>

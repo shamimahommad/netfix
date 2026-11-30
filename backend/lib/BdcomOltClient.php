@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - BDCOM OLT Telnet & Web API Client
+ * Mugdho ISP SaaS - BDCOM OLT Telnet & Web API Client
  * Compatible with BDCOM P3310 (P3310, P3310B, P3310C, P3310D), P3600 (P3600-04, P3600-08, P3600-16), GP3600 series EPON & GPON OLTs.
  * Connects via high-speed Telnet CLI socket or GoAhead Web Engine (HTTP port 2321 / 80)
  * to extract real-time system metrics, PON ports, optical transceiver diagnostics (Tx/Rx power dBm),

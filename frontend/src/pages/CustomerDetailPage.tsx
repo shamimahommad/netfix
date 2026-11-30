@@ -15,8 +15,10 @@ import { paymentsService } from '@/services/payments.service';
 import { usersService, ReceivedByOption } from '@/services/users.service';
 import { formatCustomerIdDisplay } from '@/lib/formatCustomerId';
 import { isLifetimeExpiry } from '@/lib/formatExpiry';
+import { navigateBack } from '@/lib/navigation';
 import { useAuthStore } from '@/stores/authStore';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useFeatureAvailability } from '@/hooks/useTenantSettings';
 import ClassicCustomerView, { CustomerViewProps } from '@/components/customer-detail/ClassicCustomerView';
 import ModernCustomerView from '@/components/customer-detail/ModernCustomerView';
 import { getCustomerViewTemplate, setCustomerViewTemplate, CustomerViewTemplate } from '@/lib/customerViewTemplate';
@@ -340,6 +342,7 @@ export default function CustomerDetailPage() {
     pppoeBindMac,
     hideCustomerPassword,
   } = usePermissions();
+  const { isSmsEnabled } = useFeatureAvailability();
   const [customerData, setCustomerData] = useState<CustomerDetailResponse['data'] | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -418,8 +421,8 @@ export default function CustomerDetailPage() {
         setCurrentTemplate(e.detail.template);
       }
     };
-    window.addEventListener('netfix:customer-view-template-changed', handler);
-    return () => window.removeEventListener('netfix:customer-view-template-changed', handler);
+    window.addEventListener('mugdho:customer-view-template-changed', handler);
+    return () => window.removeEventListener('mugdho:customer-view-template-changed', handler);
   }, []);
 
   const handleCopy = (text: string) => {
@@ -1336,11 +1339,11 @@ export default function CustomerDetailPage() {
       <div className="min-h-screen w-full bg-gradient-to-br from-sky-50 via-teal-50/30 to-cyan-50 dark:from-slate-900 dark:via-sky-950/30 dark:to-slate-900 p-4">
         <div className="w-full max-w-7xl mx-auto space-y-4">
           <button
-            onClick={() => navigate('/dashboard/customers')}
+            onClick={() => navigateBack(navigate, '/dashboard/customers')}
             className="flex items-center gap-2 px-4 py-2.5 text-slate-700 dark:text-slate-300 hover:text-sky-600 dark:hover:text-teal-400 bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm rounded-xl border border-sky-200/60 dark:border-slate-600 shadow-sm hover:shadow-lg hover:scale-[1.02] transition-all duration-300 font-medium"
           >
             <ArrowLeftIcon className="w-5 h-5" />
-            Back to Customers
+            Back
           </button>
           <div className="rounded-2xl bg-red-50/80 dark:bg-red-900/20 border border-red-200 dark:border-red-800 p-4 shadow-sm">
             <p className="text-sm font-semibold text-red-800 dark:text-red-300">{error || 'Customer not found'}</p>
@@ -1378,7 +1381,7 @@ export default function CustomerDetailPage() {
       setCustomerViewTemplate(tpl, tenantId);
       toast.success(`Switched to ${tpl === 'modern' ? 'Modern Pro' : 'Classic'} design layout`);
     },
-    onBack: () => navigate('/dashboard/customers'),
+    onBack: () => navigateBack(navigate, '/dashboard/customers'),
     onEdit: () => {
       if (!canEditCustomer) {
         toast.error('Permission denied: You do not have permission to edit customer details');
@@ -1387,6 +1390,10 @@ export default function CustomerDetailPage() {
       navigate(`/dashboard/customers/edit/${id}`);
     },
     onSms: () => {
+      if (!isSmsEnabled) {
+        toast.error('SMS module is disabled for this ISP');
+        return;
+      }
       if (!canSendSms) {
         toast.error('Permission denied: You do not have permission to send SMS');
         return;
@@ -1394,7 +1401,7 @@ export default function CustomerDetailPage() {
       const phone = customerData?.customer.phone || customerData?.customer.mobileNumber || '';
       setSmsPhone(phone);
       if (!smsMessage) {
-        setSmsMessage(`Dear ${customerData?.customer.fullName || 'Customer'}, your monthly internet bill is due. Please pay to ensure continuous high-speed service. Thank you, NetFix.`);
+        setSmsMessage(`Dear ${customerData?.customer.fullName || 'Customer'}, your monthly internet bill is due. Please pay to ensure continuous high-speed service. Thank you, Mugdho.`);
       }
       setIsSmsModalOpen(true);
     },
@@ -1477,7 +1484,7 @@ export default function CustomerDetailPage() {
     canChangePackage,
     canDeleteCustomer,
     canViewInvoice,
-    canSendSms,
+    canSendSms: canSendSms && isSmsEnabled,
     pppoeDisconnect,
     pppoeBindMac,
   };
@@ -2297,6 +2304,7 @@ export default function CustomerDetailPage() {
                     )}
                   </div>
 
+                  {canSendSms && isSmsEnabled && (
                   <label className="flex items-center gap-2.5 cursor-pointer group p-2 rounded-lg hover:bg-white/50 dark:hover:bg-slate-800/50 transition-all">
                     <div className="relative">
                       <input
@@ -2311,6 +2319,7 @@ export default function CustomerDetailPage() {
                       <span className="text-sm font-medium text-slate-700 dark:text-slate-300 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">Send SMS ?</span>
                     </div>
                   </label>
+                  )}
                 </div>
               </div>
 
@@ -2546,6 +2555,7 @@ export default function CustomerDetailPage() {
                 />
               </div>
               {/* Send SMS checkbox */}
+              {canSendSms && isSmsEnabled && (
               <label className="flex items-center gap-2.5 cursor-pointer p-2.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
                 <input
                   type="checkbox"
@@ -2555,6 +2565,7 @@ export default function CustomerDetailPage() {
                 />
                 <span className="text-sm font-medium text-slate-700 dark:text-slate-300">Send SMS notification</span>
               </label>
+              )}
               <div className="flex gap-2 pt-4 pb-1 border-t border-slate-200 dark:border-slate-700 mt-2">
                 <button
                   onClick={() => {
@@ -2648,7 +2659,7 @@ export default function CustomerDetailPage() {
                     onClick={() => {
                       const name = customerData.customer.fullName || 'Customer';
                       const due = customerData.billing.planPrice || 'bill';
-                      setSmsMessage(`Dear ${name}, your monthly internet bill of BDT ${due} is due. Please pay promptly to avoid interruption. - NetFix`);
+                      setSmsMessage(`Dear ${name}, your monthly internet bill of BDT ${due} is due. Please pay promptly to avoid interruption. - Mugdho`);
                     }}
                     className="px-2.5 py-1 text-xs rounded-lg font-medium bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 hover:bg-sky-100 transition-colors"
                   >
@@ -2659,7 +2670,7 @@ export default function CustomerDetailPage() {
                     onClick={() => {
                       const name = customerData.customer.fullName || 'Customer';
                       const amt = customerData.billing.planPrice || '';
-                      setSmsMessage(`Dear ${name}, we have received your internet bill payment of BDT ${amt}. Thank you for staying with us! - NetFix`);
+                      setSmsMessage(`Dear ${name}, we have received your internet bill payment of BDT ${amt}. Thank you for staying with us! - Mugdho`);
                     }}
                     className="px-2.5 py-1 text-xs rounded-lg font-medium bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 transition-colors"
                   >
@@ -2669,7 +2680,7 @@ export default function CustomerDetailPage() {
                     type="button"
                     onClick={() => {
                       const name = customerData.customer.fullName || 'Customer';
-                      setSmsMessage(`Dear ${name}, scheduled fiber optic maintenance is in progress in your area. Service will resume shortly. We regret any inconvenience. - NetFix`);
+                      setSmsMessage(`Dear ${name}, scheduled fiber optic maintenance is in progress in your area. Service will resume shortly. We regret any inconvenience. - Mugdho`);
                     }}
                     className="px-2.5 py-1 text-xs rounded-lg font-medium bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 hover:bg-amber-100 transition-colors"
                   >
@@ -2681,7 +2692,7 @@ export default function CustomerDetailPage() {
                       const name = customerData.customer.fullName || 'Customer';
                       const user = customerData.network.username || '';
                       const pass = customerData.network.password || '';
-                      setSmsMessage(`Dear ${name}, welcome to NetFix! Your PPPoE Username: ${user}, Password: ${pass}. Helpline: 01800000000.`);
+                      setSmsMessage(`Dear ${name}, welcome to Mugdho! Your PPPoE Username: ${user}, Password: ${pass}. Helpline: 01800000000.`);
                     }}
                     className="px-2.5 py-1 text-xs rounded-lg font-medium bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800 hover:bg-purple-100 transition-colors"
                   >

@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Assign Package with Cascading Price Floor Validation
+ * Mugdho ISP SaaS - Assign Package with Cascading Price Floor Validation
  * Validates: Child Cost Price >= Parent Cost Price (Never trust frontend input).
  * Endpoint: POST /api/reseller/assign_package.php (or POST /api/reseller/assign_package)
  */

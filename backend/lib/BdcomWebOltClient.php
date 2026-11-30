@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - BDCOM OLT Web Management Client
+ * Mugdho ISP SaaS - BDCOM OLT Web Management Client
  * Compatible with BDCOM P3310, P3310B, P3310C, P3310D, P3600, GP3600 series EPON & GPON OLTs.
  * Connects via GoAhead-Webs HTTP/HTTPS engine to extract real-time system metrics,
  * PON ports, registered ONUs, optical telemetry (Rx/Tx power dBm), and customer router MAC addresses.

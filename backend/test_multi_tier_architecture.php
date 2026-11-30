@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Multi-Tier Architecture Verification Test
+ * Mugdho ISP SaaS - Multi-Tier Architecture Verification Test
  */
 
 require_once __DIR__ . '/config/database.php';

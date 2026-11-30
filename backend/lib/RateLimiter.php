@@ -55,7 +55,7 @@ class RateLimiter {
     }
 
     private static function incrementFileCounter(string $key, int $windowSeconds): int {
-        $dir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'netfix_ratelimit';
+        $dir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mugdho_ratelimit';
         if (!is_dir($dir)) {
             @mkdir($dir, 0750, true);
         }

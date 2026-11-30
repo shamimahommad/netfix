@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Company Profile Controller
+ * Mugdho ISP SaaS - Company Profile Controller
  * Manages ISP Company Setup: Name, Email, Owner Phone, Support Phone, Address & Logo Upload
  */
 

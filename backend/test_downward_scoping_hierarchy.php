@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Downward-Inclusive Hierarchy & Scoping Verification Test
+ * Mugdho ISP SaaS - Downward-Inclusive Hierarchy & Scoping Verification Test
  */
 
 require_once __DIR__ . '/config/database.php';
@@ -13,7 +13,7 @@ $db = Database::getConnection();
 // 1. Setup mock tenant and users
 $tenantId = 9999;
 $db->exec("INSERT INTO tenants (tenant_id, tenant_code, tenant_name, tenant_slug, business_email, status)
-    VALUES ({$tenantId}, 'TEST9999', 'Test ISP Tenant', 'testisp9999', 'testisp@netfix.local', 'active')
+    VALUES ({$tenantId}, 'TEST9999', 'Test ISP Tenant', 'testisp9999', 'testisp@mugdho.local', 'active')
     ON DUPLICATE KEY UPDATE status = 'active'");
 
 // Clean up any previous test users and customers

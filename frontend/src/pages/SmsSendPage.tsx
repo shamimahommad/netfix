@@ -222,7 +222,7 @@ export default function SmsSendPage() {
 
   return (
     <div className="w-full min-w-0 space-y-6">
-      {/* Standard NetFix Page Header */}
+      {/* Standard Mugdho Page Header */}
       <PageHeader
         icon={<MessageSquare className="w-5 h-5 text-blue-600 dark:text-blue-400" />}
         title="Send SMS"

@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Persistent MikroTik Live Telemetry Worker
+ * Mugdho ISP SaaS - Persistent MikroTik Live Telemetry Worker
  * Holds 1 continuous login session to MikroTik while admin has the diagnostics modal open.
  * Automatically terminates cleanly when modal is closed or after timeout.
  */

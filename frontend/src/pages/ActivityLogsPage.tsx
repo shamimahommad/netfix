@@ -35,6 +35,8 @@ import {
   ActivityLogFilters,
 } from '@/services/activityLogs.service';
 import { useToastContext } from '@/contexts/ToastContext';
+import { SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 
 type TabType = 'all' | 'activity' | 'login' | 'client_task' | 'plan_update';
 
@@ -49,6 +51,12 @@ export default function ActivityLogsPage() {
 
   // Data States
   const [logs, setLogs] = useState<ActivityLogItem[]>([]);
+  const { sortConfig, handleSort, sortedRows: sortedLogs } = useTableSort(logs, {
+    accessors: {
+      user: (log) => log.user?.name || log.user?.username || '',
+      origin: (log) => (log as any).ipAddress || (log as any).ip || '',
+    },
+  });
   const [stats, setStats] = useState<ActivityLogStats | null>(null);
   const [filterOptions, setFilterOptions] = useState<ActivityLogFilters | null>(null);
 
@@ -202,7 +210,7 @@ export default function ActivityLogsPage() {
         p.set('tab', tab);
       }
       return p;
-    });
+    }, { replace: true });
   };
 
   // Reset filters
@@ -281,7 +289,7 @@ export default function ActivityLogsPage() {
         <!DOCTYPE html>
         <html>
         <head>
-          <title>NetFix Activity Logs Export</title>
+          <title>Mugdho Activity Logs Export</title>
           <style>
             body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: 20px; color: #333; }
             table { width: 100%; border-collapse: collapse; margin-top: 15px; }
@@ -291,7 +299,7 @@ export default function ActivityLogsPage() {
           </style>
         </head>
         <body>
-          <h2>NetFix - Activity & Audit Logs Report</h2>
+          <h2>Mugdho - Activity & Audit Logs Report</h2>
           <p>Export Date: ${new Date().toLocaleString()} | Total Records: ${logs.length}</p>
           <table>
             <thead>
@@ -438,7 +446,7 @@ export default function ActivityLogsPage() {
         </div>
       </div>
 
-      {/* 2. Top Metric Cards (Clean NetFix Visual Hierarchy) */}
+      {/* 2. Top Metric Cards (Clean Mugdho Visual Hierarchy) */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {/* Card 1: System Activity */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 transition-all hover:border-slate-300 dark:hover:border-slate-700 shadow-2xs">
@@ -664,6 +672,9 @@ export default function ActivityLogsPage() {
               <option value={20}>20 rows</option>
               <option value={50}>50 rows</option>
               <option value={100}>100 rows</option>
+              <option value={500}>500 rows</option>
+              <option value={1000}>1000 rows</option>
+              <option value={100000}>Show All</option>
             </select>
 
             <button
@@ -731,18 +742,18 @@ export default function ActivityLogsPage() {
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                  <th className="py-3 px-3.5 w-12 text-center">#</th>
-                  <th className="py-3 px-3.5 whitespace-nowrap">Timestamp</th>
-                  <th className="py-3 px-3.5 whitespace-nowrap">Performed By</th>
-                  {activeTab === 'all' && <th className="py-3 px-3.5 whitespace-nowrap">Log Type</th>}
-                  <th className="py-3 px-3.5 whitespace-nowrap">Action / Event</th>
-                  <th className="py-3 px-3.5 min-w-[220px]">Description & Details</th>
-                  <th className="py-3 px-3.5 whitespace-nowrap">Origin (IP & Device)</th>
+                  <th className="py-3 px-3.5 w-12 text-center">SL</th>
+                  <SortableTableHeader label="Timestamp" sortKey="createdAt" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3.5 whitespace-nowrap" />
+                  <SortableTableHeader label="Performed By" sortKey="user" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3.5 whitespace-nowrap" />
+                  {activeTab === 'all' && <SortableTableHeader label="Log Type" sortKey="logType" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3.5 whitespace-nowrap" />}
+                  <SortableTableHeader label="Action / Event" sortKey="action" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3.5 whitespace-nowrap" />
+                  <SortableTableHeader label="Description & Details" sortKey="description" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3.5 min-w-[220px]" />
+                  <SortableTableHeader label="Origin (IP & Device)" sortKey="origin" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3.5 whitespace-nowrap" />
                   <th className="py-3 px-3.5 w-16 text-center">Inspect</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                {logs.map((log, index) => {
+                {sortedLogs.map((log, index) => {
                   const rowNumber = (page - 1) * limit + index + 1;
                   return (
                     <tr

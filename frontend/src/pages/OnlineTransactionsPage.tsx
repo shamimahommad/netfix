@@ -9,7 +9,6 @@ import {
   RefreshCw,
   Eye,
   User,
-  ArrowUpDown,
   X,
   CheckCircle2,
   Clock,
@@ -24,7 +23,7 @@ import {
   type PopInChargeItem
 } from '@/services/payments.service';
 import { formatInvoiceIdDisplay } from '@/lib/formatInvoiceId';
-import PageHeader from '@/components/common/PageHeader';
+import { PageHeader, SortableTableHeader } from '@/components/common';
 import AssignPaymentModal from '@/components/AssignPaymentModal';
 
 const STATUS_OPTIONS = [
@@ -50,7 +49,7 @@ const GATEWAY_OPTIONS = [
   { value: 'ssl', label: 'SSLCommerz' }
 ] as const;
 
-const ROWS_OPTIONS = [10, 25, 50, 100] as const;
+const ROWS_OPTIONS = [10, 25, 50, 100, 500, 1000, 100000] as const;
 
 function formatCompactDate(iso: string | null | undefined): string {
   if (!iso) return '—';
@@ -549,7 +548,7 @@ export default function OnlineTransactionsPage() {
               className="rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 px-3 py-1.5 text-xs font-medium focus:outline-none"
             >
               {ROWS_OPTIONS.map((n) => (
-                <option key={n} value={n}>Show {n} rows</option>
+                <option key={n} value={n}>{n === 100000 ? 'Show All' : `Show ${n} rows`}</option>
               ))}
             </select>
 
@@ -583,127 +582,107 @@ export default function OnlineTransactionsPage() {
           <table className="w-full min-w-[1250px] border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700/80 text-slate-600 dark:text-slate-300 font-semibold select-none">
-                <th
-                  onClick={() => handleSort('invoiceNumber')}
-                  className="px-3.5 py-3 text-left cursor-pointer hover:text-blue-600"
-                >
-                  <div className="inline-flex items-center gap-1">
-                    <span>Invoice ID</span>
-                    <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                  </div>
-                </th>
-                <th
-                  onClick={() => handleSort('gatewayPaymentId')}
-                  className="px-3 py-3 text-left cursor-pointer hover:text-blue-600"
-                >
-                  <div className="inline-flex items-center gap-1">
-                    <span>Txn ID</span>
-                    <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                  </div>
-                </th>
-                <th
-                  onClick={() => handleSort('payeeName')}
-                  className="px-3 py-3 text-left cursor-pointer hover:text-blue-600"
-                >
-                  <div className="inline-flex items-center gap-1">
-                    <span>Payee Name</span>
-                    <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                  </div>
-                </th>
-                <th
-                  onClick={() => handleSort('payeeMobile')}
-                  className="px-3 py-3 text-left cursor-pointer hover:text-blue-600"
-                >
-                  <div className="inline-flex items-center gap-1">
-                    <span>Payee Mobile</span>
-                    <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                  </div>
-                </th>
-                <th
-                  onClick={() => handleSort('payType')}
-                  className="px-3 py-3 text-left cursor-pointer hover:text-blue-600"
-                >
-                  <div className="inline-flex items-center gap-1">
-                    <span>Pay Type</span>
-                    <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                  </div>
-                </th>
-                <th
-                  onClick={() => handleSort('createdAt')}
-                  className="px-3 py-3 text-left cursor-pointer hover:text-blue-600"
-                >
-                  <div className="inline-flex items-center gap-1">
-                    <span>Req. Time</span>
-                    <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                  </div>
-                </th>
-                <th
-                  onClick={() => handleSort('paidAt')}
-                  className="px-3 py-3 text-left cursor-pointer hover:text-blue-600"
-                >
-                  <div className="inline-flex items-center gap-1">
-                    <span>Pay Time</span>
-                    <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                  </div>
-                </th>
-                <th
-                  onClick={() => handleSort('status')}
-                  className="px-3 py-3 text-left cursor-pointer hover:text-blue-600"
-                >
-                  <div className="inline-flex items-center gap-1">
-                    <span>Status</span>
-                    <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                  </div>
-                </th>
-                <th
-                  onClick={() => handleSort('processed')}
-                  className="px-3 py-3 text-left cursor-pointer hover:text-blue-600"
-                >
-                  <div className="inline-flex items-center gap-1">
-                    <span>Processed</span>
-                    <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                  </div>
-                </th>
-                <th
-                  onClick={() => handleSort('amount')}
-                  className="px-3 py-3 text-right cursor-pointer hover:text-blue-600"
-                >
-                  <div className="inline-flex items-center justify-end gap-1 w-full">
-                    <span>Total</span>
-                    <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                  </div>
-                </th>
-                <th className="px-3 py-3 text-center">
-                  <div className="inline-flex items-center justify-center gap-1">
-                    <span>Retry</span>
-                    <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                  </div>
-                </th>
-                <th
-                  onClick={() => handleSort('bankTxn')}
-                  className="px-3 py-3 text-left cursor-pointer hover:text-blue-600"
-                >
-                  <div className="inline-flex items-center gap-1">
-                    <span>Bank Txn</span>
-                    <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                  </div>
-                </th>
-                <th
-                  onClick={() => handleSort('gateway')}
-                  className="px-3 py-3 text-left cursor-pointer hover:text-blue-600"
-                >
-                  <div className="inline-flex items-center gap-1">
-                    <span>Gateway</span>
-                    <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                  </div>
-                </th>
+                <th className="px-3 py-3 text-left w-10">SL</th>
+                <SortableTableHeader
+                  label="Invoice ID"
+                  sortKey="invoiceNumber"
+                  currentSort={{ key: String(sortField), direction: sortOrder }}
+                  onSort={(k) => handleSort(k as keyof OnlineTransactionItem)}
+                  className="px-3.5 py-3"
+                />
+                <SortableTableHeader
+                  label="Txn ID"
+                  sortKey="gatewayPaymentId"
+                  currentSort={{ key: String(sortField), direction: sortOrder }}
+                  onSort={(k) => handleSort(k as keyof OnlineTransactionItem)}
+                  className="px-3 py-3"
+                />
+                <SortableTableHeader
+                  label="Payee Name"
+                  sortKey="payeeName"
+                  currentSort={{ key: String(sortField), direction: sortOrder }}
+                  onSort={(k) => handleSort(k as keyof OnlineTransactionItem)}
+                  className="px-3 py-3"
+                />
+                <SortableTableHeader
+                  label="Payee Mobile"
+                  sortKey="payeeMobile"
+                  currentSort={{ key: String(sortField), direction: sortOrder }}
+                  onSort={(k) => handleSort(k as keyof OnlineTransactionItem)}
+                  className="px-3 py-3"
+                />
+                <SortableTableHeader
+                  label="Pay Type"
+                  sortKey="payType"
+                  currentSort={{ key: String(sortField), direction: sortOrder }}
+                  onSort={(k) => handleSort(k as keyof OnlineTransactionItem)}
+                  className="px-3 py-3"
+                />
+                <SortableTableHeader
+                  label="Req. Time"
+                  sortKey="createdAt"
+                  currentSort={{ key: String(sortField), direction: sortOrder }}
+                  onSort={(k) => handleSort(k as keyof OnlineTransactionItem)}
+                  className="px-3 py-3"
+                />
+                <SortableTableHeader
+                  label="Pay Time"
+                  sortKey="paidAt"
+                  currentSort={{ key: String(sortField), direction: sortOrder }}
+                  onSort={(k) => handleSort(k as keyof OnlineTransactionItem)}
+                  className="px-3 py-3"
+                />
+                <SortableTableHeader
+                  label="Status"
+                  sortKey="status"
+                  currentSort={{ key: String(sortField), direction: sortOrder }}
+                  onSort={(k) => handleSort(k as keyof OnlineTransactionItem)}
+                  className="px-3 py-3"
+                />
+                <SortableTableHeader
+                  label="Processed"
+                  sortKey="processed"
+                  currentSort={{ key: String(sortField), direction: sortOrder }}
+                  onSort={(k) => handleSort(k as keyof OnlineTransactionItem)}
+                  className="px-3 py-3"
+                />
+                <SortableTableHeader
+                  label="Total"
+                  sortKey="amount"
+                  currentSort={{ key: String(sortField), direction: sortOrder }}
+                  onSort={(k) => handleSort(k as keyof OnlineTransactionItem)}
+                  align="right"
+                  className="px-3 py-3"
+                />
+                <SortableTableHeader
+                  label="Retry"
+                  sortKey="retry"
+                  currentSort={{ key: String(sortField), direction: sortOrder }}
+                  onSort={(k) => handleSort(k as keyof OnlineTransactionItem)}
+                  align="center"
+                  className="px-3 py-3"
+                />
+                <SortableTableHeader
+                  label="Bank Txn"
+                  sortKey="bankTxn"
+                  currentSort={{ key: String(sortField), direction: sortOrder }}
+                  onSort={(k) => handleSort(k as keyof OnlineTransactionItem)}
+                  className="px-3 py-3"
+                />
+                <SortableTableHeader
+                  label="Gateway"
+                  sortKey="gateway"
+                  currentSort={{ key: String(sortField), direction: sortOrder }}
+                  onSort={(k) => handleSort(k as keyof OnlineTransactionItem)}
+                  className="px-3 py-3"
+                />
                 <th className="px-3 py-3 text-center">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {loading ? (
                 <tr>
-                  <td colSpan={14} className="p-12 text-center text-slate-500 dark:text-slate-400">
+                  <td colSpan={15} className="p-12 text-center text-slate-500 dark:text-slate-400">
                     <div className="inline-flex items-center gap-2">
                       <div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
                       Loading transactions…
@@ -712,12 +691,12 @@ export default function OnlineTransactionsPage() {
                 </tr>
               ) : sortedItems.length === 0 ? (
                 <tr>
-                  <td colSpan={14} className="p-12 text-center text-slate-500 dark:text-slate-400">
+                  <td colSpan={15} className="p-12 text-center text-slate-500 dark:text-slate-400">
                     No online gateway transactions match the filters.
                   </td>
                 </tr>
               ) : (
-                sortedItems.map((r) => {
+                sortedItems.map((r, idx) => {
                   const isPaid = r.status === 'PAID';
                   const isFailed = r.status === 'FAILED' || r.status === 'EXPIRED';
 
@@ -726,6 +705,9 @@ export default function OnlineTransactionsPage() {
                       key={r.paymentIntentId}
                       className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition-colors"
                     >
+                      <td className="px-3 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                        {idx + 1}
+                      </td>
                       {/* 1. Invoice ID */}
                       <td className="px-3.5 py-3 font-semibold text-slate-800 dark:text-slate-200 whitespace-nowrap">
                         {formatInvoiceIdDisplay(r.invoiceNumber || r.merchantInvoiceNumber)}

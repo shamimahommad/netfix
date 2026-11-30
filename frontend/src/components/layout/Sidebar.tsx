@@ -1,4 +1,4 @@
-import { NavLink, useLocation } from 'react-router-dom';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useState, useEffect, useCallback } from 'react';
 import { SidebarItem } from './AppLayout';
 import { XIcon } from '../icons/Icons';
@@ -203,14 +203,20 @@ export default function Sidebar({ items, isOpen, onClose }: SidebarProps) {
   const companyName = user?.tenant_name || 'ISP SaaS';
   const logoUrl = resolveLogoUrl(user?.tenant_logo);
   const [logoFailed, setLogoFailed] = useState(false);
+  const dashboardPath =
+    user?.user_type === 'customer'
+      ? '/customer/dashboard'
+      : user?.user_type === 'saas' && !location.pathname.startsWith('/dashboard')
+        ? '/saas/dashboard'
+        : '/dashboard';
 
   useEffect(() => {
     setLogoFailed(false);
   }, [logoUrl]);
 
   const renderLogo = () => {
-    if (logoUrl && !logoFailed) {
-      return (
+    const logoContent =
+      logoUrl && !logoFailed ? (
         <div className="flex items-center h-full max-h-12 w-auto overflow-hidden">
           <img
             src={logoUrl}
@@ -219,16 +225,30 @@ export default function Sidebar({ items, isOpen, onClose }: SidebarProps) {
             onError={() => setLogoFailed(true)}
           />
         </div>
+      ) : (
+        <div className="flex items-center gap-2.5 min-w-0">
+          <img src="/logo-icon.svg" alt="Mugdho" className="w-8 h-8 rounded-xl object-contain shadow-sm shrink-0" />
+          <h1 className="text-lg font-bold text-text-primary tracking-tight truncate" title={companyName}>
+            {companyName || 'Mugdho'}
+          </h1>
+        </div>
       );
-    }
 
     return (
-      <div className="flex items-center gap-2.5 min-w-0">
-        <img src="/logo-icon.svg" alt="NetFix" className="w-8 h-8 rounded-xl object-contain shadow-sm shrink-0" />
-        <h1 className="text-lg font-bold text-text-primary tracking-tight truncate" title={companyName}>
-          {companyName || 'NetFix'}
-        </h1>
-      </div>
+      <Link
+        to={dashboardPath}
+        onClick={(e) => {
+          onClose();
+          if (location.pathname === dashboardPath) {
+            e.preventDefault();
+            window.location.reload();
+          }
+        }}
+        className="flex items-center min-w-0 cursor-pointer hover:opacity-85 transition-opacity focus:outline-none"
+        title="Go to Dashboard (click again to reload)"
+      >
+        {logoContent}
+      </Link>
     );
   };
 

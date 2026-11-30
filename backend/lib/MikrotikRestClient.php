@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - MikroTik RouterOS v7 REST API Client
+ * Mugdho ISP SaaS - MikroTik RouterOS v7 REST API Client
  * Compatible with Denis Basta RouterosAPI interface ($api->comm())
  * Works over www / www-ssl (e.g. port 80, 443, 50000)
  */
@@ -119,6 +119,8 @@ class MikrotikRestClient {
             if ($targetId) {
                 $path .= '/' . urlencode($targetId);
             }
+        } elseif (!$isPrint && !empty($postData)) {
+            $method = 'POST';
         } elseif (!empty($queryParams)) {
             $method = 'GET';
         }
@@ -130,8 +132,8 @@ class MikrotikRestClient {
             return [];
         }
 
-        // If returned a single associative object on a print/get, wrap into array for RouterosAPI compatibility
-        if ($isPrint || str_contains($command, 'identity') || str_contains($command, 'resource')) {
+        // If returned a single associative object on a print/get/action, wrap into array for RouterosAPI compatibility
+        if ($isPrint || $method === 'POST' || str_contains($command, 'identity') || str_contains($command, 'resource')) {
             if (!empty($data) && array_keys($data) !== range(0, count($data) - 1)) {
                 return [$data];
             }

@@ -27,6 +27,8 @@ import {
 } from '@/services/oltCron.service';
 import { useToastContext } from '@/contexts/ToastContext';
 import { Link } from 'react-router-dom';
+import { SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 
 export const SaaSSettingsPage: React.FC = () => {
   const toast = useToastContext();
@@ -35,6 +37,7 @@ export const SaaSSettingsPage: React.FC = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [isRunningSync, setIsRunningSync] = useState(false);
   const [lastSyncResult, setLastSyncResult] = useState<RunOltSyncResponse['data'] | null>(null);
+  const { sortConfig: historySort, handleSort: handleHistorySort, sortedRows: sortedHistory } = useTableSort(data?.history || []);
 
   // Form State
   const [enabled, setEnabled] = useState(true);
@@ -420,7 +423,7 @@ export const SaaSSettingsPage: React.FC = () => {
                 </button>
               </div>
               <div className="p-3 bg-slate-950 text-slate-200 rounded-xl text-xs font-mono overflow-x-auto border border-slate-800 select-all">
-                {data?.cronCommands.linux || '*/15 * * * * php backend/cron/sync_olt.php >> /var/log/netfix_olt_sync.log 2>&1'}
+                {data?.cronCommands.linux || '*/15 * * * * php backend/cron/sync_olt.php >> /var/log/mugdho_olt_sync.log 2>&1'}
               </div>
             </div>
 
@@ -500,19 +503,23 @@ export const SaaSSettingsPage: React.FC = () => {
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50 dark:bg-slate-800/50 text-slate-500 text-xs font-semibold uppercase tracking-wider">
               <tr>
-                <th className="px-6 py-3.5">Run ID</th>
-                <th className="px-6 py-3.5">Trigger</th>
-                <th className="px-6 py-3.5">Status</th>
-                <th className="px-6 py-3.5">OLTs Synced</th>
-                <th className="px-6 py-3.5">ONUs Discovered</th>
-                <th className="px-6 py-3.5">Duration</th>
-                <th className="px-6 py-3.5">Timestamp</th>
+                <th className="px-4 py-3.5 text-center w-12">SL</th>
+                <SortableTableHeader label="Run ID" sortKey="id" currentSort={historySort} onSort={handleHistorySort} className="px-6 py-3.5" />
+                <SortableTableHeader label="Trigger" sortKey="trigger_type" currentSort={historySort} onSort={handleHistorySort} className="px-6 py-3.5" />
+                <SortableTableHeader label="Status" sortKey="status" currentSort={historySort} onSort={handleHistorySort} className="px-6 py-3.5" />
+                <SortableTableHeader label="OLTs Synced" sortKey="synced_olts" currentSort={historySort} onSort={handleHistorySort} className="px-6 py-3.5" />
+                <SortableTableHeader label="ONUs Discovered" sortKey="total_onus" currentSort={historySort} onSort={handleHistorySort} className="px-6 py-3.5" />
+                <SortableTableHeader label="Duration" sortKey="duration_ms" currentSort={historySort} onSort={handleHistorySort} className="px-6 py-3.5" />
+                <SortableTableHeader label="Timestamp" sortKey="started_at" currentSort={historySort} onSort={handleHistorySort} className="px-6 py-3.5" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
-              {data?.history && data.history.length > 0 ? (
-                data.history.map((run) => (
+              {sortedHistory.length > 0 ? (
+                sortedHistory.map((run, idx) => (
                   <tr key={run.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition">
+                    <td className="px-4 py-3.5 text-center font-mono text-xs text-slate-400">
+                      {idx + 1}
+                    </td>
                     <td className="px-6 py-3.5 font-mono text-xs font-bold text-slate-900 dark:text-slate-100">
                       #{run.id}
                     </td>
@@ -552,7 +559,7 @@ export const SaaSSettingsPage: React.FC = () => {
                 ))
               ) : (
                 <tr>
-                  <td colSpan={7} className="px-6 py-8 text-center text-slate-400 text-sm">
+                  <td colSpan={8} className="px-6 py-8 text-center text-slate-400 text-sm">
                     No OLT sync runs recorded yet.
                   </td>
                 </tr>

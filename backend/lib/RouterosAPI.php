@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - RouterOS API Bridge
+ * Mugdho ISP SaaS - RouterOS API Bridge
  * Uses official Denis Basta RouterosAPI with ROS 6 & ROS 7 compatibility
  * No simulation / No fake data.
  */

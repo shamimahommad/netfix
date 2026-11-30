@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Multi-Tier Payment Split Engine & Double-Entry Ledger Worker
+ * Mugdho ISP SaaS - Multi-Tier Payment Split Engine & Double-Entry Ledger Worker
  * 
  * Enforces strict Double-Entry Conservation of Money:
  * Total Disbursed = Direct Seller Margin + All Intermediate Parent Margins + ISP Base Cost = Customer Payment

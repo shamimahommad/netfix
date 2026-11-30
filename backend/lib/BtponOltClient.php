@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - TBS / BTPON / IP-COM OLT API Client
+ * Mugdho ISP SaaS - TBS / BTPON / IP-COM OLT API Client
  * Compatible with BTPON PTF-EP4X / PTF-EP8X / EP4X0G8 EPON & GPON Web Management Engine
  * Handles Vue SPA authentication, REST/goform API endpoints, PON ports, live ONUs, optical diagnostics, and customer router MAC addresses.
  */

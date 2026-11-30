@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Customer ID Temporary Reservation & Lease Management Service
+ * Mugdho ISP SaaS - Customer ID Temporary Reservation & Lease Management Service
  * 
  * ACID-Compliant Concurrency Control:
  * - Prevents duplicate customer_code assignment when multiple admins open "Add Customer" simultaneously.
@@ -12,7 +12,7 @@
 class CustomerIdReservationService {
     public const BASE_CUSTOMER_ID = 100001;
     public const LEASE_DURATION_MINUTES = 15;
-    public const LOCK_NAME = 'netfix_customer_id_allocation_lock';
+    public const LOCK_NAME = 'mugdho_customer_id_allocation_lock';
     public const LOCK_TIMEOUT_SECONDS = 10;
 
     /**

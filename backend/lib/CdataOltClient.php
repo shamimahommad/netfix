@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - C-Data / IT-Link / ITCOM OLT Web Management Client
+ * Mugdho ISP SaaS - C-Data / IT-Link / ITCOM OLT Web Management Client
  * Compatible with:
  *  - C-Data EPON & GPON OLTs (FD1104, FD1108, FD1204, FD1208, FD1216 series)
  *  - IT-Link / ITCOM EPON OLTs (2AC-4FD-1204S, FD1104S, FD1108S, Cortina/OEM series)

@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Strictly Scoped Customer List Endpoint
+ * Mugdho ISP SaaS - Strictly Scoped Customer List Endpoint
  * Enforces Downward-Only Access Control (Materialized Path).
  * A user can ONLY view their own direct records and records belonging to their descendants.
  * Prevents all horizontal and upward data leakage.

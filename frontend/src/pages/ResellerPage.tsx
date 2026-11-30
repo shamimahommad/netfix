@@ -33,6 +33,7 @@ import {
   ListResellersParams,
 } from '@/services/reseller.service';
 import { authService } from '@/services/auth.service';
+import { useFeatureAvailability } from '@/hooks/useTenantSettings';
 import { networkService } from '@/services/network.service';
 import { useToastContext } from '@/contexts/ToastContext';
 import { useAuthStore } from '@/stores/authStore';
@@ -202,17 +203,17 @@ function PlusIcon() {
 function SortIcon({ active, dir }: { active: boolean; dir: 'asc' | 'desc' }) {
   if (!active) {
     return (
-      <svg className="w-4 h-4 inline-block ml-0.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 16V4m0 0L3 8m4-4l4 4M17 8v12m0 0l4-4m-4 4l-4-4" />
+      <svg className="w-3.5 h-3.5 inline-block ml-1 text-gray-400 dark:text-gray-500 opacity-45 group-hover:opacity-100 transition-all duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4" />
       </svg>
     );
   }
   return dir === 'asc' ? (
-    <svg className="w-4 h-4 inline-block ml-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+    <svg className="w-3.5 h-3.5 inline-block ml-1 text-blue-600 dark:text-blue-400 transition-all duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 15l7-7 7 7" />
     </svg>
   ) : (
-    <svg className="w-4 h-4 inline-block ml-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+    <svg className="w-3.5 h-3.5 inline-block ml-1 text-blue-600 dark:text-blue-400 transition-all duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
     </svg>
   );
@@ -325,6 +326,7 @@ export default function ResellerPage() {
     : 'Add Sub Reseller';
 
   const [viewMode, setViewMode] = useState<'table' | 'tree'>('table');
+  const { isSmsEnabled } = useFeatureAvailability();
   const [list, setList] = useState<Reseller[]>([]);
   const [loading, setLoading] = useState(true);
   const [servers, setServers] = useState<Array<{ id: string; name: string }>>([]);
@@ -808,6 +810,9 @@ export default function ResellerPage() {
               <option value={20}>20 rows</option>
               <option value={50}>50 rows</option>
               <option value={100}>100 rows</option>
+              <option value={500}>500 rows</option>
+              <option value={1000}>1000 rows</option>
+              <option value={100000}>Show All</option>
             </select>
             <button
               type="button"
@@ -846,39 +851,41 @@ export default function ResellerPage() {
             <table className="w-full text-left min-w-[800px] border-collapse text-sm">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800/90 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider">
+                  <th className="px-4 py-3 w-12">SL</th>
                   <th className="px-4 py-3">
-                    <button type="button" onClick={() => toggleSort('userId')} className="inline-flex items-center hover:text-slate-900 dark:hover:text-white">ID <SortIcon active={sortBy === 'userId'} dir={sortDir} /></button>
+                    <button type="button" onClick={() => toggleSort('userId')} className="group inline-flex items-center hover:text-slate-900 dark:hover:text-white">ID <SortIcon active={sortBy === 'userId'} dir={sortDir} /></button>
                   </th>
                   <th className="px-4 py-3">
-                    <button type="button" onClick={() => toggleSort('name')} className="inline-flex items-center hover:text-slate-900 dark:hover:text-white">User <SortIcon active={sortBy === 'name'} dir={sortDir} /></button>
+                    <button type="button" onClick={() => toggleSort('name')} className="group inline-flex items-center hover:text-slate-900 dark:hover:text-white">User <SortIcon active={sortBy === 'name'} dir={sortDir} /></button>
                   </th>
                   <th className="px-4 py-3">
-                    <button type="button" onClick={() => toggleSort('username')} className="inline-flex items-center hover:text-slate-900 dark:hover:text-white">Username <SortIcon active={sortBy === 'username'} dir={sortDir} /></button>
+                    <button type="button" onClick={() => toggleSort('username')} className="group inline-flex items-center hover:text-slate-900 dark:hover:text-white">Username <SortIcon active={sortBy === 'username'} dir={sortDir} /></button>
                   </th>
                   <th className="px-4 py-3">
-                    <button type="button" onClick={() => toggleSort('role')} className="inline-flex items-center hover:text-slate-900 dark:hover:text-white">Role <SortIcon active={sortBy === 'role'} dir={sortDir} /></button>
+                    <button type="button" onClick={() => toggleSort('role')} className="group inline-flex items-center hover:text-slate-900 dark:hover:text-white">Role <SortIcon active={sortBy === 'role'} dir={sortDir} /></button>
                   </th>
                   <th className="px-4 py-3">
-                    <button type="button" onClick={() => toggleSort('balance')} className="inline-flex items-center hover:text-slate-900 dark:hover:text-white">Balance <SortIcon active={sortBy === 'balance'} dir={sortDir} /></button>
+                    <button type="button" onClick={() => toggleSort('balance')} className="group inline-flex items-center hover:text-slate-900 dark:hover:text-white">Balance <SortIcon active={sortBy === 'balance'} dir={sortDir} /></button>
                   </th>
                   <th className="px-4 py-3">
-                    <button type="button" onClick={() => toggleSort('credit_limit')} className="inline-flex items-center hover:text-slate-900 dark:hover:text-white">Limit <SortIcon active={sortBy === 'credit_limit'} dir={sortDir} /></button>
+                    <button type="button" onClick={() => toggleSort('credit_limit')} className="group inline-flex items-center hover:text-slate-900 dark:hover:text-white">Limit <SortIcon active={sortBy === 'credit_limit'} dir={sortDir} /></button>
                   </th>
                   <th className="px-4 py-3">
-                    <button type="button" onClick={() => toggleSort('phone')} className="inline-flex items-center hover:text-slate-900 dark:hover:text-white">Phone <SortIcon active={sortBy === 'phone'} dir={sortDir} /></button>
+                    <button type="button" onClick={() => toggleSort('phone')} className="group inline-flex items-center hover:text-slate-900 dark:hover:text-white">Phone <SortIcon active={sortBy === 'phone'} dir={sortDir} /></button>
                   </th>
                   <th className="px-4 py-3">
-                    <button type="button" onClick={() => toggleSort('status')} className="inline-flex items-center hover:text-slate-900 dark:hover:text-white">Status <SortIcon active={sortBy === 'status'} dir={sortDir} /></button>
+                    <button type="button" onClick={() => toggleSort('status')} className="group inline-flex items-center hover:text-slate-900 dark:hover:text-white">Status <SortIcon active={sortBy === 'status'} dir={sortDir} /></button>
                   </th>
                   <th className="px-4 py-3 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                {paginated.map((r) => (
+                {paginated.map((r, idx) => (
                   <tr
                     key={r.userId}
                     className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition-colors"
                   >
+                      <td className="px-4 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400">{pageStart + idx + 1}</td>
                       <td className="p-3 text-slate-600 dark:text-slate-400 text-sm">{r.userId}</td>
                       <td className="p-3">
                         <div className="flex items-center gap-2">
@@ -1355,6 +1362,7 @@ export default function ResellerPage() {
                       className="w-full rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-white px-4 py-2.5 resize-y focus:ring-2 focus:ring-sky-400/60 focus:border-sky-400 dark:focus:ring-sky-500/50 transition-all placeholder-slate-400"
                     />
                   </div>
+                  {isSmsEnabled && (
                   <label className="inline-flex items-center gap-2.5 cursor-pointer group">
                     <input
                       type="checkbox"
@@ -1364,6 +1372,7 @@ export default function ResellerPage() {
                     />
                     <span className="text-sm font-medium text-slate-700 dark:text-slate-300 group-hover:text-slate-800 dark:group-hover:text-white">Send Sms</span>
                   </label>
+                  )}
                 </div>
                 {/* Actions */}
                 <div className="flex gap-2">
@@ -1976,7 +1985,7 @@ export default function ResellerPage() {
                   <button
                     type="button"
                     onClick={() => {
-                      const gen = 'NetFix@' + Math.floor(1000 + Math.random() * 9000);
+                      const gen = 'Mugdho@' + Math.floor(1000 + Math.random() * 9000);
                       setResetNewPassword(gen);
                       setShowResetPassword(true);
                     }}

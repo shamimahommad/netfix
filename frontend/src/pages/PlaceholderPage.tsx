@@ -16,7 +16,7 @@ export default function PlaceholderPage({ title, description = 'This feature mod
         icon={<Sparkles className="w-5 h-5 text-blue-600 dark:text-blue-400" />}
         title={title}
         subtitle={description}
-        onBack={() => navigate('/dashboard')}
+        backTo="/dashboard"
       />
 
       <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-12 text-center shadow-sm">

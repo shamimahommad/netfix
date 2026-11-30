@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Migration: Add Log Storage Policy to tenants table
+ * Mugdho ISP SaaS - Migration: Add Log Storage Policy to tenants table
  * Supports Redis (Short-Term Live Ephemeral) & VictoriaLogs (Long-Term Compressed Storage)
  */
 

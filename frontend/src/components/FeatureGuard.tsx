@@ -3,23 +3,27 @@ import { useFeatureAvailability } from '@/hooks/useTenantSettings';
 import PlaceholderPage from '@/pages/PlaceholderPage';
 
 interface FeatureGuardProps {
-  feature: 'sms' | 'map' | 'monitoring';
+  feature: 'sms' | 'map' | 'hotspot' | 'reseller';
   children: React.ReactNode;
 }
 
 export default function FeatureGuard({ feature, children }: FeatureGuardProps) {
-  const { isSmsEnabled, isMapEnabled, isMonitoringEnabled } = useFeatureAvailability();
+  const {
+    isSmsEnabled,
+    isMapEnabled,
+    isHotspotEnabled,
+    isResellerEnabled,
+    isFeaturesLoading,
+  } = useFeatureAvailability();
   const [isChecking, setIsChecking] = useState(true);
 
   useEffect(() => {
-    // Small delay to allow settings to load
-    const timer = setTimeout(() => {
+    if (!isFeaturesLoading) {
       setIsChecking(false);
-    }, 100);
-    return () => clearTimeout(timer);
-  }, []);
+    }
+  }, [isFeaturesLoading]);
 
-  if (isChecking) {
+  if (isChecking || isFeaturesLoading) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50 dark:from-slate-900 dark:via-slate-800 dark:to-slate-900 p-6 flex items-center justify-center">
         <div className="text-center">
@@ -33,13 +37,22 @@ export default function FeatureGuard({ feature, children }: FeatureGuardProps) {
   const isFeatureEnabled =
     (feature === 'sms' && isSmsEnabled) ||
     (feature === 'map' && isMapEnabled) ||
-    (feature === 'monitoring' && isMonitoringEnabled);
+    (feature === 'hotspot' && isHotspotEnabled) ||
+    (feature === 'reseller' && isResellerEnabled);
 
   if (!isFeatureEnabled) {
+    const featureLabel =
+      feature === 'sms'
+        ? 'SMS'
+        : feature === 'map'
+          ? 'Map/GIS'
+          : feature === 'hotspot'
+            ? 'Hotspot'
+            : 'Reseller';
     return (
       <PlaceholderPage
         title="Feature Not Available"
-        description={`This feature is not enabled for your account. Please contact your administrator to enable ${feature === 'sms' ? 'SMS' : feature === 'map' ? 'Map/GIS' : 'Monitoring'} features.`}
+        description={`This feature is not enabled for your account. Please contact your administrator to enable ${featureLabel} features.`}
       />
     );
   }

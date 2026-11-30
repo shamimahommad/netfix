@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - FTTH Splitter & Box Management Service
+ * Mugdho ISP SaaS - FTTH Splitter & Box Management Service
  * Provides complete topology management, GIS mapping, visual port assignment,
  * optical power budget tracking, and nearest box feasibility checks.
  */

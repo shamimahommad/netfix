@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Background PPPoE Router Logs Ingestion Worker
+ * Mugdho ISP SaaS - Background PPPoE Router Logs Ingestion Worker
  * Periodically pulls active logs from MikroTik routers and stores them in Redis.
  * This guarantees that web dashboard queries read 100% from Redis with 0ms router latency.
  *
@@ -8,7 +8,7 @@
  *   php backend/cron/sync_pppoe_logs.php [--tenant=ID] [--router=ID]
  *
  * Crontab suggestion (every 1 minute):
- *   * * * * * php /var/www/html/backend/cron/sync_pppoe_logs.php >> /var/log/netfix_logs_sync.log 2>&1
+ *   * * * * * php /var/www/html/backend/cron/sync_pppoe_logs.php >> /var/log/mugdho_logs_sync.log 2>&1
  */
 
 declare(ticks = 1);
@@ -64,7 +64,7 @@ $failCount = 0;
 foreach ($routers as $router) {
     $rId = (int)$router['network_device_id'];
     $rName = $router['device_name'];
-    $cacheKey = "netfix:router_raw_logs:r_{$rId}";
+    $cacheKey = "mugdho:router_raw_logs:r_{$rId}";
 
     $api = MikrotikSyncService::connect($router, 3);
     if (!$api) {

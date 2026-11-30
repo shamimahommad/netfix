@@ -19,7 +19,8 @@ import {
   Home,
   Briefcase,
 } from 'lucide-react';
-import { PageHeader } from '@/components/common';
+import { PageHeader, SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 import { useToastContext } from '@/contexts/ToastContext';
 import {
   btrcService,
@@ -262,6 +263,7 @@ export default function BtrcReportPage() {
   const settings = reportData?.settings;
   const rows = reportData?.rows || [];
   const pagination = reportData?.pagination;
+  const { sortConfig, handleSort, sortedRows } = useTableSort(rows);
 
   return (
     <div className="space-y-6 animate-fadeIn pb-12">
@@ -521,39 +523,40 @@ export default function BtrcReportPage() {
                     )}
                   </button>
                 </th>
-                <th className="py-3 px-3">client_type</th>
-                <th className="py-3 px-3">connection_type</th>
-                <th className="py-3 px-3">client_username</th>
-                <th className="py-3 px-3">bandwidth_distribution_point</th>
-                <th className="py-3 px-3">connectivity_type</th>
-                <th className="py-3 px-3">activation_date</th>
-                <th className="py-3 px-3 text-center">bandwidth_allocation</th>
-                <th className="py-3 px-3">allocated_ip</th>
-                <th className="py-3 px-3">division</th>
-                <th className="py-3 px-3">district</th>
-                <th className="py-3 px-3">thana</th>
-                <th className="py-3 px-4">address</th>
-                <th className="py-3 px-3">client_mobile</th>
-                <th className="py-3 px-3">client_email</th>
-                <th className="py-3 px-3 text-right">selling_price_bdt_excluding_vat</th>
+                <th className="py-3 px-3 text-center w-12">SL</th>
+                <SortableTableHeader label="client_type" sortKey="client_type" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3" />
+                <SortableTableHeader label="connection_type" sortKey="connection_type" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3" />
+                <SortableTableHeader label="client_username" sortKey="client_username" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3" />
+                <SortableTableHeader label="bandwidth_distribution_point" sortKey="bandwidth_distribution_point" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3" />
+                <SortableTableHeader label="connectivity_type" sortKey="connectivity_type" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3" />
+                <SortableTableHeader label="activation_date" sortKey="activation_date" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3" />
+                <SortableTableHeader label="bandwidth_allocation" sortKey="bandwidth_allocation" currentSort={sortConfig} onSort={handleSort} align="center" className="py-3 px-3" />
+                <SortableTableHeader label="allocated_ip" sortKey="allocated_ip" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3" />
+                <SortableTableHeader label="division" sortKey="division" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3" />
+                <SortableTableHeader label="district" sortKey="district" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3" />
+                <SortableTableHeader label="thana" sortKey="thana" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3" />
+                <SortableTableHeader label="address" sortKey="address" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="client_mobile" sortKey="client_mobile" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3" />
+                <SortableTableHeader label="client_email" sortKey="client_email" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3" />
+                <SortableTableHeader label="selling_price_bdt_excluding_vat" sortKey="selling_price_bdt_excluding_vat" currentSort={sortConfig} onSort={handleSort} align="right" className="py-3 px-3" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium whitespace-nowrap">
               {loading ? (
                 <tr>
-                  <td colSpan={16} className="py-12 text-center text-slate-500">
+                  <td colSpan={17} className="py-12 text-center text-slate-500">
                     <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-blue-600" />
                     Loading BTRC customer records...
                   </td>
                 </tr>
-              ) : rows.length === 0 ? (
+              ) : sortedRows.length === 0 ? (
                 <tr>
-                  <td colSpan={16} className="py-12 text-center text-slate-500">
+                  <td colSpan={17} className="py-12 text-center text-slate-500">
                     No customer records found matching current criteria.
                   </td>
                 </tr>
               ) : (
-                rows.map((r) => {
+                sortedRows.map((r, idx) => {
                   const isSelected = selectedCustomerIds.includes(r.customer_id);
                   return (
                     <tr
@@ -574,6 +577,9 @@ export default function BtrcReportPage() {
                             <Square className="w-4 h-4" />
                           )}
                         </button>
+                      </td>
+                      <td className="py-2.5 px-3 text-center font-mono text-xs text-slate-500 dark:text-slate-400">
+                        {(page - 1) * limit + idx + 1}
                       </td>
 
                       {/* 1. client_type */}

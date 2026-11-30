@@ -7,12 +7,14 @@ import { showDeleteConfirm, showSuccess, showError, showConfirm, showLoading, sh
 import { ActionDropdown } from '@/components/ui/ActionDropdown';
 import { usePingStatus } from '@/hooks/usePingStatus';
 import { usePingStatusStore } from '@/stores/pingStatusStore';
-import { PageHeader } from '@/components/common';
+import { PageHeader, SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 import { Lock, Activity, Server, Cpu, RefreshCw, X, Users, Clock, AlertTriangle, CheckCircle2, Radio, Key, Building2 } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
 import { useTenantStore } from '@/stores/tenantStore';
 import { tenantsService } from '@/services/tenants.service';
 import { Tenant } from '@/types/tenant.types';
+import { useFeatureAvailability } from '@/hooks/useTenantSettings';
 
 const getStatusBadgeClass = (status: NetworkDevice['status']): string => {
   const classes: Record<NetworkDevice['status'], string> = {
@@ -94,6 +96,7 @@ export default function MikroTikPage() {
   const toast = useToastContext();
   const { user } = useAuthStore();
   const { selectedTenant, setSelectedTenant } = useTenantStore();
+  const { isHotspotEnabled } = useFeatureAvailability();
   const isSaas = user?.user_type === 'saas' || user?.role_code === 'saas_admin' || (user as any)?.role === 'saas_admin';
   const [tenantsList, setTenantsList] = useState<Tenant[]>([]);
   const [selectedTenantFilter, setSelectedTenantFilter] = useState<string>(() => {
@@ -137,7 +140,7 @@ export default function MikroTikPage() {
     apiPassword: '',
     vendor: 'mikrotik',
     deviceType: 'router',
-    isProduction: false,
+    isProduction: true,
   });
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
@@ -369,6 +372,12 @@ export default function MikroTikPage() {
     loadDevices(selectedTenantFilter);
   }, [selectedTenantFilter]);
 
+  const { sortConfig, handleSort, sortedRows: sortedDevices } = useTableSort(devices, {
+    accessors: {
+      ping: (d) => d.pingLatencyMs ?? 999999,
+    },
+  });
+
   // Use ping status hook for real-time updates (doesn't reload device list)
   const deviceIds = useMemo(() => devices.map((d) => d.networkDeviceId), [devices]);
   const minInterval = useMemo(() => {
@@ -424,11 +433,11 @@ export default function MikroTikPage() {
       errors.webPort = 'Web port must be between 1 and 65535';
     }
 
-    if (!formData.apiUsername.trim()) {
+    if (!(formData.apiUsername || '').trim()) {
       errors.apiUsername = 'API username is required';
     }
 
-    if (!isEdit && !formData.apiPassword.trim()) {
+    if (!isEdit && !(formData.apiPassword || '').trim()) {
       errors.apiPassword = 'API password is required';
     }
 
@@ -454,6 +463,8 @@ export default function MikroTikPage() {
         ...formData,
         deviceType: 'router',
         vendor: 'mikrotik',
+        apiType: connMode === 'rest' ? 'rest' : (connMode === 'ssl' ? 'api-ssl' : 'api'),
+        useSsl: connMode === 'ssl',
       };
       await networkService.createNetworkDevice(payload);
       await showSuccess('Success!', 'MikroTik server added successfully.', { timer: 1500 });
@@ -484,9 +495,11 @@ export default function MikroTikPage() {
         managementPort: formData.managementPort,
         winboxPort: formData.winboxPort,
         webPort: formData.webPort,
+        apiType: connMode === 'rest' ? 'rest' : (connMode === 'ssl' ? 'api-ssl' : 'api'),
+        useSsl: connMode === 'ssl',
         apiUsername: formData.apiUsername,
         ...(formData.apiPassword && { apiPassword: formData.apiPassword }),
-        isProduction: formData.isProduction,
+        isProduction: true,
       };
       await networkService.updateNetworkDevice(editingDevice.networkDeviceId, payload);
       await showSuccess('Success!', 'MikroTik server updated successfully.', { timer: 1500 });
@@ -504,8 +517,11 @@ export default function MikroTikPage() {
 
   const handleEdit = (device: NetworkDevice) => {
     setEditingDevice(device);
-    const isRest = device.managementPort === 80 || Boolean(device.webPort && device.webPort > 0 && device.managementPort === device.webPort);
-    const isSsl = !isRest && device.managementPort === 8729;
+    const explicitMode = String(device.apiType || '').toLowerCase();
+    const isRest = explicitMode
+      ? explicitMode === 'rest'
+      : (device.managementPort === 80 || device.managementPort === 443 || device.managementPort === 50000 || Boolean(device.webPort && device.webPort > 0 && device.managementPort === device.webPort));
+    const isSsl = explicitMode ? explicitMode === 'api-ssl' : (!isRest && device.managementPort === 8729);
     setConnMode(isRest ? 'rest' : (isSsl ? 'ssl' : 'api'));
     setUseSsl(isSsl);
     setFormData({
@@ -520,7 +536,7 @@ export default function MikroTikPage() {
       apiPassword: '', // Don't pre-fill password
       vendor: 'mikrotik',
       deviceType: 'router',
-      isProduction: device.isProduction,
+      isProduction: true,
     });
     setShowEditModal(true);
   };
@@ -836,7 +852,7 @@ export default function MikroTikPage() {
       apiPassword: '',
       vendor: 'mikrotik',
       deviceType: 'router',
-      isProduction: false,
+      isProduction: true,
       tenantId: isSaas ? defaultTenantId : undefined,
     });
     setUseSsl(false);
@@ -1071,7 +1087,7 @@ export default function MikroTikPage() {
                   <div>
                     <div className="flex items-center justify-between mb-1">
                       <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                        API Port
+                        {connMode === 'rest' ? 'REST / WWW Port' : connMode === 'ssl' ? 'API-SSL Port' : 'API Port'}
                       </label>
                       <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold">
                         <button
@@ -1079,7 +1095,7 @@ export default function MikroTikPage() {
                           onClick={() => {
                             setConnMode('api');
                             setUseSsl(false);
-                            setFormData((prev) => ({ ...prev, managementPort: 8728 }));
+                            setFormData((prev) => ({ ...prev, managementPort: prev.managementPort === 8729 || !prev.managementPort ? 8728 : prev.managementPort }));
                           }}
                           className={`px-1.5 py-0.5 rounded transition-all cursor-pointer ${
                             connMode === 'api'
@@ -1128,16 +1144,19 @@ export default function MikroTikPage() {
                       type="number"
                       min="1"
                       max="65535"
-                      value={formData.managementPort}
+                      value={connMode === 'rest' ? (formData.webPort || '') : (formData.managementPort || '')}
                       onChange={(e) => {
                         const val = parseInt(e.target.value) || 0;
-                        setFormData((prev) => ({ ...prev, managementPort: val }));
-                        if (val === 8729) { setConnMode('ssl'); setUseSsl(true); }
-                        else if (val === 50000 || val === 80) { setConnMode('rest'); setUseSsl(false); }
-                        else if (val === 8728) { setConnMode('api'); setUseSsl(false); }
+                        if (connMode === 'rest') {
+                          setFormData((prev) => ({ ...prev, webPort: val }));
+                        } else {
+                          setFormData((prev) => ({ ...prev, managementPort: val }));
+                          if (val === 8729) { setConnMode('ssl'); setUseSsl(true); }
+                          else if (val === 8728) { setConnMode('api'); setUseSsl(false); }
+                        }
                       }}
                       className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl font-mono text-xs outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-900 dark:text-slate-100"
-                      placeholder={connMode === "ssl" ? "8729" : "8728"}
+                      placeholder={connMode === 'rest' ? '80' : (connMode === 'ssl' ? '8729' : '8728')}
                     />
                   </div>
 
@@ -1260,23 +1279,6 @@ export default function MikroTikPage() {
                       )}
                     </div>
                   )}
-                </div>
-
-                {/* Inline Production Toggle */}
-                <div className="flex items-center justify-between px-3 py-1.5 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200/60 dark:border-slate-700/60">
-                  <div className="flex items-center gap-2">
-                    <div className="w-2 h-2 rounded-full bg-emerald-500"></div>
-                    <span className="text-xs font-medium text-slate-700 dark:text-slate-300">Mark as Production Server</span>
-                  </div>
-                  <label className="relative inline-flex items-center cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={formData.isProduction || false}
-                      onChange={(e) => setFormData((prev) => ({ ...prev, isProduction: e.target.checked }))}
-                      className="sr-only peer"
-                    />
-                    <div className="w-8 h-4 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all dark:border-slate-600 peer-checked:bg-emerald-600"></div>
-                  </label>
                 </div>
 
                 {/* Form Actions Footer */}
@@ -1404,7 +1406,7 @@ export default function MikroTikPage() {
                   <div>
                     <div className="flex items-center justify-between mb-1">
                       <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                        API Port
+                        {connMode === 'rest' ? 'REST / WWW Port' : connMode === 'ssl' ? 'API-SSL Port' : 'API Port'}
                       </label>
                       <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold">
                         <button
@@ -1412,7 +1414,7 @@ export default function MikroTikPage() {
                           onClick={() => {
                             setConnMode('api');
                             setUseSsl(false);
-                            setFormData((prev) => ({ ...prev, managementPort: 8728 }));
+                            setFormData((prev) => ({ ...prev, managementPort: prev.managementPort === 8729 || !prev.managementPort ? 8728 : prev.managementPort }));
                           }}
                           className={`px-1.5 py-0.5 rounded transition-all cursor-pointer ${
                             connMode === 'api'
@@ -1461,16 +1463,19 @@ export default function MikroTikPage() {
                       type="number"
                       min="1"
                       max="65535"
-                      value={formData.managementPort}
+                      value={connMode === 'rest' ? (formData.webPort || '') : (formData.managementPort || '')}
                       onChange={(e) => {
                         const val = parseInt(e.target.value) || 0;
-                        setFormData((prev) => ({ ...prev, managementPort: val }));
-                        if (val === 8729) { setConnMode('ssl'); setUseSsl(true); }
-                        else if (val === 50000 || val === 80) { setConnMode('rest'); setUseSsl(false); }
-                        else if (val === 8728) { setConnMode('api'); setUseSsl(false); }
+                        if (connMode === 'rest') {
+                          setFormData((prev) => ({ ...prev, webPort: val }));
+                        } else {
+                          setFormData((prev) => ({ ...prev, managementPort: val }));
+                          if (val === 8729) { setConnMode('ssl'); setUseSsl(true); }
+                          else if (val === 8728) { setConnMode('api'); setUseSsl(false); }
+                        }
                       }}
                       className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl font-mono text-xs outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-900 dark:text-slate-100"
-                      placeholder={connMode === "ssl" ? "8729" : "8728"}
+                      placeholder={connMode === 'rest' ? '80' : (connMode === 'ssl' ? '8729' : '8728')}
                     />
                   </div>
 
@@ -1574,23 +1579,6 @@ export default function MikroTikPage() {
                       )}
                     </div>
                   )}
-                </div>
-
-                {/* Inline Production Toggle */}
-                <div className="flex items-center justify-between px-3 py-1.5 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200/60 dark:border-slate-700/60">
-                  <div className="flex items-center gap-2">
-                    <div className="w-2 h-2 rounded-full bg-emerald-500"></div>
-                    <span className="text-xs font-medium text-slate-700 dark:text-slate-300">Mark as Production Server</span>
-                  </div>
-                  <label className="relative inline-flex items-center cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={formData.isProduction || false}
-                      onChange={(e) => setFormData((prev) => ({ ...prev, isProduction: e.target.checked }))}
-                      className="sr-only peer"
-                    />
-                    <div className="w-8 h-4 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all dark:border-slate-600 peer-checked:bg-emerald-600"></div>
-                  </label>
                 </div>
 
                 {/* Form Actions Footer */}
@@ -1945,23 +1933,27 @@ export default function MikroTikPage() {
               <table className="w-full" style={{ tableLayout: 'fixed' }}>
                 <thead className="bg-gradient-to-r from-slate-50 to-slate-100 dark:from-slate-700/50 dark:to-slate-800/50 border-b border-slate-200 dark:border-slate-700">
                   <tr>
-                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '6%' }}>ID</th>
-                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '10%' }}>Name</th>
-                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '8%' }}>Status</th>
-                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '8%' }}>Ping</th>
-                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '10%' }}>IP</th>
-                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '10%' }}>DNS Name</th>
-                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '6%' }}>Port (API)</th>
-                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '6%' }}>WinPort</th>
-                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '6%' }}>WebPort</th>
-                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '10%' }}>Username</th>
-                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '8%' }}>Password</th>
-                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '12%' }}>Actions</th>
+                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '4%' }}>SL</th>
+                    <SortableTableHeader label="ID" sortKey="deviceCode" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
+                    <SortableTableHeader label="Name" sortKey="deviceName" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
+                    <SortableTableHeader label="Status" sortKey="status" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
+                    <SortableTableHeader label="Ping" sortKey="ping" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
+                    <SortableTableHeader label="IP" sortKey="managementIp" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
+                    <SortableTableHeader label="DNS Name" sortKey="dnsName" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
+                    <SortableTableHeader label="Port (API)" sortKey="managementPort" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
+                    <SortableTableHeader label="WinPort" sortKey="winboxPort" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
+                    <SortableTableHeader label="WebPort" sortKey="webPort" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
+                    <SortableTableHeader label="Username" sortKey="apiUsername" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
+                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '7%' }}>Password</th>
+                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '11%' }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody className="bg-white dark:bg-slate-800 divide-y divide-slate-200 dark:divide-slate-700">
-                  {devices.map((device) => (
+                  {sortedDevices.map((device, idx) => (
                     <tr key={device.networkDeviceId} className="hover:bg-gradient-to-r hover:from-blue-50/50 hover:to-indigo-50/50 dark:hover:from-blue-900/10 dark:hover:to-indigo-900/10 transition-all duration-200">
+                      <td className="px-3 py-4 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                        {idx + 1}
+                      </td>
                       <td className="px-3 py-4 text-sm font-semibold text-slate-900 dark:text-slate-100 truncate" title={device.deviceCode}>
                         {device.deviceCode}
                       </td>
@@ -2247,68 +2239,72 @@ export default function MikroTikPage() {
                             <span>PPP MAC Unbind All</span>
                           </button>
 
-                              {/* Divider */}
-                              <div className="border-t border-slate-200 dark:border-slate-700 my-1"></div>
+                              {isHotspotEnabled && (
+                                <>
+                                  {/* Divider */}
+                                  <div className="border-t border-slate-200 dark:border-slate-700 my-1"></div>
 
-                              {/* Hotspot Troubleshoot */}
-                              <button
-                                onClick={() => {
-                                  setOpenPingMenuId(null);
-                                  handleAction(device, MikroTikAction.HOTSPOT_TROUBLESHOOT);
-                                }}
-                            disabled={device.status !== 'active'}
-                            className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                          >
-                            <svg className="w-5 h-5 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
-                            </svg>
-                            <span>Hotspot Troubleshoot</span>
-                          </button>
+                                  {/* Hotspot Troubleshoot */}
+                                  <button
+                                    onClick={() => {
+                                      setOpenPingMenuId(null);
+                                      handleAction(device, MikroTikAction.HOTSPOT_TROUBLESHOOT);
+                                    }}
+                                disabled={device.status !== 'active'}
+                                className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                              >
+                                <svg className="w-5 h-5 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                                </svg>
+                                <span>Hotspot Troubleshoot</span>
+                              </button>
 
-                              {/* HS Disable DNS Redirect */}
-                              <button
-                                onClick={() => {
-                                  setOpenPingMenuId(null);
-                                  handleAction(device, MikroTikAction.HS_DISABLE_DNS_REDIRECT);
-                                }}
-                                disabled={device.status !== 'active' || loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.HS_DISABLE_DNS_REDIRECT}`)}
-                                className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-orange-50 dark:hover:bg-orange-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                          >
-                            <svg className="w-5 h-5 text-orange-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
-                            </svg>
-                            <span>HS Disable DNS Redirect</span>
-                          </button>
+                                  {/* HS Disable DNS Redirect */}
+                                  <button
+                                    onClick={() => {
+                                      setOpenPingMenuId(null);
+                                      handleAction(device, MikroTikAction.HS_DISABLE_DNS_REDIRECT);
+                                    }}
+                                    disabled={device.status !== 'active' || loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.HS_DISABLE_DNS_REDIRECT}`)}
+                                    className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-orange-50 dark:hover:bg-orange-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                              >
+                                <svg className="w-5 h-5 text-orange-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
+                                </svg>
+                                <span>HS Disable DNS Redirect</span>
+                              </button>
 
-                              {/* Hotspot Address List */}
-                              <button
-                                onClick={() => {
-                                  setOpenPingMenuId(null);
-                                  handleAction(device, MikroTikAction.HOTSPOT_ADDRESS_LIST);
-                                }}
-                                disabled={device.status !== 'active' || loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.HOTSPOT_ADDRESS_LIST}`)}
-                                className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-cyan-50 dark:hover:bg-cyan-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                          >
-                            <svg className="w-5 h-5 text-cyan-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
-                            </svg>
-                            <span>Hotspot Address List</span>
-                          </button>
+                                  {/* Hotspot Address List */}
+                                  <button
+                                    onClick={() => {
+                                      setOpenPingMenuId(null);
+                                      handleAction(device, MikroTikAction.HOTSPOT_ADDRESS_LIST);
+                                    }}
+                                    disabled={device.status !== 'active' || loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.HOTSPOT_ADDRESS_LIST}`)}
+                                    className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-cyan-50 dark:hover:bg-cyan-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                              >
+                                <svg className="w-5 h-5 text-cyan-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+                                </svg>
+                                <span>Hotspot Address List</span>
+                              </button>
 
-                              {/* Hotspot Update config.js */}
-                              <button
-                                onClick={() => {
-                                  setOpenPingMenuId(null);
-                                  handleAction(device, MikroTikAction.HOTSPOT_UPDATE_CONFIG_JS);
-                                }}
-                                disabled={device.status !== 'active' || loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.HOTSPOT_UPDATE_CONFIG_JS}`)}
-                                className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-cyan-50 dark:hover:bg-cyan-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                          >
-                            <svg className="w-5 h-5 text-cyan-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                            </svg>
-                            <span>Hotspot Update config.js</span>
-                          </button>
+                                  {/* Hotspot Update config.js */}
+                                  <button
+                                    onClick={() => {
+                                      setOpenPingMenuId(null);
+                                      handleAction(device, MikroTikAction.HOTSPOT_UPDATE_CONFIG_JS);
+                                    }}
+                                    disabled={device.status !== 'active' || loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.HOTSPOT_UPDATE_CONFIG_JS}`)}
+                                    className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-cyan-50 dark:hover:bg-cyan-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                              >
+                                <svg className="w-5 h-5 text-cyan-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                                </svg>
+                                <span>Hotspot Update config.js</span>
+                              </button>
+                                </>
+                              )}
 
                               {/* Divider */}
                               <div className="border-t border-slate-200 dark:border-slate-700 my-1"></div>

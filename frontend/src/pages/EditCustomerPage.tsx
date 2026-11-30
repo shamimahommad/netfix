@@ -7,6 +7,7 @@ import { ServiceArea } from '@/types/service-area.types';
 import { networkPackagesService } from '@/services/network-packages.service';
 import { NetworkPackage } from '@/types/network.types';
 import { useToastContext } from '@/contexts/ToastContext';
+import { navigateBack } from '@/lib/navigation';
 
 // Icons
 function ArrowLeftIcon({ className = 'w-4 h-4' }: { className?: string }) {
@@ -373,10 +374,10 @@ export default function EditCustomerPage() {
     return (
       <div className="w-full max-w-4xl mx-auto p-6 space-y-4">
         <button
-          onClick={() => navigate('/dashboard/customers')}
+          onClick={() => navigateBack(navigate, '/dashboard/customers')}
           className="flex items-center gap-2 px-4 py-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-xl font-medium hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
         >
-          <ArrowLeftIcon className="w-4 h-4" /> Back to Customers
+          <ArrowLeftIcon className="w-4 h-4" /> Back
         </button>
         <div className="p-5 rounded-2xl bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300">
           <p className="font-semibold text-base mb-1">Failed to Load Customer</p>
@@ -415,9 +416,9 @@ export default function EditCustomerPage() {
         <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={() => navigate(`/dashboard/customers/view/${id}`)}
+            onClick={() => navigateBack(navigate, id ? `/dashboard/customers/view/${id}` : '/dashboard/customers')}
             className="p-2 sm:p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-700/60 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-all hover:scale-105"
-            title="Back to Customer Profile"
+            title="Go back"
           >
             <ArrowLeftIcon className="w-5 h-5" />
           </button>

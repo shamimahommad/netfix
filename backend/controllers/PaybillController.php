@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Standard MFS Pay Bill Engine (bKash, Nagad, Rocket, Upay)
+ * Mugdho ISP SaaS - Standard MFS Pay Bill Engine (bKash, Nagad, Rocket, Upay)
  * 
  * Provides standard Biller Solution API endpoints:
  * 1. Bill Inquiry API:  GET/POST /api/paybill/inquiry

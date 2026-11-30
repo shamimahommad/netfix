@@ -28,6 +28,8 @@ import {
   CustomerPaymentHistoryItem,
 } from '@/services/customer-portal.service';
 import { PortalSkeleton, CraftedCustomerDashboard, CustomerProfileModal } from '@/components/customer-portal';
+import { SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 
 function formatDate(s: string | null | undefined): string {
   if (!s) return '—';
@@ -69,6 +71,9 @@ export default function CustomerDashboardPage() {
   const [error, setError] = useState<string | null>(null);
   const [copiedMac, setCopiedMac] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
+
+  const { sortConfig: paySort, handleSort: handlePaySort, sortedRows: sortedPayments } = useTableSort(payments);
+  const { sortConfig: ticketSort, handleSort: handleTicketSort, sortedRows: sortedTickets } = useTableSort(tickets);
 
   const loadDashboard = async () => {
     setLoading(true);
@@ -655,15 +660,17 @@ export default function CustomerDashboardPage() {
                 <table className="w-full text-left text-xs min-w-[340px] whitespace-nowrap">
                   <thead className="bg-slate-50/80 dark:bg-slate-800/60 text-slate-500 font-semibold border-b border-slate-100 dark:border-slate-800">
                     <tr>
-                      <th className="px-3.5 py-2.5">Date</th>
-                      <th className="px-3.5 py-2.5">Method</th>
-                      <th className="px-3.5 py-2.5">Amount</th>
-                      <th className="px-3.5 py-2.5 text-right">Status</th>
+                      <th className="px-2.5 py-2.5 text-center w-8">SL</th>
+                      <SortableTableHeader label="Date" sortKey="paidAt" currentSort={paySort} onSort={handlePaySort} className="px-3.5 py-2.5" />
+                      <SortableTableHeader label="Method" sortKey="gateway" currentSort={paySort} onSort={handlePaySort} className="px-3.5 py-2.5" />
+                      <SortableTableHeader label="Amount" sortKey="amount" currentSort={paySort} onSort={handlePaySort} className="px-3.5 py-2.5" />
+                      <SortableTableHeader label="Status" sortKey="status" currentSort={paySort} onSort={handlePaySort} align="right" className="px-3.5 py-2.5" />
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                    {payments.slice(0, 4).map((p) => (
+                    {sortedPayments.slice(0, 4).map((p, idx) => (
                       <tr key={p.paymentId} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
+                        <td className="px-2.5 py-2.5 text-center font-mono text-slate-400">{idx + 1}</td>
                         <td className="px-3.5 py-2.5 font-medium text-slate-700 dark:text-slate-300">{formatDate(p.paidAt)}</td>
                         <td className="px-3.5 py-2.5 uppercase font-bold text-slate-600 dark:text-slate-400">{p.gateway || 'CASH'}</td>
                         <td className="px-3.5 py-2.5 font-semibold text-emerald-600 dark:text-emerald-400">৳{Number(p.amount ?? 0).toFixed(0)}</td>
@@ -730,16 +737,18 @@ export default function CustomerDashboardPage() {
             <table className="w-full text-left text-xs min-w-[420px] whitespace-nowrap">
               <thead className="bg-slate-50/80 dark:bg-slate-800/60 text-slate-500 font-semibold border-b border-slate-100 dark:border-slate-800">
                 <tr>
-                  <th className="px-4 py-2.5">Ticket #</th>
-                  <th className="px-4 py-2.5">Subject</th>
-                  <th className="px-4 py-2.5">Created Date</th>
-                  <th className="px-4 py-2.5">Desk</th>
-                  <th className="px-4 py-2.5 text-right">Status</th>
+                  <th className="px-3 py-2.5 text-center w-10">SL</th>
+                  <SortableTableHeader label="Ticket #" sortKey="ticket_number" currentSort={ticketSort} onSort={handleTicketSort} className="px-4 py-2.5" />
+                  <SortableTableHeader label="Subject" sortKey="title" currentSort={ticketSort} onSort={handleTicketSort} className="px-4 py-2.5" />
+                  <SortableTableHeader label="Created Date" sortKey="created_at" currentSort={ticketSort} onSort={handleTicketSort} className="px-4 py-2.5" />
+                  <SortableTableHeader label="Desk" sortKey="assigned_to" currentSort={ticketSort} onSort={handleTicketSort} className="px-4 py-2.5" />
+                  <SortableTableHeader label="Status" sortKey="status" currentSort={ticketSort} onSort={handleTicketSort} align="right" className="px-4 py-2.5" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                {tickets.map((t) => (
+                {sortedTickets.map((t, idx) => (
                   <tr key={t.ticket_id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
+                    <td className="px-3 py-2.5 text-center font-mono text-slate-400">{idx + 1}</td>
                     <td className="px-4 py-2.5 font-mono font-bold text-blue-600 dark:text-blue-400">{t.ticket_number}</td>
                     <td className="px-4 py-2.5 font-medium text-slate-800 dark:text-slate-200">{t.title}</td>
                     <td className="px-4 py-2.5 text-slate-500">{formatDate(t.created_at)}</td>

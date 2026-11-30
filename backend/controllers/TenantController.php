@@ -20,7 +20,7 @@ class TenantController {
         $stmt->execute(['domain' => $domain]);
         $tenant = $stmt->fetch();
 
-        // 2. Try matching subdomain (e.g. cloudnet.netfix.com -> cloudnet)
+        // 2. Try matching subdomain (e.g. cloudnet.mugdho.net -> cloudnet)
         if (!$tenant && $subdomain !== 'localhost' && $subdomain !== '127' && $subdomain !== 'www') {
             $stmt = $db->prepare("SELECT * FROM tenants WHERE subdomain = :subdomain LIMIT 1");
             $stmt->execute(['subdomain' => $subdomain]);
@@ -47,7 +47,7 @@ class TenantController {
                 'success' => true,
                 'tenant' => [
                     'id' => 'default',
-                    'name' => 'NetFix ISP NOC',
+                    'name' => 'Mugdho ISP NOC',
                     'code' => 'NOC-01',
                     'brand_color' => '#4f46e5',
                     'currency' => '৳',

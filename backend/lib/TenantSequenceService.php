@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - High-Concurrency Global & Multi-Tenant Sequence Service
+ * Mugdho ISP SaaS - High-Concurrency Global & Multi-Tenant Sequence Service
  * 
  * Provides 100% collision-free, atomic sequential numbering.
  * 

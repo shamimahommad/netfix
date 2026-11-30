@@ -22,10 +22,11 @@ import {
   CheckCircle2,
   XCircle,
   Zap,
-  Settings2,
-  Radio,
   CheckCheck,
   ChevronDown,
+  Wifi,
+  WifiOff,
+  ShieldAlert,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { PageHeader, MetricCard, ModernCheckbox } from '@/components/common';
@@ -488,11 +489,25 @@ export default function PppoeLogsPage() {
 
   const renderSortIndicator = (column: string) => {
     if (sortColumn !== column) {
-      return <span className="text-slate-400 text-[10px] ml-1">⇅</span>;
+      return (
+        <span className="inline-flex items-center ml-1 text-gray-400 dark:text-gray-500 opacity-45 group-hover:opacity-100 transition-all duration-200">
+          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4" />
+          </svg>
+        </span>
+      );
     }
     return (
-      <span className="text-blue-600 dark:text-blue-400 text-xs ml-1 font-bold">
-        {sortDirection === 'asc' ? '▲' : '▼'}
+      <span className="inline-flex items-center ml-1 text-blue-600 dark:text-blue-400 opacity-100 transition-all duration-200">
+        {sortDirection === 'asc' ? (
+          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 15l7-7 7 7" />
+          </svg>
+        ) : (
+          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+          </svg>
+        )}
       </span>
     );
   };
@@ -662,57 +677,22 @@ export default function PppoeLogsPage() {
       <PageHeader
         icon={<Activity className="w-5 h-5 text-blue-600 dark:text-blue-400" />}
         title="PPPoE Connection Logs"
-        subtitle="Monitor MikroTik router authentication, active logins, and disconnection events"
+        subtitle="Real-time MikroTik router authentication, active logins, and disconnection history"
         badge={`${totalRecords.toLocaleString()} Events`}
         actions={
           <div className="flex flex-wrap items-center gap-2.5">
-            {/* Setup Syslog Button (SaaS Admin only) */}
             {isSaasAdmin && (
               <button
                 type="button"
                 onClick={handleOpenSetupGuide}
-                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 dark:hover:bg-blue-900/60 shadow-xs transition-all active:scale-95"
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors"
                 title="View MikroTik remote syslog configuration"
               >
-                <Zap className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                <Zap className="w-3.5 h-3.5" />
                 <span>Syslog Setup</span>
               </button>
             )}
 
-            {/* Auto Refresh Interval Dropdown */}
-            <div className="relative inline-flex items-center">
-              <select
-                value={refreshInterval}
-                onChange={(e) => setRefreshInterval(Number(e.target.value))}
-                className="appearance-none text-xs font-semibold px-3 py-2 pr-7 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 shadow-xs hover:border-slate-300 dark:hover:border-slate-600 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer transition-colors"
-                title="Select Auto-Refresh Interval"
-              >
-                <option value={60}>Refresh: 1 min</option>
-                <option value={120}>Refresh: 2 min</option>
-                <option value={300}>Refresh: 5 min</option>
-                <option value={900}>Refresh: 15 min</option>
-                <option value={0}>Refresh: Off</option>
-              </select>
-              <div className="pointer-events-none absolute right-2.5 flex items-center gap-1 text-slate-400">
-                {refreshInterval > 0 && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                )}
-                <ChevronDown className="w-3.5 h-3.5" />
-              </div>
-            </div>
-
-            {/* Refresh Button */}
-            <button
-              type="button"
-              onClick={() => fetchLogs(false, true)}
-              disabled={isLoading || isRefreshing}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/50 shadow-xs active:scale-95 transition-all disabled:opacity-50"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing || isLoading ? 'animate-spin text-blue-600' : ''}`} />
-              <span>Refresh</span>
-            </button>
-
-            {/* All Routers Dropdown (beside Refresh) */}
             <div className="relative inline-flex items-center">
               <select
                 value={selectedRouterId}
@@ -721,7 +701,7 @@ export default function PppoeLogsPage() {
                   setPage(1);
                 }}
                 aria-label="Filter by Router"
-                className="appearance-none text-xs font-semibold px-3 py-2 pr-7 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 shadow-xs hover:border-slate-300 dark:hover:border-slate-600 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer transition-colors"
+                className="appearance-none text-xs font-semibold px-3.5 py-2 pr-8 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer transition-colors"
               >
                 <option value="all">
                   {routers.length > 0 ? `All Routers (${routers.length})` : 'All Routers'}
@@ -734,379 +714,385 @@ export default function PppoeLogsPage() {
               </select>
               <ChevronDown className="pointer-events-none w-3.5 h-3.5 text-slate-400 absolute right-2.5" />
             </div>
+
+            <div className="relative inline-flex items-center">
+              <select
+                value={refreshInterval}
+                onChange={(e) => setRefreshInterval(Number(e.target.value))}
+                className="appearance-none text-xs font-semibold px-3.5 py-2 pr-8 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer transition-colors"
+                title="Select Auto-Refresh Interval"
+              >
+                <option value={60}>Auto: 1 min</option>
+                <option value={120}>Auto: 2 min</option>
+                <option value={300}>Auto: 5 min</option>
+                <option value={900}>Auto: 15 min</option>
+                <option value={0}>Auto: Off</option>
+              </select>
+              <div className="pointer-events-none absolute right-2.5 flex items-center gap-1 text-slate-400">
+                {refreshInterval > 0 && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
+                <ChevronDown className="w-3.5 h-3.5" />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => fetchLogs(false, true)}
+              disabled={isLoading || isRefreshing}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors disabled:opacity-50"
+            >
+              <RefreshCw className={`w-4 h-4 ${isRefreshing || isLoading ? 'animate-spin text-blue-600' : ''}`} />
+              <span>Refresh</span>
+            </button>
           </div>
         }
       />
 
-      {/* Summary Metric Cards */}
+      {/* Interactive Metric Filter Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <MetricCard
-          title="Matching Logs"
-          value={totalRecords.toLocaleString()}
-          subtext="Total matching log entries"
-          variant="blue"
-          icon={<Database className="w-5 h-5" />}
-        />
-        <MetricCard
-          title="Connected"
-          value={(metrics.connected || 0).toLocaleString()}
-          subtext="Past 24 hours active sessions"
-          variant="emerald"
-          icon={<UserCheck className="w-5 h-5" />}
-        />
-        <MetricCard
-          title="Disconnected"
-          value={(metrics.disconnected || 0).toLocaleString()}
-          subtext="Past 24 hours closed sessions"
-          variant="slate"
-          icon={<UserX className="w-5 h-5" />}
-        />
-        <MetricCard
-          title="Auth Failures"
-          value={(metrics.auth_failed || 0).toLocaleString()}
-          subtext="Bad credentials / timed out"
-          variant="amber"
-          icon={<AlertCircle className="w-5 h-5" />}
-        />
+        <button
+          type="button"
+          onClick={() => { setEventTypeFilter('all'); setPage(1); }}
+          className={`text-left rounded-2xl transition-all ${
+            eventTypeFilter === 'all' ? 'ring-2 ring-blue-500/30 rounded-2xl' : 'opacity-90 hover:opacity-100'
+          }`}
+        >
+          <MetricCard
+            title="Matching Logs"
+            value={totalRecords.toLocaleString()}
+            subtext="All filtered connection events"
+            variant="blue"
+            icon={<Database className="w-5 h-5" />}
+          />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => { setEventTypeFilter('connected'); setPage(1); }}
+          className={`text-left rounded-2xl transition-all ${
+            eventTypeFilter === 'connected' ? 'ring-2 ring-emerald-500/40 rounded-2xl' : 'opacity-90 hover:opacity-100'
+          }`}
+        >
+          <MetricCard
+            title="Connected"
+            value={(metrics.connected || 0).toLocaleString()}
+            subtext="Active logins (24h)"
+            variant="emerald"
+            icon={<UserCheck className="w-5 h-5" />}
+          />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => { setEventTypeFilter('disconnected'); setPage(1); }}
+          className={`text-left rounded-2xl transition-all ${
+            eventTypeFilter === 'disconnected' ? 'ring-2 ring-slate-500/40 rounded-2xl' : 'opacity-90 hover:opacity-100'
+          }`}
+        >
+          <MetricCard
+            title="Disconnected"
+            value={(metrics.disconnected || 0).toLocaleString()}
+            subtext="Closed sessions (24h)"
+            variant="slate"
+            icon={<UserX className="w-5 h-5" />}
+          />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => { setEventTypeFilter('auth_failed'); setPage(1); }}
+          className={`text-left rounded-2xl transition-all ${
+            eventTypeFilter === 'auth_failed' ? 'ring-2 ring-amber-500/40 rounded-2xl' : 'opacity-90 hover:opacity-100'
+          }`}
+        >
+          <MetricCard
+            title="Auth Failures"
+            value={(metrics.auth_failed || 0).toLocaleString()}
+            subtext="Credential / timeout failures"
+            variant="amber"
+            icon={<AlertCircle className="w-5 h-5" />}
+          />
+        </button>
       </div>
 
-      {/* Filter & Search Bar */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-4 sm:p-5 shadow-sm space-y-4">
-        {/* Active Customer Filter Pill */}
-        {userFilter && (
-          <div className="flex items-center gap-2 p-3 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-xl text-xs">
-            <span className="text-blue-700 dark:text-blue-300 font-semibold">
-              Viewing connection history for PPPoE user: <strong className="font-mono">{userFilter}</strong>
-            </span>
-            <button
-              onClick={clearUserFilter}
-              className="ml-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 text-white font-medium hover:bg-blue-700 transition-colors shadow-xs"
-            >
-              <X className="w-3.5 h-3.5" />
-              <span>Clear Filter</span>
-            </button>
-          </div>
-        )}
-
-        <div className="flex flex-col lg:flex-row gap-4 items-stretch lg:items-center justify-between">
-          {/* Event Type Filter Pills */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              onClick={() => { setEventTypeFilter('all'); setPage(1); }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                eventTypeFilter === 'all'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700/60'
-              }`}
-            >
-              All Events
-            </button>
-            <button
-              onClick={() => { setEventTypeFilter('connected'); setPage(1); }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                eventTypeFilter === 'connected'
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700/60'
-              }`}
-            >
-              Connected
-            </button>
-            <button
-              onClick={() => { setEventTypeFilter('disconnected'); setPage(1); }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                eventTypeFilter === 'disconnected'
-                  ? 'bg-slate-700 text-white shadow-xs'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700/60'
-              }`}
-            >
-              Disconnected
-            </button>
-            <button
-              onClick={() => { setEventTypeFilter('auth_failed'); setPage(1); }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                eventTypeFilter === 'auth_failed'
-                  ? 'bg-amber-600 text-white shadow-xs'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700/60'
-              }`}
-            >
-              Auth Failed
-            </button>
-          </div>
-
-          {/* Date Range Dropdown Menu */}
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-slate-500 dark:text-slate-400 font-semibold flex items-center gap-1.5">
-              <Calendar className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-              <span>Date Range:</span>
-            </span>
-            <div className="relative">
-              <select
-                value={dateRangePreset}
-                onChange={(e) => {
-                  setDateRangePreset(e.target.value as any);
-                  setPage(1);
-                }}
-                className="px-3.5 py-1.5 pr-8 rounded-xl text-xs font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm cursor-pointer appearance-none transition-colors"
-              >
-                <option value="all">All Time</option>
-                <option value="today">Today</option>
-                <option value="yesterday">Yesterday</option>
-                <option value="this_week">This Week</option>
-                <option value="last_week">Last Week</option>
-                <option value="this_month">This Month</option>
-                <option value="last_month">Last Month</option>
-                <option value="7d">Last 7 Days</option>
-                <option value="30d">Last 30 Days</option>
-                <option value="custom">Custom Date Range</option>
-              </select>
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            </div>
-          </div>
-
-          {/* Search Input */}
-          <div className="relative w-full lg:w-72">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                setPage(1);
-              }}
-              placeholder="Search User, IP, MAC, Message..."
-              className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-colors"
-            />
-            {searchQuery && (
+      {/* Main Unified Logs Card */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden">
+        {/* Filter & Toolbar Header */}
+        <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 space-y-4">
+          {userFilter && (
+            <div className="flex items-center justify-between gap-3 px-4 py-2.5 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-xl text-xs">
+              <span className="text-blue-800 dark:text-blue-200 font-medium">
+                Showing connection history for PPPoE username:{' '}
+                <strong className="font-mono font-bold">{userFilter}</strong>
+              </span>
               <button
                 type="button"
-                onClick={() => {
-                  setSearchQuery('');
-                  setPage(1);
-                }}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                onClick={clearUserFilter}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors"
               >
                 <X className="w-3.5 h-3.5" />
+                <span>Clear</span>
               </button>
-            )}
-          </div>
-        </div>
-
-        {/* Custom Date Pickers when 'custom' is active */}
-        {dateRangePreset === 'custom' && (
-          <div className="pt-3 border-t border-slate-200/60 dark:border-slate-800/80 flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2">
-              <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider">From:</label>
-              <input
-                type="date"
-                value={customDateFrom}
-                onChange={(e) => {
-                  setCustomDateFrom(e.target.value);
-                  setPage(1);
-                }}
-                className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-blue-500/20"
-              />
             </div>
-            <div className="flex items-center gap-2">
-              <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider">To:</label>
-              <input
-                type="date"
-                value={customDateTo}
-                onChange={(e) => {
-                  setCustomDateTo(e.target.value);
-                  setPage(1);
-                }}
-                className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-blue-500/20"
-              />
-            </div>
-          </div>
-        )}
-      </div>
+          )}
 
-      {/* Floating Modern Checkbox Bulk Action Bar */}
-      {selectedLogIds.size > 0 && (
-        <div className="bg-blue-50/90 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800/80 rounded-xl p-3 sm:p-3.5 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-3 animate-in fade-in slide-in-from-top-1 duration-200">
-          <div className="flex items-center gap-2.5">
-            <span className="w-6 h-6 rounded-full bg-blue-600 text-white flex items-center justify-center text-xs font-bold shadow-xs">
-              {selectedLogIds.size}
-            </span>
-            <span className="text-xs sm:text-sm font-semibold text-blue-900 dark:text-blue-100">
-              Log entries selected on this page
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={handleCopySelectedIps}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 shadow-xs active:scale-95 transition-all"
-            >
-              <Copy className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-              <span>Copy IPs</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleCopySelectedMacs}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 shadow-xs active:scale-95 transition-all"
-            >
-              <Copy className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-              <span>Copy MACs</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleCopySelectedUsers}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 shadow-xs active:scale-95 transition-all"
-            >
-              <Copy className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-              <span>Copy Users</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleExportSelectedCSV}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg shadow-xs active:scale-95 transition-all"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Export CSV</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setSelectedLogIds(new Set())}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
-            >
-              <X className="w-3.5 h-3.5" />
-              <span>Deselect</span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Main Logs DataTable */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl shadow-sm overflow-hidden">
-        {/* Table Toolbar & View Switcher (Matches Sample: Show [100 ▾] entries ... Search: [   ]) */}
-        <div className="bg-slate-50/90 dark:bg-slate-800/60 px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-3">
-          {/* Left: Show [ 100 ▾ ] entries */}
-          <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-700 dark:text-slate-300">
-            <span className="font-medium">Show</span>
-            <select
-              value={perPage}
-              onChange={(e) => {
-                setPerPage(Number(e.target.value));
-                setPage(1);
-              }}
-              className="px-2.5 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md font-semibold text-slate-800 dark:text-slate-100 shadow-2xs focus:ring-2 focus:ring-blue-500/20"
-            >
-              <option value={10}>10</option>
-              <option value={25}>25</option>
-              <option value={50}>50</option>
-              <option value={100}>100</option>
-              <option value={200}>200</option>
-            </select>
-            <span className="font-medium">entries</span>
-          </div>
-
-          {/* Center: View Switcher */}
-          <div className="inline-flex items-center bg-slate-200/80 dark:bg-slate-800 p-0.5 rounded-lg border border-slate-300/60 dark:border-slate-700/60 self-start md:self-auto">
-            <button
-              type="button"
-              onClick={() => setViewMode('isp_sample')}
-              className={`px-3 py-1 text-xs font-semibold rounded-md transition-all ${
-                viewMode === 'isp_sample'
-                  ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              Standard View
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('detailed')}
-              className={`px-3 py-1 text-xs font-semibold rounded-md transition-all ${
-                viewMode === 'detailed'
-                  ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              Detailed View
-            </button>
-          </div>
-
-          {/* Right: Search: [ __________ ] */}
-          <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-700 dark:text-slate-300 self-end md:self-auto">
-            <span className="font-medium">Search:</span>
-            <div className="relative">
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  setPage(1);
-                }}
-                placeholder="Search..."
-                className="px-2.5 py-1 text-xs sm:text-sm bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-blue-500/20 outline-none w-44 sm:w-56"
-              />
-              {searchQuery && (
+          {/* Row 1: Event Filters + Date Range + Search */}
+          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-slate-100/80 dark:bg-slate-800/70 border border-slate-200/60 dark:border-slate-700/60 self-start">
+              {(
+                [
+                  { key: 'all', label: 'All Events' },
+                  { key: 'connected', label: 'Connected' },
+                  { key: 'disconnected', label: 'Disconnected' },
+                  { key: 'auth_failed', label: 'Auth Failed' },
+                ] as const
+              ).map((tab) => (
                 <button
+                  key={tab.key}
                   type="button"
-                  onClick={() => {
-                    setSearchQuery('');
+                  onClick={() => { setEventTypeFilter(tab.key); setPage(1); }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                    eventTypeFilter === tab.key
+                      ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1 xl:justify-end">
+              {/* Date Range */}
+              <div className="relative">
+                <Calendar className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <select
+                  value={dateRangePreset}
+                  onChange={(e) => {
+                    setDateRangePreset(e.target.value as any);
                     setPage(1);
                   }}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  aria-label="Date range"
+                  className="w-full sm:w-auto pl-9 pr-8 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer appearance-none"
                 >
-                  <X className="w-3.5 h-3.5" />
-                </button>
+                  <option value="all">All Time</option>
+                  <option value="today">Today</option>
+                  <option value="yesterday">Yesterday</option>
+                  <option value="this_week">This Week</option>
+                  <option value="last_week">Last Week</option>
+                  <option value="this_month">This Month</option>
+                  <option value="last_month">Last Month</option>
+                  <option value="7d">Last 7 Days</option>
+                  <option value="30d">Last 30 Days</option>
+                  <option value="custom">Custom Range</option>
+                </select>
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </div>
+
+              {/* Search Input */}
+              <div className="relative w-full sm:w-72">
+                <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setPage(1);
+                  }}
+                  placeholder="Search user, customer, IP, MAC..."
+                  className="w-full pl-10 pr-8 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setPage(1);
+                    }}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                    aria-label="Clear search"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {dateRangePreset === 'custom' && (
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-2">
+                <label className="text-xs font-semibold text-slate-600 dark:text-slate-400">From:</label>
+                <input
+                  type="date"
+                  value={customDateFrom}
+                  onChange={(e) => {
+                    setCustomDateFrom(e.target.value);
+                    setPage(1);
+                  }}
+                  className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="text-xs font-semibold text-slate-600 dark:text-slate-400">To:</label>
+                <input
+                  type="date"
+                  value={customDateTo}
+                  onChange={(e) => {
+                    setCustomDateTo(e.target.value);
+                    setPage(1);
+                  }}
+                  className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Row 2: Rows selector + View Mode Switcher + Bulk Selection Bar */}
+          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+              <span>Show</span>
+              <select
+                value={perPage}
+                onChange={(e) => {
+                  setPerPage(Number(e.target.value));
+                  setPage(1);
+                }}
+                className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs font-semibold text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+              >
+                <option value={10}>10</option>
+                <option value={25}>25</option>
+                <option value={50}>50</option>
+                <option value={100}>100</option>
+                <option value={200}>200</option>
+                <option value={500}>500</option>
+                <option value={1000}>1000</option>
+                <option value={100000}>Show All</option>
+              </select>
+              <span>entries</span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              {selectedLogIds.size > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-xl bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800">
+                  <span className="text-xs font-bold text-blue-700 dark:text-blue-300 px-1">
+                    {selectedLogIds.size} selected
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCopySelectedIps}
+                    className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50"
+                  >
+                    Copy IPs
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopySelectedMacs}
+                    className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50"
+                  >
+                    Copy MACs
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopySelectedUsers}
+                    className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50"
+                  >
+                    Copy Users
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportSelectedCSV}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+                  >
+                    <Download className="w-3 h-3" />
+                    CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedLogIds(new Set())}
+                    className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                    title="Clear selection"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               )}
+
+              {/* View Switcher */}
+              <div className="inline-flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200/70 dark:border-slate-700/70">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('isp_sample')}
+                  className={`px-3 py-1 text-xs font-semibold rounded-lg transition-all ${
+                    viewMode === 'isp_sample'
+                      ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  Standard View
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('detailed')}
+                  className={`px-3 py-1 text-xs font-semibold rounded-lg transition-all ${
+                    viewMode === 'detailed'
+                      ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  Detailed Telemetry
+                </button>
+              </div>
             </div>
           </div>
         </div>
 
+        {/* Table Content */}
         {isLoading ? (
-          <div className="p-16 text-center text-slate-500 dark:text-slate-400 space-y-3">
-            <RefreshCw className="w-8 h-8 animate-spin mx-auto text-blue-600" />
+          <div className="p-16 flex flex-col items-center justify-center gap-3 text-slate-500 dark:text-slate-400">
+            <div className="w-8 h-8 rounded-full border-2 border-slate-200 border-t-blue-600 animate-spin" />
             <p className="text-sm font-medium">Loading PPPoE connection logs...</p>
           </div>
         ) : error && logs.length === 0 ? (
-          <div className="p-12 text-center text-rose-500 space-y-3">
-            <AlertCircle className="w-10 h-10 mx-auto text-rose-500" />
-            <p className="text-sm font-semibold">{error}</p>
+          <div className="p-14 text-center space-y-3">
+            <AlertCircle className="w-10 h-10 mx-auto text-red-500" />
+            <p className="text-sm font-semibold text-red-600 dark:text-red-400">{error}</p>
             <button
+              type="button"
               onClick={() => fetchLogs(false)}
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg text-xs transition-colors shadow-sm"
+              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl text-xs transition-colors"
             >
               Retry
             </button>
           </div>
         ) : logs.length === 0 ? (
-          <div className="p-16 text-center text-slate-400 space-y-3">
-            <div className="w-14 h-14 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center mx-auto text-slate-400">
-              <Filter className="w-6 h-6" />
+          <div className="p-16 text-center space-y-3">
+            <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center mx-auto text-slate-400">
+              <Filter className="w-5 h-5" />
             </div>
-            <p className="text-base font-bold text-slate-700 dark:text-slate-200">No PPPoE connection logs found</p>
+            <p className="text-base font-bold text-slate-900 dark:text-slate-100">No PPPoE connection logs found</p>
             <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
               {isSaasAdmin
-                ? 'Configure your MikroTik router to forward PPPoE events to NetFix UDP Syslog on port 514 using 1-Click Auto Setup or the Setup Guide.'
-                : 'No PPPoE connection logs found for your registered customers.'}
+                ? 'Configure your MikroTik router to stream PPPoE login/logout events via Syslog Setup.'
+                : 'No PPPoE connection logs match the selected filters.'}
             </p>
             {isSaasAdmin && (
               <button
+                type="button"
                 onClick={handleOpenSetupGuide}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg text-xs shadow-sm transition-all active:scale-95"
+                className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl text-xs transition-colors"
               >
                 <Zap className="w-3.5 h-3.5" />
-                <span>Open Setup & 1-Click Auto Config</span>
+                <span>Open Syslog Setup</span>
               </button>
             )}
           </div>
         ) : viewMode === 'isp_sample' ? (
-          /* ISP Standard Table View (Matches Sample Screenshot) */
+          /* Clean Redesigned Standard Table View */
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs sm:text-sm border-collapse">
-              <thead className="bg-slate-100 dark:bg-slate-800/90 border-b border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs sticky top-0 z-10 select-none">
+              <thead className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 font-semibold text-xs sticky top-0 z-10 select-none">
                 <tr>
-                  <th className="py-2.5 px-3" style={{ width: '40px' }}>
+                  <th className="py-3 px-4 w-10">
                     <ModernCheckbox
                       checked={isAllSelected}
                       indeterminate={isIndeterminate}
@@ -1114,225 +1100,227 @@ export default function PppoeLogsPage() {
                       title="Select all logs on this page"
                     />
                   </th>
-                  <th 
-                    className="py-2.5 px-3 cursor-pointer hover:bg-slate-200 dark:hover:bg-slate-700/60 transition-colors whitespace-nowrap"
+                  <th className="py-3 px-2.5 w-12">SL</th>
+                  <th
+                    className="py-3 px-3.5 cursor-pointer hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap"
                     onClick={() => handleSort('time')}
                   >
                     <div className="flex items-center gap-1">
-                      <span>Login Time</span>
+                      <span>Time</span>
                       {renderSortIndicator('time')}
                     </div>
                   </th>
-                  <th 
-                    className="py-2.5 px-3 cursor-pointer hover:bg-slate-200 dark:hover:bg-slate-700/60 transition-colors whitespace-nowrap"
-                    onClick={() => handleSort('username')}
-                  >
-                    <div className="flex items-center gap-1">
-                      <span>UserName</span>
-                      {renderSortIndicator('username')}
-                    </div>
-                  </th>
-                  <th 
-                    className="py-2.5 px-3 cursor-pointer hover:bg-slate-200 dark:hover:bg-slate-700/60 transition-colors whitespace-nowrap"
+                  <th
+                    className="py-3 px-3.5 cursor-pointer hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap"
                     onClick={() => handleSort('remarks')}
                   >
                     <div className="flex items-center gap-1">
-                      <span>Remarks</span>
+                      <span>Status</span>
                       {renderSortIndicator('remarks')}
                     </div>
                   </th>
-                  <th 
-                    className="py-2.5 px-3 cursor-pointer hover:bg-slate-200 dark:hover:bg-slate-700/60 transition-colors whitespace-nowrap"
+                  <th
+                    className="py-3 px-3.5 cursor-pointer hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap"
+                    onClick={() => handleSort('username')}
+                  >
+                    <div className="flex items-center gap-1">
+                      <span>PPPoE User</span>
+                      {renderSortIndicator('username')}
+                    </div>
+                  </th>
+                  <th
+                    className="py-3 px-3.5 cursor-pointer hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap"
                     onClick={() => handleSort('customer')}
                   >
                     <div className="flex items-center gap-1">
-                      <span>Customer Name</span>
+                      <span>Customer</span>
                       {renderSortIndicator('customer')}
                     </div>
                   </th>
-                  <th 
-                    className="py-2.5 px-3 cursor-pointer hover:bg-slate-200 dark:hover:bg-slate-700/60 transition-colors whitespace-nowrap"
-                    onClick={() => handleSort('pool_queue')}
-                  >
-                    <div className="flex items-center gap-1">
-                      <span>Pool/Queue</span>
-                      {renderSortIndicator('pool_queue')}
-                    </div>
-                  </th>
-                  <th 
-                    className="py-2.5 px-3 cursor-pointer hover:bg-slate-200 dark:hover:bg-slate-700/60 transition-colors whitespace-nowrap"
-                    onClick={() => handleSort('vlan_mik')}
-                  >
-                    <div className="flex items-center gap-1">
-                      <span>VLan @ Mik</span>
-                      {renderSortIndicator('vlan_mik')}
-                    </div>
-                  </th>
-                  <th 
-                    className="py-2.5 px-3 cursor-pointer hover:bg-slate-200 dark:hover:bg-slate-700/60 transition-colors whitespace-nowrap"
-                    onClick={() => handleSort('allowed_mik')}
-                  >
-                    <div className="flex items-center gap-1">
-                      <span>Allowed Mik</span>
-                      {renderSortIndicator('allowed_mik')}
-                    </div>
-                  </th>
-                  <th 
-                    className="py-2.5 px-3 cursor-pointer hover:bg-slate-200 dark:hover:bg-slate-700/60 transition-colors whitespace-nowrap"
+                  <th className="py-3 px-3.5 whitespace-nowrap">IP Address</th>
+                  <th
+                    className="py-3 px-3.5 cursor-pointer hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap"
                     onClick={() => handleSort('mac')}
                   >
                     <div className="flex items-center gap-1">
-                      <span>Mac Address</span>
+                      <span>MAC / Package</span>
                       {renderSortIndicator('mac')}
                     </div>
                   </th>
-                  <th 
-                    className="py-2.5 px-3 cursor-pointer hover:bg-slate-200 dark:hover:bg-slate-700/60 transition-colors whitespace-nowrap"
+                  <th
+                    className="py-3 px-3.5 cursor-pointer hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap"
+                    onClick={() => handleSort('allowed_mik')}
+                  >
+                    <div className="flex items-center gap-1">
+                      <span>Router</span>
+                      {renderSortIndicator('allowed_mik')}
+                    </div>
+                  </th>
+                  <th
+                    className="py-3 px-3.5 cursor-pointer hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap"
                     onClick={() => handleSort('zone')}
                   >
                     <div className="flex items-center gap-1">
-                      <span>SDT/Zone</span>
+                      <span>Zone / Pool</span>
                       {renderSortIndicator('zone')}
                     </div>
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900">
-                {sortedLogs.map((item) => {
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 bg-white dark:bg-slate-900">
+                {sortedLogs.map((item, idx) => {
                   const isSelected = selectedLogIds.has(item.id);
+                  const ev: string = item.event_type || item.action || 'info';
                   const isExpired = Boolean(
-                    item.is_expired || 
-                    item.remarks === 'Expired' || 
-                    item.customer?.is_expired || 
-                    item.customer?.status === 'Expired' ||
-                    item.action === 'failed' || 
-                    item.event_type === 'auth_failed'
+                    item.is_expired ||
+                      item.remarks === 'Expired' ||
+                      item.customer?.is_expired ||
+                      item.customer?.status === 'Expired',
                   );
-                  const rowTextColor = isExpired 
-                    ? 'text-red-600 dark:text-red-400 font-bold' 
-                    : 'text-slate-800 dark:text-slate-200 font-medium';
+                  const isAuthFailed = ev === 'auth_failed' || ev === 'failed';
+                  const isDisconnected = ev === 'disconnected' || ev === 'logout';
 
-                  const loginTimeStr = formatIspLoginTime(item.logged_at || item.time);
-                  const macVal = item.caller_mac || item.mac || '—';
+                  const ipVal = item.assigned_ip || item.ip || '';
+                  const macVal = item.caller_mac || item.mac || '';
                   const pkgVal = item.package_info || (item.customer as any)?.package_info || '';
-                  const macDisplay = pkgVal ? `${macVal} / ${pkgVal}` : macVal;
-                  const remarksVal = item.remarks || (isExpired ? 'Expired' : (item.event_type === 'disconnected' ? 'Disconnected' : 'OK'));
-                  const customerNameVal = item.customer?.full_name || item.username || '—';
-                  const allowedMikVal = item.allowed_mik || item.router_name || 'PPPoE-Server-8';
-                  const vlanMikVal = item.vlan_mik || `@ ${allowedMikVal}`;
-                  const zoneVal = item.zone || (item.customer as any)?.zone || 'MTLKTBPR01';
+                  const routerLabel = item.allowed_mik || item.router_name || '—';
+                  const zoneVal = item.zone || (item.customer as any)?.zone || '';
+                  const loginTimeStr = formatIspLoginTime(item.logged_at || item.time);
+                  const remarksVal = item.remarks || (isExpired ? 'Expired' : isDisconnected ? 'Disconnected' : isAuthFailed ? 'Auth Failed' : 'Connected');
 
                   return (
                     <tr
                       key={item.id}
-                      className={`transition-colors cursor-pointer border-b border-slate-100 dark:border-slate-800/80 ${
-                        isSelected 
-                          ? 'bg-blue-50/60 dark:bg-blue-900/15' 
-                          : isExpired 
-                          ? 'bg-red-50/30 dark:bg-red-950/15 hover:bg-red-50/50 dark:hover:bg-red-950/30' 
-                          : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/50'
-                      }`}
                       onClick={() => handleSelectLog(item.id)}
+                      className={`transition-colors cursor-pointer ${
+                        isSelected
+                          ? 'bg-blue-50/60 dark:bg-blue-950/30'
+                          : isAuthFailed || isExpired
+                            ? 'bg-red-50/30 dark:bg-red-950/15 hover:bg-red-50/50 dark:hover:bg-red-950/25'
+                            : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/40'
+                      }`}
                     >
-                      {/* Checkbox */}
-                      <td className="py-2.5 px-3" onClick={(e) => e.stopPropagation()}>
+                      <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
                         <ModernCheckbox
                           checked={isSelected}
                           onChange={() => handleSelectLog(item.id)}
-                          title="Select this log"
+                          title="Select log"
                         />
                       </td>
-
-                      {/* Login Time */}
-                      <td className={`py-2.5 px-3 whitespace-nowrap font-mono text-xs ${rowTextColor}`}>
+                      <td className="py-3 px-2.5 text-xs font-mono text-slate-400">
+                        {(page - 1) * perPage + idx + 1}
+                      </td>
+                      <td className="py-3 px-3.5 whitespace-nowrap font-mono text-xs text-slate-700 dark:text-slate-300">
                         {loginTimeStr}
                       </td>
-
-                      {/* UserName with 🔍 search icon */}
-                      <td className="py-2.5 px-3 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleFilterByUser(item.username || '')}
-                            title={`Filter history for user ${item.username}`}
-                            className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition-colors"
-                          >
-                            <Search className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleFilterByUser(item.username || '')}
-                            className={`hover:underline font-mono text-left cursor-pointer ${rowTextColor}`}
-                          >
-                            {item.username || '—'}
-                          </button>
-                        </div>
+                      <td className="py-3 px-3.5 whitespace-nowrap">
+                        {isAuthFailed ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                            <ShieldAlert className="w-3 h-3" />
+                            <span>{remarksVal}</span>
+                          </span>
+                        ) : isExpired ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800">
+                            <XCircle className="w-3 h-3" />
+                            <span>{remarksVal}</span>
+                          </span>
+                        ) : isDisconnected ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                            <WifiOff className="w-3 h-3" />
+                            <span>{remarksVal}</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                            <Wifi className="w-3 h-3" />
+                            <span>{remarksVal}</span>
+                          </span>
+                        )}
                       </td>
-
-                      {/* Remarks */}
-                      <td className={`py-2.5 px-3 whitespace-nowrap ${rowTextColor}`}>
-                        {remarksVal}
+                      <td className="py-3 px-3.5 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                        {item.username ? (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleFilterByUser(item.username!)}
+                              className="p-1 rounded-lg hover:bg-blue-50 dark:hover:bg-blue-950/40 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
+                              title={`Filter logs for ${item.username}`}
+                            >
+                              <Search className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleFilterByUser(item.username!)}
+                              className="font-mono text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline text-left"
+                            >
+                              {item.username}
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
                       </td>
-
-                      {/* Customer Name with ❌ / ✅ icon */}
-                      <td className="py-2.5 px-3 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center gap-1.5">
-                          {isExpired ? (
-                            <XCircle className="w-3.5 h-3.5 text-rose-500 shrink-0" aria-label="Subscription Expired / Inactive" />
-                          ) : (
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" aria-label="Active / Verified" />
-                          )}
-                          {item.customer ? (
+                      <td className="py-3 px-3.5 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                        {item.customer ? (
+                          <div className="flex items-center gap-1.5">
+                            {isExpired ? (
+                              <XCircle className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                            ) : (
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                            )}
                             <Link
                               to={`/dashboard/customers/view/${item.customer.customer_id}`}
-                              className={`hover:underline ${rowTextColor}`}
-                              title={`View Customer details (${item.customer.customer_code})`}
+                              className="text-xs font-semibold text-slate-800 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 hover:underline truncate max-w-[180px]"
+                              title={`View ${item.customer.full_name} (${item.customer.customer_code})`}
                             >
-                              {customerNameVal}
+                              {item.customer.full_name}
                             </Link>
-                          ) : (
-                            <span className={rowTextColor}>{customerNameVal}</span>
-                          )}
-                        </div>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-slate-400">{item.username || '—'}</span>
+                        )}
                       </td>
-
-                      {/* Pool/Queue */}
-                      <td className={`py-2.5 px-3 whitespace-nowrap ${rowTextColor}`}>
-                        {item.pool_queue || '—'}
+                      <td className="py-3 px-3.5 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                        {ipVal ? (
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono text-xs text-slate-700 dark:text-slate-300">{ipVal}</span>
+                            <button
+                              type="button"
+                              onClick={() => copyToClipboard(ipVal, `Copied IP: ${ipVal}`)}
+                              className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                              title="Copy IP"
+                            >
+                              {copiedText === ipVal ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
                       </td>
-
-                      {/* VLan @ Mik */}
-                      <td className={`py-2.5 px-3 whitespace-nowrap font-mono text-xs ${rowTextColor}`}>
-                        {vlanMikVal}
-                      </td>
-
-                      {/* Allowed Mik */}
-                      <td className={`py-2.5 px-3 whitespace-nowrap font-mono text-xs ${rowTextColor}`}>
-                        {allowedMikVal}
-                      </td>
-
-                      {/* Mac Address */}
-                      <td className="py-2.5 px-3 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                      <td className="py-3 px-3.5 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center gap-1.5">
-                          <span className={`font-mono text-xs ${rowTextColor}`}>
-                            {macDisplay}
+                          <span className="font-mono text-xs text-slate-700 dark:text-slate-300">
+                            {macVal || '—'}
+                            {pkgVal ? <span className="text-slate-400"> • {pkgVal}</span> : null}
                           </span>
-                          {macVal !== '—' && (
+                          {macVal && (
                             <button
                               type="button"
                               onClick={() => copyToClipboard(macVal, `Copied MAC: ${macVal}`)}
+                              className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                               title="Copy MAC Address"
-                              className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5 rounded transition-colors"
                             >
                               {copiedText === macVal ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
                             </button>
                           )}
                         </div>
                       </td>
-
-                      {/* SDT/Zone */}
-                      <td className={`py-2.5 px-3 whitespace-nowrap font-mono text-xs ${rowTextColor}`}>
-                        {zoneVal}
+                      <td className="py-3 px-3.5 whitespace-nowrap">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-mono text-xs border border-slate-200/70 dark:border-slate-700">
+                          {routerLabel}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3.5 whitespace-nowrap text-xs text-slate-500 dark:text-slate-400">
+                        {zoneVal || item.pool_queue || '—'}
                       </td>
                     </tr>
                   );
@@ -1341,12 +1329,12 @@ export default function PppoeLogsPage() {
             </table>
           </div>
         ) : (
-          /* Detailed Telemetry View (Network Diagnostics) */
+          /* Detailed Telemetry View */
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs sm:text-sm">
-              <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-semibold uppercase tracking-wider text-[11px] sticky top-0 z-10 select-none">
+              <thead className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 font-semibold text-xs sticky top-0 z-10 select-none">
                 <tr>
-                  <th className="py-3 px-4" style={{ width: '48px' }}>
+                  <th className="py-3 px-4 w-10">
                     <ModernCheckbox
                       checked={isAllSelected}
                       indeterminate={isIndeterminate}
@@ -1354,187 +1342,132 @@ export default function PppoeLogsPage() {
                       title="Select all logs on this page"
                     />
                   </th>
-                  <th className="py-3 px-4">
+                  <th className="py-3 px-2.5 w-12">SL</th>
+                  <th className="py-3 px-4 cursor-pointer hover:text-slate-900 dark:hover:text-white" onClick={() => handleSort('time')}>
                     <span className="inline-flex items-center gap-1.5">
                       <Clock className="w-3.5 h-3.5 text-blue-500" />
-                      TIMESTAMP
+                      Timestamp {renderSortIndicator('time')}
                     </span>
                   </th>
-                  <th className="py-3 px-4">
+                  <th className="py-3 px-4 cursor-pointer hover:text-slate-900 dark:hover:text-white" onClick={() => handleSort('allowed_mik')}>
                     <span className="inline-flex items-center gap-1.5">
-                      <Server className="w-3.5 h-3.5 text-purple-500" />
-                      ROUTER
+                      <Server className="w-3.5 h-3.5 text-slate-500" />
+                      Router {renderSortIndicator('allowed_mik')}
                     </span>
                   </th>
-                  <th className="py-3 px-4">EVENT STATUS</th>
-                  <th className="py-3 px-4">PPPOE USER & CUSTOMER</th>
+                  <th className="py-3 px-4 cursor-pointer hover:text-slate-900 dark:hover:text-white" onClick={() => handleSort('remarks')}>
+                    <span className="inline-flex items-center gap-1.5">Event Status {renderSortIndicator('remarks')}</span>
+                  </th>
+                  <th className="py-3 px-4 cursor-pointer hover:text-slate-900 dark:hover:text-white" onClick={() => handleSort('username')}>
+                    <span className="inline-flex items-center gap-1.5">PPPoE User & Customer {renderSortIndicator('username')}</span>
+                  </th>
                   <th className="py-3 px-4">
                     <span className="inline-flex items-center gap-1.5">
                       <Globe className="w-3.5 h-3.5 text-emerald-500" />
-                      ASSIGNED IP
+                      Assigned IP
                     </span>
                   </th>
-                  <th className="py-3 px-4">
+                  <th className="py-3 px-4 cursor-pointer hover:text-slate-900 dark:hover:text-white" onClick={() => handleSort('mac')}>
                     <span className="inline-flex items-center gap-1.5">
-                      <Layers className="w-3.5 h-3.5 text-indigo-500" />
-                      CALLER MAC
+                      <Layers className="w-3.5 h-3.5 text-blue-500" />
+                      Caller MAC {renderSortIndicator('mac')}
                     </span>
                   </th>
-                  <th className="py-3 px-4">INTERFACE</th>
-                  <th className="py-3 px-4">DETAILS / MESSAGE</th>
+                  <th className="py-3 px-4">Interface</th>
+                  <th className="py-3 px-4">Message / Reason</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium bg-white dark:bg-slate-900">
-                {sortedLogs.map((item) => {
-                  const ev = item.event_type || item.action || 'info';
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 bg-white dark:bg-slate-900">
+                {sortedLogs.map((item, idx) => {
+                  const ev: string = item.event_type || item.action || 'info';
                   const isSelected = selectedLogIds.has(item.id);
-
-                  let badge = (
-                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                      {ev.toUpperCase()}
-                    </span>
-                  );
-
-                  if (ev === 'connected' || ev === 'login' || ev === 'authenticated') {
-                    badge = (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                        CONNECTED
-                      </span>
-                    );
-                  } else if (ev === 'disconnected' || ev === 'logout') {
-                    badge = (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
-                        <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
-                        DISCONNECTED
-                      </span>
-                    );
-                  } else if (ev === 'auth_failed' || ev === 'failed') {
-                    badge = (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                        AUTH FAILED
-                      </span>
-                    );
-                  }
-
                   const ipAddr = item.assigned_ip || item.ip;
                   const macAddr = item.caller_mac || item.mac;
                   const timeFormatted = formatLogTimestamp(item.logged_at || item.time);
 
+                  let badge = (
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                      {ev}
+                    </span>
+                  );
+                  if (ev === 'connected' || ev === 'login' || ev === 'authenticated') {
+                    badge = (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                        Connected
+                      </span>
+                    );
+                  } else if (ev === 'disconnected' || ev === 'logout') {
+                    badge = (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                        <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+                        Disconnected
+                      </span>
+                    );
+                  } else if (ev === 'auth_failed' || ev === 'failed') {
+                    badge = (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                        Auth Failed
+                      </span>
+                    );
+                  }
+
                   return (
-                    <tr 
-                      key={item.id} 
-                      className={`transition-colors cursor-pointer ${
-                        isSelected 
-                          ? 'bg-blue-50/60 dark:bg-blue-900/15' 
-                          : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/50'
-                      }`}
+                    <tr
+                      key={item.id}
                       onClick={() => handleSelectLog(item.id)}
+                      className={`transition-colors cursor-pointer ${
+                        isSelected ? 'bg-blue-50/60 dark:bg-blue-950/30' : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/40'
+                      }`}
                     >
-                      {/* Checkbox Cell */}
                       <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
-                        <ModernCheckbox
-                          checked={isSelected}
-                          onChange={() => handleSelectLog(item.id)}
-                          title="Select this log"
-                        />
+                        <ModernCheckbox checked={isSelected} onChange={() => handleSelectLog(item.id)} title="Select log" />
                       </td>
-
-                      {/* Timestamp Cell */}
+                      <td className="py-3 px-2.5 text-xs font-mono text-slate-400">{(page - 1) * perPage + idx + 1}</td>
                       <td className="py-3 px-4 whitespace-nowrap text-xs">
-                        <div className="flex flex-col">
-                          <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
-                            {timeFormatted.time}
-                          </span>
-                          <span className="text-[11px] text-slate-400">
-                            {timeFormatted.date}
-                          </span>
-                        </div>
+                        <div className="font-mono font-semibold text-slate-800 dark:text-slate-200">{timeFormatted.time}</div>
+                        <div className="text-[11px] text-slate-400">{timeFormatted.date}</div>
                       </td>
-
-                      {/* Router Cell */}
                       <td className="py-3 px-4 whitespace-nowrap">
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                          <Server className="w-3 h-3 text-slate-400" />
-                          <span>{item.router_name || 'Router'}</span>
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700">
+                          {item.router_name || '—'}
                         </span>
                       </td>
-
-                      {/* Event Status Cell */}
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        {badge}
-                      </td>
-
-                      {/* PPPoE User & Customer Cell */}
+                      <td className="py-3 px-4 whitespace-nowrap">{badge}</td>
                       <td className="py-3 px-4 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                         {item.username ? (
-                          <div className="flex flex-col gap-0.5">
+                          <div className="space-y-0.5">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <button
                                 type="button"
                                 onClick={() => handleFilterByUser(item.username!)}
-                                className="font-bold text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline font-mono text-left cursor-pointer"
-                                title="Click to filter connection history for this user"
+                                className="font-mono text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline"
                               >
                                 {item.username}
                               </button>
                               {item.customer && (
                                 <Link
                                   to={`/dashboard/customers/view/${item.customer.customer_id}`}
-                                  className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 font-semibold"
-                                  title={`View customer ${item.customer.full_name} (${item.customer.customer_code})`}
+                                  className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 font-medium"
                                 >
                                   <span>{item.customer.customer_code}</span>
                                   <ExternalLink className="w-3 h-3" />
                                 </Link>
                               )}
-                              {/* Customer Active / Expired / Suspended Status Badge */}
-                              {item.customer && (
-                                item.customer.status === 'Expired' || item.customer.is_expired ? (
-                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30" title={item.customer.expires_at ? `Expired: ${item.customer.expires_at}` : 'Subscription Expired'}>
-                                    <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
-                                    EXPIRED
-                                  </span>
-                                ) : item.customer.status === 'Suspended' ? (
-                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30" title="Account Suspended">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                                    SUSPENDED
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30" title={item.customer.expires_at ? `Expires: ${item.customer.expires_at}` : 'Active Account'}>
-                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                                    ACTIVE
-                                  </span>
-                                )
-                              )}
-                              {item.correlated && (
-                                <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-mono font-semibold bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800" title="Matched to active dial-in session">
-                                  Dialed User
+                              {item.customer && (item.customer.status === 'Expired' || item.customer.is_expired) && (
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-800">
+                                  Expired
                                 </span>
                               )}
                             </div>
                             {item.customer && (
-                              <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 flex-wrap">
-                                <span className="font-medium text-slate-700 dark:text-slate-300 truncate max-w-[150px]">
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                                <span className="font-medium text-slate-700 dark:text-slate-300 truncate max-w-[160px]">
                                   {item.customer.full_name}
                                 </span>
-                                {item.customer.expires_at && (
-                                  <>
-                                    <span>•</span>
-                                    <span className={`text-[10px] font-mono ${item.customer.is_expired ? 'text-rose-500 font-semibold' : 'text-slate-400'}`}>
-                                      {item.customer.is_expired ? 'Exp: ' : 'Valid: '}{item.customer.expires_at.split(' ')[0]}
-                                    </span>
-                                  </>
-                                )}
                                 {item.customer.owner_name && (
-                                  <>
-                                    <span>•</span>
-                                    <span className="px-1.5 py-0.2 rounded text-[10px] bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60 font-semibold">
-                                      {item.customer.owner_role === 'agent' ? 'Agent: ' : (item.customer.owner_role === 'reseller' ? 'Reseller: ' : 'Owner: ')}
-                                      <strong>{item.customer.owner_name}</strong>
-                                    </span>
-                                  </>
+                                  <span className="text-slate-400">• {item.customer.owner_name}</span>
                                 )}
                               </div>
                             )}
@@ -1543,19 +1476,15 @@ export default function PppoeLogsPage() {
                           <span className="text-slate-400 text-xs">—</span>
                         )}
                       </td>
-
-                      {/* IP Address Cell */}
                       <td className="py-3 px-4 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                         {ipAddr ? (
                           <div className="flex items-center gap-1.5">
-                            <span className="font-mono text-xs text-slate-800 dark:text-slate-200 font-semibold">
-                              {ipAddr}
-                            </span>
+                            <span className="font-mono text-xs font-semibold text-slate-800 dark:text-slate-200">{ipAddr}</span>
                             <button
                               type="button"
                               onClick={() => copyToClipboard(ipAddr, `Copied IP: ${ipAddr}`)}
+                              className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                               title="Copy IP"
-                              className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5 rounded transition-colors"
                             >
                               {copiedText === ipAddr ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
                             </button>
@@ -1564,58 +1493,38 @@ export default function PppoeLogsPage() {
                           <span className="text-slate-400 text-xs">—</span>
                         )}
                       </td>
-
-                      {/* MAC Address (Caller ID) Cell */}
                       <td className="py-3 px-4 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                         {macAddr ? (
-                          <div className="flex flex-col gap-0.5">
+                          <div className="space-y-0.5">
                             <div className="flex items-center gap-1.5">
-                              <span className="font-mono text-xs text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/50 px-2 py-0.5 rounded-md font-semibold border border-indigo-200 dark:border-indigo-800">
-                                {macAddr}
-                              </span>
+                              <span className="font-mono text-xs text-slate-700 dark:text-slate-300">{macAddr}</span>
                               <button
                                 type="button"
                                 onClick={() => copyToClipboard(macAddr, `Copied MAC: ${macAddr}`)}
+                                className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                                 title="Copy MAC"
-                                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5 rounded transition-colors"
                               >
                                 {copiedText === macAddr ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
                               </button>
                             </div>
                             {item.customer?.caller_id && item.customer.caller_id.toUpperCase() !== macAddr.toUpperCase() && (
-                              <div className="flex items-center gap-1 text-[10px] font-mono text-amber-600 dark:text-amber-400 font-semibold" title="Device MAC does not match registered Caller ID">
-                                <span>CallerID:</span>
-                                <span>{item.customer.caller_id}</span>
+                              <div className="text-[10px] font-mono text-amber-600 dark:text-amber-400">
+                                Registered: {item.customer.caller_id}
                               </div>
                             )}
                           </div>
-                        ) : item.customer?.caller_id ? (
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-mono text-xs text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/50 px-2 py-0.5 rounded-md font-semibold border border-indigo-200 dark:border-indigo-800" title="Registered Customer Caller ID">
-                              {item.customer.caller_id}
-                            </span>
-                            <span className="text-[10px] text-slate-400 font-semibold">(Caller ID)</span>
-                          </div>
                         ) : (
-                          <span className="text-slate-400 text-xs">—</span>
+                          <span className="text-slate-400 text-xs">{item.customer?.caller_id || '—'}</span>
                         )}
                       </td>
-
-                      {/* Interface Cell */}
-                      <td className="py-3 px-4 whitespace-nowrap text-slate-500 font-mono text-xs">
-                        <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[11px]">
-                          {item.interface_name || `pppoe-${item.username || 'user'}`}
-                        </span>
+                      <td className="py-3 px-4 whitespace-nowrap font-mono text-xs text-slate-500 dark:text-slate-400">
+                        {item.interface_name || (item.username ? `pppoe-${item.username}` : '—')}
                       </td>
-
-                      {/* Message Cell */}
                       <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-400 max-w-md truncate font-mono" title={item.raw_message || item.message}>
-                        {item.disconnect_reason ? (
-                          <span className="font-semibold text-rose-600 dark:text-rose-400 mr-1.5 bg-rose-50 dark:bg-rose-950/40 px-1.5 py-0.5 rounded border border-rose-200 dark:border-rose-900">
-                            {item.disconnect_reason}
-                          </span>
-                        ) : null}
-                        <span>{item.message || item.raw_message}</span>
+                        {item.disconnect_reason && (
+                          <span className="font-semibold text-red-600 dark:text-red-400 mr-1.5">{item.disconnect_reason}</span>
+                        )}
+                        <span>{item.message || item.raw_message || '—'}</span>
                       </td>
                     </tr>
                   );
@@ -1625,122 +1534,97 @@ export default function PppoeLogsPage() {
           </div>
         )}
 
-        {/* Unified Pagination Bar matching NetFix standards */}
+        {/* Unified Pagination Footer */}
         {totalRecords > 0 && (
-          <div className="bg-white dark:bg-slate-900 px-4 sm:px-6 py-3.5 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="bg-white dark:bg-slate-900 px-4 sm:px-6 py-3.5 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3">
             <div className="text-xs text-slate-500 dark:text-slate-400">
-              Showing <span className="font-semibold text-slate-700 dark:text-slate-300">{startEntryDisplay}</span> to{' '}
-              <span className="font-semibold text-slate-700 dark:text-slate-300">{endEntryDisplay}</span> of{' '}
-              <span className="font-semibold text-slate-700 dark:text-slate-300">{totalRecords.toLocaleString()}</span> entries
+              Showing <span className="font-semibold text-slate-800 dark:text-slate-200">{startEntryDisplay}</span> to{' '}
+              <span className="font-semibold text-slate-800 dark:text-slate-200">{endEntryDisplay}</span> of{' '}
+              <span className="font-semibold text-slate-800 dark:text-slate-200">{totalRecords.toLocaleString()}</span> entries
             </div>
 
-            <div className="flex items-center gap-3">
-              {/* Rows Per Page selector */}
-              <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
-                <span>Rows:</span>
-                <select
-                  value={perPage}
-                  onChange={(e) => {
-                    setPerPage(Number(e.target.value));
-                    setPage(1);
-                  }}
-                  className="px-2 py-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-700 dark:text-slate-300 outline-none focus:ring-2 focus:ring-blue-500/20"
-                >
-                  <option value={10}>10</option>
-                  <option value={25}>25</option>
-                  <option value={50}>50</option>
-                  <option value={100}>100</option>
-                  <option value={200}>200</option>
-                </select>
-              </div>
+            <div className="flex items-center gap-1 select-none">
+              <button
+                type="button"
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={page <= 1}
+                className="w-8 h-8 rounded-full flex items-center justify-center text-sm transition-colors disabled:text-slate-300 dark:disabled:text-slate-600 disabled:cursor-not-allowed text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                title="Previous page"
+              >
+                ‹
+              </button>
 
-              {/* Page Number Buttons */}
-              <div className="flex items-center gap-1 select-none">
-                <button
-                  type="button"
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  disabled={page <= 1}
-                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-xs sm:text-sm transition-colors disabled:text-slate-300 dark:disabled:text-slate-600 disabled:cursor-not-allowed text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                  title="Previous page"
-                >
-                  ‹
-                </button>
-
-                {getPaginationItems(page, totalPages).map((item, idx) => {
-                  if (item === '...') {
-                    return (
-                      <span key={`ellipsis-${idx}`} className="w-6 text-center text-slate-400 dark:text-slate-500 text-xs sm:text-sm">
-                        …
-                      </span>
-                    );
-                  }
-                  const pageNum = Number(item);
-                  const isActive = pageNum === page;
+              {getPaginationItems(page, totalPages).map((item, idx) => {
+                if (item === '...') {
                   return (
-                    <button
-                      key={`page-${pageNum}`}
-                      type="button"
-                      onClick={() => setPage(pageNum)}
-                      className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-xs sm:text-sm font-semibold transition-all ${
-                        isActive
-                          ? 'bg-blue-600 text-white shadow-xs cursor-default'
-                          : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white cursor-pointer'
-                      }`}
-                    >
-                      {pageNum}
-                    </button>
+                    <span key={`ellipsis-${idx}`} className="w-6 text-center text-slate-400 text-xs">
+                      …
+                    </span>
                   );
-                })}
+                }
+                const pageNum = Number(item);
+                const isActive = pageNum === page;
+                return (
+                  <button
+                    key={`page-${pageNum}`}
+                    type="button"
+                    onClick={() => setPage(pageNum)}
+                    className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold transition-all ${
+                      isActive
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {pageNum}
+                  </button>
+                );
+              })}
 
-                <button
-                  type="button"
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  disabled={page >= totalPages}
-                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-xs sm:text-sm transition-colors disabled:text-slate-300 dark:disabled:text-slate-600 disabled:cursor-not-allowed text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                  title="Next page"
-                >
-                  ›
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                disabled={page >= totalPages}
+                className="w-8 h-8 rounded-full flex items-center justify-center text-sm transition-colors disabled:text-slate-300 dark:disabled:text-slate-600 disabled:cursor-not-allowed text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                title="Next page"
+              >
+                ›
+              </button>
             </div>
           </div>
         )}
       </div>
 
-      {/* MikroTik Syslog Setup & 1-Click Auto Configuration Modal (SaaS Admin only) */}
+      {/* MikroTik Syslog Setup Modal (SaaS Admin only) */}
       {isSaasAdmin && showSetupModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-2xl w-full border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
-            {/* Modal Header */}
-            <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/40">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm animate-in fade-in duration-150">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-2xl w-full border border-slate-200/80 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-sm">
+                <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border border-blue-100 dark:border-blue-900/50 flex items-center justify-center">
                   <Zap className="w-5 h-5" />
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                    MikroTik PPPoE Syslog Setup & Auto Config
+                    MikroTik PPPoE Syslog Setup
                   </h3>
-                  <p className="text-xs text-slate-500">
-                    Auto-detect server IP, 1-Click trigger router setup, or copy pre-filled CLI script
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Configure automatic remote syslog streaming via API or terminal script
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setShowSetupModal(false)}
-                className="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 transition-colors"
+                className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Modal Content */}
-            <div className="p-4 sm:p-6 overflow-y-auto space-y-5">
-              {/* Target Router Selector */}
+            <div className="p-6 overflow-y-auto space-y-5">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5 uppercase tracking-wider">
-                  Select Target MikroTik Router:
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Target MikroTik Router
                 </label>
                 <select
                   value={setupModalRouterId}
@@ -1749,7 +1633,7 @@ export default function PppoeLogsPage() {
                     setAutoSetupSuccess(null);
                     setAutoSetupError(null);
                   }}
-                  className="w-full text-xs sm:text-sm font-medium px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                 >
                   {routers.map((r) => (
                     <option key={r.network_device_id} value={r.network_device_id}>
@@ -1760,69 +1644,64 @@ export default function PppoeLogsPage() {
               </div>
 
               {isLoadingScript ? (
-                <div className="p-8 text-center text-slate-400 space-y-2">
-                  <RefreshCw className="w-6 h-6 animate-spin mx-auto text-blue-600" />
-                  <p className="text-xs font-medium">Auto-detecting Server IP & generating script...</p>
+                <div className="p-10 flex flex-col items-center gap-3 text-slate-400">
+                  <div className="w-8 h-8 rounded-full border-2 border-slate-200 border-t-blue-600 animate-spin" />
+                  <p className="text-xs font-medium">Generating MikroTik syslog configuration...</p>
                 </div>
               ) : setupScriptData ? (
                 <div className="space-y-4">
-                  {/* Server Host Resolution Info Box */}
-                  <div className="p-3.5 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700 space-y-2.5">
+                  <div className="p-4 bg-slate-50 dark:bg-slate-950/60 rounded-xl border border-slate-200/80 dark:border-slate-800 space-y-3">
                     <div className="flex items-center justify-between flex-wrap gap-2">
-                      <span className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
-                        <Globe className="w-3.5 h-3.5 text-blue-500" />
-                        Syslog Destination Server
+                      <span className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                        <Globe className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                        Syslog Destination
                       </span>
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
                         <CheckCheck className="w-3 h-3" />
-                        Auto-Detected ({setupScriptData.host_source || 'WAN IP'})
+                        {setupScriptData.host_source || 'Auto-detected'}
                       </span>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div className="sm:col-span-2">
-                        <label className="text-[10px] text-slate-400 uppercase font-semibold block mb-1">
-                          Server Public IP / Domain Host:
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                          Server Public IP / Host
                         </label>
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="text"
-                            value={customServerHost}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setCustomServerHost(val);
-                              fetchSetupScript(setupModalRouterId, val);
-                            }}
-                            placeholder="e.g. 103.x.x.x or syslog.domain.com"
-                            className="w-full px-3 py-1.5 text-xs font-mono font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-blue-500/20"
-                          />
-                        </div>
+                        <input
+                          type="text"
+                          value={customServerHost}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setCustomServerHost(val);
+                            fetchSetupScript(setupModalRouterId, val);
+                          }}
+                          placeholder="e.g. 103.x.x.x or syslog.domain.com"
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                        />
                       </div>
 
                       <div>
-                        <label className="text-[10px] text-slate-400 uppercase font-semibold block mb-1">
-                          Port (UDP):
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                          UDP Port
                         </label>
                         <input
                           type="text"
                           readOnly
                           value={`${setupScriptData.server_port} UDP`}
-                          className="w-full px-3 py-1.5 text-xs font-mono font-bold bg-slate-100 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 rounded-lg text-blue-600 dark:text-blue-400"
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100/70 dark:bg-slate-800/50 font-mono text-sm font-semibold text-slate-700 dark:text-slate-300 cursor-not-allowed"
                         />
                       </div>
                     </div>
                   </div>
 
-                  {/* 1-CLICK AUTOMATIC SETUP BUTTON & BANNER */}
-                  <div className="bg-gradient-to-r from-blue-50 via-indigo-50 to-purple-50 dark:from-blue-950/40 dark:via-indigo-950/30 dark:to-purple-950/40 p-4 rounded-xl border border-blue-200 dark:border-blue-800/80 space-y-3">
+                  <div className="p-4 rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50/60 dark:bg-blue-950/30 space-y-3">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
-                        <h4 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                          <Zap className="w-4 h-4 text-blue-600 dark:text-blue-400 fill-blue-600/20" />
-                          <span>1-Click Auto Configuration</span>
+                        <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                          1-Click Auto Configuration
                         </h4>
-                        <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
-                          NetFix will connect directly via RouterOS API to configure Syslog action & PPPoE rules automatically.
+                        <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                          Apply syslog action and PPPoE logging rules directly via RouterOS API
                         </p>
                       </div>
 
@@ -1830,98 +1709,62 @@ export default function PppoeLogsPage() {
                         type="button"
                         onClick={handle1ClickAutoSetup}
                         disabled={isConfiguringRouter}
-                        className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-sm transition-all active:scale-95 disabled:opacity-50 shrink-0 cursor-pointer"
+                        className="inline-flex items-center justify-center gap-2 px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-sm transition-all active:scale-95 disabled:opacity-50 shrink-0"
                       >
-                        {isConfiguringRouter ? (
-                          <>
-                            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                            <span>Configuring Router...</span>
-                          </>
-                        ) : (
-                          <>
-                            <Zap className="w-3.5 h-3.5" />
-                            <span>Trigger 1-Click Setup</span>
-                          </>
-                        )}
+                        <RefreshCw className={`w-3.5 h-3.5 ${isConfiguringRouter ? 'animate-spin' : ''}`} />
+                        <span>{isConfiguringRouter ? 'Configuring...' : 'Run Auto Setup'}</span>
                       </button>
                     </div>
 
-                    {/* Auto Setup Success Notification */}
                     {autoSetupSuccess && (
-                      <div className="p-3 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 rounded-lg flex items-start gap-2.5 animate-in fade-in duration-150">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                        <div className="text-xs text-emerald-800 dark:text-emerald-300">
-                          <p className="font-bold">Setup Completed Successfully!</p>
-                          <p className="text-[11px] mt-0.5">{autoSetupSuccess}</p>
+                      <div className="p-3 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 rounded-xl flex items-start gap-2.5 text-xs text-emerald-800 dark:text-emerald-300">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                        <div>
+                          <p className="font-bold">Setup Completed</p>
+                          <p className="mt-0.5">{autoSetupSuccess}</p>
                         </div>
                       </div>
                     )}
 
-                    {/* Auto Setup Error Notification */}
                     {autoSetupError && (
-                      <div className="p-3 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 rounded-lg flex items-start gap-2.5 animate-in fade-in duration-150">
-                        <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
-                        <div className="text-xs text-rose-800 dark:text-rose-300">
+                      <div className="p-3 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 rounded-xl flex items-start gap-2.5 text-xs text-red-800 dark:text-red-300">
+                        <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                        <div>
                           <p className="font-bold">Automatic Configuration Failed</p>
-                          <p className="text-[11px] mt-0.5">{autoSetupError}</p>
-                          <p className="text-[11px] text-slate-500 mt-1">
-                            You can copy the script below and paste it directly into MikroTik Winbox Terminal.
-                          </p>
+                          <p className="mt-0.5">{autoSetupError}</p>
                         </div>
                       </div>
                     )}
                   </div>
 
-                  {/* CLI Code Block (Ready to Use) */}
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
                         <Terminal className="w-3.5 h-3.5 text-slate-500" />
-                        Ready-to-Use Terminal Script (Copy & Paste):
+                        Terminal Script (Manual Fallback)
                       </span>
                       <button
                         type="button"
                         onClick={() => copyToClipboard(setupScriptData.script, 'Copied script to clipboard')}
-                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition-all active:scale-95"
+                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 text-white transition-colors"
                       >
-                        {copiedText === setupScriptData.script ? (
-                          <>
-                            <Check className="w-3.5 h-3.5 text-emerald-300" />
-                            <span>Copied!</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3.5 h-3.5" />
-                            <span>Copy Commands</span>
-                          </>
-                        )}
+                        {copiedText === setupScriptData.script ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copiedText === setupScriptData.script ? 'Copied' : 'Copy Script'}</span>
                       </button>
                     </div>
-
                     <pre className="p-3.5 bg-slate-950 text-slate-100 rounded-xl font-mono text-xs overflow-x-auto leading-relaxed border border-slate-800 select-all">
                       {setupScriptData.script}
                     </pre>
-                  </div>
-
-                  {/* 3 Step Instruction */}
-                  <div className="p-3.5 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700 space-y-1.5 text-xs text-slate-600 dark:text-slate-300">
-                    <p className="font-bold text-slate-800 dark:text-slate-200">How it works:</p>
-                    <ol className="list-decimal list-inside space-y-1 text-[11px] leading-relaxed">
-                      <li><strong>1-Click Setup:</strong> Click "Trigger 1-Click Setup" above. NetFix connects to the router API and applies all rules automatically.</li>
-                      <li><strong>Manual Terminal:</strong> Or copy the commands above, open Winbox ➜ <strong>New Terminal</strong>, and hit Enter.</li>
-                      <li>PPPoE connection and auth logs will immediately stream into your NetFix dashboard in real time!</li>
-                    </ol>
                   </div>
                 </div>
               ) : null}
             </div>
 
-            {/* Modal Footer */}
-            <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 flex justify-end">
+            <div className="px-6 py-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/60 flex justify-end">
               <button
                 type="button"
                 onClick={() => setShowSetupModal(false)}
-                className="px-4 py-2 bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-200 rounded-lg text-xs font-semibold transition-colors"
+                className="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors"
               >
                 Close
               </button>

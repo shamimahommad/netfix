@@ -1,12 +1,12 @@
-# NetFix ISP SaaS - Complete Coolify Deployment Guide (A to Z)
+# Mugdho ISP SaaS - Complete Coolify Deployment Guide (A to Z)
 
-এই গাইডে Coolify-তে **NetFix Multi-Tenant ISP SaaS** প্ল্যাটফর্ম সম্পূর্ণভাবে ডেপ্লয় করার পুরো প্রক্রিয়া ধাপে ধাপে (A to Z) তুলে ধরা হয়েছে।
+এই গাইডে Coolify-তে **Mugdho Multi-Tenant ISP SaaS** প্ল্যাটফর্ম সম্পূর্ণভাবে ডেপ্লয় করার পুরো প্রক্রিয়া ধাপে ধাপে (A to Z) তুলে ধরা হয়েছে।
 
 ---
 
 ## 🏗️ আর্কিটেকচার ওভারভিউ (Architecture Overview)
 
-NetFix ISP SaaS একটি অপ্টিমাইজড **Multi-Stage Docker Architecture** ব্যবহার করে:
+Mugdho ISP SaaS একটি অপ্টিমাইজড **Multi-Stage Docker Architecture** ব্যবহার করে:
 - **Frontend:** React + Vite (বিল্ড হয়ে সিঙ্গেল স্টেজ Nginx `public` ডিরেক্টরিতে যায়)।
 - **Backend:** Pure PHP 8.3-FPM (REST API Engine + PDO MySQL)।
 - **Web Server:** Nginx (Single Port 80-এ Frontend SPA ও Backend API রাউটিং হ্যান্ডেল করে, কোনো CORS সমস্যা নেই)।
@@ -35,7 +35,7 @@ NetFix ISP SaaS একটি অপ্টিমাইজড **Multi-Stage Docker
 
 ### ধাপ ১: Coolify-তে প্রজেক্ট তৈরি করুন
 1. Coolify ড্যাশবোর্ডে লগইন করুন (default `http://your-vps-ip:8000`)।
-2. **Projects** ট্যাবে যান ➔ **+ Add Project**-এ ক্লিক করে একটি নাম দিন (যেমন: `NetFix ISP SaaS`)।
+2. **Projects** ট্যাবে যান ➔ **+ Add Project**-এ ক্লিক করে একটি নাম দিন (যেমন: `Mugdho ISP SaaS`)।
 3. তৈরি করা Environment (Default `production`)-এ ক্লিক করুন।
 
 ### ধাপ ২: Resource যোগ করুন
@@ -53,12 +53,12 @@ Coolify ড্যাশবোর্ডের **Environment Variables** ট্য
 # Database Settings
 DB_HOST=db
 DB_PORT=3306
-DB_NAME=netfix_db
-DB_USER=netfix_user
+DB_NAME=mugdho_db
+DB_USER=mugdho_user
 DB_PASS=YourSuperSecretPassword2026!
 MYSQL_ROOT_PASSWORD=YourRootPassword2026!
-MYSQL_DATABASE=netfix_db
-MYSQL_USER=netfix_user
+MYSQL_DATABASE=mugdho_db
+MYSQL_USER=mugdho_user
 MYSQL_PASSWORD=YourSuperSecretPassword2026!
 
 # JWT Auth & Security
@@ -91,15 +91,15 @@ VITE_API_BASE_URL=/api/v1
 
 ### ধাপ ১: MariaDB ডেটাবেস তৈরি করুন
 1. **+ New Resource** ➔ **Databases** ➔ **MariaDB**।
-2. Database Name দিন: `netfix_db`।
-3. User দিন: `netfix_user`।
+2. Database Name দিন: `mugdho_db`।
+3. User দিন: `mugdho_user`।
 4. একটি পাসওয়ার্ড সেট করুন।
 5. **Start Database**-এ ক্লিক করুন।
 
 ### ধাপ ২: ডাটাবেস স্কিমা ইমপোর্ট করুন
 Coolify ডেটাবেসের **Terminal** অথবা VPS টার্মিনালে রান করুন:
 ```bash
-docker exec -i <mariadb_container_name> mysql -u netfix_user -p netfix_db < backend/database/schema.sql
+docker exec -i <mariadb_container_name> mysql -u mugdho_user -p mugdho_db < backend/database/schema.sql
 ```
 
 ### ধাপ ৩: অ্যাপ্লিকেশন তৈরি করুন
@@ -110,8 +110,8 @@ docker exec -i <mariadb_container_name> mysql -u netfix_user -p netfix_db < back
    ```env
    DB_HOST=<coolify_db_internal_host>
    DB_PORT=3306
-   DB_NAME=netfix_db
-   DB_USER=netfix_user
+   DB_NAME=mugdho_db
+   DB_USER=mugdho_user
    DB_PASS=<your_password>
    JWT_SECRET=your_random_secret_here
    VITE_API_BASE_URL=/api/v1
@@ -133,7 +133,7 @@ docker exec -i <mariadb_container_name> mysql -u netfix_user -p netfix_db < back
 
 ### ২. Default ISP Tenant Admin (আইএসপি ম্যানেজার পোর্টাল):
 - **URL:** `https://isp.yourdomain.com/login`
-- **Email:** `admin@netfix.com`
+- **Email:** `admin@mugdho.com`
 - **Password:** `password123` *(বা `password`)*
 - **Dashboard:** `/dashboard` (কাস্টমার, বিলিং, MikroTik, OLT, ইত্যাদি)।
 
@@ -180,5 +180,5 @@ Coolify-র ডেটাবেস সেকশনে **Backups** অপশন �
 
 ---
 
-🎉 **অভিনন্দন! আপনার NetFix ISP SaaS এখন Coolify ক্লাউডে সম্পূর্ণ প্রোডাকশন রেডি!**
+🎉 **অভিনন্দন! আপনার Mugdho ISP SaaS এখন Coolify ক্লাউডে সম্পূর্ণ প্রোডাকশন রেডি!**
 

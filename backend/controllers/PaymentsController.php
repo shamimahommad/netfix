@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Payments & Online Transactions Controller
+ * Mugdho ISP SaaS - Payments & Online Transactions Controller
  */
 
 require_once __DIR__ . '/../config/database.php';
@@ -159,7 +159,7 @@ class PaymentsController {
         }
 
         $page = max(1, (int)($_GET['page'] ?? 1));
-        $limit = max(1, min(100, (int)($_GET['limit'] ?? 25)));
+        $limit = max(1, min(100000, (int)($_GET['limit'] ?? 25)));
         $offset = ($page - 1) * $limit;
 
         $statusFilter = strtolower(trim($_GET['status'] ?? 'all'));
@@ -432,7 +432,7 @@ class PaymentsController {
         $db = Database::getConnection();
 
         $page = max(1, (int)($_GET['page'] ?? 1));
-        $limit = max(1, min(100, (int)($_GET['limit'] ?? 25)));
+        $limit = max(1, min(100000, (int)($_GET['limit'] ?? 25)));
         $offset = ($page - 1) * $limit;
 
         $callerId = (int)$user['user_id'];
@@ -667,7 +667,7 @@ class PaymentsController {
         $db = Database::getConnection();
 
         $page = max(1, (int)($_GET['page'] ?? 1));
-        $limit = max(1, min(100, (int)($_GET['limit'] ?? 25)));
+        $limit = max(1, min(100000, (int)($_GET['limit'] ?? 25)));
         $offset = ($page - 1) * $limit;
 
         $callerId = (int)$user['user_id'];

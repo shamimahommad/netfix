@@ -23,6 +23,8 @@ import {
 } from '@/services/billingCron.service';
 import AutoCutoffSettingsModal from '@/components/billing/AutoCutoffSettingsModal';
 import { useToastContext } from '@/contexts/ToastContext';
+import { SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 
 export const AutoCutoffEnginePage: React.FC = () => {
   const toast = useToastContext();
@@ -31,6 +33,17 @@ export const AutoCutoffEnginePage: React.FC = () => {
   const [isRunningCutoff, setIsRunningCutoff] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [lastManualResult, setLastManualResult] = useState<RunCutoffResponse['data'] | null>(null);
+
+  const {
+    sortConfig: affectedSort,
+    handleSort: handleAffectedSort,
+    sortedRows: sortedAffectedSubscribers,
+  } = useTableSort(lastManualResult?.affectedSubscribers || []);
+  const {
+    sortConfig: historySort,
+    handleSort: handleHistorySort,
+    sortedRows: sortedHistory,
+  } = useTableSort(data?.history || []);
 
   const fetchStatus = async () => {
     try {
@@ -287,15 +300,17 @@ export const AutoCutoffEnginePage: React.FC = () => {
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200">
-                    <th className="py-2 pr-4 font-semibold">Customer</th>
-                    <th className="py-2 px-4 font-semibold">PPPoE User</th>
-                    <th className="py-2 px-4 font-semibold">Expired At</th>
-                    <th className="py-2 pl-4 font-semibold">Router Action</th>
+                    <th className="py-2 pr-3 font-semibold text-center w-10">SL</th>
+                    <SortableTableHeader label="Customer" sortKey="name" currentSort={affectedSort} onSort={handleAffectedSort} className="py-2 pr-4 font-semibold" />
+                    <SortableTableHeader label="PPPoE User" sortKey="pppoeUsername" currentSort={affectedSort} onSort={handleAffectedSort} className="py-2 px-4 font-semibold" />
+                    <SortableTableHeader label="Expired At" sortKey="expiresAt" currentSort={affectedSort} onSort={handleAffectedSort} className="py-2 px-4 font-semibold" />
+                    <SortableTableHeader label="Router Action" sortKey="routerStatus" currentSort={affectedSort} onSort={handleAffectedSort} className="py-2 pl-4 font-semibold" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-emerald-100 dark:divide-emerald-900/50 text-emerald-950 dark:text-emerald-100">
-                  {lastManualResult.affectedSubscribers.map((sub) => (
+                  {sortedAffectedSubscribers.map((sub, idx) => (
                     <tr key={sub.customerId}>
+                      <td className="py-2 pr-3 text-center font-mono text-emerald-700/80 dark:text-emerald-300/80">{idx + 1}</td>
                       <td className="py-2 pr-4 font-medium">{sub.name} ({sub.customerCode})</td>
                       <td className="py-2 px-4 font-mono">{sub.pppoeUsername || '—'}</td>
                       <td className="py-2 px-4">{formatDate(sub.expiresAt)}</td>
@@ -456,20 +471,22 @@ export const AutoCutoffEnginePage: React.FC = () => {
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider">
               <tr>
-                <th className="py-3 px-4">Run ID</th>
-                <th className="py-3 px-4">Started At</th>
-                <th className="py-3 px-4">Type</th>
-                <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4">Processed</th>
-                <th className="py-3 px-4">MikroTik Disabled</th>
-                <th className="py-3 px-4">Errors</th>
-                <th className="py-3 px-4">Duration</th>
+                <th className="py-3 px-4 text-center w-12">SL</th>
+                <SortableTableHeader label="Run ID" sortKey="id" currentSort={historySort} onSort={handleHistorySort} className="py-3 px-4" />
+                <SortableTableHeader label="Started At" sortKey="started_at" currentSort={historySort} onSort={handleHistorySort} className="py-3 px-4" />
+                <SortableTableHeader label="Type" sortKey="trigger_type" currentSort={historySort} onSort={handleHistorySort} className="py-3 px-4" />
+                <SortableTableHeader label="Status" sortKey="status" currentSort={historySort} onSort={handleHistorySort} className="py-3 px-4" />
+                <SortableTableHeader label="Processed" sortKey="expired_processed" currentSort={historySort} onSort={handleHistorySort} className="py-3 px-4" />
+                <SortableTableHeader label="MikroTik Disabled" sortKey="mikrotik_disabled" currentSort={historySort} onSort={handleHistorySort} className="py-3 px-4" />
+                <SortableTableHeader label="Errors" sortKey="error_count" currentSort={historySort} onSort={handleHistorySort} className="py-3 px-4" />
+                <SortableTableHeader label="Duration" sortKey="duration_ms" currentSort={historySort} onSort={handleHistorySort} className="py-3 px-4" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 text-slate-700 dark:text-slate-300">
-              {data?.history && data.history.length > 0 ? (
-                data.history.map((row) => (
+              {sortedHistory.length > 0 ? (
+                sortedHistory.map((row, idx) => (
                   <tr key={row.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
+                    <td className="py-3 px-4 text-center font-mono text-slate-500 dark:text-slate-400">{idx + 1}</td>
                     <td className="py-3 px-4 font-mono font-medium text-slate-900 dark:text-white">#{row.id}</td>
                     <td className="py-3 px-4">{formatDate(row.started_at)}</td>
                     <td className="py-3 px-4">
@@ -508,7 +525,7 @@ export const AutoCutoffEnginePage: React.FC = () => {
                 ))
               ) : (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-slate-400 dark:text-slate-500">
+                  <td colSpan={9} className="py-8 text-center text-slate-400 dark:text-slate-500">
                     No run history available
                   </td>
                 </tr>

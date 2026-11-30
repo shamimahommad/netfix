@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Network Controller
+ * Mugdho ISP SaaS - Network Controller
  * Handles MikroTik routers, OLT devices, Live Traffic, RouterOS API & Ping
  */
 
@@ -105,6 +105,8 @@ class NetworkController {
                 'managementPort' => (int)$r['management_port'],
                 'winboxPort' => $r['winbox_port'] ? (int)$r['winbox_port'] : null,
                 'webPort' => $r['web_port'] ? (int)$r['web_port'] : null,
+                'apiType' => $r['api_type'] ?? null,
+                'useSsl' => (($r['api_type'] ?? '') === 'api-ssl' || (int)$r['management_port'] === 8729),
                 'apiUsername' => $r['api_username'],
                 'isProduction' => (bool)$r['is_production'],
                 'customPingInterval' => $r['custom_ping_interval'],
@@ -120,6 +122,7 @@ class NetworkController {
                 // Real-time calculated status
                 'pingStatus' => ($r['status'] === 'active' || $r['status'] === 'online') ? 'online' : ($r['status'] === 'auth_failed' ? 'auth_failed' : 'offline'),
                 'latencyMs' => ($r['status'] === 'active' || $r['status'] === 'online') ? 12 : null,
+                'offlineSince' => ($r['status'] === 'offline' && !empty($r['last_sync_at'])) ? date('c', strtotime($r['last_sync_at']) ?: time()) : null,
             ];
         }, $rows);
 
@@ -163,6 +166,8 @@ class NetworkController {
             'managementPort' => (int)$r['management_port'],
             'winboxPort' => $r['winbox_port'] ? (int)$r['winbox_port'] : null,
             'webPort' => $r['web_port'] ? (int)$r['web_port'] : null,
+            'apiType' => $r['api_type'] ?? null,
+            'useSsl' => (($r['api_type'] ?? '') === 'api-ssl' || (int)$r['management_port'] === 8729),
             'apiUsername' => $r['api_username'],
             'isProduction' => (bool)$r['is_production'],
             'customPingInterval' => $r['custom_ping_interval'],
@@ -297,10 +302,25 @@ class NetworkController {
         $code = TenantSequenceService::generateNextCode($db, (string)$tenantId, 'device', 6);
 
         $deviceType = $data['deviceType'] ?? 'router';
-        $vendor = $data['vendor'] ?? ($deviceType === 'olt' ? 'olt' : 'mikrotik');
-        $port = isset($data['managementPort']) ? (int)$data['managementPort'] : ($deviceType === 'olt' ? 23 : 8728);
-        $winbox = isset($data['winboxPort']) ? (int)$data['winboxPort'] : ($deviceType === 'olt' ? null : 8291);
+        $vendor = $data['vendor'] ?? ($deviceType === 'olt' ? 'olt' : ($deviceType === 'router' ? 'mikrotik' : 'other'));
+        $defaultPort = $deviceType === 'olt' ? 23 : ($deviceType === 'router' ? 8728 : 80);
+        $port = isset($data['managementPort']) ? (int)$data['managementPort'] : $defaultPort;
+        $winbox = isset($data['winboxPort']) ? (int)$data['winboxPort'] : ($deviceType === 'router' ? 8291 : null);
         $webPort = isset($data['webPort']) ? (int)$data['webPort'] : 80;
+        $rawApiType = strtolower(trim((string)($data['apiType'] ?? '')));
+        if (in_array($rawApiType, ['api', 'api-ssl', 'rest'], true)) {
+            $apiType = $rawApiType;
+        } elseif ($deviceType === 'router' || $vendor === 'mikrotik') {
+            if ($port === 8729 || !empty($data['useSsl'])) {
+                $apiType = 'api-ssl';
+            } elseif (in_array($port, [80, 443, 8080, 50000], true)) {
+                $apiType = 'rest';
+            } else {
+                $apiType = 'api';
+            }
+        } else {
+            $apiType = null;
+        }
         $snmpCommunity = $data['snmpCommunity'] ?? 'public';
         $snmpPort = isset($data['snmpPort']) ? (int)$data['snmpPort'] : 161;
         $ponType = $data['ponType'] ?? 'gpon';
@@ -308,8 +328,8 @@ class NetworkController {
 
         try {
             $stmt = $db->prepare("INSERT INTO network_devices 
-                (tenant_id, device_code, device_name, device_type, vendor, status, management_ip, management_port, winbox_port, web_port, api_username, api_password, snmp_community, snmp_port, pon_type, total_pon_ports)
-                VALUES (:tid, :code, :name, :type, :vendor, 'active', :ip, :port, :winbox, :web, :user, :pwd, :snmp_comm, :snmp_port, :pon_type, :pon_ports)");
+                (tenant_id, device_code, device_name, device_type, vendor, status, management_ip, management_port, winbox_port, web_port, api_type, api_username, api_password, snmp_community, snmp_port, pon_type, total_pon_ports)
+                VALUES (:tid, :code, :name, :type, :vendor, 'active', :ip, :port, :winbox, :web, :api_type, :user, :pwd, :snmp_comm, :snmp_port, :pon_type, :pon_ports)");
             $stmt->execute([
                 'tid' => $tenantId,
                 'code' => $code,
@@ -320,6 +340,7 @@ class NetworkController {
                 'port' => $port,
                 'winbox' => $winbox,
                 'web' => $webPort,
+                'api_type' => $apiType,
                 'user' => $data['apiUsername'] ?? 'admin',
                 'pwd' => $data['apiPassword'] ?? '',
                 'snmp_comm' => $snmpCommunity,
@@ -329,14 +350,23 @@ class NetworkController {
             ]);
 
             $id = $db->lastInsertId();
+            $isOlt = ($deviceType === 'olt') || in_array(strtolower($vendor), [
+                'olt', 'vsol', 'bdcom', 'huawei', 'zte', 'cdata', 'itlink', 'it-link', 'itcom', 'syrotech', 'focuscom', 'btpon', 'tbs', 'ip-com', 'atop'
+            ], true);
+            $syncStatus = null;
+            if ($isOlt && $id) {
+                $syncStatus = self::launchBackgroundOltSync((int)$id, $deviceName, $ip);
+            }
 
             Response::json([
                 'success' => true,
-                'message' => 'Network device added successfully',
+                'message' => $isOlt ? 'OLT device added and background sync started' : 'Network device added successfully',
+                'syncStarted' => $isOlt,
                 'data' => [
                     'deviceId' => (string)$id,
                     'deviceCode' => $code,
                     'deviceName' => $deviceName,
+                    'syncStatus' => $syncStatus,
                 ],
             ], 201);
         } catch (Throwable $e) {
@@ -387,6 +417,13 @@ class NetworkController {
         if (isset($data['webPort'])) {
             $fields[] = "web_port = :web";
             $params['web'] = (int)$data['webPort'];
+        }
+        if (isset($data['apiType'])) {
+            $rawApiType = strtolower(trim((string)$data['apiType']));
+            if (in_array($rawApiType, ['api', 'api-ssl', 'rest'], true)) {
+                $fields[] = "api_type = :api_type";
+                $params['api_type'] = $rawApiType;
+            }
         }
         if (isset($data['apiUsername'])) {
             $fields[] = "api_username = :user";
@@ -517,12 +554,26 @@ class NetworkController {
                 if (!empty($device['management_port'])) $ports[] = (int)$device['management_port'];
                 if (empty($ports)) $ports = [80, 23];
             }
-        } else {
-            // For MikroTik / Router: API port (management_port), Winbox port, Web port
+        } elseif (in_array($type, ['switch', 'access_point', 'firewall', 'other'], true)) {
             if (!empty($device['management_port'])) $ports[] = (int)$device['management_port'];
-            if (!empty($device['winbox_port'])) $ports[] = (int)$device['winbox_port'];
             if (!empty($device['web_port'])) $ports[] = (int)$device['web_port'];
-            if (empty($ports)) $ports = [8728, 8291];
+            $ports = array_merge($ports, [80, 443, 23, 22]);
+        } else {
+            // For MikroTik / Router: Respect explicit api_type ('api', 'api-ssl', 'rest')
+            $apiType = strtolower(trim((string)($device['api_type'] ?? '')));
+            if ($apiType === 'rest') {
+                $restPort = !empty($device['web_port']) ? (int)$device['web_port'] : (!empty($device['management_port']) ? (int)$device['management_port'] : 80);
+                $ports[] = $restPort;
+            } elseif ($apiType === 'api' || $apiType === 'api-ssl') {
+                $apiPort = !empty($device['management_port']) ? (int)$device['management_port'] : ($apiType === 'api-ssl' ? 8729 : 8728);
+                $ports[] = $apiPort;
+                if (!empty($device['winbox_port'])) $ports[] = (int)$device['winbox_port'];
+            } else {
+                if (!empty($device['management_port'])) $ports[] = (int)$device['management_port'];
+                if (!empty($device['winbox_port'])) $ports[] = (int)$device['winbox_port'];
+                if (!empty($device['web_port'])) $ports[] = (int)$device['web_port'];
+                if (empty($ports)) $ports = [8728, 8291];
+            }
         }
 
         return array_values(array_unique(array_filter($ports)));
@@ -587,9 +638,20 @@ class NetworkController {
 
         // Update real status in network_devices table
         $dbStatus = ($status === 'online') ? 'active' : (($status === 'auth_failed') ? 'auth_failed' : 'offline');
+        $offlineSinceTs = null;
+        if ($dbStatus === 'offline') {
+            $offlineSinceTs = (($device['status'] ?? '') === 'offline' && !empty($device['last_sync_at']))
+                ? (strtotime($device['last_sync_at']) ?: time())
+                : time();
+        }
         try {
-            $upStmt = $db->prepare("UPDATE network_devices SET status = :status, last_sync_at = NOW() WHERE network_device_id = :did");
-            $upStmt->execute(['status' => $dbStatus, 'did' => $device['network_device_id']]);
+            if ($dbStatus === 'offline' && ($device['status'] ?? '') === 'offline' && !empty($device['last_sync_at'])) {
+                $upStmt = $db->prepare("UPDATE network_devices SET status = 'offline' WHERE network_device_id = :did");
+                $upStmt->execute(['did' => $device['network_device_id']]);
+            } else {
+                $upStmt = $db->prepare("UPDATE network_devices SET status = :status, last_sync_at = NOW() WHERE network_device_id = :did");
+                $upStmt->execute(['status' => $dbStatus, 'did' => $device['network_device_id']]);
+            }
         } catch (\Throwable $e) {}
 
         Response::json([
@@ -600,6 +662,7 @@ class NetworkController {
             'data' => [
                 'status' => $status,
                 'latencyMs' => $latencyMs,
+                'offlineSince' => $offlineSinceTs ? date('c', $offlineSinceTs) : null,
                 'portTested' => $probe['port'],
                 'target' => "{$ip}:{$probe['port']}",
                 'method' => 'tcp_socket',
@@ -683,11 +746,21 @@ class NetworkController {
         // ==========================================
         if ($testType === 'ping') {
             $ports = [];
+            $apiType = strtolower(trim((string)($input['apiType'] ?? '')));
             if ($deviceType === 'router' || $vendor === 'mikrotik') {
-                if ($managementPort) $ports[] = $managementPort;
-                if ($webPort) $ports[] = $webPort;
-                if ($winboxPort) $ports[] = $winboxPort;
-                if (empty($ports)) $ports = $useSsl ? [8729, 8291, 443, 80] : [8728, 8729, 80, 8291];
+                if ($apiType === 'rest') {
+                    $restPort = $webPort ?: ($managementPort && !in_array($managementPort, [8728, 8729], true) ? $managementPort : 80);
+                    $ports = [$restPort];
+                } elseif ($apiType === 'api' || $apiType === 'api-ssl') {
+                    $apiPort = $managementPort ?: ($apiType === 'api-ssl' ? 8729 : 8728);
+                    $ports[] = $apiPort;
+                    if ($winboxPort) $ports[] = $winboxPort;
+                } else {
+                    if ($managementPort) $ports[] = $managementPort;
+                    if ($webPort) $ports[] = $webPort;
+                    if ($winboxPort) $ports[] = $winboxPort;
+                    if (empty($ports)) $ports = $useSsl ? [8729, 8291, 443, 80] : [8728, 8729, 80, 8291];
+                }
             } else {
                 if ($vendor === 'bdcom') {
                     if ($webPort) $ports[] = $webPort;
@@ -742,7 +815,11 @@ class NetworkController {
             try {
                 if ($deviceType === 'router' || $vendor === 'mikrotik') {
                     $apiType = strtolower(trim($input['apiType'] ?? ''));
-                    $isRest = ($apiType === 'rest' || ($webPort > 0 && ($managementPort === $webPort || $managementPort === 0)) || in_array($managementPort, [80, 443, 8080, 50000]));
+                    $isExplicitApi = ($apiType === 'api' || $apiType === 'api-ssl');
+                    $isRest = ($apiType === 'rest') || (!$isExplicitApi && (
+                        ($webPort > 0 && ($managementPort === $webPort || $managementPort === 0)) ||
+                        in_array($managementPort, [80, 443, 8080, 50000], true)
+                    ));
 
                     if ($isRest) {
                         require_once __DIR__ . '/../lib/MikrotikRestClient.php';
@@ -788,12 +865,12 @@ class NetworkController {
                         }
                     }
 
-                    // Otherwise try standard binary RouterosAPI
+                    // Binary RouterOS API (API or API-SSL)
                     require_once __DIR__ . '/../lib/RouterosAPI.php';
                     $api = new RouterosAPI();
-                    $api->port = $managementPort ?: ($useSsl ? 8729 : 8728);
-                    $api->ssl = $useSsl || ($api->port === 8729);
-                    $api->timeout = 3;
+                    $api->port = $managementPort ?: (($apiType === 'api-ssl' || $useSsl) ? 8729 : 8728);
+                    $api->ssl = ($apiType === 'api-ssl') || $useSsl || ($api->port === 8729);
+                    $api->timeout = 4;
 
                     $connected = @$api->connect($ip, $username, $password);
                     if ($connected) {
@@ -817,22 +894,24 @@ class NetworkController {
                         if ($version) $details[] = "v{$version}";
                         if ($board) $details[] = $board;
                         $detailStr = !empty($details) ? ' (' . implode(', ', $details) . ')' : '';
+                        $protoLabel = $api->ssl ? 'API-SSL' : 'RouterOS API';
 
                         Response::json([
                             'success' => true,
                             'status' => 'authenticated',
-                            'message' => "Login Successful! Connected to '{$identity}'{$detailStr}.",
+                            'message' => "Login Successful via {$protoLabel} (port {$api->port})! Connected to '{$identity}'{$detailStr}.",
                             'data' => [
                                 'identity' => $identity,
                                 'version' => $version,
                                 'board' => $board,
+                                'protocol' => $protoLabel,
                             ],
                         ]);
                         return;
                     }
 
-                    // Automatic Fallback: If binary API failed, check if webPort is set (e.g. 50000 or 80) and try REST API!
-                    if ($webPort > 0) {
+                    // Only fall back to REST if apiType was NOT explicitly locked to 'api' / 'api-ssl'
+                    if (!$isExplicitApi && $webPort > 0) {
                         require_once __DIR__ . '/../lib/MikrotikRestClient.php';
                         $restClient = new MikrotikRestClient();
                         $restClient->timeout = 5;
@@ -868,10 +947,14 @@ class NetworkController {
                         }
                     }
 
+                    $protoName = $api->ssl ? 'API-SSL' : 'RouterOS API';
+                    $errHint = !empty($api->error_str)
+                        ? "Socket error on port {$api->port}: {$api->error_str}"
+                        : "Authentication failed or {$protoName} service is disabled on port {$api->port}.";
                     Response::json([
                         'success' => false,
                         'status' => 'auth_failed',
-                        'message' => "Login Failed! Unable to authenticate on port {$api->port}. Check username/password or verify RouterOS API/Web service is enabled.",
+                        'message' => "{$protoName} Login Failed ({$ip}:{$api->port}): {$errHint}",
                     ]);
                     return;
                 } else {
@@ -1084,6 +1167,12 @@ class NetworkController {
         $tenantId = AuthMiddleware::getTenantId();
         $protocol = strtolower(trim($_GET['protocol'] ?? 'pppoe'));
         $db = Database::getConnection();
+        if ($protocol === 'hotspot') {
+            require_once __DIR__ . '/TenantsController.php';
+            if (!TenantsController::isFeatureEnabled($db, (int)$tenantId, 'hotspot_enabled', false)) {
+                Response::error('Hotspot module is disabled for this ISP. Please contact your SaaS Administrator.', 403);
+            }
+        }
 
         $profiles = [];
 
@@ -1183,10 +1272,10 @@ class NetworkController {
         }
 
         if ($user['role'] !== 'saas_admin' || $tenantId !== null) {
-            $stmt = $db->prepare("SELECT network_device_id, device_name, device_type, vendor, management_ip, management_port, winbox_port, web_port, status FROM network_devices WHERE tenant_id = :tid");
+            $stmt = $db->prepare("SELECT network_device_id, device_name, device_type, vendor, management_ip, management_port, winbox_port, web_port, status, last_sync_at FROM network_devices WHERE tenant_id = :tid");
             $stmt->execute(['tid' => $tenantId]);
         } else {
-            $stmt = $db->query("SELECT network_device_id, device_name, device_type, vendor, management_ip, management_port, winbox_port, web_port, status FROM network_devices");
+            $stmt = $db->query("SELECT network_device_id, device_name, device_type, vendor, management_ip, management_port, winbox_port, web_port, status, last_sync_at FROM network_devices");
         }
         $devices = $stmt->fetchAll();
 
@@ -1305,10 +1394,12 @@ class NetworkController {
             $deviceMap[$did] = $d;
             $ip = trim($d['management_ip'] ?? '');
             if ($ip === '') {
+                $noIpOfflineTs = !empty($d['last_sync_at']) ? (strtotime($d['last_sync_at']) ?: time()) : time();
                 $items[$did] = [
                     'deviceId' => $did,
                     'pingStatus' => 'offline',
                     'latencyMs' => null,
+                    'offlineSince' => date('c', $noIpOfflineTs),
                     'portTested' => null,
                     'lastCheckedAt' => date('c'),
                 ];
@@ -1360,6 +1451,7 @@ class NetworkController {
 
             if ($probeOnline) {
                 $status = ($d['status'] === 'auth_failed') ? 'auth_failed' : 'online';
+                $offlineSinceTs = null;
                 if ($d['status'] !== 'active' && $d['status'] !== 'auth_failed') {
                     try {
                         $u = $db->prepare("UPDATE network_devices SET status = 'active', last_sync_at = NOW() WHERE network_device_id = :did");
@@ -1371,21 +1463,37 @@ class NetworkController {
                     'latencyMs' => $lat,
                     'checkedAt' => $nowTs,
                     'failCount' => 0,
+                    'offlineSince' => null,
                 ];
             } else {
                 $failCount = $prevFails + 1;
+                $offlineSinceTs = null;
                 // Anti-flap grace: require 2 consecutive failed poll cycles when previously online within 60s
                 if ($prevStatus === 'online' && ($nowTs - $prevCheckedAt) <= 60 && $failCount < 2) {
                     $status = 'online';
                     $lat = $prev['latencyMs'] ?? null;
                 } else {
                     $status = 'offline';
+                    if ($prevStatus === 'offline' && !empty($prev['offlineSince'])) {
+                        $offlineSinceTs = (int)$prev['offlineSince'];
+                    } elseif (($d['status'] ?? '') === 'offline' && !empty($d['last_sync_at'])) {
+                        $offlineSinceTs = strtotime($d['last_sync_at']) ?: $nowTs;
+                    } else {
+                        $offlineSinceTs = $nowTs;
+                    }
+                    if (($d['status'] ?? '') !== 'offline') {
+                        try {
+                            $u = $db->prepare("UPDATE network_devices SET status = 'offline', last_sync_at = NOW() WHERE network_device_id = :did");
+                            $u->execute(['did' => $d['network_device_id']]);
+                        } catch (\Throwable $e) {}
+                    }
                 }
                 $newStates[$did] = [
                     'pingStatus' => $status,
                     'latencyMs' => $lat,
                     'checkedAt' => $nowTs,
                     'failCount' => $failCount,
+                    'offlineSince' => $offlineSinceTs,
                 ];
             }
 
@@ -1393,6 +1501,7 @@ class NetworkController {
                 'deviceId' => $did,
                 'pingStatus' => $status,
                 'latencyMs' => $lat,
+                'offlineSince' => $offlineSinceTs ? date('c', $offlineSinceTs) : null,
                 'portTested' => $portTested,
                 'lastCheckedAt' => date('c'),
             ];
@@ -1414,40 +1523,74 @@ class NetworkController {
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
-        $serverId = $_GET['serverId'] ?? $_GET['router_id'] ?? null;
-        $serverName = trim($_GET['serverName'] ?? '');
-        $username = trim($_GET['username'] ?? '');
-        $interfaceName = trim($_GET['interfaceName'] ?? '');
+        $serverId = trim((string)($_GET['serverId'] ?? $_GET['router_id'] ?? ''));
+        $serverName = trim((string)($_GET['serverName'] ?? ''));
+        $username = trim((string)($_GET['username'] ?? ''));
+        $interfaceName = trim((string)($_GET['interfaceName'] ?? ''));
 
-        // 1. Resolve Router device
+        $cacheDir = __DIR__ . '/../cache';
+        if (!is_dir($cacheDir)) {
+            @mkdir($cacheDir, 0777, true);
+        }
+
+        $fetchDevice = function (?int $tid, string $whereSql, array $params) use ($db): ?array {
+            $sql = "SELECT * FROM network_devices WHERE {$whereSql}";
+            if ($tid !== null) {
+                $sql .= " AND tenant_id = :_tid";
+                $params['_tid'] = $tid;
+            }
+            $sql .= " LIMIT 1";
+            $stmt = $db->prepare($sql);
+            $stmt->execute($params);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            return $row ?: null;
+        };
+
+        $effectiveTenantId = ($user['role'] !== 'saas_admin' || $tenantId !== null) ? $tenantId : null;
+
+        // 1. Check cached active router override for this user if previously resolved
         $router = null;
-        if (!empty($serverId)) {
-            $stmt = $db->prepare("SELECT * FROM network_devices WHERE (network_device_id = :id OR device_code = :code) LIMIT 1");
-            $stmt->execute(['id' => $serverId, 'code' => $serverId]);
-            $router = $stmt->fetch();
-        }
-
-        if (!$router && !empty($serverName)) {
-            $stmt = $db->prepare("SELECT * FROM network_devices WHERE device_name = :name LIMIT 1");
-            $stmt->execute(['name' => $serverName]);
-            $router = $stmt->fetch();
-        }
-
-        if (!$router && !empty($username)) {
-            $stmt = $db->prepare("SELECT na.network_device_id FROM customer_network_accounts na WHERE na.username = :user LIMIT 1");
-            $stmt->execute(['user' => $username]);
-            $devId = $stmt->fetchColumn();
-            if ($devId) {
-                $stmtDev = $db->prepare("SELECT * FROM network_devices WHERE network_device_id = :id LIMIT 1");
-                $stmtDev->execute(['id' => $devId]);
-                $router = $stmtDev->fetch();
+        $userRouterCacheFile = !empty($username)
+            ? $cacheDir . '/live_user_router_' . md5(($effectiveTenantId ?? 'global') . '|' . strtolower($username)) . '.json'
+            : null;
+        if ($userRouterCacheFile && file_exists($userRouterCacheFile) && (time() - filemtime($userRouterCacheFile) < 60)) {
+            $cached = @json_decode(@file_get_contents($userRouterCacheFile), true);
+            if (!empty($cached['router_id'])) {
+                $router = $fetchDevice($effectiveTenantId, "network_device_id = :id", ['id' => $cached['router_id']]);
             }
         }
 
-        // Fallback to first available MikroTik router
+        // 2. Resolve Router device from query params or customer account
+        if (!$router && $serverId !== '') {
+            $router = $fetchDevice($effectiveTenantId, "(network_device_id = :id OR device_code = :code)", [
+                'id' => $serverId,
+                'code' => $serverId,
+            ]);
+        }
+
+        if (!$router && $serverName !== '' && strcasecmp($serverName, 'Core Router') !== 0) {
+            $router = $fetchDevice($effectiveTenantId, "device_name = :name", ['name' => $serverName]);
+        }
+
+        if (!$router && $username !== '') {
+            $sqlAcct = "SELECT na.network_device_id FROM customer_network_accounts na WHERE LOWER(TRIM(na.username)) = LOWER(:user)";
+            $acctParams = ['user' => $username];
+            if ($effectiveTenantId !== null) {
+                $sqlAcct .= " AND na.tenant_id = :tid";
+                $acctParams['tid'] = $effectiveTenantId;
+            }
+            $sqlAcct .= " ORDER BY na.is_online DESC, na.network_account_id DESC LIMIT 1";
+            $stmt = $db->prepare($sqlAcct);
+            $stmt->execute($acctParams);
+            $devId = $stmt->fetchColumn();
+            if ($devId) {
+                $router = $fetchDevice($effectiveTenantId, "network_device_id = :id", ['id' => $devId]);
+            }
+        }
+
+        // Fallback to first active MikroTik router for this tenant
         if (!$router) {
-            $stmt = $db->query("SELECT * FROM network_devices WHERE vendor = 'mikrotik' AND status = 'active' LIMIT 1");
-            $router = $stmt->fetch();
+            $router = $fetchDevice($effectiveTenantId, "(device_type = 'router' OR vendor = 'mikrotik') AND device_type != 'olt' AND status = 'active'", []);
         }
 
         if (!$router) {
@@ -1456,50 +1599,218 @@ class NetworkController {
         }
 
         require_once __DIR__ . '/../lib/MikrotikSyncService.php';
-        $api = MikrotikSyncService::connect($router, 3);
+        $api = MikrotikSyncService::connect($router, 3, true);
         if (!$api) {
             Response::error("Could not connect to MikroTik router {$router['device_name']} at {$router['management_ip']}:{$router['management_port']}", 503);
             return;
         }
 
-        // 2. Resolve interface name and active session
-        $targetIface = $interfaceName;
-        $sessionInfo = null;
-
-        if (!empty($username)) {
-            $actList = $api->comm('/ppp/active/print', ['?name' => $username]);
-            if (!empty($actList[0])) {
-                $sessionInfo = $actList[0];
+        $findActiveSession = function ($client, string $targetUser): ?array {
+            $actList = $client->comm('/ppp/active/print', ['?name' => $targetUser]);
+            if (is_array($actList) && !empty($actList[0])) {
+                return $actList[0];
             }
-
-            if (empty($targetIface)) {
-                $targetIface = "<pppoe-{$username}>";
-            }
-        }
-
-        // 3. Monitor traffic on target interface
-        $mon = [];
-        if (!empty($targetIface)) {
-            $mon = $api->comm('/interface/monitor-traffic', [
-                'interface' => $targetIface,
-                'once' => '',
-            ]);
-
-            // If empty, try without angle brackets
-            if (empty($mon) && str_starts_with($targetIface, '<') && str_ends_with($targetIface, '>')) {
-                $trimmed = substr($targetIface, 1, -1);
-                $mon = $api->comm('/interface/monitor-traffic', [
-                    'interface' => $trimmed,
-                    'once' => '',
-                ]);
-                if (!empty($mon)) {
-                    $targetIface = $trimmed;
+            // Case-insensitive fallback if RouterOS active username casing differs
+            $allAct = $client->comm('/ppp/active/print');
+            if (is_array($allAct)) {
+                foreach ($allAct as $act) {
+                    if (isset($act['name']) && strcasecmp(trim((string)$act['name']), $targetUser) === 0) {
+                        return $act;
+                    }
                 }
             }
+            return null;
+        };
+
+        // 3. Resolve active session on primary router (or fail over across active tenant routers if user dialed another NAS)
+        $sessionInfo = null;
+        if ($username !== '') {
+            $sessionInfo = $findActiveSession($api, $username);
+
+            if (!$sessionInfo) {
+                $routerTenantId = $effectiveTenantId ?? (isset($router['tenant_id']) ? (int)$router['tenant_id'] : null);
+                $altSql = "SELECT * FROM network_devices WHERE (device_type = 'router' OR vendor = 'mikrotik') AND device_type != 'olt' AND status = 'active' AND network_device_id != :curId";
+                $altParams = ['curId' => $router['network_device_id']];
+                if ($routerTenantId !== null) {
+                    $altSql .= " AND tenant_id = :tid";
+                    $altParams['tid'] = $routerTenantId;
+                }
+                $altSql .= " LIMIT 4";
+                $altStmt = $db->prepare($altSql);
+                $altStmt->execute($altParams);
+                $altRouters = $altStmt->fetchAll(PDO::FETCH_ASSOC);
+
+                foreach ($altRouters as $altRouter) {
+                    $altApi = MikrotikSyncService::connect($altRouter, 2);
+                    if (!$altApi) continue;
+                    $altSession = $findActiveSession($altApi, $username);
+                    if ($altSession) {
+                        $api->disconnect();
+                        $api = $altApi;
+                        $router = $altRouter;
+                        $sessionInfo = $altSession;
+                        if ($userRouterCacheFile) {
+                            @file_put_contents($userRouterCacheFile, json_encode(['router_id' => $router['network_device_id']]));
+                        }
+                        break;
+                    }
+                    $altApi->disconnect();
+                }
+            } elseif ($userRouterCacheFile) {
+                @file_put_contents($userRouterCacheFile, json_encode(['router_id' => $router['network_device_id']]));
+            }
         }
 
-        // If interface not found or currently offline
-        if (empty($mon) || empty($mon[0])) {
+        $actualUsername = trim((string)($sessionInfo['name'] ?? $username));
+        $candidateIfaces = [];
+        if ($interfaceName !== '') {
+            $candidateIfaces[] = $interfaceName;
+        }
+        if ($actualUsername !== '') {
+            $candidateIfaces[] = "<pppoe-{$actualUsername}>";
+            $candidateIfaces[] = "pppoe-{$actualUsername}";
+            $svc = strtolower(trim((string)($sessionInfo['service'] ?? '')));
+            if ($svc !== '' && $svc !== 'pppoe') {
+                $candidateIfaces[] = "<{$svc}-{$actualUsername}>";
+            }
+        }
+        $candidateIfaces = array_values(array_unique(array_filter($candidateIfaces)));
+
+        $targetIface = $candidateIfaces[0] ?? '';
+        $mon = [];
+        $ifaceInfo = null;
+        $clientDownloadBps = 0;
+        $clientUploadBps = 0;
+        $hasRateReading = false;
+
+        try {
+            // Tier 1: /interface/monitor-traffic
+            foreach ($candidateIfaces as $cand) {
+                $resMon = $api->comm('/interface/monitor-traffic', [
+                    'interface' => $cand,
+                    'once' => '',
+                ]);
+                if (!empty($resMon) && !empty($resMon[0]) && (isset($resMon[0]['tx-bits-per-second']) || isset($resMon[0]['rx-bits-per-second']))) {
+                    $mon = $resMon;
+                    $targetIface = $cand;
+                    $clientDownloadBps = (int)($resMon[0]['tx-bits-per-second'] ?? 0);
+                    $clientUploadBps = (int)($resMon[0]['rx-bits-per-second'] ?? 0);
+                    $hasRateReading = true;
+                    break;
+                }
+            }
+
+            // Tier 1b: Discover exact interface name from /interface/print if monitor-traffic missed exact string
+            if (!$hasRateReading && $actualUsername !== '') {
+                $ifList = $api->comm('/interface/print');
+                if (is_array($ifList)) {
+                    $matchedIface = null;
+                    foreach ($ifList as $ifRow) {
+                        $ifName = trim((string)($ifRow['name'] ?? ''));
+                        if ($ifName === '') continue;
+                        foreach ($candidateIfaces as $cand) {
+                            if (strcasecmp($ifName, $cand) === 0) {
+                                $matchedIface = $ifRow;
+                                break 2;
+                            }
+                        }
+                        if (
+                            ($ifRow['type'] ?? '') === 'pppoe-in' &&
+                            (strcasecmp($ifName, "<pppoe-{$actualUsername}>") === 0 ||
+                             stripos($ifName, "pppoe-{$actualUsername}") !== false)
+                        ) {
+                            $matchedIface = $ifRow;
+                        }
+                    }
+
+                    if ($matchedIface) {
+                        $ifaceInfo = $matchedIface;
+                        $targetIface = $matchedIface['name'];
+                        $resMon = $api->comm('/interface/monitor-traffic', [
+                            'interface' => $targetIface,
+                            'once' => '',
+                        ]);
+                        if (!empty($resMon) && !empty($resMon[0]) && (isset($resMon[0]['tx-bits-per-second']) || isset($resMon[0]['rx-bits-per-second']))) {
+                            $mon = $resMon;
+                            $clientDownloadBps = (int)($resMon[0]['tx-bits-per-second'] ?? 0);
+                            $clientUploadBps = (int)($resMon[0]['rx-bits-per-second'] ?? 0);
+                            $hasRateReading = true;
+                        }
+                    }
+                }
+            }
+
+            // Tier 2: Fallback to /queue/simple/print rate ("upload_bps/download_bps") if monitor-traffic returned empty
+            if (!$hasRateReading && ($sessionInfo !== null || $actualUsername !== '')) {
+                $queues = $api->comm('/queue/simple/print');
+                if (is_array($queues)) {
+                    $sessionAddr = trim((string)($sessionInfo['address'] ?? ''));
+                    foreach ($queues as $q) {
+                        $qName = trim((string)($q['name'] ?? ''));
+                        $qTarget = trim((string)($q['target'] ?? ''));
+                        $nameMatch = $actualUsername !== '' && (
+                            strcasecmp($qName, "<pppoe-{$actualUsername}>") === 0 ||
+                            strcasecmp($qName, "pppoe-{$actualUsername}") === 0 ||
+                            strcasecmp($qName, $actualUsername) === 0
+                        );
+                        $ipMatch = $sessionAddr !== '' && (
+                            $qTarget === $sessionAddr ||
+                            str_starts_with($qTarget, $sessionAddr . '/')
+                        );
+                        if (($nameMatch || $ipMatch) && !empty($q['rate']) && str_contains((string)$q['rate'], '/')) {
+                            [$qUp, $qDown] = explode('/', (string)$q['rate'], 2);
+                            $clientUploadBps = max(0, (int)$qUp);
+                            $clientDownloadBps = max(0, (int)$qDown);
+                            $hasRateReading = true;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            // Tier 3: Fallback to /interface/print byte counter delta calculation
+            if (!$hasRateReading && ($ifaceInfo !== null || $targetIface !== '')) {
+                if (!$ifaceInfo && $targetIface !== '') {
+                    $ifRes = $api->comm('/interface/print', ['?name' => $targetIface]);
+                    if (!empty($ifRes[0])) {
+                        $ifaceInfo = $ifRes[0];
+                    }
+                }
+                if ($ifaceInfo) {
+                    $nowTs = microtime(true);
+                    $curTxBytes = (float)($ifaceInfo['tx-byte'] ?? 0);
+                    $curRxBytes = (float)($ifaceInfo['rx-byte'] ?? 0);
+                    $deltaFile = $cacheDir . '/live_traffic_delta_' . (int)$router['network_device_id'] . '_' . md5($targetIface) . '.json';
+                    if (file_exists($deltaFile)) {
+                        $prev = @json_decode(@file_get_contents($deltaFile), true);
+                        if (!empty($prev['ts'])) {
+                            $dt = $nowTs - (float)$prev['ts'];
+                            if ($dt > 0.2 && $dt < 20) {
+                                $dTx = max(0.0, $curTxBytes - (float)$prev['tx']);
+                                $dRx = max(0.0, $curRxBytes - (float)$prev['rx']);
+                                $clientDownloadBps = (int)round(($dTx * 8) / $dt);
+                                $clientUploadBps = (int)round(($dRx * 8) / $dt);
+                                $hasRateReading = true;
+                            }
+                        }
+                    }
+                    @file_put_contents($deltaFile, json_encode([
+                        'ts' => $nowTs,
+                        'tx' => $curTxBytes,
+                        'rx' => $curRxBytes,
+                    ]));
+                }
+            }
+        } finally {
+            try {
+                $api->disconnect();
+            } catch (\Throwable $e) {}
+        }
+
+        $isIfaceRunning = $ifaceInfo && (($ifaceInfo['running'] ?? '') === 'true' || ($ifaceInfo['running'] ?? false) === true);
+        $isOnline = ($sessionInfo !== null) || $hasRateReading || $isIfaceRunning;
+
+        if (!$isOnline) {
             Response::json([
                 'success' => true,
                 'data' => [
@@ -1515,18 +1826,13 @@ class NetworkController {
                     'username' => $username,
                     'interface' => $targetIface,
                     'status' => 'offline',
-                    'session' => $sessionInfo,
+                    'session' => null,
                 ],
             ]);
             return;
         }
 
-        $row = $mon[0];
-        // In RouterOS:
-        // tx-bits-per-second = Router transmits to client = Client Download
-        // rx-bits-per-second = Router receives from client = Client Upload
-        $clientDownloadBps = (int)($row['tx-bits-per-second'] ?? 0);
-        $clientUploadBps = (int)($row['rx-bits-per-second'] ?? 0);
+        $row = $mon[0] ?? [];
 
         Response::json([
             'success' => true,
@@ -1534,9 +1840,6 @@ class NetworkController {
                 'timestamp' => date('c'),
                 'download_bps' => $clientDownloadBps,
                 'upload_bps' => $clientUploadBps,
-                // Match client UI & user's demo graph:
-                // Red dot = Tx = Upload
-                // Blue dot = Rx = Download
                 'tx_bps' => $clientUploadBps,
                 'rx_bps' => $clientDownloadBps,
                 'tx_mbps' => round($clientUploadBps / 1000000, 2),
@@ -1545,7 +1848,7 @@ class NetworkController {
                 'rx_packets' => (int)($row['tx-packets-per-second'] ?? 0),
                 'router_name' => $router['device_name'],
                 'router_id' => $router['network_device_id'],
-                'username' => $username,
+                'username' => $actualUsername ?: $username,
                 'interface' => $targetIface,
                 'status' => 'online',
                 'ip' => $sessionInfo['address'] ?? null,
@@ -1777,6 +2080,49 @@ class NetworkController {
         ]);
     }
 
+    /**
+     * Write initial running state and spawn non-blocking background OLT sync worker.
+     */
+    private static function launchBackgroundOltSync(int $realDeviceId, string $deviceName, string $ip): array {
+        $cacheDir = __DIR__ . '/../cache';
+        if (!is_dir($cacheDir)) {
+            @mkdir($cacheDir, 0777, true);
+        }
+        $statusFile = $cacheDir . '/olt_sync_status_' . $realDeviceId . '.json';
+
+        if (file_exists($statusFile)) {
+            $existing = json_decode(@file_get_contents($statusFile), true) ?: [];
+            if (($existing['status'] ?? '') === 'running' && (time() - ($existing['startedAt'] ?? 0)) < 180) {
+                return $existing;
+            }
+        }
+
+        $initialData = [
+            'deviceId' => $realDeviceId,
+            'status' => 'running',
+            'step' => 'Starting background hardware telemetry sync...',
+            'startedAt' => time(),
+            'updatedAt' => time(),
+            'durationSeconds' => 0,
+            'deviceName' => $deviceName,
+            'ip' => $ip,
+        ];
+        @file_put_contents($statusFile, json_encode($initialData, JSON_PRETTY_PRINT));
+
+        $workerScript = str_replace('\\', '/', realpath(__DIR__ . '/../cron/sync_single_device.php'));
+        $phpBinary = PHP_BINARY ?: 'php';
+
+        if (PHP_OS_FAMILY === 'Windows') {
+            $cmd = 'cmd /c start /B "" ' . escapeshellarg($phpBinary) . ' ' . escapeshellarg($workerScript) . ' ' . $realDeviceId;
+            pclose(popen($cmd, 'r'));
+        } else {
+            $cmd = escapeshellcmd($phpBinary) . ' ' . escapeshellarg($workerScript) . ' ' . $realDeviceId . ' > /dev/null 2>&1 &';
+            exec($cmd);
+        }
+
+        return $initialData;
+    }
+
     public static function syncOlt(string $deviceId): void {
         $user = AuthMiddleware::requireAuth();
         $tenantId = AuthMiddleware::getTenantId();
@@ -1797,52 +2143,7 @@ class NetworkController {
         }
 
         $realDeviceId = (int)$device['network_device_id'];
-        $cacheDir = __DIR__ . '/../cache';
-        if (!is_dir($cacheDir)) {
-            @mkdir($cacheDir, 0777, true);
-        }
-        $statusFile = $cacheDir . '/olt_sync_status_' . $realDeviceId . '.json';
-
-        // Check if an existing sync job is already actively running (within 180s)
-        if (file_exists($statusFile)) {
-            $existing = json_decode(@file_get_contents($statusFile), true) ?: [];
-            if (($existing['status'] ?? '') === 'running' && (time() - ($existing['startedAt'] ?? 0)) < 180) {
-                Response::json([
-                    'success' => true,
-                    'status' => 'running',
-                    'isBackground' => true,
-                    'message' => 'OLT synchronization is already actively running in the background.',
-                    'data' => $existing,
-                ]);
-                return;
-            }
-        }
-
-        // Write initial running state
-        $initialData = [
-            'deviceId' => $realDeviceId,
-            'status' => 'running',
-            'step' => 'Starting background hardware telemetry sync...',
-            'startedAt' => time(),
-            'updatedAt' => time(),
-            'durationSeconds' => 0,
-            'deviceName' => $device['device_name'],
-            'ip' => $device['management_ip'],
-        ];
-        @file_put_contents($statusFile, json_encode($initialData, JSON_PRETTY_PRINT));
-
-        // Spawn non-blocking background CLI worker process
-        // This ensures the main HTTP server thread is FREED in < 50ms and NEVER blocks other requests
-        $workerScript = str_replace('\\', '/', realpath(__DIR__ . '/../cron/sync_single_device.php'));
-        $phpBinary = PHP_BINARY ?: 'php';
-
-        if (PHP_OS_FAMILY === 'Windows') {
-            $cmd = 'cmd /c start /B "" ' . escapeshellarg($phpBinary) . ' ' . escapeshellarg($workerScript) . ' ' . $realDeviceId;
-            pclose(popen($cmd, 'r'));
-        } else {
-            $cmd = escapeshellcmd($phpBinary) . ' ' . escapeshellarg($workerScript) . ' ' . $realDeviceId . ' > /dev/null 2>&1 &';
-            exec($cmd);
-        }
+        $initialData = self::launchBackgroundOltSync($realDeviceId, (string)$device['device_name'], (string)$device['management_ip']);
 
         Response::json([
             'success' => true,
@@ -1996,6 +2297,16 @@ class NetworkController {
         if (!$router) {
             Response::error('Router not found or unauthorized', 404);
             return;
+        }
+
+        $hotspotActions = ['hotspot_troubleshoot', 'hs_disable_dns_redirect', 'hotspot_address_list', 'hotspot_update_config_js'];
+        if (in_array($action, $hotspotActions, true)) {
+            require_once __DIR__ . '/TenantsController.php';
+            $targetTid = (int)($router['tenant_id'] ?? $tenantId);
+            if (!TenantsController::isFeatureEnabled($db, $targetTid, 'hotspot_enabled', false)) {
+                Response::error('Hotspot module is disabled for this ISP. Please contact your SaaS Administrator.', 403);
+                return;
+            }
         }
 
         require_once __DIR__ . '/../lib/MikrotikSyncService.php';
@@ -2284,7 +2595,7 @@ class NetworkController {
 
         // Check if high-throughput Syslog DB has ingested records for this tenant
         $source = strtolower(trim($_GET['source'] ?? ''));
-        $checkSyslog = !defined('NETFIX_PPPOE_LOGS_FALLBACK') && ($source !== 'api' && $source !== 'live' && $source !== 'router');
+        $checkSyslog = !defined('MUGDHO_PPPOE_LOGS_FALLBACK') && ($source !== 'api' && $source !== 'live' && $source !== 'router');
         if ($checkSyslog && ($tenantId !== null || $user['role'] === 'saas_admin')) {
             $syslogCountStmt = ($tenantId !== null)
                 ? $db->prepare("SELECT COUNT(*) FROM pppoe_connection_logs WHERE tenant_id = :tid LIMIT 1")
@@ -2336,7 +2647,7 @@ class NetworkController {
 
         // Check Redis cache first (default in-memory tier, 6s TTL)
         $redis = null;
-        $cacheKey = "netfix:pppoe_logs_known_v2:t_{$tenantId}:u_{$userId}:r_" . ($targetRouterId ?: 'default');
+        $cacheKey = "mugdho:pppoe_logs_known_v2:t_{$tenantId}:u_{$userId}:r_" . ($targetRouterId ?: 'default');
         try {
             $redis = RedisClient::getInstance();
             if ($redis && $redis->isConnected()) {
@@ -2379,7 +2690,7 @@ class NetworkController {
 
         foreach ($routersToQuery as $rItem) {
             $rId = (string)$rItem['network_device_id'];
-            $routerLogCacheKey = "netfix:router_raw_logs:r_{$rId}";
+            $routerLogCacheKey = "mugdho:router_raw_logs:r_{$rId}";
             $cachedLogs = null;
 
             // 1. Read directly from Redis In-Memory storage first
@@ -2917,13 +3228,16 @@ class NetworkController {
         $district = !empty($data['district']) ? trim($data['district']) : null;
         $thana = !empty($data['thana']) ? trim($data['thana']) : null;
         $invoiceMonth = !empty($data['invoiceMonth']) ? trim($data['invoiceMonth']) : date('Y-m');
-        $generateInvoice = !empty($data['generateInvoice']);
+        $generateInvoice = isset($data['generateInvoice']) ? (bool)$data['generateInvoice'] : true;
         $savePasswords = isset($data['savePasswords']) ? (bool)$data['savePasswords'] : true;
         $doNotOverwrite = isset($data['doNotOverwriteExisting']) ? (bool)$data['doNotOverwriteExisting'] : true;
         $resellerId = !empty($data['resellerId']) ? (int)$data['resellerId'] : null;
         $areaId = $data['areaId'] ?? null;
         $subAreaId = $data['subAreaId'] ?? null;
         $defaultPackageId = $data['defaultPackageId'] ?? null;
+
+        require_once __DIR__ . '/../lib/CustomerImportAuditHelper.php';
+        $actor = CustomerImportAuditHelper::resolveActor($user, $data, $tenantId ? (int)$tenantId : null);
 
         // Expiry date and Expired status handling
         // If expired date is NOT provided: all added customers go to Expired!
@@ -2989,18 +3303,15 @@ class NetworkController {
 
             $stmtService = $db->prepare("INSERT INTO customer_services 
                 (tenant_id, customer_id, access_profile_id, network_device_id, protocol, billing_cycle, status, starts_at, expires_at, created_by)
-                VALUES (:tid, :cid, :pid, :did, 'pppoe', 'monthly', 'active', NOW(), :expires, :uid)");
+                VALUES (:tid, :cid, :pid, :did, 'pppoe', 'monthly', :cstatus, NOW(), :expires, :uid)");
 
             $stmtNet = $db->prepare("INSERT INTO customer_network_accounts 
                 (tenant_id, customer_id, network_device_id, protocol, username, password, status, is_online)
-                VALUES (:tid, :cid, :did, 'pppoe', :uname, :pwd, 'active', 0)");
-
-            $stmtInvoice = $db->prepare("INSERT INTO invoices 
-                (tenant_id, customer_id, customer_service_id, invoice_number, invoice_date, due_date, status, subtotal, total_amount, paid_amount, balance_due, base_price, sell_price, created_by)
-                VALUES (:tid, :cid, :sid, :inv_num, :inv_date, DATE_ADD(:inv_date_calc, INTERVAL 10 DAY), 'paid', :sub, :tot, :paid, 0.00, :base, :sell, :uid)");
+                VALUES (:tid, :cid, :did, 'pppoe', :uname, :pwd, :nstatus, 0)");
 
             $imported = 0;
             $skipped = 0;
+            $invoicedCount = 0;
 
             foreach ($users as $u) {
                 $username = trim($u['username'] ?? '');
@@ -3063,13 +3374,15 @@ class NetworkController {
                 if ($isExpiryProvided) {
                     $rowEffectiveExpiry = $effectiveExpiry;
                     $rowBillingStatus = $custBillingStatus;
+                    $isRowExpired = $isPastExpiry;
                 } elseif (!empty($custExpiry)) {
                     $rowEffectiveExpiry = $custExpiry;
-                    $isPast = (strtotime($rowEffectiveExpiry . ' 23:59:59') < time());
-                    $rowBillingStatus = $isPast ? 'Expired' : 'Paid';
+                    $isRowExpired = (strtotime($rowEffectiveExpiry . ' 23:59:59') < time());
+                    $rowBillingStatus = $isRowExpired ? 'Expired' : 'Paid';
                 } else {
                     $rowEffectiveExpiry = $effectiveExpiry;
                     $rowBillingStatus = $custBillingStatus;
+                    $isRowExpired = $isPastExpiry;
                 }
 
                 // If customer is expired, their status is 'active' with billing_status = 'Expired' (not administrative suspension)
@@ -3099,8 +3412,12 @@ class NetworkController {
                         'sub_area_id' => $subAreaId,
                         'mikrotik_caller_id' => $u['caller_id'] ?? null,
                         'mikrotik_comment' => $u['comment'] ?? null,
+                        'imported_by_user_id' => $actor['loggedUserId'],
+                        'imported_by_name' => $actor['loggedUserName'],
+                        'topup_by_user_id' => $actor['topupByUserId'],
+                        'topup_by_name' => $actor['topupByName'],
                     ]),
-                    'created_by' => $user['user_id'],
+                    'created_by' => $actor['loggedUserId'],
                 ]);
                 $customerId = $db->lastInsertId();
 
@@ -3109,8 +3426,9 @@ class NetworkController {
                     'cid' => $customerId,
                     'pid' => $pkgId,
                     'did' => $deviceId,
+                    'cstatus' => $isRowExpired ? 'inactive' : 'active',
                     'expires' => $rowEffectiveExpiry . ' 23:59:59',
-                    'uid' => $user['user_id'],
+                    'uid' => $actor['loggedUserId'],
                 ]);
                 $serviceId = $db->lastInsertId();
 
@@ -3120,27 +3438,32 @@ class NetworkController {
                     'did' => $deviceId,
                     'uname' => $username,
                     'pwd' => $password,
+                    'nstatus' => ($disabled || $isRowExpired) ? 'disabled' : 'active',
                 ]);
                 $existingUsernames[$lowerUname] = true;
 
-                if ($generateInvoice && $pkgId) {
-                    $pkgPrice = $pkgPrices[$pkgId] ?? 0.00;
-                    $invNumber = TenantSequenceService::generateNextCode($db, (string)$tenantId, 'invoice', 4);
-                    $invDate = !empty($invoiceMonth) ? date('Y-m-d', strtotime($invoiceMonth . '-01')) : date('Y-m-d');
-                    $stmtInvoice->execute([
-                        'tid' => $tenantId,
-                        'cid' => $customerId,
-                        'sid' => $serviceId,
-                        'inv_num' => $invNumber,
-                        'inv_date' => $invDate,
-                        'inv_date_calc' => $invDate,
-                        'sub' => $pkgPrice,
-                        'tot' => $pkgPrice,
-                        'paid' => $pkgPrice,
-                        'base' => $pkgPrice,
-                        'sell' => $pkgPrice,
-                        'uid' => $user['user_id'],
-                    ]);
+                $pkgPrice = $pkgId ? ($pkgPrices[$pkgId] ?? 0.00) : 0.00;
+                $auditRes = CustomerImportAuditHelper::recordCustomerActivationAndLogs($db, [
+                    'tenantId'        => (int)$tenantId,
+                    'customerId'      => (int)$customerId,
+                    'customerCode'    => $customerCode,
+                    'customerName'    => $name,
+                    'username'        => $username,
+                    'serviceId'       => (int)$serviceId,
+                    'packageId'       => $pkgId,
+                    'packagePrice'    => $pkgPrice,
+                    'effectiveExpiry' => $rowEffectiveExpiry,
+                    'isExpired'       => $isRowExpired,
+                    'billingStatus'   => $rowBillingStatus,
+                    'importAs'        => $importAs,
+                    'generateInvoice' => $generateInvoice,
+                    'invoiceMonth'    => $invoiceMonth,
+                    'chargedUserId'   => $resellerId ?: $actor['topupByUserId'],
+                    'actor'           => $actor,
+                    'sourceLabel'     => 'MikroTik Import',
+                ]);
+                if (!empty($auditRes['invoiceCreated'])) {
+                    $invoicedCount++;
                 }
 
                 $imported++;
@@ -3148,11 +3471,25 @@ class NetworkController {
 
             $db->commit();
 
+            CustomerImportAuditHelper::recordBatchSummaryLog($actor, (int)$tenantId, [
+                'source'      => 'mikrotik',
+                'sourceLabel' => 'MikroTik Import',
+                'imported'    => $imported,
+                'skipped'     => $skipped,
+                'invoiced'    => $invoicedCount,
+                'expiryLabel' => $expiryDate ?: 'Per-user / Default',
+                'topupByName' => $actor['topupByName'],
+                'deviceId'    => $deviceId,
+            ]);
+
             Response::json([
                 'success' => true,
                 'message' => "Successfully imported {$imported} PPPoE user(s) from MikroTik" . ($skipped > 0 ? " ({$skipped} existing users skipped)" : ""),
                 'importedCount' => $imported,
                 'skippedCount' => $skipped,
+                'invoicedCount' => $invoicedCount,
+                'topupByName' => $actor['topupByName'],
+                'loggedUserName' => $actor['loggedUserName'],
             ]);
         } catch (Throwable $e) {
             $db->rollBack();
@@ -3233,6 +3570,8 @@ class NetworkController {
                 'managementPort' => (int)$r['management_port'],
                 'winboxPort' => $r['winbox_port'] ? (int)$r['winbox_port'] : null,
                 'webPort' => $r['web_port'] ? (int)$r['web_port'] : null,
+                'apiType' => $r['api_type'] ?? null,
+                'useSsl' => (($r['api_type'] ?? '') === 'api-ssl' || (int)$r['management_port'] === 8729),
                 'apiUsername' => $r['api_username'],
                 'isProduction' => (bool)$r['is_production'],
                 'customPingInterval' => (int)($r['custom_ping_interval'] ?? 10),

@@ -1,5 +1,5 @@
 -- ========================================================
--- NetFix ISP SaaS - Migration: Auto-Cutoff & Billing Cron Engine
+-- Mugdho ISP SaaS - Migration: Auto-Cutoff & Billing Cron Engine
 -- ========================================================
 
 CREATE TABLE IF NOT EXISTS `billing_cron_runs` (

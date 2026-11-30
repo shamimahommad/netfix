@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - MAC Vendor Lookup Service
+ * Mugdho ISP SaaS - MAC Vendor Lookup Service
  * Uses https://macvendors.com/api with local persistent database caching (OUI table)
  * and offline dictionary fallback for instant <1ms response and zero rate-limit issues.
  */
@@ -8,6 +8,7 @@
 class MacVendorService {
     private const API_BASE_URL = 'https://api.macvendors.com/';
     private const TIMEOUT_SECONDS = 3;
+    private static array $missedOuiInRequest = [];
 
     // Popular ISP router and ONU vendor OUI offline dictionary (instant fallback)
     private static array $knownOui = [
@@ -76,12 +77,12 @@ class MacVendorService {
             } catch (\Throwable $e) {}
         }
 
-        // Step 2: Try macvendors.com API
-        $vendor = self::fetchFromApi($mac);
-
-        // Step 3: If API did not return, check offline dictionary
-        if (!$vendor && isset(self::$knownOui[$oui])) {
+        // Step 2: Check instant offline OUI dictionary before external API call
+        if (isset(self::$knownOui[$oui])) {
             $vendor = self::$knownOui[$oui];
+        } else {
+            // Step 3: Call macvendors.com API immediately when not in cache
+            $vendor = self::fetchFromApi($mac, $oui);
         }
 
         // Step 4: Save to database cache
@@ -101,14 +102,47 @@ class MacVendorService {
     }
 
     /**
+     * Resolve vendor from current MAC and keep customer_network_accounts.device_vendor in sync
+     * whenever a customer changes router/MAC address.
+     */
+    public static function resolveForCustomer(?string $mac, ?string $storedVendor, int $customerId, PDO $db): ?string {
+        $stored = ($storedVendor && $storedVendor !== 'Unknown') ? $storedVendor : null;
+        if (empty($mac)) {
+            return $stored;
+        }
+
+        $resolved = self::resolveVendor($mac, $db);
+        if ($resolved && $resolved !== 'Unknown') {
+            if ($resolved !== $stored) {
+                try {
+                    $db->prepare("UPDATE customer_network_accounts SET device_vendor = :dv, vendor_source = 'macvendors.com' WHERE customer_id = :cid")
+                       ->execute(['dv' => $resolved, 'cid' => $customerId]);
+                } catch (\Throwable $e) {}
+            }
+            return $resolved;
+        }
+
+        return $stored ?: $resolved;
+    }
+
+    /**
      * Call https://api.macvendors.com/{mac}
      */
-    private static function fetchFromApi(string $mac): ?string {
+    private static function fetchFromApi(string $mac, string $oui = ''): ?string {
+        if ($oui !== '' && isset(self::$missedOuiInRequest[$oui])) {
+            return null;
+        }
+
+        $rateLimitFlag = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mugdho_macvendor_429.flag';
+        if (@is_file($rateLimitFlag) && (time() - (int)@filemtime($rateLimitFlag)) < 15) {
+            return null;
+        }
+
         try {
             $url = self::API_BASE_URL . urlencode(trim($mac));
             $ch = curl_init($url);
             curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-            curl_setopt($ch, CURLOPT_USERAGENT, 'NetFix-ISP-SaaS/1.0 (https://netfix.com)');
+            curl_setopt($ch, CURLOPT_USERAGENT, 'Mugdho-ISP-SaaS/1.0 (https://mugdho.net)');
             curl_setopt($ch, CURLOPT_TIMEOUT, self::TIMEOUT_SECONDS);
             curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 2);
             curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
@@ -121,6 +155,11 @@ class MacVendorService {
             $statusCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
             curl_close($ch);
 
+            if ($statusCode === 429) {
+                @touch($rateLimitFlag);
+                return null;
+            }
+
             if ($statusCode === 200 && !empty($body)) {
                 $rawVendor = trim(strip_tags($body));
                 // Ignore API error responses
@@ -130,6 +169,9 @@ class MacVendorService {
             }
         } catch (\Throwable $e) {}
 
+        if ($oui !== '') {
+            self::$missedOuiInRequest[$oui] = true;
+        }
         return null;
     }
 

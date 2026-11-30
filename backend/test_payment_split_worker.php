@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Payment Split & Double-Entry Ledger Verification Test
+ * Mugdho ISP SaaS - Payment Split & Double-Entry Ledger Verification Test
  */
 
 require_once __DIR__ . '/config/database.php';

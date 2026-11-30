@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Multi-Tier Reseller System Migration Runner
+ * Mugdho ISP SaaS - Multi-Tier Reseller System Migration Runner
  */
 
 require_once __DIR__ . '/../config/database.php';

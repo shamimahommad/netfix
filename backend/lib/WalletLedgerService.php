@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Atomic Wallet & Cascading Ledger Service
+ * Mugdho ISP SaaS - Atomic Wallet & Cascading Ledger Service
  * Strictly enforces race-condition-free ACID transactions with SELECT ... FOR UPDATE
  * and automated upstream pass-through margin cascading across all reseller tiers.
  */

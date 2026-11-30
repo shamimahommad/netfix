@@ -21,7 +21,8 @@ import {
   Layers,
   Laptop,
 } from 'lucide-react';
-import { PageHeader } from '@/components/common';
+import { PageHeader, SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 import { resellerService, Reseller } from '@/services/reseller.service';
 import { useToastContext } from '@/contexts/ToastContext';
 
@@ -214,12 +215,18 @@ export default function LoginLogPage() {
     });
   }, [log, osFilter, search]);
 
+  const { sortConfig, handleSort, sortedRows: sortedLog } = useTableSort(filteredLog, {
+    accessors: {
+      user: (r) => r.userName || r.username || '',
+    },
+  });
+
   // Pagination
-  const totalPages = Math.ceil(filteredLog.length / entriesPerPage) || 1;
+  const totalPages = Math.ceil(sortedLog.length / entriesPerPage) || 1;
   const paginatedLog = useMemo(() => {
     const start = (currentPage - 1) * entriesPerPage;
-    return filteredLog.slice(start, start + entriesPerPage);
-  }, [filteredLog, currentPage, entriesPerPage]);
+    return sortedLog.slice(start, start + entriesPerPage);
+  }, [sortedLog, currentPage, entriesPerPage]);
 
   // Statistics calculation
   const stats = useMemo(() => {
@@ -278,7 +285,7 @@ export default function LoginLogPage() {
   return (
     <div className="w-full min-w-0 space-y-6 pb-20 relative">
       
-      {/* Standard NetFix PageHeader */}
+      {/* Standard Mugdho PageHeader */}
       <PageHeader
         backTo="/dashboard/reseller"
         icon={<History className="w-5 h-5 text-indigo-500" />}
@@ -488,6 +495,10 @@ export default function LoginLogPage() {
                 <option value={15}>15</option>
                 <option value={25}>25</option>
                 <option value={50}>50</option>
+                <option value={100}>100</option>
+                <option value={500}>500</option>
+                <option value={1000}>1000</option>
+                <option value={100000}>Show All</option>
               </select>
             </div>
           </div>
@@ -499,14 +510,14 @@ export default function LoginLogPage() {
           <table className="w-full text-left text-xs sm:text-sm">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/40 text-slate-600 dark:text-slate-400 font-semibold text-[11px] uppercase tracking-wider">
-                <th className="py-3 px-4 w-12 text-center">#</th>
-                <th className="py-3 px-4">Reseller / User</th>
-                <th className="py-3 px-4">Login Timestamp</th>
-                <th className="py-3 px-4">IP Address</th>
-                <th className="py-3 px-4">Browser</th>
-                <th className="py-3 px-4">Platform (OS)</th>
-                <th className="py-3 px-4">Method</th>
-                <th className="py-3 px-4 text-center">Status</th>
+                <th className="py-3 px-4 w-12 text-center">SL</th>
+                <SortableTableHeader label="Reseller / User" sortKey="user" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Login Timestamp" sortKey="logTime" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="IP Address" sortKey="ip" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Browser" sortKey="browser" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Platform (OS)" sortKey="os" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Method" sortKey="method" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Status" sortKey="status" currentSort={sortConfig} onSort={handleSort} align="center" className="py-3 px-4" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60">

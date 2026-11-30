@@ -1,12 +1,12 @@
 -- =====================================================================
--- NetFix ISP Billing & Bandwidth Management SaaS - Enterprise Schema
+-- Mugdho ISP Billing & Bandwidth Management SaaS - Enterprise Schema
 -- Version: 1.0.0
 -- Compatible with MariaDB 10.4+ and MySQL 8.0+
 -- Matches NestJS TypeORM Entities and React Frontend Contracts
 -- =====================================================================
 
-CREATE DATABASE IF NOT EXISTS `netfix_db` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-USE `netfix_db`;
+CREATE DATABASE IF NOT EXISTS `mugdho_db` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE `mugdho_db`;
 
 SET FOREIGN_KEY_CHECKS = 0;
 
@@ -495,7 +495,7 @@ ON DUPLICATE KEY UPDATE `role_name` = VALUES(`role_name`);
 
 -- Default Tenants (Tenant ID 1 and Tenant ID 2 for compatibility with frontend VITE_DEFAULT_TENANT_ID=2)
 INSERT INTO `tenants` (`tenant_id`, `tenant_code`, `tenant_name`, `tenant_slug`, `business_email`, `business_phone`, `business_address`, `status`) VALUES
-(1, 'ISP001', 'NetFix Cloud Network', 'netfix-cloud', 'admin@netfix.com', '+8801700000001', 'Level 4, Gulshan-2, Dhaka', 'active'),
+(1, 'ISP001', 'Mugdho Cloud Network', 'netfix-cloud', 'admin@netfix.com', '+8801700000001', 'Level 4, Gulshan-2, Dhaka', 'active'),
 (2, 'ISP002', 'SpeedNet Fiber Broadband', 'speednet', 'contact@speednet.com', '+8801800000002', 'Dhanmondi 27, Dhaka', 'active')
 ON DUPLICATE KEY UPDATE `tenant_name` = VALUES(`tenant_name`);
 
@@ -594,7 +594,7 @@ ON DUPLICATE KEY UPDATE `transaction_ref` = VALUES(`transaction_ref`);
 
 -- SMS Templates
 INSERT INTO `sms_templates` (`tenant_id`, `template_key`, `is_enabled`, `body`) VALUES
-(2, 'CUSTOMER_WELCOME', 1, 'Dear {{name}}, Welcome to NetFix! Your User: {{username}}, Pass: {{password}}. Help: 01700000001'),
+(2, 'CUSTOMER_WELCOME', 1, 'Dear {{name}}, Welcome to Mugdho! Your User: {{username}}, Pass: {{password}}. Help: 01700000001'),
 (2, 'BILL_GENERATED', 1, 'Dear {{name}}, Your bill of BDT {{amount}} for {{package}} is due on {{due_date}}. Pay to avoid suspension.'),
 (2, 'PAYMENT_CONFIRMATION', 1, 'Thank you {{name}}, we received BDT {{amount}} for bill {{invoice_number}}. Expiry: {{expiry_date}}.'),
 (2, 'EXPIRY_ALERT', 1, 'Alert! Dear {{name}}, your Internet account expires on {{expiry_date}}. Please recharge soon.')

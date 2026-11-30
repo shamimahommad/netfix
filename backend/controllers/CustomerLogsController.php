@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Unified Customer Logs Controller
+ * Mugdho ISP SaaS - Unified Customer Logs Controller
  * Provides full-featured, functional logs for:
  * 1. MAC Logs (mac)
  * 2. SMS Logs (sms)
@@ -96,7 +96,7 @@ class CustomerLogsController {
             'pppoeUsername' => $customer['pppoe_username'] ?? '',
             'currentMac' => $customer['current_mac'] ?? '',
             'currentIp' => $customer['current_ip'] ?? '',
-            'deviceVendor' => $customer['device_vendor'] ?: MacVendorService::resolveVendor($customer['current_mac'] ?? '', $db),
+            'deviceVendor' => MacVendorService::resolveForCustomer($customer['current_mac'] ?? '', $customer['device_vendor'] ?? null, (int)$customer['customer_id'], $db),
             'status' => $customer['status'] ?? 'active',
             'isOnline' => (bool)($customer['is_online'] ?? false),
             'packageName' => $customer['package_name'] ?? 'N/A',

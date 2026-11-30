@@ -49,6 +49,7 @@ export interface MikrotikImportPayload {
   savePasswords?: boolean;
   doNotOverwriteExisting?: boolean;
   resellerId?: string | number | null;
+  topupByUserId?: string | number | null;
   areaId?: string | number | null;
   subAreaId?: string | number | null;
   defaultPackageId?: string | number | null;
@@ -105,6 +106,7 @@ export interface BatchClientsImportPayload {
   thana?: string;
   invoiceMonth?: string;
   createInvoice?: boolean;
+  topupByUserId?: string | number | null;
   defaultDeviceId?: string;
   defaultPackageId?: string;
   defaultAreaId?: string;
@@ -133,6 +135,9 @@ export const importService = {
     message: string;
     importedCount: number;
     skippedCount: number;
+    invoicedCount?: number;
+    topupByName?: string;
+    loggedUserName?: string;
   }> {
     const res = await api.post('/network/mikrotik/import-confirm', payload);
     return res.data;
@@ -143,6 +148,9 @@ export const importService = {
     message: string;
     importedCount: number;
     skippedCount: number;
+    invoicedCount?: number;
+    topupByName?: string;
+    loggedUserName?: string;
     errors?: string[];
   }> {
     const res = await api.post('/customers/import-batch', payload);

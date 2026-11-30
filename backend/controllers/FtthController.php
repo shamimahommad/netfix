@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - FTTH Splitter & Box Management Controller
+ * Mugdho ISP SaaS - FTTH Splitter & Box Management Controller
  */
 
 require_once __DIR__ . '/../config/database.php';
@@ -16,7 +16,10 @@ class FtthController {
             Response::error('Forbidden: Staff access required', 403);
         }
         $tid = AuthMiddleware::getTenantId();
-        return $tid ? (int)$tid : 1;
+        $resolvedTid = $tid ? (int)$tid : 1;
+        require_once __DIR__ . '/TenantsController.php';
+        TenantsController::requireFeature(Database::getConnection(), $resolvedTid, 'map_enabled', true, 'Map / GIS');
+        return $resolvedTid;
     }
 
     private static function handleError(Throwable $e): void {

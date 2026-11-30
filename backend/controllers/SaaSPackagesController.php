@@ -321,6 +321,21 @@ class SaaSPackagesController {
             'mu' => (int)$pkg['max_users']
         ]);
 
+        // Sync package module permissions into tenant_settings
+        $setStmt = $db->prepare("INSERT INTO tenant_settings (tenant_id, setting_key, setting_value)
+            VALUES (:tid, :key, :val)
+            ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)");
+        $pkgFeatureMap = [
+            'map_enabled'             => !empty($pkg['map_enabled']) ? '1' : '0',
+            'monitoring_enabled'      => '1',
+            'sms_enabled'             => !empty($pkg['sms_enabled']) ? '1' : '0',
+            'customer_portal_enabled' => !empty($pkg['customer_portal_enabled']) ? '1' : '0',
+            'reseller_enabled'        => !empty($pkg['reseller_enabled']) ? '1' : '0',
+        ];
+        foreach ($pkgFeatureMap as $sKey => $sVal) {
+            $setStmt->execute(['tid' => $tenantId, 'key' => $sKey, 'val' => $sVal]);
+        }
+
         Response::json([
             'success' => true,
             'message' => "Successfully assigned {$pkg['name']} to ISP tenant",

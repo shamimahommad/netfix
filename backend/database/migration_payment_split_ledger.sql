@@ -1,4 +1,4 @@
--- NetFix ISP SaaS - Payment Split & Wallet Ledger Migration
+-- Mugdho ISP SaaS - Payment Split & Wallet Ledger Migration
 -- Creates strict double-entry ledger and aligns invoice schema
 
 -- 1. Ensure `wallets` table exists

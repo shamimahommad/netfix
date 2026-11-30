@@ -5,7 +5,10 @@ export interface TenantSettings {
   tenantId: string;
   mapEnabled: boolean;
   monitoringEnabled: boolean;
+  hotspotEnabled?: boolean;
   smsEnabled: boolean;
+  customerPortalEnabled?: boolean;
+  resellerEnabled?: boolean;
   paymentBkashEnabled: boolean;
   paymentSurjopayEnabled: boolean;
   paymentSslEnabled: boolean;
@@ -89,6 +92,10 @@ export interface TenantProfile {
     maxCustomers: number;
     mapEnabled: boolean;
     monitoringEnabled: boolean;
+    hotspotEnabled?: boolean;
+    smsEnabled?: boolean;
+    customerPortalEnabled?: boolean;
+    resellerEnabled?: boolean;
   };
 }
 
@@ -100,6 +107,10 @@ export interface TenantProfileResponse {
 export interface UpdateTenantFeaturesPayload {
   mapEnabled?: boolean;
   monitoringEnabled?: boolean;
+  hotspotEnabled?: boolean;
+  smsEnabled?: boolean;
+  customerPortalEnabled?: boolean;
+  resellerEnabled?: boolean;
 }
 
 export interface UpdateTenantFeaturesResponse {

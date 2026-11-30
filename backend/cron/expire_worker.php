@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Expiration & Auto-Cutoff Worker (CLI Cron)
+ * Mugdho ISP SaaS - Expiration & Auto-Cutoff Worker (CLI Cron)
  * 
  * Scheduled to run every 10 minutes via Crontab or Supervisor:
  * Crontab: star/10 star star star star php /var/www/html/backend/cron/expire_worker.php
@@ -9,7 +9,7 @@
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../lib/BillingCronService.php';
 
-echo "[" . date('Y-m-d H:i:s') . "] Starting NetFix Auto-Cutoff Worker Engine...\n";
+echo "[" . date('Y-m-d H:i:s') . "] Starting Mugdho Auto-Cutoff Worker Engine...\n";
 
 try {
     $result = BillingCronService::runAutoCutoff(null, 'scheduled');

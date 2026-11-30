@@ -1,13 +1,13 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { Wallet, Search, Download, Plus, RefreshCw } from 'lucide-react';
 import { paymentsService, type OnlineTransactionItem, type OnlineTransactionsSummary } from '@/services/payments.service';
 import { formatInvoiceIdDisplay } from '@/lib/formatInvoiceId';
-import { PageHeader, MetricCard, StatusBadge } from '@/components/common';
+import { PageHeader, MetricCard, StatusBadge, SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 
 const METHOD_OPTIONS = ['All', 'bkash', 'nagad', 'aamarpay', 'ssl'] as const;
 const TYPE_OPTIONS = ['All', 'Payment'] as const;
-const ROWS_OPTIONS = [10, 25, 50, 100] as const;
+const ROWS_OPTIONS = [10, 25, 50, 100, 500, 1000, 100000] as const;
 
 function formatCurrency(n: number) {
   return `৳${Number(n).toLocaleString('en-BD', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
@@ -38,7 +38,6 @@ const defaultSummary: OnlineTransactionsSummary = {
 };
 
 export default function MerchantPaymentsPage() {
-  const navigate = useNavigate();
   const [popInCharge, setPopInCharge] = useState('');
   const [type, setType] = useState<string>('All');
   const [method, setMethod] = useState<string>('All');
@@ -87,6 +86,12 @@ export default function MerchantPaymentsPage() {
   const handleAdd = () => window.alert('Add payment will be available when backend supports it.');
 
   const items = data.items;
+  const { sortConfig, handleSort, sortedRows: sortedItems } = useTableSort(items, {
+    accessors: {
+      id: (r) => r.merchantInvoiceNumber || r.paymentIntentId || '',
+      time: (r) => r.paidAt || r.createdAt || '',
+    },
+  });
   const totalCount = data.total;
   const successCount = data.total;
   const notMatchedCount = 0;
@@ -101,7 +106,7 @@ export default function MerchantPaymentsPage() {
         title="Merchant Payments"
         subtitle="View merchant payment records and gateway reconciliation"
         badge={`${totalCount} Records`}
-        onBack={() => navigate('/dashboard')}
+        backTo="/dashboard"
         actions={
           <div className="flex items-center gap-2">
             <button
@@ -237,7 +242,7 @@ export default function MerchantPaymentsPage() {
               className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium focus:ring-2 focus:ring-blue-500/20 outline-none"
             >
               {ROWS_OPTIONS.map((n) => (
-                <option key={n} value={n}>{n} rows</option>
+                <option key={n} value={n}>{n === 100000 ? 'Show All' : `${n} rows`}</option>
               ))}
             </select>
           </div>
@@ -260,39 +265,43 @@ export default function MerchantPaymentsPage() {
           <table className="w-full min-w-[800px] text-left">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-800/50">
-                <th className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">ID</th>
-                <th className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">Sender</th>
-                <th className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">Ref.No</th>
-                <th className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">Amount</th>
-                <th className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">TxNID</th>
-                <th className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">Method</th>
-                <th className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">Type</th>
-                <th className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">Time</th>
-                <th className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">Status</th>
+                <th className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider w-12">SL</th>
+                <SortableTableHeader label="ID" sortKey="id" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider" />
+                <SortableTableHeader label="Sender" sortKey="payeeName" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider" />
+                <SortableTableHeader label="Ref.No" sortKey="merchantInvoiceNumber" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider" />
+                <SortableTableHeader label="Amount" sortKey="amount" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider" />
+                <SortableTableHeader label="TxNID" sortKey="gatewayPaymentId" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider" />
+                <SortableTableHeader label="Method" sortKey="gateway" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider" />
+                <SortableTableHeader label="Type" sortKey="payType" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider" />
+                <SortableTableHeader label="Time" sortKey="time" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider" />
+                <SortableTableHeader label="Status" sortKey="status" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {loading ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-slate-500 dark:text-slate-400">
+                  <td colSpan={10} className="py-12 text-center text-slate-500 dark:text-slate-400">
                     <div className="inline-flex items-center gap-2 text-sm">
                       <RefreshCw className="w-4 h-4 animate-spin text-blue-600" />
                       Loading merchant payments...
                     </div>
                   </td>
                 </tr>
-              ) : items.length === 0 ? (
+              ) : sortedItems.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-slate-500 dark:text-slate-400 text-sm">
+                  <td colSpan={10} className="py-12 text-center text-slate-500 dark:text-slate-400 text-sm">
                     No merchant payment records found matching criteria
                   </td>
                 </tr>
               ) : (
-                items.map((r) => (
+                sortedItems.map((r, idx) => (
                   <tr
                     key={r.paymentIntentId}
                     className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
                   >
+                    <td className="py-3 px-4 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                      {(page - 1) * rowsPerPage + idx + 1}
+                    </td>
                     <td className="py-3 px-4 text-sm font-medium text-slate-900 dark:text-slate-100">
                       {formatInvoiceIdDisplay(r.merchantInvoiceNumber || r.paymentIntentId)}
                     </td>

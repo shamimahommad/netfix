@@ -21,7 +21,8 @@ import { tenantsService } from '@/services/tenants.service';
 import { Tenant } from '@/types/tenant.types';
 import { useTenantStore } from '@/stores/tenantStore';
 import { useToastContext } from '@/contexts/ToastContext';
-import PageHeader from '@/components/common/PageHeader';
+import { PageHeader, SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 
 export default function GlobalNetworkPage() {
   const navigate = useNavigate();
@@ -33,6 +34,7 @@ export default function GlobalNetworkPage() {
   const [diagnostics, setDiagnostics] = useState<SaaSNetworkResponse['diagnostics'] | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const { sortConfig, handleSort, sortedRows: sortedDevices } = useTableSort(devices);
 
   // Filters
   const [search, setSearch] = useState('');
@@ -316,37 +318,41 @@ export default function GlobalNetworkPage() {
           <table className="w-full text-left border-collapse text-sm">
             <thead>
               <tr className="bg-slate-50/75 dark:bg-slate-900/40 border-b border-slate-200/80 dark:border-slate-700/60 text-slate-600 dark:text-slate-400 text-xs font-semibold uppercase tracking-wider">
-                <th className="py-3 px-4">Device Node</th>
-                <th className="py-3 px-4">ISP Tenant</th>
-                <th className="py-3 px-4">Type & Vendor</th>
-                <th className="py-3 px-4">Management IP & Ports</th>
-                <th className="py-3 px-4">Subscribers</th>
-                <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4">Last Sync</th>
+                <th className="py-3 px-3 text-center w-12">SL</th>
+                <SortableTableHeader label="Device Node" sortKey="deviceName" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="ISP Tenant" sortKey="tenantName" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Type & Vendor" sortKey="vendor" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Management IP & Ports" sortKey="managementIp" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Subscribers" sortKey="subscriberCount" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Status" sortKey="status" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Last Sync" sortKey="lastSyncAt" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
                 <th className="py-3 px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-700/40">
               {isLoading ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-slate-500 dark:text-slate-400">
+                  <td colSpan={9} className="py-12 text-center text-slate-500 dark:text-slate-400">
                     <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-blue-600" />
                     Scanning network nodes and routers...
                   </td>
                 </tr>
-              ) : devices.length === 0 ? (
+              ) : sortedDevices.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-slate-500 dark:text-slate-400">
+                  <td colSpan={9} className="py-12 text-center text-slate-500 dark:text-slate-400">
                     <Server className="w-8 h-8 mx-auto mb-2 opacity-40" />
                     No network devices found matching your criteria.
                   </td>
                 </tr>
               ) : (
-                devices.map((d) => (
+                sortedDevices.map((d, idx) => (
                   <tr
                     key={d.networkDeviceId}
                     className="hover:bg-slate-50/80 dark:hover:bg-slate-700/30 transition-colors"
                   >
+                    <td className="py-3 px-3 text-center font-mono text-xs text-slate-500 dark:text-slate-400">
+                      {idx + 1}
+                    </td>
                     {/* Device Name & Code */}
                     <td className="py-3 px-4">
                       <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-2">

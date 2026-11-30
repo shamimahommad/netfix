@@ -18,7 +18,8 @@ import { tenantsService } from '@/services/tenants.service';
 import { Tenant } from '@/types/tenant.types';
 import { useTenantStore } from '@/stores/tenantStore';
 import { useToastContext } from '@/contexts/ToastContext';
-import PageHeader from '@/components/common/PageHeader';
+import { PageHeader, SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 
 export default function GlobalCustomersPage() {
   const navigate = useNavigate();
@@ -32,6 +33,7 @@ export default function GlobalCustomersPage() {
   const [limit, setLimit] = useState(25);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const { sortConfig, handleSort, sortedRows: sortedCustomers } = useTableSort(customers);
 
   // Filters
   const [search, setSearch] = useState('');
@@ -253,6 +255,9 @@ export default function GlobalCustomersPage() {
             <option value={25}>25</option>
             <option value={50}>50</option>
             <option value={100}>100</option>
+            <option value={500}>500</option>
+            <option value={1000}>1000</option>
+            <option value={100000}>Show All</option>
           </select>
         </div>
       </div>
@@ -263,37 +268,41 @@ export default function GlobalCustomersPage() {
           <table className="w-full text-left border-collapse text-sm">
             <thead>
               <tr className="bg-slate-50/75 dark:bg-slate-900/40 border-b border-slate-200/80 dark:border-slate-700/60 text-slate-600 dark:text-slate-400 text-xs font-semibold uppercase tracking-wider">
-                <th className="py-3 px-4">Customer</th>
-                <th className="py-3 px-4">ISP Tenant</th>
-                <th className="py-3 px-4">Network & IP</th>
-                <th className="py-3 px-4">Plan / Package</th>
-                <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4">Billing</th>
-                <th className="py-3 px-4">Expiry Date</th>
+                <th className="py-3 px-3 text-center w-12">SL</th>
+                <SortableTableHeader label="Customer" sortKey="fullName" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="ISP Tenant" sortKey="tenantName" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Network & IP" sortKey="username" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Plan / Package" sortKey="packageName" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Status" sortKey="status" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Billing" sortKey="billingStatus" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Expiry Date" sortKey="expiryDate" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
                 <th className="py-3 px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-700/40">
               {isLoading ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-slate-500 dark:text-slate-400">
+                  <td colSpan={9} className="py-12 text-center text-slate-500 dark:text-slate-400">
                     <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-blue-600" />
                     Loading subscriber records...
                   </td>
                 </tr>
-              ) : customers.length === 0 ? (
+              ) : sortedCustomers.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-slate-500 dark:text-slate-400">
+                  <td colSpan={9} className="py-12 text-center text-slate-500 dark:text-slate-400">
                     <Users className="w-8 h-8 mx-auto mb-2 opacity-40" />
                     No customers found matching your filters.
                   </td>
                 </tr>
               ) : (
-                customers.map((c) => (
+                sortedCustomers.map((c, idx) => (
                   <tr
                     key={c.customerId}
                     className="hover:bg-slate-50/80 dark:hover:bg-slate-700/30 transition-colors"
                   >
+                    <td className="py-3 px-3 text-center font-mono text-xs text-slate-500 dark:text-slate-400">
+                      {(page - 1) * limit + idx + 1}
+                    </td>
                     {/* Customer Code & Name */}
                     <td className="py-3 px-4">
                       <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">

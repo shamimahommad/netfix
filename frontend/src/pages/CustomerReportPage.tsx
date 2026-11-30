@@ -19,6 +19,8 @@ import {
 } from '@/services/customer-portal.service';
 import { TableRowSkeleton, CraftedCustomerReport, SessionDateRangeFilter } from '@/components/customer-portal';
 import { useCustomerPortalProfile } from '@/contexts/CustomerPortalContext';
+import { SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 
 function formatSpeed(bps: number): string {
   if (bps >= 1e6) return `${(bps / 1e6).toFixed(2)} Mbps`;
@@ -77,6 +79,7 @@ export default function CustomerReportPage() {
   const [preset, setPreset] = useState<string>('all');
   const [startDate, setStartDate] = useState<string>('');
   const [endDate, setEndDate] = useState<string>('');
+  const { sortConfig, handleSort, sortedRows: sortedSessions } = useTableSort(sessions);
   const [liveTraffic, setLiveTraffic] = useState<{
     download_bps: number;
     upload_bps: number;
@@ -371,6 +374,7 @@ export default function CustomerReportPage() {
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/50 text-left text-slate-500">
+                  <th className="px-3 py-3 font-semibold text-center w-10">SL</th>
                   <th className="px-4 py-3 font-semibold">Status</th>
                   <th className="px-4 py-3 font-semibold">Connection Time</th>
                   <th className="px-4 py-3 font-semibold">Disconnection Time</th>
@@ -381,7 +385,7 @@ export default function CustomerReportPage() {
               </thead>
               <tbody>
                 {[1, 2, 3, 4, 5].map((i) => (
-                  <TableRowSkeleton key={i} cols={6} />
+                  <TableRowSkeleton key={i} cols={7} />
                 ))}
               </tbody>
             </table>
@@ -447,16 +451,17 @@ export default function CustomerReportPage() {
               <table className="w-full text-left text-xs min-w-[560px]">
                 <thead className="bg-slate-50/80 dark:bg-slate-800/60 text-slate-500 font-semibold border-b border-slate-100 dark:border-slate-800">
                   <tr>
-                    <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3">Connected At</th>
-                    <th className="px-4 py-3">Disconnected At</th>
-                    <th className="px-4 py-3">Session Duration</th>
-                    <th className="px-4 py-3">Traffic (Down / Up)</th>
-                    <th className="px-4 py-3">Reason / Remarks</th>
+                    <th className="px-3 py-3 text-center w-10">SL</th>
+                    <SortableTableHeader label="Status" sortKey="status" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3" />
+                    <SortableTableHeader label="Connected At" sortKey="connection_date" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3" />
+                    <SortableTableHeader label="Disconnected At" sortKey="disconnection_date" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3" />
+                    <SortableTableHeader label="Session Duration" sortKey="session_time" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3" />
+                    <SortableTableHeader label="Traffic (Down / Up)" sortKey="download" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3" />
+                    <SortableTableHeader label="Reason / Remarks" sortKey="disconnect_reason" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                  {sessions.map((s, i) => {
+                  {sortedSessions.map((s, i) => {
                     const isActive = s.status === 'active' || s.session_id === 'active_live';
                     return (
                       <tr
@@ -467,6 +472,9 @@ export default function CustomerReportPage() {
                             : 'hover:bg-slate-50/50 dark:hover:bg-slate-800/30'
                         }`}
                       >
+                        <td className="px-3 py-3 text-center font-mono text-slate-400">
+                          {(page - 1) * 15 + i + 1}
+                        </td>
                         <td className="px-4 py-3">
                           {isActive ? (
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">

@@ -1,4 +1,4 @@
-# NetFix ISP SaaS - Instant 1-Click Startup Automation
+# Mugdho ISP SaaS - Instant 1-Click Startup Automation
 param (
     [switch]$Restart
 )
@@ -88,7 +88,7 @@ $viteColor   = if ($activePorts -contains 4001) { "Green" } else { "Red" }
 
 Write-Host ""
 Write-Host "========================================================" -ForegroundColor Cyan
-Write-Host "           NETFIX ISP SAAS - SERVICE STATUS             " -ForegroundColor Cyan
+Write-Host "           MUGDHO ISP SAAS - SERVICE STATUS             " -ForegroundColor Cyan
 Write-Host "========================================================" -ForegroundColor Cyan
 Write-Host "  MySQL (Port 3306) : $mysqlStatus" -ForegroundColor $mysqlColor
 Write-Host "  PHP   (Port 4000) : $phpStatus" -ForegroundColor $phpColor

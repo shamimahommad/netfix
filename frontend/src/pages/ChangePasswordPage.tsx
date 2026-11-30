@@ -74,7 +74,7 @@ export default function ChangePasswordPage() {
         icon={<Lock className="w-5 h-5 text-blue-600 dark:text-blue-400" />}
         title="Change Password"
         subtitle="Update your security credentials. Use at least 6 characters."
-        onBack={() => navigate('/dashboard/profile')}
+        backTo="/dashboard/profile"
       />
 
       {error && (

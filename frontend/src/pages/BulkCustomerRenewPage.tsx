@@ -15,11 +15,13 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { billingService } from '@/services/billing.service';
-import { PageHeader } from '@/components/common';
+import { PageHeader, SortableTableHeader } from '@/components/common';
 import ModernCheckbox from '@/components/common/ModernCheckbox';
+import { useTableSort } from '@/hooks/useTableSort';
 import { formatExpiryDisplay, isLifetimeExpiry } from '@/lib/formatExpiry';
 import { useToastContext } from '@/contexts/ToastContext';
 import { useAuthStore } from '@/stores/authStore';
+import { useFeatureAvailability } from '@/hooks/useTenantSettings';
 
 type FilterType = 'expired' | 'expire-3-days' | 'expire-7-days' | 'active' | 'all';
 
@@ -34,6 +36,7 @@ interface RenewResultItem {
 export default function BulkCustomerRenewPage() {
   const toast = useToastContext();
   const user = useAuthStore((s) => s.user);
+  const { isSmsEnabled } = useFeatureAvailability();
   const isAdmin = ['admin', 'manager', 'isp_admin', 'tenant_admin', 'saas_admin', 'super_admin'].includes(
     (user?.role_code || (user as any)?.role || '').toLowerCase()
   );
@@ -70,7 +73,7 @@ export default function BulkCustomerRenewPage() {
     setIsLoading(true);
     try {
       const res = await billingService.getBillingAccounts(activeTab as any, {
-        limit: 1000,
+        limit: 100000,
       });
       if (res && res.success) {
         setCustomers(res.data || []);
@@ -105,11 +108,20 @@ export default function BulkCustomerRenewPage() {
     });
   }, [customers, search]);
 
+  const { sortConfig, handleSort, sortedRows: sortedFilteredCustomers } = useTableSort(filteredCustomers, {
+    accessors: {
+      customer: (c: any) => c.full_name || c.fullName || c.username || '',
+      package: (c: any) => c.package_name || c.packageName || '',
+      expiry: (c: any) => c.expiry_date || c.expiryDate || '',
+      cost: (c: any) => parseFloat(String(c.bill_amount || c.package_price || 0)) || 0,
+    },
+  });
+
   // Paginated records
   const paginatedCustomers = useMemo(() => {
     const start = (page - 1) * limit;
-    return filteredCustomers.slice(start, start + limit);
-  }, [filteredCustomers, page, limit]);
+    return sortedFilteredCustomers.slice(start, start + limit);
+  }, [sortedFilteredCustomers, page, limit]);
 
   const totalPages = Math.ceil(filteredCustomers.length / limit) || 1;
 
@@ -203,7 +215,7 @@ export default function BulkCustomerRenewPage() {
         customer_ids: Array.from(selectedIds),
         billing_cycle: 'Monthly',
         no_of_month: renewalMonths,
-        send_sms: sendSms,
+        send_sms: isSmsEnabled && sendSms,
         renew_as_reseller: renewAsReseller,
         is_credit_due: isCreditDue,
       });
@@ -367,6 +379,7 @@ export default function BulkCustomerRenewPage() {
 
           {/* Options */}
           <div className="space-y-1.5 pt-2 sm:pt-0">
+            {isSmsEnabled && (
             <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700 dark:text-slate-300">
               <input
                 type="checkbox"
@@ -379,6 +392,7 @@ export default function BulkCustomerRenewPage() {
                 Send SMS Notification to Customers
               </span>
             </label>
+            )}
 
             {isAdmin && (
               <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700 dark:text-slate-300">
@@ -493,30 +507,31 @@ export default function BulkCustomerRenewPage() {
                     ariaLabel="Select all current page accounts"
                   />
                 </th>
-                <th className="py-3 px-4">Customer Details</th>
-                <th className="py-3 px-4">Package & Monthly Price</th>
-                <th className="py-3 px-4">Current Expiry</th>
-                <th className="py-3 px-4">New Projected Expiry</th>
-                <th className="py-3 px-4 text-right">Renewal Cost</th>
+                <th className="py-3 px-3 w-12">SL</th>
+                <SortableTableHeader label="Customer Details" sortKey="customer" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Package & Monthly Price" sortKey="package" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Current Expiry" sortKey="expiry" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="New Projected Expiry" sortKey="expiry" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                <SortableTableHeader label="Renewal Cost" sortKey="cost" currentSort={sortConfig} onSort={handleSort} align="right" className="py-3 px-4" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-700/40">
               {isLoading ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-slate-500 dark:text-slate-400">
+                  <td colSpan={7} className="py-12 text-center text-slate-500 dark:text-slate-400">
                     <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-blue-600" />
                     Loading accounts...
                   </td>
                 </tr>
               ) : paginatedCustomers.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-slate-500 dark:text-slate-400">
+                  <td colSpan={7} className="py-12 text-center text-slate-500 dark:text-slate-400">
                     <CheckCircle2 className="w-8 h-8 mx-auto mb-2 opacity-40 text-emerald-500" />
                     No customer accounts found for this criteria.
                   </td>
                 </tr>
               ) : (
-                paginatedCustomers.map((c: any) => {
+                paginatedCustomers.map((c: any, idx: number) => {
                   const id = String(c.customer_id ?? c.customerId ?? '');
                   const isSelected = selectedIds.has(id);
                   const monthlyPrice = parseFloat(String(c.bill_amount || c.package_price || 0)) || 0;
@@ -541,6 +556,9 @@ export default function BulkCustomerRenewPage() {
                           onChange={() => handleToggleSelect(id)}
                           ariaLabel={`Select customer ${id}`}
                         />
+                      </td>
+                      <td className="py-3 px-3 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                        {(page - 1) * limit + idx + 1}
                       </td>
 
                       {/* Customer Details */}
@@ -634,6 +652,9 @@ export default function BulkCustomerRenewPage() {
                 <option value={25}>25</option>
                 <option value={50}>50</option>
                 <option value={100}>100</option>
+                <option value={500}>500</option>
+                <option value={1000}>1000</option>
+                <option value={100000}>Show All</option>
               </select>
             </div>
           </div>

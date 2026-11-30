@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Focuscom OLT API Client
+ * Mugdho ISP SaaS - Focuscom OLT API Client
  * Compatible with Focuscom EP5800 / EP5800-04 EPON & GPON Web Management Engine
  * Handles GoAhead web engine authentication, telemetry scraping, PON ports, and live ONUs.
  */

@@ -11,6 +11,8 @@ import {
   Search,
 } from 'lucide-react';
 import { CustomerSessionSummary, CustomerDailyUsageItem } from '@/services/customer-portal.service';
+import { SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 
 interface SessionDateRangeFilterProps {
   preset: string;
@@ -70,6 +72,7 @@ export function SessionDateRangeFilter({
   const [showDailyBreakdown, setShowDailyBreakdown] = useState(false);
 
   const dailyList: CustomerDailyUsageItem[] = summary?.dailyBreakdown || [];
+  const { sortConfig, handleSort, sortedRows: sortedDailyList } = useTableSort(dailyList);
 
   return (
     <div className="space-y-4 mb-5">
@@ -290,17 +293,19 @@ export function SessionDateRangeFilter({
               <table className="w-full text-left text-xs font-mono">
                 <thead>
                   <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-sans">
-                    <th className="py-2.5 px-3">Date</th>
-                    <th className="py-2.5 px-3">Total Data</th>
-                    <th className="py-2.5 px-3">Download / Upload</th>
-                    <th className="py-2.5 px-3">Time Online</th>
-                    <th className="py-2.5 px-3">Assigned IP(s)</th>
-                    <th className="py-2.5 px-3 text-right">Disconnects</th>
+                    <th className="py-2.5 px-3 text-center w-10">SL</th>
+                    <SortableTableHeader label="Date" sortKey="date" currentSort={sortConfig} onSort={handleSort} className="py-2.5 px-3" />
+                    <SortableTableHeader label="Total Data" sortKey="totalBytes" currentSort={sortConfig} onSort={handleSort} className="py-2.5 px-3" />
+                    <SortableTableHeader label="Download / Upload" sortKey="downloadBytes" currentSort={sortConfig} onSort={handleSort} className="py-2.5 px-3" />
+                    <SortableTableHeader label="Time Online" sortKey="uptimeFormatted" currentSort={sortConfig} onSort={handleSort} className="py-2.5 px-3" />
+                    <SortableTableHeader label="Assigned IP(s)" sortKey="assignedIps" currentSort={sortConfig} onSort={handleSort} className="py-2.5 px-3" />
+                    <SortableTableHeader label="Disconnects" sortKey="disconnectCount" currentSort={sortConfig} onSort={handleSort} align="right" className="py-2.5 px-3" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                  {dailyList.map((d) => (
+                  {sortedDailyList.map((d, idx) => (
                     <tr key={d.date} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30">
+                      <td className="py-2.5 px-3 text-center text-slate-400">{idx + 1}</td>
                       <td className="py-2.5 px-3 font-semibold text-slate-900 dark:text-slate-100">
                         {formatDateDisplay(d.date)}
                       </td>

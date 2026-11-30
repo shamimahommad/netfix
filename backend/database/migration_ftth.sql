@@ -1,5 +1,5 @@
 -- ========================================================
--- NetFix ISP SaaS - Migration: FTTH Splitter & Box Map Integration
+-- Mugdho ISP SaaS - Migration: FTTH Splitter & Box Map Integration
 -- ========================================================
 
 CREATE TABLE IF NOT EXISTS `ftth_boxes` (

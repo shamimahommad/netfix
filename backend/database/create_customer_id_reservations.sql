@@ -1,5 +1,5 @@
 -- ========================================================
--- NetFix ISP SaaS - Customer ID Reservation & Lease Table
+-- Mugdho ISP SaaS - Customer ID Reservation & Lease Table
 -- Multi-Tenant & Multi-Admin Concurrency Safe
 -- ========================================================
 

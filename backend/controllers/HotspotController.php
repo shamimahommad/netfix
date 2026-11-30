@@ -1,22 +1,37 @@
 <?php
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../lib/Response.php';
+require_once __DIR__ . '/../lib/AuthMiddleware.php';
+require_once __DIR__ . '/TenantsController.php';
 
 class HotspotController {
     public static function index(string $tenantId): void {
+        $user = AuthMiddleware::requireAuth();
         $db = Database::getConnection();
+        $effectiveTid = (($user['role'] ?? '') === 'saas_admin')
+            ? (int)$tenantId
+            : (int)(AuthMiddleware::getTenantId() ?? $tenantId);
+        TenantsController::requireFeature($db, $effectiveTid, 'hotspot_enabled', false, 'Hotspot');
+
         $stmt = $db->prepare("SELECT v.*, p.name as package_name 
                                FROM hotspot_vouchers v 
                                JOIN packages p ON v.package_id = p.id 
                                WHERE v.tenant_id = :tenant_id 
                                ORDER BY v.created_at DESC LIMIT 100");
-        $stmt->execute(['tenant_id' => $tenantId]);
+        $stmt->execute(['tenant_id' => $effectiveTid]);
         $vouchers = $stmt->fetchAll();
 
         Response::json(['success' => true, 'vouchers' => $vouchers]);
     }
 
     public static function generateBatch(string $tenantId): void {
+        $user = AuthMiddleware::requireAuth();
+        $db = Database::getConnection();
+        $effectiveTid = (($user['role'] ?? '') === 'saas_admin')
+            ? (int)$tenantId
+            : (int)(AuthMiddleware::getTenantId() ?? $tenantId);
+        TenantsController::requireFeature($db, $effectiveTid, 'hotspot_enabled', false, 'Hotspot');
+
         $data = json_decode(file_get_contents('php://input'), true);
         $quantity = min(100, max(1, (int)($data['quantity'] ?? 20)));
         $packageId = $data['packageId'] ?? '';
@@ -28,7 +43,6 @@ class HotspotController {
             Response::error('Package is required', 400);
         }
 
-        $db = Database::getConnection();
         $batchCode = 'BATCH-' . substr(time(), -5);
 
         for ($i = 0; $i < $quantity; $i++) {
@@ -42,7 +56,7 @@ class HotspotController {
             
             $stmt->execute([
                 'id' => $id,
-                'tenant_id' => $tenantId,
+                'tenant_id' => $effectiveTid,
                 'batch' => $batchCode,
                 'code' => $code,
                 'pin' => $pin,

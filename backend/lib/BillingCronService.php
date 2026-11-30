@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Auto-Cutoff & Billing Cron Engine Service
+ * Mugdho ISP SaaS - Auto-Cutoff & Billing Cron Engine Service
  * Handles automated subscriber expiry cutoff, MikroTik session drops,
  * grace period enforcement, SMS reminders, and run telemetry.
  */

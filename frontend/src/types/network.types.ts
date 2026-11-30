@@ -10,6 +10,8 @@ export interface NetworkDevice {
   managementPort: number;
   winboxPort: number | null;
   webPort: number | null;
+  apiType?: 'api' | 'api-ssl' | 'rest' | string | null;
+  useSsl?: boolean;
   apiUsername: string | null;
   apiPassword: string | null; // Masked as '******' from backend
   snmpCommunity?: string | null;
@@ -21,6 +23,8 @@ export interface NetworkDevice {
   pingStatus: 'online' | 'auth_failed' | 'offline' | null;
   latencyMs: number | null;
   lastCheckedAt: string | null;
+  offlineSince?: string | null;
+  lastSyncAt?: string | null;
   tenantId?: string | null;
   tenantName?: string | null;
   tenantCode?: string | null;
@@ -36,10 +40,12 @@ export interface CreateNetworkDevicePayload {
   managementPort?: number;
   winboxPort?: number;
   webPort?: number;
-  apiUsername: string;
-  apiPassword: string;
-  vendor?: 'mikrotik';
-  deviceType?: 'router';
+  apiType?: 'api' | 'api-ssl' | 'rest';
+  useSsl?: boolean;
+  apiUsername?: string;
+  apiPassword?: string;
+  vendor?: string;
+  deviceType?: NetworkDevice['deviceType'];
   isProduction?: boolean;
   tenantId?: string;
 }
@@ -70,6 +76,8 @@ export interface UpdateNetworkDevicePayload {
   managementPort?: number;
   winboxPort?: number;
   webPort?: number;
+  apiType?: 'api' | 'api-ssl' | 'rest';
+  useSsl?: boolean;
   snmpCommunity?: string;
   snmpPort?: number;
   ponType?: string;

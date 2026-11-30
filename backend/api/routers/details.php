@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Router Real-Time Diagnostics API
+ * Mugdho ISP SaaS - Router Real-Time Diagnostics API
  * Endpoint: GET /api/routers/details.php?id={router_id}
  * Compatible with RouterOS v6 and v7
  * Supports persistent single-login session via background live telemetry worker

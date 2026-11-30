@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Multi-Tier Reconciliation & Auditing Report API
+ * Mugdho ISP SaaS - Multi-Tier Reconciliation & Auditing Report API
  * 
  * Groups transactions by Package, Downline/Agent, and Commission Margins across weekly/monthly/yearly timeframes.
  * Enforces strict downward-only visibility.

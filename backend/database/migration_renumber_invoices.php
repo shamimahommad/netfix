@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Invoice Renumbering Migration
+ * Mugdho ISP SaaS - Invoice Renumbering Migration
  * 
  * Standardizes all existing invoices to pure sequential numbering starting from 1000 (1000, 1001, 1002...)
  * and updates references across wallet transactions and sequences.

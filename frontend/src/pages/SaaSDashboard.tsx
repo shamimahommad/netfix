@@ -30,7 +30,8 @@ import { dashboardService, SaaSDashboardResponse, SaaSTenantItem } from '@/servi
 import { useTenantStore } from '@/stores/tenantStore';
 import { useAuthStore } from '@/stores/authStore';
 import { useToastContext } from '@/contexts/ToastContext';
-import PageHeader from '@/components/common/PageHeader';
+import { PageHeader, SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 import AddISPModal from '@/components/AddISPModal';
 import { TenantStatus } from '@/types/tenant.types';
 
@@ -105,6 +106,17 @@ export default function SaaSDashboard() {
     });
   }, [tenants, statusFilter, searchQuery]);
 
+  const {
+    sortConfig: tenantSort,
+    handleSort: handleTenantSort,
+    sortedRows: sortedTenants,
+  } = useTableSort(filteredTenants);
+  const {
+    sortConfig: logSort,
+    handleSort: handleLogSort,
+    sortedRows: sortedLogs,
+  } = useTableSort(recentLogs);
+
   const handleLoginToTenant = (tenant: SaaSTenantItem) => {
     setSelectedTenant({
       tenantId: tenant.tenantId,
@@ -161,7 +173,7 @@ export default function SaaSDashboard() {
 
   return (
     <div className="w-full min-w-0 space-y-6 pb-12">
-      {/* Unified Page Header conforming to NetFix design guidelines */}
+      {/* Unified Page Header conforming to Mugdho design guidelines */}
       <PageHeader
         icon={<ShieldCheck className="w-5 h-5 text-blue-600 dark:text-blue-400" />}
         title="SaaS Platform Command Center"
@@ -576,17 +588,18 @@ export default function SaaSDashboard() {
             <table className="w-full text-left text-xs" style={{ tableLayout: 'fixed' }}>
               <thead className="bg-slate-50/80 dark:bg-slate-950/50 border-b border-slate-200/80 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider">
                 <tr>
-                  <th className="px-4 py-3 font-bold" style={{ width: '25%' }}>ISP / Tenant Name</th>
-                  <th className="px-4 py-3 font-bold" style={{ width: '12%' }}>Status</th>
-                  <th className="px-4 py-3 font-bold" style={{ width: '22%' }}>Customers & Quota</th>
-                  <th className="px-4 py-3 font-bold text-center" style={{ width: '10%' }}>Routers</th>
-                  <th className="px-4 py-3 font-bold text-center" style={{ width: '8%' }}>OLTs</th>
-                  <th className="px-4 py-3 font-bold" style={{ width: '11%' }}>Created</th>
+                  <th className="px-3 py-3 font-bold text-center" style={{ width: '5%' }}>SL</th>
+                  <SortableTableHeader label="ISP / Tenant Name" sortKey="tenantName" currentSort={tenantSort} onSort={handleTenantSort} className="px-4 py-3 font-bold" />
+                  <SortableTableHeader label="Status" sortKey="status" currentSort={tenantSort} onSort={handleTenantSort} className="px-4 py-3 font-bold" />
+                  <SortableTableHeader label="Customers & Quota" sortKey="totalCustomers" currentSort={tenantSort} onSort={handleTenantSort} className="px-4 py-3 font-bold" />
+                  <SortableTableHeader label="Routers" sortKey="totalRouters" currentSort={tenantSort} onSort={handleTenantSort} align="center" className="px-4 py-3 font-bold" />
+                  <SortableTableHeader label="OLTs" sortKey="totalOlts" currentSort={tenantSort} onSort={handleTenantSort} align="center" className="px-4 py-3 font-bold" />
+                  <SortableTableHeader label="Created" sortKey="createdAt" currentSort={tenantSort} onSort={handleTenantSort} className="px-4 py-3 font-bold" />
                   <th className="px-4 py-3 font-bold text-right" style={{ width: '12%' }}>Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 bg-white dark:bg-slate-900">
-                {filteredTenants.map((t, idx) => {
+                {sortedTenants.map((t, idx) => {
                   const st = getStatusBadge(t.status);
                   const maxSubs = t.maxCustomers || 5000;
                   const currentSubs = t.totalCustomers || 0;
@@ -599,6 +612,9 @@ export default function SaaSDashboard() {
                       className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors cursor-pointer"
                       onClick={() => navigate(`/saas/tenants/${t.tenantId}`)}
                     >
+                      <td className="px-3 py-3 text-center font-mono text-slate-400">
+                        {idx + 1}
+                      </td>
                       {/* Name & Contact */}
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2.5 min-w-0">
@@ -693,7 +709,7 @@ export default function SaaSDashboard() {
           <span>
             Displaying <strong>{filteredTenants.length}</strong> of <strong>{tenants.length}</strong> total ISP tenants
           </span>
-          <span className="font-mono text-[11px]">NetFix Multi-Tenant Core v1.0</span>
+          <span className="font-mono text-[11px]">Mugdho Multi-Tenant Core v1.0</span>
         </div>
       </div>
 
@@ -717,15 +733,19 @@ export default function SaaSDashboard() {
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50/60 dark:bg-slate-950/40 border-b border-slate-100 dark:border-slate-800 text-slate-400 font-semibold uppercase tracking-wider text-[10px]">
                 <tr>
-                  <th className="px-4 py-2.5">User Identity</th>
-                  <th className="px-4 py-2.5">IP Address</th>
-                  <th className="px-4 py-2.5">Client Environment</th>
-                  <th className="px-4 py-2.5 text-right">Timestamp</th>
+                  <th className="px-3 py-2.5 text-center w-10">SL</th>
+                  <SortableTableHeader label="User Identity" sortKey="username" currentSort={logSort} onSort={handleLogSort} className="px-4 py-2.5" />
+                  <SortableTableHeader label="IP Address" sortKey="ip" currentSort={logSort} onSort={handleLogSort} className="px-4 py-2.5" />
+                  <SortableTableHeader label="Client Environment" sortKey="browser" currentSort={logSort} onSort={handleLogSort} className="px-4 py-2.5" />
+                  <SortableTableHeader label="Timestamp" sortKey="createdAt" currentSort={logSort} onSort={handleLogSort} align="right" className="px-4 py-2.5" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 bg-white dark:bg-slate-900">
-                {recentLogs.map((log) => (
+                {sortedLogs.map((log, idx) => (
                   <tr key={log.logId} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
+                    <td className="px-3 py-2.5 text-center font-mono text-slate-400">
+                      {idx + 1}
+                    </td>
                     <td className="px-4 py-2.5">
                       <span className="font-bold text-slate-900 dark:text-slate-100">{log.username || 'Administrator'}</span>
                       <span className="text-slate-400 ml-1.5 font-mono text-[10px]">({log.email || '—'})</span>

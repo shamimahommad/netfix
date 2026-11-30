@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - ATOP OLT API Client
+ * Mugdho ISP SaaS - ATOP OLT API Client
  * Compatible with ATOP PPSL Series (PPSL-10E08 / PPSL-10E04) EPON & GPON Web Management Engine (Mongoose / Vue REST API)
  * Handles token-based authentication (X-Token), board telemetry, PON optical diagnostics, live ONUs, alive-time uptime, and customer router MAC addresses.
  */
@@ -72,7 +72,7 @@ class AtopOltClient {
                 'Content-Type: application/json; charset=UTF-8',
                 'Referer: ' . $this->getBaseUrl($proto) . '/',
                 'Origin: ' . $this->getBaseUrl($proto),
-                'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) NetFix/2.0',
+                'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Mugdho/2.0',
             ]);
 
             $raw = curl_exec($ch);
@@ -116,7 +116,7 @@ class AtopOltClient {
             'Referer: ' . $this->getBaseUrl() . '/',
             'Origin: ' . $this->getBaseUrl(),
             'X-Token: ' . $this->token,
-            'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) NetFix/2.0',
+            'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Mugdho/2.0',
         ];
 
         $ch = curl_init($url);

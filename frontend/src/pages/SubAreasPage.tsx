@@ -15,7 +15,8 @@ import {
 import { serviceAreaService } from '@/services/service-area.service';
 import { ServiceArea, SubArea } from '@/types/service-area.types';
 import { useToastContext } from '@/contexts/ToastContext';
-import { PageHeader } from '@/components/common';
+import { PageHeader, SortableTableHeader } from '@/components/common';
+import { useTableSort } from '@/hooks/useTableSort';
 
 const stagger = { animate: { transition: { staggerChildren: 0.04 } } };
 const itemUp = {
@@ -142,6 +143,12 @@ export default function SubAreasPage() {
   const getParentName = (serviceAreaId: string) =>
     areas.find((a) => a.serviceAreaId === serviceAreaId)?.name ?? '—';
 
+  const { sortConfig, handleSort, sortedRows: sortedSubAreas } = useTableSort(filteredSubAreas, {
+    accessors: {
+      parentArea: (sub) => areas.find((a) => a.serviceAreaId === sub.serviceAreaId)?.name ?? '',
+    },
+  });
+
   return (
     <div className="w-full min-w-0 space-y-6">
       {/* Header */}
@@ -233,84 +240,83 @@ export default function SubAreasPage() {
                 )}
               </motion.div>
             ) : (
-              <motion.ul
-                variants={stagger}
-                initial="initial"
-                animate="animate"
-                className="divide-y divide-slate-200/80 dark:divide-slate-700/80"
-              >
-                <AnimatePresence>
-                  {filteredSubAreas.map((sub, index) => (
-                    <motion.li
+              <table className="w-full min-w-[720px] text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-900/50 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                    <th className="py-3 px-4 w-12">SL</th>
+                    <SortableTableHeader label="Sub Area" sortKey="name" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                    <SortableTableHeader label="Parent Area" sortKey="parentArea" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                    <SortableTableHeader label="Description" sortKey="description" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                    <SortableTableHeader label="Created" sortKey="createdAt" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200/80 dark:divide-slate-700/80 text-sm">
+                  {sortedSubAreas.map((sub, index) => (
+                    <tr
                       key={sub.subAreaId}
-                      variants={itemUp}
-                      initial="initial"
-                      animate="animate"
-                      exit={{ opacity: 0, x: -20 }}
-                      className="group flex items-center gap-4 p-4 hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors"
+                      className="group hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors"
                     >
-                      <div
-                        className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 text-white font-bold text-sm"
-                        style={{
-                          background: `linear-gradient(135deg, ${CHART_COLORS[index % CHART_COLORS.length]}, ${CHART_COLORS[(index + 1) % CHART_COLORS.length]})`,
-                        }}
-                      >
-                        {sub.name.charAt(0).toUpperCase()}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">
-                          {sub.name}
-                        </p>
-                        <div className="flex flex-wrap items-center gap-3 mt-1 text-xs text-slate-500 dark:text-slate-400">
-                          <span className="flex items-center gap-1 shrink-0">
-                            <MapPin className="w-3.5 h-3.5" />
-                            {getParentName(sub.serviceAreaId)}
-                          </span>
-                          {sub.description && (
-                            <span className="flex items-center gap-1 truncate max-w-[200px]">
-                              <FileText className="w-3.5 h-3.5 shrink-0" />
-                              {sub.description}
-                            </span>
-                          )}
-                          <span className="flex items-center gap-1 shrink-0">
-                            <Calendar className="w-3.5 h-3.5" />
-                            {formatDate(sub.createdAt)}
+                      <td className="py-3.5 px-4 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                        {index + 1}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <div className="flex items-center gap-3">
+                          <div
+                            className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 text-white font-bold text-xs"
+                            style={{
+                              background: `linear-gradient(135deg, ${CHART_COLORS[index % CHART_COLORS.length]}, ${CHART_COLORS[(index + 1) % CHART_COLORS.length]})`,
+                            }}
+                          >
+                            {sub.name.charAt(0).toUpperCase()}
+                          </div>
+                          <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                            {sub.name}
                           </span>
                         </div>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <motion.button
-                          whileHover={{ scale: 1.08 }}
-                          whileTap={{ scale: 0.92 }}
-                          onClick={() => {
-                            setEditing(sub);
-                            setForm({
-                              name: sub.name,
-                              description: sub.description || '',
-                              serviceAreaId: sub.serviceAreaId,
-                            });
-                            setIsModalOpen(true);
-                          }}
-                          className="p-2.5 rounded-xl text-slate-600 dark:text-slate-400 hover:bg-blue-100 dark:hover:bg-blue-900/40 hover:text-blue-600 dark:hover:text-blue-400"
-                          title="Edit"
-                        >
-                          <Edit className="w-4 h-4" />
-                        </motion.button>
-                        <motion.button
-                          whileHover={{ scale: 1.08 }}
-                          whileTap={{ scale: 0.92 }}
-                          onClick={() => handleDelete(sub)}
-                          className="p-2.5 rounded-xl text-slate-600 dark:text-slate-400 hover:bg-red-100 dark:hover:bg-red-900/40 hover:text-red-600 dark:hover:text-red-400"
-                          title="Delete"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </motion.button>
-                        <ChevronRight className="w-4 h-4 text-slate-400" />
-                      </div>
-                    </motion.li>
+                      </td>
+                      <td className="py-3.5 px-4 text-xs text-slate-600 dark:text-slate-300">
+                        <span className="inline-flex items-center gap-1">
+                          <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                          {getParentName(sub.serviceAreaId)}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 text-xs text-slate-500 dark:text-slate-400 max-w-[260px] truncate">
+                        {sub.description || '—'}
+                      </td>
+                      <td className="py-3.5 px-4 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                        {formatDate(sub.createdAt)}
+                      </td>
+                      <td className="py-3.5 px-4 text-right">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            onClick={() => {
+                              setEditing(sub);
+                              setForm({
+                                name: sub.name,
+                                description: sub.description || '',
+                                serviceAreaId: sub.serviceAreaId,
+                              });
+                              setIsModalOpen(true);
+                            }}
+                            className="p-2 rounded-xl text-slate-600 dark:text-slate-400 hover:bg-blue-100 dark:hover:bg-blue-900/40 hover:text-blue-600 dark:hover:text-blue-400"
+                            title="Edit"
+                          >
+                            <Edit className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => handleDelete(sub)}
+                            className="p-2 rounded-xl text-slate-600 dark:text-slate-400 hover:bg-red-100 dark:hover:bg-red-900/40 hover:text-red-600 dark:hover:text-red-400"
+                            title="Delete"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
                   ))}
-                </AnimatePresence>
-              </motion.ul>
+                </tbody>
+              </table>
             )}
           </div>
         </motion.section>

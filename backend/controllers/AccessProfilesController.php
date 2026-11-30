@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Access Profiles (Packages / Plans) Controller
+ * Mugdho ISP SaaS - Access Profiles (Packages / Plans) Controller
  */
 
 require_once __DIR__ . '/../config/database.php';
@@ -155,7 +155,7 @@ class AccessProfilesController {
 
         $total = count($rows);
         $page = max(1, (int)($_GET['page'] ?? 1));
-        $limit = max(1, min(500, (int)($_GET['limit'] ?? 10)));
+        $limit = max(1, min(100000, (int)($_GET['limit'] ?? 10)));
         $totalPages = ceil($total / $limit) ?: 1;
 
         $pagedRows = array_slice($rows, ($page - 1) * $limit, $limit);
@@ -257,6 +257,12 @@ class AccessProfilesController {
         $mtkProfileName = $data['mikrotik_profile_name'] ?? $data['mikrotikProfileName'] ?? $name;
 
         $db = Database::getConnection();
+        if (strtolower(trim((string)$protocol)) === 'hotspot') {
+            require_once __DIR__ . '/TenantsController.php';
+            if (!TenantsController::isFeatureEnabled($db, (int)$tenantId, 'hotspot_enabled', false)) {
+                Response::error('Hotspot module is disabled for this ISP. Please contact your SaaS Administrator.', 403);
+            }
+        }
         $stmt = $db->prepare("INSERT INTO access_profiles 
             (tenant_id, network_device_id, profile_code, profile_name, protocol, color_hex, download_speed_kbps, upload_speed_kbps, price, validity_days, validity_hours, data_volume_type, data_volume_gb, privacy, status, mikrotik_profile_id, mikrotik_profile_name)
             VALUES (:tid, :did, :code, :name, :proto, :color, :dl, :ul, :price, :vdays, :vhours, :vtype, :vgb, :priv, :status, :mpid, :mpname)");
@@ -312,6 +318,12 @@ class AccessProfilesController {
             $params['did'] = !empty($data['serverId']) ? (int)$data['serverId'] : (!empty($data['networkDeviceId']) ? (int)$data['networkDeviceId'] : 0);
         }
         if (isset($data['protocol'])) {
+            if (strtolower(trim((string)$data['protocol'])) === 'hotspot') {
+                require_once __DIR__ . '/TenantsController.php';
+                if (!TenantsController::isFeatureEnabled($db, (int)$tenantId, 'hotspot_enabled', false)) {
+                    Response::error('Hotspot module is disabled for this ISP. Please contact your SaaS Administrator.', 403);
+                }
+            }
             $fields[] = "protocol = :proto";
             $params['proto'] = $data['protocol'];
         }
@@ -410,6 +422,12 @@ class AccessProfilesController {
 
         $deviceId = trim($_GET['serverId'] ?? $_GET['deviceId'] ?? '');
         $protocol = strtolower(trim($_GET['protocol'] ?? 'pppoe'));
+        if ($protocol === 'hotspot') {
+            require_once __DIR__ . '/TenantsController.php';
+            if (!TenantsController::isFeatureEnabled($db, (int)$tenantId, 'hotspot_enabled', false)) {
+                Response::error('Hotspot module is disabled for this ISP. Please contact your SaaS Administrator.', 403);
+            }
+        }
 
         // Pick device
         if (!empty($deviceId) && $deviceId !== '0') {
@@ -514,6 +532,12 @@ class AccessProfilesController {
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
         $deviceId = !empty($data['serverId']) ? (int)$data['serverId'] : (!empty($data['deviceId']) ? (int)$data['deviceId'] : 0);
         $protocol = strtolower(trim($data['protocol'] ?? 'pppoe'));
+        if ($protocol === 'hotspot') {
+            require_once __DIR__ . '/TenantsController.php';
+            if (!TenantsController::isFeatureEnabled($db, (int)$tenantId, 'hotspot_enabled', false)) {
+                Response::error('Hotspot module is disabled for this ISP. Please contact your SaaS Administrator.', 403);
+            }
+        }
         $packages = $data['packages'] ?? [];
 
         if (!is_array($packages) || empty($packages)) {

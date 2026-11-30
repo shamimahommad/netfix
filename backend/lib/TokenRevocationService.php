@@ -105,7 +105,7 @@ class TokenRevocationService {
     }
 
     private static function filePath(string $key): string {
-        $dir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'netfix_tokens';
+        $dir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mugdho_tokens';
         if (!is_dir($dir)) {
             @mkdir($dir, 0750, true);
         }

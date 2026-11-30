@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Non-blocking Background OLT Device Sync Worker
+ * Mugdho ISP SaaS - Non-blocking Background OLT Device Sync Worker
  * Executed as an isolated background CLI process so the main HTTP web server
  * is NEVER blocked while communicating with remote hardware.
  * 

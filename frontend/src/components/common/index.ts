@@ -3,4 +3,7 @@ export { default as MetricCard } from './MetricCard';
 export { default as StatusBadge } from './StatusBadge';
 export { default as ModernCheckbox } from './ModernCheckbox';
 export { default as SystemHealthModal } from './SystemHealthModal';
+export { default as SortableTableHeader } from './SortableTableHeader';
+export { default as BulkDeleteProgressModal } from './BulkDeleteProgressModal';
+export type { BulkDeleteProgressState } from './BulkDeleteProgressModal';
 

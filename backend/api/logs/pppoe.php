@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - PPPoE Logs Handler (Default: Redis In-Memory Tier)
+ * Mugdho ISP SaaS - PPPoE Logs Handler (Default: Redis In-Memory Tier)
  * Routes:
  *   GET /logs/pppoe
  *   GET /logs/pppoe.php
@@ -232,7 +232,7 @@ try {
         }
 
         $page = max(1, (int)($_GET['page'] ?? 1));
-        $perPage = max(1, min(200, (int)($_GET['per_page'] ?? 50)));
+        $perPage = max(1, min(100000, (int)($_GET['per_page'] ?? 50)));
         $total = count($filtered);
         $paginated = array_slice(array_values($filtered), ($page - 1) * $perPage, $perPage);
 
@@ -348,8 +348,8 @@ try {
     }
 
     // 3. Fallback: Delegate seamlessly to NetworkController::pppoeLogs (fetches live & caches in Redis)
-    if (!defined('NETFIX_PPPOE_LOGS_FALLBACK')) {
-        define('NETFIX_PPPOE_LOGS_FALLBACK', true);
+    if (!defined('MUGDHO_PPPOE_LOGS_FALLBACK')) {
+        define('MUGDHO_PPPOE_LOGS_FALLBACK', true);
     }
     NetworkController::pppoeLogs();
 } catch (\Throwable $e) {

@@ -1,15 +1,18 @@
--- ========================================================
--- NetFix ISP SaaS - Complete Database Schema
--- Generated on: 2026-11-21 09:37:17
--- ========================================================
+/*M!999999\- enable the sandbox mode */ 
 
-SET FOREIGN_KEY_CHECKS = 0;
-
--- --------------------------------------------------------
--- Table structure for table `access_profiles`
--- --------------------------------------------------------
-
+/*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */;
+/*!40101 SET @OLD_CHARACTER_SET_RESULTS=@@CHARACTER_SET_RESULTS */;
+/*!40101 SET @OLD_COLLATION_CONNECTION=@@COLLATION_CONNECTION */;
+/*!40101 SET NAMES utf8mb4 */;
+/*!40103 SET @OLD_TIME_ZONE=@@TIME_ZONE */;
+/*!40103 SET TIME_ZONE='+00:00' */;
+/*!40014 SET @OLD_UNIQUE_CHECKS=@@UNIQUE_CHECKS, UNIQUE_CHECKS=0 */;
+/*!40014 SET @OLD_FOREIGN_KEY_CHECKS=@@FOREIGN_KEY_CHECKS, FOREIGN_KEY_CHECKS=0 */;
+/*!40101 SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='NO_AUTO_VALUE_ON_ZERO' */;
+/*M!100616 SET @OLD_NOTE_VERBOSITY=@@NOTE_VERBOSITY, NOTE_VERBOSITY=0 */;
 DROP TABLE IF EXISTS `access_profiles`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `access_profiles` (
   `access_profile_id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `tenant_id` bigint(20) unsigned NOT NULL,
@@ -36,13 +39,11 @@ CREATE TABLE `access_profiles` (
   KEY `idx_profile_tenant` (`tenant_id`),
   KEY `idx_profile_device` (`network_device_id`),
   KEY `idx_profile_status` (`status`)
-) ENGINE=InnoDB AUTO_INCREMENT=45 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `activity_logs`
--- --------------------------------------------------------
-
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `activity_logs`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `activity_logs` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `tenant_id` bigint(20) unsigned NOT NULL,
@@ -64,13 +65,33 @@ CREATE TABLE `activity_logs` (
   KEY `idx_act_tenant_user_created` (`tenant_id`,`user_id`,`created_at` DESC),
   KEY `idx_act_tenant_action` (`tenant_id`,`action`),
   KEY `idx_act_target` (`tenant_id`,`target_type`,`target_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=63 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `client_task_logs`
--- --------------------------------------------------------
-
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `billing_cron_runs`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `billing_cron_runs` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `tenant_id` bigint(20) unsigned DEFAULT NULL,
+  `trigger_type` enum('scheduled','manual','api') NOT NULL DEFAULT 'scheduled',
+  `status` enum('running','completed','failed') NOT NULL DEFAULT 'running',
+  `expired_processed` int(10) unsigned NOT NULL DEFAULT 0,
+  `mikrotik_disabled` int(10) unsigned NOT NULL DEFAULT 0,
+  `mikrotik_restored` int(10) unsigned NOT NULL DEFAULT 0,
+  `invoices_generated` int(10) unsigned NOT NULL DEFAULT 0,
+  `sms_sent` int(10) unsigned NOT NULL DEFAULT 0,
+  `error_count` int(10) unsigned NOT NULL DEFAULT 0,
+  `details` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL CHECK (json_valid(`details`)),
+  `duration_ms` int(10) unsigned NOT NULL DEFAULT 0,
+  `started_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `completed_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_tenant_started` (`tenant_id`,`started_at` DESC)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `client_task_logs`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `client_task_logs` (
   `task_id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `tenant_id` bigint(20) unsigned NOT NULL,
@@ -83,12 +104,10 @@ CREATE TABLE `client_task_logs` (
   PRIMARY KEY (`task_id`),
   KEY `idx_task_customer` (`customer_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `commission_logs`
--- --------------------------------------------------------
-
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `commission_logs`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `commission_logs` (
   `commission_log_id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `tenant_id` bigint(20) unsigned NOT NULL,
@@ -103,12 +122,10 @@ CREATE TABLE `commission_logs` (
   KEY `idx_comm_invoice` (`invoice_id`),
   KEY `idx_comm_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `customer_id_reservations`
--- --------------------------------------------------------
-
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `customer_id_reservations`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `customer_id_reservations` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `tenant_id` bigint(20) unsigned NOT NULL,
@@ -123,13 +140,11 @@ CREATE TABLE `customer_id_reservations` (
   KEY `idx_reserved_code_status` (`reserved_code`,`status`),
   KEY `idx_tenant_status_expires` (`tenant_id`,`status`,`expires_at`),
   KEY `idx_session_token` (`session_token`)
-) ENGINE=InnoDB AUTO_INCREMENT=12 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `customer_network_accounts`
--- --------------------------------------------------------
-
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `customer_network_accounts`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `customer_network_accounts` (
   `network_account_id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `tenant_id` bigint(20) unsigned NOT NULL,
@@ -158,13 +173,11 @@ CREATE TABLE `customer_network_accounts` (
   PRIMARY KEY (`network_account_id`),
   KEY `idx_net_account_customer` (`customer_id`),
   KEY `idx_net_account_user` (`username`)
-) ENGINE=InnoDB AUTO_INCREMENT=2367 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `customer_services`
--- --------------------------------------------------------
-
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `customer_services`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `customer_services` (
   `customer_service_id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `tenant_id` bigint(20) unsigned NOT NULL,
@@ -182,13 +195,11 @@ CREATE TABLE `customer_services` (
   PRIMARY KEY (`customer_service_id`),
   KEY `idx_service_customer` (`customer_id`),
   KEY `idx_service_profile` (`access_profile_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=2372 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `customer_tickets`
--- --------------------------------------------------------
-
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `customer_tickets`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `customer_tickets` (
   `ticket_id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `tenant_id` bigint(20) unsigned NOT NULL,
@@ -203,12 +214,10 @@ CREATE TABLE `customer_tickets` (
   PRIMARY KEY (`ticket_id`),
   KEY `idx_ticket_customer` (`customer_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `customers`
--- --------------------------------------------------------
-
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `customers`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `customers` (
   `customer_id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `tenant_id` bigint(20) unsigned NOT NULL,
@@ -242,6 +251,13 @@ CREATE TABLE `customers` (
   `login_user_id` bigint(20) unsigned DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  `btrc_category` enum('home','corporate','sme','cyber_cafe','institutional') NOT NULL DEFAULT 'home',
+  `connectivity_type` enum('fiber','wireless','copper') NOT NULL DEFAULT 'fiber',
+  `thana` varchar(100) DEFAULT NULL,
+  `district` varchar(100) DEFAULT NULL,
+  `division` varchar(100) DEFAULT NULL,
+  `distribution_point` varchar(100) DEFAULT 'NOC',
+  `connectivity_sharing` enum('Shared','Dedicated') NOT NULL DEFAULT 'Shared',
   PRIMARY KEY (`customer_id`),
   UNIQUE KEY `uq_customer_code` (`customer_code`),
   KEY `idx_customer_tenant` (`tenant_id`),
@@ -250,14 +266,106 @@ CREATE TABLE `customers` (
   KEY `idx_customer_phone` (`phone`),
   KEY `idx_customers_owner_path` (`owner_path`),
   KEY `idx_cust_tenant_owner_path` (`tenant_id`,`owner_path`),
-  KEY `idx_cust_tenant_owner` (`tenant_id`,`owner_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=91262 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `invoices`
--- --------------------------------------------------------
-
+  KEY `idx_cust_tenant_owner` (`tenant_id`,`owner_id`),
+  KEY `idx_cust_btrc_cat` (`tenant_id`,`btrc_category`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `ftth_box_ports`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `ftth_box_ports` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `tenant_id` bigint(20) unsigned NOT NULL,
+  `box_id` bigint(20) unsigned NOT NULL,
+  `port_number` int(10) unsigned NOT NULL,
+  `customer_id` bigint(20) unsigned DEFAULT NULL,
+  `onu_mac` varchar(30) DEFAULT NULL,
+  `optical_rx_power` decimal(5,2) DEFAULT NULL,
+  `status` enum('available','occupied','reserved','damaged') NOT NULL DEFAULT 'available',
+  `cable_color` varchar(30) DEFAULT NULL,
+  `core_number` int(10) unsigned DEFAULT NULL,
+  `notes` varchar(255) DEFAULT NULL,
+  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_box_port` (`box_id`,`port_number`),
+  KEY `idx_port_tenant` (`tenant_id`),
+  KEY `idx_port_customer` (`customer_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `ftth_boxes`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `ftth_boxes` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `tenant_id` bigint(20) unsigned NOT NULL,
+  `box_name` varchar(100) NOT NULL,
+  `box_code` varchar(50) NOT NULL,
+  `box_type` enum('splitter_box','tj_box','odf','pole_box') NOT NULL DEFAULT 'splitter_box',
+  `latitude` decimal(10,8) NOT NULL,
+  `longitude` decimal(11,8) NOT NULL,
+  `address` varchar(255) DEFAULT NULL,
+  `pole_number` varchar(50) DEFAULT NULL,
+  `total_ports` int(10) unsigned NOT NULL DEFAULT 8,
+  `splitter_ratio` varchar(20) NOT NULL DEFAULT '1:8',
+  `olt_device_id` bigint(20) unsigned DEFAULT NULL,
+  `pon_port` varchar(50) DEFAULT NULL,
+  `upstream_box_id` bigint(20) unsigned DEFAULT NULL,
+  `optical_input_power` decimal(5,2) DEFAULT NULL,
+  `status` enum('active','full','maintenance','damaged') NOT NULL DEFAULT 'active',
+  `notes` text DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_tenant_box_code` (`tenant_id`,`box_code`),
+  KEY `idx_ftth_box_tenant` (`tenant_id`),
+  KEY `idx_ftth_box_location` (`latitude`,`longitude`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `ftth_cables`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `ftth_cables` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `tenant_id` bigint(20) unsigned NOT NULL,
+  `cable_name` varchar(100) NOT NULL,
+  `core_count` int(10) unsigned NOT NULL DEFAULT 12,
+  `from_type` enum('olt','box') NOT NULL DEFAULT 'olt',
+  `from_id` bigint(20) unsigned DEFAULT NULL,
+  `to_box_id` bigint(20) unsigned NOT NULL,
+  `color` varchar(20) NOT NULL DEFAULT '#3b82f6',
+  `length_meters` int(10) unsigned DEFAULT NULL,
+  `status` enum('active','cut','high_loss','maintenance') NOT NULL DEFAULT 'active',
+  `route_coords` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL CHECK (json_valid(`route_coords`)),
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  `from_noc_id` bigint(20) unsigned DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_ftth_cable_tenant` (`tenant_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `ftth_noc_stations`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `ftth_noc_stations` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `tenant_id` bigint(20) unsigned NOT NULL,
+  `name` varchar(100) NOT NULL,
+  `station_type` enum('main_office','sub_pop','server_room') NOT NULL DEFAULT 'main_office',
+  `latitude` decimal(10,8) NOT NULL,
+  `longitude` decimal(11,8) NOT NULL,
+  `address` varchar(255) DEFAULT NULL,
+  `contact_phone` varchar(50) DEFAULT NULL,
+  `coverage_radius_km` decimal(5,2) DEFAULT 5.00,
+  `notes` text DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_noc_tenant` (`tenant_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `invoices`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `invoices` (
   `invoice_id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `tenant_id` bigint(20) unsigned NOT NULL,
@@ -298,13 +406,11 @@ CREATE TABLE `invoices` (
   KEY `idx_invoices_invoice_no` (`invoice_no`),
   KEY `idx_invoices_creator_id` (`creator_id`),
   KEY `idx_invoices_payment_method` (`payment_method`)
-) ENGINE=InnoDB AUTO_INCREMENT=26 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `login_logs`
--- --------------------------------------------------------
-
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `login_logs`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `login_logs` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `user_id` bigint(20) unsigned NOT NULL,
@@ -315,13 +421,11 @@ CREATE TABLE `login_logs` (
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_login_user` (`user_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=48 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `mac_vendor_cache`
--- --------------------------------------------------------
-
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `mac_vendor_cache`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `mac_vendor_cache` (
   `oui` varchar(20) NOT NULL,
   `vendor_name` varchar(191) NOT NULL,
@@ -329,12 +433,10 @@ CREATE TABLE `mac_vendor_cache` (
   PRIMARY KEY (`oui`),
   KEY `idx_oui` (`oui`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `network_devices`
--- --------------------------------------------------------
-
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `network_devices`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `network_devices` (
   `network_device_id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `tenant_id` bigint(20) unsigned NOT NULL,
@@ -348,6 +450,7 @@ CREATE TABLE `network_devices` (
   `management_port` int(11) NOT NULL DEFAULT 8728,
   `winbox_port` int(11) DEFAULT 8291,
   `web_port` int(11) DEFAULT 80,
+  `api_type` varchar(20) DEFAULT NULL,
   `api_username` varchar(100) DEFAULT NULL,
   `api_password` varchar(255) DEFAULT NULL,
   `snmp_community` varchar(100) DEFAULT 'public',
@@ -361,18 +464,45 @@ CREATE TABLE `network_devices` (
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   `syslog_token` varchar(64) DEFAULT NULL,
+  `noc_station_id` bigint(20) unsigned DEFAULT NULL,
+  `latitude` decimal(10,8) DEFAULT NULL,
+  `longitude` decimal(11,8) DEFAULT NULL,
+  `address` varchar(255) DEFAULT NULL,
   PRIMARY KEY (`network_device_id`),
   UNIQUE KEY `uq_device_code` (`device_code`),
   UNIQUE KEY `syslog_token` (`syslog_token`),
   KEY `idx_devices_tenant` (`tenant_id`),
   KEY `idx_devices_status` (`status`)
-) ENGINE=InnoDB AUTO_INCREMENT=1000009 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `olt_onus`
--- --------------------------------------------------------
-
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `olt_cron_runs`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `olt_cron_runs` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `tenant_id` bigint(20) unsigned DEFAULT NULL,
+  `trigger_type` enum('scheduled','manual','api') NOT NULL DEFAULT 'scheduled',
+  `status` enum('running','completed','failed') NOT NULL DEFAULT 'running',
+  `total_olts` int(11) NOT NULL DEFAULT 0,
+  `synced_olts` int(11) NOT NULL DEFAULT 0,
+  `failed_olts` int(11) NOT NULL DEFAULT 0,
+  `skipped_olts` int(11) NOT NULL DEFAULT 0,
+  `total_onus` int(11) NOT NULL DEFAULT 0,
+  `online_onus` int(11) NOT NULL DEFAULT 0,
+  `offline_onus` int(11) NOT NULL DEFAULT 0,
+  `duration_ms` int(11) NOT NULL DEFAULT 0,
+  `error_summary` text DEFAULT NULL,
+  `started_at` datetime NOT NULL,
+  `completed_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_olt_cron_tenant` (`tenant_id`),
+  KEY `idx_olt_cron_status` (`status`),
+  KEY `idx_olt_cron_started` (`started_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `olt_onus`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `olt_onus` (
   `onu_record_id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `tenant_id` bigint(20) unsigned NOT NULL,
@@ -394,13 +524,11 @@ CREATE TABLE `olt_onus` (
   UNIQUE KEY `uq_olt_onu` (`tenant_id`,`network_device_id`,`mac_address`),
   KEY `idx_olt_mac` (`mac_address`),
   KEY `idx_olt_device` (`network_device_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=8956 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `payment_gateway_settings`
--- --------------------------------------------------------
-
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `payment_gateway_settings`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `payment_gateway_settings` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `tenant_id` bigint(20) unsigned NOT NULL,
@@ -417,13 +545,11 @@ CREATE TABLE `payment_gateway_settings` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_tenant_gateway` (`tenant_id`,`gateway`),
   KEY `idx_pgw_tenant` (`tenant_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=10 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `payment_intents`
--- --------------------------------------------------------
-
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `payment_intents`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `payment_intents` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `tenant_id` bigint(20) unsigned NOT NULL,
@@ -438,13 +564,11 @@ CREATE TABLE `payment_intents` (
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_pi_tenant` (`tenant_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=34 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `permissions`
--- --------------------------------------------------------
-
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `permissions`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `permissions` (
   `permission_id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `permission_code` varchar(50) NOT NULL,
@@ -454,13 +578,11 @@ CREATE TABLE `permissions` (
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`permission_id`),
   UNIQUE KEY `permission_code` (`permission_code`)
-) ENGINE=InnoDB AUTO_INCREMENT=37 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `pppoe_connection_logs`
--- --------------------------------------------------------
-
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `pppoe_connection_logs`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `pppoe_connection_logs` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `tenant_id` bigint(20) unsigned NOT NULL,
@@ -484,13 +606,11 @@ CREATE TABLE `pppoe_connection_logs` (
   KEY `idx_tenant_event_logged` (`tenant_id`,`event_type`,`logged_at`),
   KEY `idx_caller_mac` (`caller_mac`),
   KEY `idx_assigned_ip` (`assigned_ip`)
-) ENGINE=InnoDB AUTO_INCREMENT=51 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `reseller_ledger`
--- --------------------------------------------------------
-
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `reseller_ledger`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `reseller_ledger` (
   `ledger_id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `tenant_id` bigint(20) unsigned NOT NULL,
@@ -504,13 +624,11 @@ CREATE TABLE `reseller_ledger` (
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`ledger_id`),
   KEY `idx_ledger_tenant_user` (`tenant_id`,`user_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=15 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `reseller_plan_permission`
--- --------------------------------------------------------
-
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `reseller_plan_permission`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `reseller_plan_permission` (
   `tenant_id` bigint(20) unsigned NOT NULL,
   `user_id` bigint(20) unsigned NOT NULL,
@@ -522,12 +640,10 @@ CREATE TABLE `reseller_plan_permission` (
   PRIMARY KEY (`tenant_id`,`user_id`,`access_profile_id`),
   KEY `idx_rpp_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `roles`
--- --------------------------------------------------------
-
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `roles`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `roles` (
   `role_id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `role_code` varchar(50) NOT NULL,
@@ -537,13 +653,11 @@ CREATE TABLE `roles` (
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`role_id`),
   UNIQUE KEY `role_code` (`role_code`)
-) ENGINE=InnoDB AUTO_INCREMENT=8 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `service_areas`
--- --------------------------------------------------------
-
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `service_areas`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `service_areas` (
   `service_area_id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `tenant_id` bigint(20) unsigned NOT NULL,
@@ -554,13 +668,11 @@ CREATE TABLE `service_areas` (
   `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`service_area_id`),
   KEY `idx_area_tenant` (`tenant_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=2 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `sms_gateway_settings`
--- --------------------------------------------------------
-
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `sms_gateway_settings`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `sms_gateway_settings` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `tenant_id` bigint(20) unsigned NOT NULL,
@@ -574,12 +686,10 @@ CREATE TABLE `sms_gateway_settings` (
   PRIMARY KEY (`id`),
   KEY `idx_sms_gw_tenant` (`tenant_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `sms_log`
--- --------------------------------------------------------
-
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `sms_log`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `sms_log` (
   `sms_log_id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `tenant_id` bigint(20) unsigned NOT NULL,
@@ -594,12 +704,10 @@ CREATE TABLE `sms_log` (
   PRIMARY KEY (`sms_log_id`),
   KEY `idx_sms_log_tenant` (`tenant_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `sms_templates`
--- --------------------------------------------------------
-
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `sms_templates`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `sms_templates` (
   `sms_template_id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `tenant_id` bigint(20) unsigned NOT NULL,
@@ -610,13 +718,11 @@ CREATE TABLE `sms_templates` (
   `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`sms_template_id`),
   UNIQUE KEY `uk_tenant_tpl_key` (`tenant_id`,`template_key`)
-) ENGINE=InnoDB AUTO_INCREMENT=6 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `sub_areas`
--- --------------------------------------------------------
-
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `sub_areas`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `sub_areas` (
   `sub_area_id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `tenant_id` bigint(20) unsigned NOT NULL,
@@ -628,13 +734,11 @@ CREATE TABLE `sub_areas` (
   PRIMARY KEY (`sub_area_id`),
   KEY `idx_subarea_tenant` (`tenant_id`),
   KEY `idx_subarea_area` (`service_area_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=2 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `tenant_limits`
--- --------------------------------------------------------
-
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `tenant_limits`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `tenant_limits` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `tenant_id` bigint(20) unsigned NOT NULL,
@@ -646,12 +750,10 @@ CREATE TABLE `tenant_limits` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `tenant_id` (`tenant_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `tenant_sequences`
--- --------------------------------------------------------
-
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `tenant_sequences`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `tenant_sequences` (
   `tenant_id` bigint(20) unsigned NOT NULL,
   `sequence_type` varchar(50) NOT NULL DEFAULT 'customer',
@@ -659,12 +761,10 @@ CREATE TABLE `tenant_sequences` (
   `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`tenant_id`,`sequence_type`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `tenant_settings`
--- --------------------------------------------------------
-
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `tenant_settings`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `tenant_settings` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `tenant_id` bigint(20) unsigned NOT NULL,
@@ -674,13 +774,11 @@ CREATE TABLE `tenant_settings` (
   `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_tenant_setting` (`tenant_id`,`setting_key`)
-) ENGINE=InnoDB AUTO_INCREMENT=10 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `tenants`
--- --------------------------------------------------------
-
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `tenants`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `tenants` (
   `tenant_id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `tenant_code` varchar(50) NOT NULL,
@@ -707,18 +805,17 @@ CREATE TABLE `tenants` (
   `max_live_logs` int(10) unsigned NOT NULL DEFAULT 1000,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  `pppoe_sync_mode` enum('polling_5m','syslog_hybrid') NOT NULL DEFAULT 'polling_5m',
   PRIMARY KEY (`tenant_id`),
   UNIQUE KEY `tenant_code` (`tenant_code`),
   UNIQUE KEY `tenant_slug` (`tenant_slug`),
   UNIQUE KEY `business_email` (`business_email`),
   KEY `idx_tenant_status` (`status`)
-) ENGINE=InnoDB AUTO_INCREMENT=3 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `tier_packages`
--- --------------------------------------------------------
-
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `tier_packages`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `tier_packages` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `tenant_id` bigint(20) unsigned NOT NULL,
@@ -736,19 +833,17 @@ CREATE TABLE `tier_packages` (
   KEY `idx_tp_user` (`user_id`),
   KEY `idx_tp_pkg` (`package_id`),
   KEY `idx_tp_assigned_by` (`assigned_by`)
-) ENGINE=InnoDB AUTO_INCREMENT=74 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `transactions`
--- --------------------------------------------------------
-
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `transactions`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `transactions` (
   `transaction_id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `tenant_id` bigint(20) unsigned NOT NULL,
   `customer_id` bigint(20) unsigned DEFAULT NULL,
   `transaction_ref` varchar(120) NOT NULL,
-  `transaction_type` enum('GATEWAY_PAYMENT','MANUAL_CASH','ADMIN_ADJUST','RENEW_DEBIT','COMMISSION_CREDIT','REFUND','REVERSE_COMMISSION','ONLINE_GATEWAY') NOT NULL,
+  `transaction_type` varchar(50) NOT NULL DEFAULT 'GATEWAY_PAYMENT',
   `amount` decimal(15,2) NOT NULL,
   `method` varchar(30) DEFAULT 'cash',
   `initiator_user_id` bigint(20) unsigned DEFAULT NULL,
@@ -761,13 +856,11 @@ CREATE TABLE `transactions` (
   PRIMARY KEY (`transaction_id`),
   KEY `idx_trx_tenant` (`tenant_id`),
   KEY `idx_trx_customer` (`customer_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=20 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `user_permissions`
--- --------------------------------------------------------
-
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `user_permissions`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `user_permissions` (
   `user_id` bigint(20) unsigned NOT NULL,
   `permission_id` bigint(20) unsigned NOT NULL,
@@ -776,12 +869,10 @@ CREATE TABLE `user_permissions` (
   PRIMARY KEY (`user_id`,`permission_id`),
   KEY `idx_up_perm` (`permission_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `users`
--- --------------------------------------------------------
-
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `users`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `users` (
   `user_id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `tenant_id` bigint(20) unsigned DEFAULT NULL,
@@ -827,13 +918,11 @@ CREATE TABLE `users` (
   KEY `idx_users_role` (`role`),
   KEY `idx_users_hierarchy_path` (`hierarchy_path`),
   KEY `idx_users_tenant_hierarchy` (`tenant_id`,`hierarchy_path`)
-) ENGINE=InnoDB AUTO_INCREMENT=2004 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `wallet_ledger`
--- --------------------------------------------------------
-
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `wallet_ledger`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `wallet_ledger` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `tenant_id` bigint(20) unsigned NOT NULL,
@@ -857,13 +946,11 @@ CREATE TABLE `wallet_ledger` (
   KEY `idx_wl_purpose` (`purpose`),
   KEY `idx_wl_customer` (`source_customer_id`),
   KEY `idx_wl_invoice` (`invoice_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=52 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `wallet_transactions`
--- --------------------------------------------------------
-
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `wallet_transactions`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `wallet_transactions` (
   `transaction_id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `tenant_id` bigint(20) unsigned NOT NULL,
@@ -883,13 +970,11 @@ CREATE TABLE `wallet_transactions` (
   KEY `idx_wt_user` (`user_id`),
   KEY `idx_wt_ref` (`reference_type`,`reference_id`),
   KEY `idx_wt_created` (`created_at`)
-) ENGINE=InnoDB AUTO_INCREMENT=40 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Table structure for table `wallets`
--- --------------------------------------------------------
-
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `wallets`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `wallets` (
   `wallet_id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `tenant_id` bigint(20) unsigned NOT NULL,
@@ -903,6 +988,15 @@ CREATE TABLE `wallets` (
   UNIQUE KEY `user_id` (`user_id`),
   KEY `idx_wallets_tenant` (`tenant_id`),
   KEY `idx_wallets_status` (`status`)
-) ENGINE=InnoDB AUTO_INCREMENT=23 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;
 
-SET FOREIGN_KEY_CHECKS = 1;
+/*!40101 SET SQL_MODE=@OLD_SQL_MODE */;
+/*!40014 SET FOREIGN_KEY_CHECKS=@OLD_FOREIGN_KEY_CHECKS */;
+/*!40014 SET UNIQUE_CHECKS=@OLD_UNIQUE_CHECKS */;
+/*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;
+/*!40101 SET CHARACTER_SET_RESULTS=@OLD_CHARACTER_SET_RESULTS */;
+/*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
+/*M!100616 SET NOTE_VERBOSITY=@OLD_NOTE_VERBOSITY */;
+

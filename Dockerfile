@@ -56,17 +56,18 @@ COPY docker/nginx.conf /etc/nginx/http.d/default.conf
 # Configure Supervisor to run Nginx, PHP-FPM, and Crond
 COPY docker/supervisord.conf /etc/supervisor/conf.d/supervisord.conf
 
-# Setup cron jobs: PPPoE sessions (5m), Auto-Cutoff (10m), OLT sync (2h), Log cleanup (daily midnight)
-RUN echo "*/5 * * * * php /var/www/html/backend/cron/sync_pppoe_sessions.php >> /var/log/cron.log 2>&1" > /etc/crontabs/root \
+# Setup cron jobs: PPPoE polling (5m), Hybrid Syslog Reconcile (30m), Auto-Cutoff (10m), OLT sync (2h), Log cleanup (daily midnight)
+RUN echo "*/5 * * * * php /var/www/html/backend/cron/sync_pppoe_sessions.php --mode=polling_5m >> /var/log/cron.log 2>&1" > /etc/crontabs/root \
+    && echo "*/30 * * * * php /var/www/html/backend/cron/sync_pppoe_sessions.php --mode=reconcile >> /var/log/cron.log 2>&1" >> /etc/crontabs/root \
     && echo "*/10 * * * * php /var/www/html/backend/cron/expire_worker.php >> /var/log/cron.log 2>&1" >> /etc/crontabs/root \
-    && echo "0 */2 * * * php /var/www/html/backend/cron/sync_olt.php >> /var/log/cron.log 2>&1" >> /etc/crontabs/root \
+    && echo "0 */2 * * * php /var/www/html/backend/cron/sync_olt.php >> /etc/crontabs/root" >> /etc/crontabs/root \
     && echo "0 0 * * * php /var/www/html/backend/cron/cleanup_logs.php >> /var/log/cron.log 2>&1" >> /etc/crontabs/root
 
 # Set permissions
 RUN chown -R www-data:www-data /var/www/html \
     && chmod -R 755 /var/www/html
 
-EXPOSE 80
+EXPOSE 80 514/udp 5514/udp
 
 HEALTHCHECK --interval=20s --timeout=5s --start-period=15s --retries=3 \
     CMD curl -f http://127.0.0.1/health || exit 1

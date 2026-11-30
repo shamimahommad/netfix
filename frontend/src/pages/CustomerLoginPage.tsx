@@ -38,12 +38,12 @@ export default function CustomerLoginPage() {
 
   // Load remembered customer login and company branding on mount
   useEffect(() => {
-    const savedLogin = localStorage.getItem('netfix_customer_login');
+    const savedLogin = localStorage.getItem('mugdho_customer_login');
     if (savedLogin) {
       setLogin(savedLogin);
       setRememberMe(true);
     }
-    const savedCompany = localStorage.getItem('netfix_customer_company');
+    const savedCompany = localStorage.getItem('mugdho_customer_company');
     if (savedCompany) {
       try {
         setCompany(JSON.parse(savedCompany));
@@ -66,9 +66,9 @@ export default function CustomerLoginPage() {
 
     try {
       if (rememberMe) {
-        localStorage.setItem('netfix_customer_login', login.trim());
+        localStorage.setItem('mugdho_customer_login', login.trim());
       } else {
-        localStorage.removeItem('netfix_customer_login');
+        localStorage.removeItem('mugdho_customer_login');
       }
 
       const response = await authService.customerLogin(login.trim(), phone.trim());
@@ -81,7 +81,7 @@ export default function CustomerLoginPage() {
       }
 
       if (compObj) {
-        localStorage.setItem('netfix_customer_company', JSON.stringify(compObj));
+        localStorage.setItem('mugdho_customer_company', JSON.stringify(compObj));
       }
 
       setUser(userObj);

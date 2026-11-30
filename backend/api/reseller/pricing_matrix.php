@@ -1,6 +1,6 @@
 <?php
 /**
- * NetFix ISP SaaS - Reseller Pricing Matrix Endpoint
+ * Mugdho ISP SaaS - Reseller Pricing Matrix Endpoint
  * Returns packages with parent cost floors and child commission rates.
  * Endpoint: GET /api/reseller/pricing_matrix.php (or GET /api/reseller/pricing_matrix)
  */
