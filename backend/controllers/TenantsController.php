@@ -370,7 +370,7 @@ class TenantsController {
                     'paymentGatewaySettingsId' => '1',
                     'tenantId' => (string)$realTid,
                     'gateway' => 'bkash',
-                    'isEnabled' => true,
+                    'isEnabled' => false,
                     'credentials' => [
                         'apiContextRoot' => '',
                         'appKey' => '',
@@ -803,6 +803,22 @@ class TenantsController {
             'mr' => $maxRouters,
             'mres' => $maxUsers,
         ]);
+
+        // Ensure ALL payment gateways start DISABLED for every newly created ISP
+        $stmtInitGw = $db->prepare("INSERT INTO payment_gateway_settings
+            (tenant_id, gateway, app_key, app_secret, username, password, is_sandbox, is_active)
+            VALUES (:tid, :gw, '', '', '', '', 1, 0)");
+        $stmtInitSet = $db->prepare("INSERT INTO tenant_settings (tenant_id, setting_key, setting_value, created_at, updated_at)
+            VALUES (:tid, :k, '0', NOW(), NOW())
+            ON DUPLICATE KEY UPDATE setting_value = '0', updated_at = NOW()");
+        foreach (['bkash', 'surjopay', 'ssl'] as $gwCode) {
+            try {
+                $stmtInitGw->execute(['tid' => $id, 'gw' => $gwCode]);
+            } catch (\Throwable $ignore) {}
+            try {
+                $stmtInitSet->execute(['tid' => $id, 'k' => "payment_{$gwCode}_enabled"]);
+            } catch (\Throwable $ignore) {}
+        }
 
         // If admin password is provided, create initial tenant admin user
         $adminPassword = $data['adminPassword'] ?? null;

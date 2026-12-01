@@ -40,6 +40,17 @@ import { useTableSort } from '@/hooks/useTableSort';
 
 type TabType = 'all' | 'activity' | 'login' | 'client_task' | 'plan_update';
 
+const isHiddenPlatformRole = (role?: string | null) => {
+  const r = (role || '').toLowerCase().trim();
+  return r === 'saas_admin' || r === 'super_admin' || r === 'superadmin' || r === 'saasadmin';
+};
+
+const formatActivityUserRole = (role?: string | null) =>
+  isHiddenPlatformRole(role) ? 'Mugdho' : role || 'staff';
+
+const formatActivityUserName = (u?: { name?: string | null; username?: string | null; role?: string | null }) =>
+  isHiddenPlatformRole(u?.role) ? 'Mugdho' : u?.name || u?.username || 'System';
+
 export default function ActivityLogsPage() {
   const navigate = useNavigate();
   const toast = useToastContext();
@@ -53,7 +64,7 @@ export default function ActivityLogsPage() {
   const [logs, setLogs] = useState<ActivityLogItem[]>([]);
   const { sortConfig, handleSort, sortedRows: sortedLogs } = useTableSort(logs, {
     accessors: {
-      user: (log) => log.user?.name || log.user?.username || '',
+      user: (log) => formatActivityUserName(log.user),
       origin: (log) => (log as any).ipAddress || (log as any).ip || '',
     },
   });
@@ -277,7 +288,7 @@ export default function ActivityLogsPage() {
         <tr>
           <td style="border:1px solid #ddd;padding:6px;font-size:11px;">${i + 1}</td>
           <td style="border:1px solid #ddd;padding:6px;font-size:11px;">${escapeHtml(l.createdAt)}</td>
-          <td style="border:1px solid #ddd;padding:6px;font-size:11px;">${escapeHtml(l.user?.name)} (${escapeHtml(l.user?.role)})</td>
+          <td style="border:1px solid #ddd;padding:6px;font-size:11px;">${escapeHtml(formatActivityUserName(l.user))} (${escapeHtml(formatActivityUserRole(l.user?.role))})</td>
           <td style="border:1px solid #ddd;padding:6px;font-size:11px;">${escapeHtml(l.logType)}</td>
           <td style="border:1px solid #ddd;padding:6px;font-size:11px;">${escapeHtml(l.action)}</td>
           <td style="border:1px solid #ddd;padding:6px;font-size:11px;">${escapeHtml(l.description)}</td>
@@ -336,8 +347,8 @@ export default function ActivityLogsPage() {
       ...logs.map((l) => [
         l.id,
         `"${l.createdAt}"`,
-        `"${l.user.name || l.user.username}"`,
-        `"${l.user.role}"`,
+        `"${formatActivityUserName(l.user)}"`,
+        `"${formatActivityUserRole(l.user.role)}"`,
         `"${l.logType}"`,
         `"${l.action}"`,
         `"${l.module || ''}"`,
@@ -614,7 +625,7 @@ export default function ActivityLogsPage() {
               <option value="">All Users / Staff</option>
               {filterOptions?.users.map((u) => (
                 <option key={u.userId} value={u.userId}>
-                  {u.name} ({u.role})
+                  {formatActivityUserName(u)} ({formatActivityUserRole(u.role)})
                 </option>
               ))}
             </select>
@@ -782,14 +793,14 @@ export default function ActivityLogsPage() {
                       <td className="py-3 px-3.5 whitespace-nowrap">
                         <div className="flex items-center gap-2.5">
                           <div className="w-7 h-7 rounded-lg bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 font-bold flex items-center justify-center text-[11px] shrink-0 uppercase">
-                            {(log.user.name || log.user.username || 'S')[0]}
+                            {formatActivityUserName(log.user)[0]}
                           </div>
                           <div>
                             <div className="font-semibold text-slate-900 dark:text-slate-100 truncate max-w-[130px]">
-                              {log.user.name || log.user.username}
+                              {formatActivityUserName(log.user)}
                             </div>
                             <span className="inline-block text-[10px] uppercase font-bold tracking-wider text-slate-400 dark:text-slate-500">
-                              {log.user.role || 'staff'}
+                              {formatActivityUserRole(log.user.role)}
                             </span>
                           </div>
                         </div>
@@ -984,7 +995,7 @@ export default function ActivityLogsPage() {
                     Performed By
                   </span>
                   <div className="mt-0.5 font-semibold text-slate-900 dark:text-slate-100">
-                    {selectedLogForDetail.user.name} ({selectedLogForDetail.user.role})
+                    {formatActivityUserName(selectedLogForDetail.user)} ({formatActivityUserRole(selectedLogForDetail.user.role)})
                   </div>
                 </div>
 

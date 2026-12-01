@@ -577,9 +577,12 @@ export default function MikroTikPage() {
     ];
 
     if (destructiveActions.includes(action)) {
+      const scopeHint = (action === MikroTikAction.PPP_MAC_BIND_ALL || action === MikroTikAction.PPP_MAC_UNBIND_ALL)
+        ? ' (only customers registered in this software will be affected)'
+        : '';
       const result = await showConfirm(
         `Confirm ${actionLabel}`,
-        `Are you sure you want to ${actionLabel.toLowerCase()} on "${device.deviceName}"?`,
+        `Are you sure you want to ${actionLabel.toLowerCase()} on "${device.deviceName}"${scopeHint}?`,
         'Yes, proceed',
         'Cancel',
         '#ef4444'

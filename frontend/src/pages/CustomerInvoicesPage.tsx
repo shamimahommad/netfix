@@ -121,6 +121,13 @@ export default function CustomerInvoicesPage() {
     fetchInvoices();
   }, [id, statusFilter]);
 
+  const formatPaymentMethodLabel = (raw?: string | null) => {
+    const val = String(raw || '').trim();
+    if (!val) return 'Cash';
+    if (val.toLowerCase() === 'import_zero' || val.toLowerCase() === 'buffer') return 'Buffer';
+    return val;
+  };
+
   const filteredInvoices = useMemo(() => {
     if (!search.trim()) return invoices;
     const q = search.trim().toLowerCase();
@@ -131,7 +138,7 @@ export default function CustomerInvoicesPage() {
         String(inv.doneBy ?? '').toLowerCase().includes(q) ||
         getDescription(inv).toLowerCase().includes(q) ||
         String(inv.notes ?? '').toLowerCase().includes(q) ||
-        String(inv.paymentMethod ?? (inv as any).payment_method ?? '').toLowerCase().includes(q)
+        formatPaymentMethodLabel(inv.paymentMethod ?? (inv as any).payment_method).toLowerCase().includes(q)
     );
   }, [invoices, search]);
 
@@ -295,7 +302,7 @@ export default function CustomerInvoicesPage() {
     const clientName = customerInfo?.full_name || inv.customerName || (inv as any).customer_name || 'Valued Customer';
     const clientCode = customerInfo?.customer_code || inv.customerCode || (inv as any).customer_code || id;
     const clientPhone = customerInfo?.phone || (inv as any).customerPhone || '—';
-    const method = inv.paymentMethod || (inv as any).payment_method || 'Cash';
+    const method = formatPaymentMethodLabel(inv.paymentMethod || (inv as any).payment_method);
     const date = formatDateTime(inv.createdAt || inv.invoiceDate);
     const expire = formatDateOnly(inv.dueDate);
 
@@ -356,7 +363,7 @@ export default function CustomerInvoicesPage() {
             <p><strong>Invoice Date:</strong> ${date}</p>
             <p><strong>Due / Expire:</strong> ${expire}</p>
             <p><strong>Payment Method:</strong> ${method}</p>
-            <p><strong>Collector / Done By:</strong> ${inv.doneBy || 'Admin'}</p>
+            <p><strong>Collector / Done By:</strong> ${inv.doneBy || '—'}</p>
           </div>
         </div>
 
@@ -615,7 +622,7 @@ export default function CustomerInvoicesPage() {
                       const invId = inv.invoiceId || (inv as any).invoice_id;
                       const invNum = formatInvoiceIdDisplay(inv.invoiceNumber || (inv as any).invoice_number || invId);
                       const amount = Number(inv.totalAmount || (inv as any).total_amount || 0);
-                      const method = inv.paymentMethod || (inv as any).payment_method || 'Cash';
+                      const method = formatPaymentMethodLabel(inv.paymentMethod || (inv as any).payment_method);
                       const isLoadingAction = actionLoading === invId;
 
                       return (

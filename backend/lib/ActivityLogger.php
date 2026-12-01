@@ -256,7 +256,9 @@ class ActivityLogger {
 
             $metadata = null;
             if (isset($params['metadata'])) {
-                $metadata = is_array($params['metadata']) ? json_encode($params['metadata'], JSON_UNESCAPED_UNICODE) : (string)$params['metadata'];
+                $metadata = is_array($params['metadata'])
+                    ? (json_encode($params['metadata'], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{}')
+                    : (string)$params['metadata'];
             }
 
             $ip = $params['ip_address'] ?? self::getClientIp();
@@ -303,6 +305,21 @@ class ActivityLogger {
     public static function ensureTable(PDO $pdo): void {
         static $ensured = false;
         if ($ensured) return;
+
+        // Pure SELECT avoids implicit MySQL/MariaDB DDL commits inside active transactions
+        try {
+            $exists = $pdo->query("SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'activity_logs' LIMIT 1")->fetchColumn();
+            if ($exists) {
+                $ensured = true;
+                return;
+            }
+        } catch (Throwable $ignore) {}
+
+        // Never issue CREATE TABLE DDL while a transaction is active (MariaDB auto-commits active transactions on DDL)
+        if ($pdo->inTransaction()) {
+            return;
+        }
+
         $ensured = true;
 
         $pdo->exec("CREATE TABLE IF NOT EXISTS `activity_logs` (

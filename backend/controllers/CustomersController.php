@@ -8,6 +8,7 @@ require_once __DIR__ . '/../lib/Response.php';
 require_once __DIR__ . '/../lib/AuthMiddleware.php';
 require_once __DIR__ . '/../lib/TenantSequenceService.php';
 require_once __DIR__ . '/../lib/HierarchySecurityService.php';
+require_once __DIR__ . '/../lib/ActivityLogger.php';
 
 class CustomersController {
     public static function index(): void {
@@ -734,6 +735,7 @@ class CustomersController {
             error_log('reserveId fallback: ' . $e->getMessage());
             require_once __DIR__ . '/../lib/TenantSequenceService.php';
 require_once __DIR__ . '/../lib/HierarchySecurityService.php';
+require_once __DIR__ . '/../lib/ActivityLogger.php';
             $fallbackCode = TenantSequenceService::peekNextCode($db, (string)$tenantId, 'customer', 6);
             Response::json([
                 'success' => true,
@@ -785,6 +787,7 @@ require_once __DIR__ . '/../lib/HierarchySecurityService.php';
         }
 
         $db = Database::getConnection();
+        ActivityLogger::ensureTable($db);
         $db->beginTransaction();
 
         try {
@@ -802,18 +805,25 @@ require_once __DIR__ . '/../lib/HierarchySecurityService.php';
                 $customerCode = TenantSequenceService::generateNextCode($db, (string)$tenantId, 'customer', 6);
             }
 
-            $ownerId = (int)($data['ownerId'] ?? $user['user_id']);
-            if ($ownerId !== (int)$user['user_id']) {
-                if (!HierarchySecurityService::canAccessUser((int)$user['user_id'], $ownerId)) {
+            $requestedOwnerId = !empty($data['ownerId']) ? (int)$data['ownerId'] : null;
+            if ($requestedOwnerId !== null && $requestedOwnerId !== (int)$user['user_id']) {
+                if (!HierarchySecurityService::canAccessUser((int)$user['user_id'], $requestedOwnerId)) {
                     $db->rollBack();
-                    Response::error("Access Denied: You cannot assign customers to unauthorized user #{$ownerId}.", 403);
+                    Response::error("Access Denied: You cannot assign customers to unauthorized user #{$requestedOwnerId}.", 403);
                     return;
                 }
             }
-            $ownerUser = HierarchySecurityService::getUser($ownerId);
-            $ownerPath = $ownerUser['hierarchy_path'] ?? "/{$ownerId}/";
-            $ownerRole = $ownerUser['role'] ?? ($user['role'] ?? 'admin');
-            $ownerLevel = $ownerUser['role_level'] ?? ($user['role_level'] ?? 100);
+            $ownerCtx = CustomerImportAuditHelper::resolveTargetOwner(
+                $db,
+                $user,
+                $tenantId ? (int)$tenantId : null,
+                $requestedOwnerId
+            );
+            $ownerId = $ownerCtx['ownerId'];
+            $ownerUser = $ownerCtx['ownerUser'];
+            $ownerPath = $ownerCtx['ownerPath'];
+            $ownerRole = $ownerCtx['ownerRole'];
+            $ownerLevel = $ownerCtx['ownerLevel'];
 
             $stmt = $db->prepare("INSERT INTO customers 
                 (tenant_id, customer_code, customer_type, full_name, email, phone, installation_address, status, billing_status, connection_date, owner_id, owner_role, owner_role_level, owner_path, created_by)
@@ -866,6 +876,7 @@ require_once __DIR__ . '/../lib/HierarchySecurityService.php';
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
 
         $db = Database::getConnection();
+        ActivityLogger::ensureTable($db);
         $db->beginTransaction();
 
         try {
@@ -878,6 +889,7 @@ require_once __DIR__ . '/../lib/HierarchySecurityService.php';
             $deviceId = $data['serverId'] ?? $data['network_device_id'] ?? null;
 
             require_once __DIR__ . '/../lib/HierarchySecurityService.php';
+require_once __DIR__ . '/../lib/ActivityLogger.php';
             $callerRole = strtolower($user['role'] ?? '');
             $callerLevel = HierarchySecurityService::getHierarchyLevel($callerRole);
             $isLevel0 = ($callerLevel === 0 || $callerRole === 'saas_admin');
@@ -937,6 +949,7 @@ require_once __DIR__ . '/../lib/HierarchySecurityService.php';
 
                 // If caller is Reseller/Agent, ensure package is assigned to them
                 require_once __DIR__ . '/../lib/HierarchySecurityService.php';
+require_once __DIR__ . '/../lib/ActivityLogger.php';
                 $callerLevel = HierarchySecurityService::getHierarchyLevel($user['role'] ?? '');
                 if ($callerLevel > 0) {
                     $stmtAllowPkg = $db->prepare("SELECT (
@@ -1241,6 +1254,7 @@ require_once __DIR__ . '/../lib/HierarchySecurityService.php';
             }
             $newOwnerId = (int)($data['ownerId'] ?? $data['owner_id']);
             require_once __DIR__ . '/../lib/HierarchySecurityService.php';
+require_once __DIR__ . '/../lib/ActivityLogger.php';
             $ownerUser = HierarchySecurityService::getUser($newOwnerId);
             if ($ownerUser) {
                 $fields[] = "owner_id = :oid";
@@ -1513,6 +1527,160 @@ require_once __DIR__ . '/../lib/HierarchySecurityService.php';
         Response::json([
             'success' => true,
             'message' => 'Customer permanently deleted successfully',
+        ]);
+    }
+
+    /**
+     * Bulk/all customer permanent deletion strictly restricted to SaaS Admin.
+     * Other roles must process Left / Delete individually one-by-one.
+     */
+    public static function deleteAll(): void {
+        $user = AuthMiddleware::requireAuth();
+        if (strtolower((string)($user['role'] ?? '')) !== 'saas_admin') {
+            Response::error('Forbidden: Only SaaS Admin can delete all customers at once.', 403);
+            return;
+        }
+
+        $data = json_decode(file_get_contents('php://input'), true) ?: [];
+        $tenantId = !empty($data['tenantId']) ? (int)$data['tenantId'] : (int)(AuthMiddleware::getTenantId() ?? 0);
+        if ($tenantId <= 0) {
+            Response::error('Target tenant is required to delete customers.', 400);
+            return;
+        }
+
+        $requestedIds = [];
+        if (!empty($data['customerIds']) && is_array($data['customerIds'])) {
+            $requestedIds = array_values(array_unique(array_filter(array_map('intval', $data['customerIds']), fn($v) => $v > 0)));
+        }
+        $deleteAllFlag = !empty($data['deleteAll']);
+
+        if (empty($requestedIds) && !$deleteAllFlag) {
+            Response::error('Specify deleteAll or valid customerIds.', 400);
+            return;
+        }
+
+        $db = Database::getConnection();
+        require_once __DIR__ . '/../lib/ActivityLogger.php';
+        ActivityLogger::ensureTable($db);
+
+        if (!empty($requestedIds)) {
+            $placeholders = implode(',', array_fill(0, count($requestedIds), '?'));
+            $stmtFetch = $db->prepare("SELECT customer_id, login_user_id FROM customers WHERE tenant_id = ? AND customer_id IN ({$placeholders})");
+            $stmtFetch->execute(array_merge([$tenantId], $requestedIds));
+        } else {
+            $stmtFetch = $db->prepare("SELECT customer_id, login_user_id FROM customers WHERE tenant_id = ?");
+            $stmtFetch->execute([$tenantId]);
+        }
+
+        $rows = $stmtFetch->fetchAll(PDO::FETCH_ASSOC);
+        if (empty($rows)) {
+            Response::json([
+                'success' => true,
+                'deletedCount' => 0,
+                'message' => 'No customers found to delete',
+            ]);
+            return;
+        }
+
+        $customerIds = array_values(array_unique(array_map(fn($r) => (int)$r['customer_id'], $rows)));
+        $loginUserIds = array_values(array_unique(array_filter(array_map(fn($r) => (int)($r['login_user_id'] ?? 0), $rows))));
+
+        // Best-effort MikroTik cleanup grouped once per router
+        try {
+            require_once __DIR__ . '/../lib/MikrotikSyncService.php';
+            $byDevice = [];
+            foreach (array_chunk($customerIds, 500) as $idChunk) {
+                $ph = implode(',', array_fill(0, count($idChunk), '?'));
+                $stmtNet = $db->prepare("SELECT DISTINCT network_device_id, username FROM customer_network_accounts WHERE tenant_id = ? AND customer_id IN ({$ph}) AND network_device_id IS NOT NULL AND username IS NOT NULL AND username != ''");
+                $stmtNet->execute(array_merge([$tenantId], $idChunk));
+                foreach ($stmtNet->fetchAll(PDO::FETCH_ASSOC) as $nr) {
+                    $did = (int)$nr['network_device_id'];
+                    if ($did > 0) {
+                        $byDevice[$did][] = (string)$nr['username'];
+                    }
+                }
+            }
+            $stmtDev = $db->prepare("SELECT * FROM network_devices WHERE network_device_id = :did AND tenant_id = :tid LIMIT 1");
+            foreach ($byDevice as $did => $usernames) {
+                $stmtDev->execute(['did' => $did, 'tid' => $tenantId]);
+                $router = $stmtDev->fetch(PDO::FETCH_ASSOC);
+                if (!$router) continue;
+                $api = MikrotikSyncService::connect($router, 2);
+                if (!$api) continue;
+                foreach (array_unique($usernames) as $uname) {
+                    try {
+                        $actives = $api->comm('/ppp/active/print', ['?name' => $uname]);
+                        if (!empty($actives[0]['.id'])) {
+                            $api->comm('/ppp/active/remove', ['.id' => $actives[0]['.id']]);
+                        }
+                        $secrets = $api->comm('/ppp/secret/print', ['?name' => $uname]);
+                        if (!empty($secrets[0]['.id'])) {
+                            $api->comm('/ppp/secret/remove', ['.id' => $secrets[0]['.id']]);
+                        }
+                    } catch (\Throwable $ignore) {}
+                }
+            }
+        } catch (\Throwable $mtErr) {
+            error_log("Mikrotik bulk delete notice: " . $mtErr->getMessage());
+        }
+
+        $db->beginTransaction();
+        try {
+            $tablesByCid = [
+                'customer_network_accounts',
+                'customer_services',
+                'client_task_logs',
+                'customer_tickets',
+                'payment_intents',
+                'invoices',
+                'transactions',
+            ];
+            foreach (array_chunk($customerIds, 500) as $idChunk) {
+                $ph = implode(',', array_fill(0, count($idChunk), '?'));
+                foreach ($tablesByCid as $tbl) {
+                    $db->prepare("DELETE FROM {$tbl} WHERE customer_id IN ({$ph})")->execute($idChunk);
+                }
+                $db->prepare("UPDATE wallet_ledger SET source_customer_id = NULL WHERE source_customer_id IN ({$ph})")->execute($idChunk);
+                $db->prepare("DELETE FROM customers WHERE tenant_id = ? AND customer_id IN ({$ph})")->execute(array_merge([$tenantId], $idChunk));
+            }
+
+            foreach (array_chunk($loginUserIds, 500) as $uChunk) {
+                $ph = implode(',', array_fill(0, count($uChunk), '?'));
+                $db->prepare("DELETE FROM users WHERE role = 'customer' AND user_id IN ({$ph})")->execute($uChunk);
+            }
+
+            $db->commit();
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            error_log('Bulk customer delete error: ' . $e->getMessage());
+            Response::error('Service temporarily unavailable. Please try again later.', 500);
+            return;
+        }
+
+        $deletedCount = count($customerIds);
+        try {
+            ActivityLogger::log([
+                'tenant_id' => $tenantId,
+                'user_id' => $user['user_id'] ?? null,
+                'log_type' => 'client_task',
+                'action' => 'customer_delete_all',
+                'module' => 'customers',
+                'target_id' => null,
+                'target_type' => 'customer_batch',
+                'description' => "SaaS Admin permanently deleted {$deletedCount} customer(s) for tenant #{$tenantId}",
+                'metadata' => [
+                    'deleted_count' => $deletedCount,
+                    'delete_all' => $deleteAllFlag && empty($requestedIds),
+                ],
+            ]);
+        } catch (\Throwable $ignore) {}
+
+        Response::json([
+            'success' => true,
+            'deletedCount' => $deletedCount,
+            'message' => "Deleted {$deletedCount} customer(s) successfully",
         ]);
     }
 
@@ -2200,19 +2368,27 @@ require_once __DIR__ . '/../lib/HierarchySecurityService.php';
         $defaultPackageId = $data['defaultPackageId'] ?? null;
         $defaultAreaId = $data['defaultAreaId'] ?? null;
 
-        require_once __DIR__ . '/../lib/CustomerImportAuditHelper.php';
-        $actor = CustomerImportAuditHelper::resolveActor($user, $data, $tenantId ? (int)$tenantId : null);
-
         $db = Database::getConnection();
+        ActivityLogger::ensureTable($db);
+        require_once __DIR__ . '/../lib/CustomerImportAuditHelper.php';
+        $actor = CustomerImportAuditHelper::resolveActor($user, $data, $tenantId ? (int)$tenantId : null, $db);
+
         $db->beginTransaction();
 
         try {
-            // Determine owner
-            $ownerId = ($importTarget !== 'admin' && !empty($importTarget)) ? (int)$importTarget : (int)$user['user_id'];
-            $ownerUser = HierarchySecurityService::getUser($ownerId);
-            $ownerRole = $ownerUser['role'] ?? 'admin';
-            $ownerLevel = $ownerUser['role_level'] ?? 100;
-            $ownerPath = $ownerUser['hierarchy_path'] ?? "/{$ownerId}/";
+            // Determine owner (never assign ISP customers to saas_admin)
+            $requestedOwnerId = ($importTarget !== 'admin' && !empty($importTarget)) ? (int)$importTarget : null;
+            $ownerCtx = CustomerImportAuditHelper::resolveTargetOwner(
+                $db,
+                $user,
+                $tenantId ? (int)$tenantId : null,
+                $requestedOwnerId
+            );
+            $ownerId = $ownerCtx['ownerId'];
+            $ownerUser = $ownerCtx['ownerUser'];
+            $ownerRole = $ownerCtx['ownerRole'];
+            $ownerLevel = $ownerCtx['ownerLevel'];
+            $ownerPath = $ownerCtx['ownerPath'];
 
             // Pre-fetch routers for tenant
             $routerStmt = $db->prepare("SELECT network_device_id, LOWER(device_name) as dname, management_ip FROM network_devices WHERE tenant_id = :tid OR :is_saas = 1");
@@ -2253,8 +2429,7 @@ require_once __DIR__ . '/../lib/HierarchySecurityService.php';
             $existingUsernamesStmt->execute(['tid' => $tenantId]);
             $existingUsernames = array_flip($existingUsernamesStmt->fetchAll(PDO::FETCH_COLUMN));
 
-            $existingCodesStmt = $db->prepare("SELECT customer_code FROM customers WHERE tenant_id = :tid");
-            $existingCodesStmt->execute(['tid' => $tenantId]);
+            $existingCodesStmt = $db->query("SELECT customer_code FROM customers");
             $existingCodes = array_flip($existingCodesStmt->fetchAll(PDO::FETCH_COLUMN));
 
             $imported = 0;
@@ -2392,7 +2567,7 @@ require_once __DIR__ . '/../lib/HierarchySecurityService.php';
                         'imported_by_name' => $actor['loggedUserName'],
                         'topup_by_user_id' => $actor['topupByUserId'],
                         'topup_by_name' => $actor['topupByName'],
-                    ]),
+                    ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{}',
                     'created_by' => $actor['loggedUserId'],
                 ]);
                 $customerId = $db->lastInsertId();
@@ -2424,24 +2599,26 @@ require_once __DIR__ . '/../lib/HierarchySecurityService.php';
                 // Record activation/top-up invoice, transaction, and logs for the logged-in / top-up user
                 $pkgPrice = $pkgPrices[$pkgId] ?? (!empty($row['monthly_bill']) ? (float)$row['monthly_bill'] : 0.00);
                 $resellerTargetId = ($importTarget !== 'admin' && !empty($importTarget)) ? (int)$importTarget : null;
+                $deductResellerBalance = isset($data['deductResellerBalance']) ? (bool)$data['deductResellerBalance'] : true;
                 $auditRes = CustomerImportAuditHelper::recordCustomerActivationAndLogs($db, [
-                    'tenantId'        => (int)$tenantId,
-                    'customerId'      => (int)$customerId,
-                    'customerCode'    => $customerCode,
-                    'customerName'    => $name,
-                    'username'        => $pppoeId,
-                    'serviceId'       => (int)$serviceId,
-                    'packageId'       => $pkgId,
-                    'packagePrice'    => $pkgPrice,
-                    'effectiveExpiry' => $effectiveExpiry,
-                    'isExpired'       => $isExpired,
-                    'billingStatus'   => $billingStatus,
-                    'importAs'        => $importAs,
-                    'generateInvoice' => $createInvoice,
-                    'invoiceMonth'    => $globalInvoiceMonth,
-                    'chargedUserId'   => $resellerTargetId ?: $actor['topupByUserId'],
-                    'actor'           => $actor,
-                    'sourceLabel'     => 'CSV/XLSX Batch Import',
+                    'tenantId'              => (int)$tenantId,
+                    'customerId'            => (int)$customerId,
+                    'customerCode'          => $customerCode,
+                    'customerName'          => $name,
+                    'username'              => $pppoeId,
+                    'serviceId'             => (int)$serviceId,
+                    'packageId'             => $pkgId,
+                    'packagePrice'          => $pkgPrice,
+                    'effectiveExpiry'       => $effectiveExpiry,
+                    'isExpired'             => $isExpired,
+                    'billingStatus'         => $billingStatus,
+                    'importAs'              => $importAs,
+                    'generateInvoice'       => $createInvoice,
+                    'invoiceMonth'          => $globalInvoiceMonth,
+                    'chargedUserId'         => $resellerTargetId ?: $actor['topupByUserId'],
+                    'deductResellerBalance' => $deductResellerBalance,
+                    'actor'                 => $actor,
+                    'sourceLabel'           => 'CSV/XLSX Batch Import',
                 ]);
                 if (!empty($auditRes['invoiceCreated'])) {
                     $invoicedCount++;
@@ -2450,17 +2627,23 @@ require_once __DIR__ . '/../lib/HierarchySecurityService.php';
                 $imported++;
             }
 
-            $db->commit();
+            if ($db->inTransaction()) {
+                $db->commit();
+            }
 
-            CustomerImportAuditHelper::recordBatchSummaryLog($actor, (int)$tenantId, [
-                'source'      => 'batch',
-                'sourceLabel' => 'CSV/XLSX Batch Import',
-                'imported'    => $imported,
-                'skipped'     => $skipped,
-                'invoiced'    => $invoicedCount,
-                'expiryLabel' => $globalExpiryDate ?: 'Per-row / Default',
-                'topupByName' => $actor['topupByName'],
-            ]);
+            try {
+                $resellerTargetIdSummary = ($importTarget !== 'admin' && !empty($importTarget)) ? (int)$importTarget : null;
+                CustomerImportAuditHelper::recordBatchSummaryLog($actor, (int)$tenantId, [
+                    'source'           => 'batch',
+                    'sourceLabel'      => 'CSV/XLSX Batch Import',
+                    'imported'         => $imported,
+                    'skipped'          => $skipped,
+                    'invoiced'         => $invoicedCount,
+                    'expiryLabel'      => $globalExpiryDate ?: 'Per-row / Default',
+                    'topupByName'      => $actor['topupByName'],
+                    'zeroAmountImport' => (CustomerImportAuditHelper::resolveWalletActorId($actor, $resellerTargetIdSummary) === 0),
+                ]);
+            } catch (Throwable $ignore) {}
 
             Response::json([
                 'success' => true,
@@ -2472,8 +2655,15 @@ require_once __DIR__ . '/../lib/HierarchySecurityService.php';
                 'loggedUserName' => $actor['loggedUserName'],
                 'errors' => $errors,
             ]);
+        } catch (DomainException $de) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            Response::error($de->getMessage(), 400);
         } catch (Throwable $e) {
-            $db->rollBack();
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
             error_log('Import clients error: ' . $e->getMessage());
             Response::error('Failed to import clients. Please try again later.', 500);
         }
@@ -2488,7 +2678,8 @@ require_once __DIR__ . '/../lib/HierarchySecurityService.php';
         $routerId = !empty($_GET['router_id']) ? (int)$_GET['router_id'] : null;
         $result = MikrotikSyncService::syncAllActiveSessions($db, $tenantId, $routerId);
 
-        if ($result['totalActive'] === 0 && !empty($result['errors'])) {
+        $totalSynced = (int)($result['totalOnlineUpdated'] ?? 0) + (int)($result['totalOfflineUpdated'] ?? 0);
+        if ($totalSynced === 0 && !empty($result['errors'])) {
             Response::json([
                 'success' => false,
                 'message' => implode('; ', $result['errors']),
@@ -2499,7 +2690,7 @@ require_once __DIR__ . '/../lib/HierarchySecurityService.php';
 
         Response::json([
             'success' => true,
-            'message' => "Synchronized {$result['totalActive']} active sessions from connected routers ({$result['totalOnlineUpdated']} online).",
+            'message' => "Active sessions synced: {$result['totalOnlineUpdated']} online, {$result['totalOfflineUpdated']} offline.",
             'data' => $result,
         ]);
     }

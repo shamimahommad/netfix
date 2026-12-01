@@ -335,6 +335,18 @@ export const customersService = {
     return response.data;
   },
 
+  async deleteAllCustomers(payload: {
+    deleteAll?: boolean;
+    customerIds?: string[];
+    tenantId?: string | number;
+  }): Promise<{ success: boolean; deletedCount: number; message: string }> {
+    const response = await api.post<{ success: boolean; deletedCount: number; message: string }>(
+      '/customers/delete-all',
+      payload
+    );
+    return response.data;
+  },
+
   async activateFromLeft(customerId: string): Promise<{ success: boolean; message: string; profileApplied?: string }> {
     const response = await api.post<{ success: boolean; message: string; profileApplied?: string }>(`/customers/${customerId}/activate`);
     return response.data;

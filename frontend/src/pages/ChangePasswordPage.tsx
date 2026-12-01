@@ -3,11 +3,18 @@ import { useNavigate } from 'react-router-dom';
 import { Lock, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { authService } from '@/services/auth.service';
 import { useToastContext } from '@/contexts/ToastContext';
+import { useAuthStore } from '@/stores/authStore';
 import { PageHeader } from '@/components/common';
 
 export default function ChangePasswordPage() {
   const navigate = useNavigate();
   const toast = useToastContext();
+  const { user, impersonated } = useAuthStore();
+  const isSaasAccount =
+    !impersonated &&
+    (user?.user_type === 'saas' ||
+      (user?.role_code || (user as any)?.role || '').toLowerCase() === 'saas_admin');
+  const backPath = isSaasAccount ? '/saas/profile' : '/dashboard/profile';
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -27,8 +34,8 @@ export default function ChangePasswordPage() {
       setError('New password is required.');
       return false;
     }
-    if (newPassword.length < 6) {
-      setError('New password must be at least 6 characters.');
+    if (newPassword.length < 8) {
+      setError('New password must be at least 8 characters.');
       return false;
     }
     if (newPassword !== confirmPassword) {
@@ -53,7 +60,7 @@ export default function ChangePasswordPage() {
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-      navigate('/dashboard/profile');
+      navigate(backPath);
     } catch (err: any) {
       const msg = err?.response?.data?.message || err?.message || 'Failed to change password. Please try again.';
       setError(msg);
@@ -72,9 +79,14 @@ export default function ChangePasswordPage() {
       {/* Page Header */}
       <PageHeader
         icon={<Lock className="w-5 h-5 text-blue-600 dark:text-blue-400" />}
-        title="Change Password"
-        subtitle="Update your security credentials. Use at least 6 characters."
-        backTo="/dashboard/profile"
+        title={isSaasAccount ? 'SaaS Admin Password' : 'Change Password'}
+        subtitle={
+          isSaasAccount
+            ? 'Update your SaaS administrator security password. Use at least 8 characters.'
+            : 'Update your security credentials. Use at least 8 characters.'
+        }
+        badge={isSaasAccount ? 'SaaS Super Admin' : undefined}
+        backTo={backPath}
       />
 
       {error && (
@@ -114,7 +126,7 @@ export default function ChangePasswordPage() {
                 type={showNew ? 'text' : 'password'}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="At least 6 characters"
+                placeholder="At least 8 characters"
                 className={inputClass}
                 required
               />
@@ -152,7 +164,7 @@ export default function ChangePasswordPage() {
           <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-2.5">
             <button
               type="button"
-              onClick={() => navigate('/dashboard/profile')}
+              onClick={() => navigate(backPath)}
               className="px-4 py-2 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-medium rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors text-sm"
             >
               Cancel

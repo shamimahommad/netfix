@@ -961,9 +961,11 @@ class BillingController {
             ap.profile_name as package_name,
             u.first_name as collected_by_name,
             u.last_name as collected_by_last_name,
-            u.username as collected_by_username
+            u.username as collected_by_username,
+            t.tenant_name
             FROM invoices i
             LEFT JOIN customers c ON c.customer_id = i.customer_id
+            LEFT JOIN tenants t ON t.tenant_id = i.tenant_id
             LEFT JOIN customer_services cs ON cs.customer_service_id = i.customer_service_id
             LEFT JOIN access_profiles ap ON ap.access_profile_id = cs.access_profile_id
             LEFT JOIN users u ON u.user_id = COALESCE(i.collected_by, i.created_by, i.creator_id)
@@ -988,8 +990,13 @@ class BillingController {
             if ($collector === '' && !empty($r['collected_by_username'])) {
                 $collector = $r['collected_by_username'];
             }
-            $doneByName = !empty($collector) ? $collector : ($r['renew_mode'] === 'RESELLER' ? 'Reseller' : 'Admin');
+            $fallbackCompany = trim((string)($r['tenant_name'] ?? ''));
+            $doneByName = !empty($collector) ? $collector : ($fallbackCompany !== '' ? $fallbackCompany : 'System');
             $invId = (string)$r['invoice_id'];
+            $pmRaw = $r['payment_method'] ?? 'Cash';
+            $pmDisplay = (strcasecmp((string)$pmRaw, 'import_zero') === 0 || strcasecmp((string)$pmRaw, 'buffer') === 0)
+                ? 'Buffer'
+                : $pmRaw;
             return [
                 'invoiceId' => $invId,
                 'invoice_id' => $invId,
@@ -1010,8 +1017,8 @@ class BillingController {
                 'balanceDue' => (float)($r['balance_due'] ?? ($r['total_amount'] - $r['paid_amount'])),
                 'balance_due' => (float)($r['balance_due'] ?? ($r['total_amount'] - $r['paid_amount'])),
                 'status' => $r['status'],
-                'paymentMethod' => $r['payment_method'] ?? 'Cash',
-                'payment_method' => $r['payment_method'] ?? 'Cash',
+                'paymentMethod' => $pmDisplay,
+                'payment_method' => $pmDisplay,
                 'invoiceDate' => $r['invoice_date'] ?? $r['created_at'],
                 'invoice_date' => $r['invoice_date'] ?? $r['created_at'],
                 'dueDate' => $r['due_date'] ?? null,

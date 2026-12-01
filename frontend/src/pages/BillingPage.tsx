@@ -1,5 +1,5 @@
 import { useParams, useSearchParams } from 'react-router-dom';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import { billingService } from '@/services/billing.service';
@@ -18,11 +18,13 @@ import { openChangePlanModal } from '@/lib/changePlanModal';
 import { openChangeExpiryDateModal } from '@/lib/changeExpiryDateModal';
 import { openLeftCustomerModal } from '@/lib/leftCustomerModal';
 import { openDeleteCustomerModal } from '@/lib/deleteCustomerModal';
+import { runSequentialCustomerBulkAction, runSaasDeleteAllCustomers } from '@/lib/bulkCustomerActions';
 import { customersService } from '@/services/customers.service';
 import { smsService } from '@/services/sms.service';
 import ModernCheckbox from '@/components/common/ModernCheckbox';
 import { SortableTableHeader, BulkDeleteProgressModal } from '@/components/common';
 import type { BulkDeleteProgressState } from '@/components/common';
+import { MemoCustomerRow } from '@/components/common/MemoCustomerRow';
 import { useTableSort } from '@/hooks/useTableSort';
 import { useAuthStore } from '@/stores/authStore';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -188,6 +190,11 @@ const moreMenuIcons: Record<string, JSX.Element> = {
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
     </svg>
   ),
+  'Delete All Customers': (
+    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+    </svg>
+  ),
 };
 
 // Ensure every menu icon is colored (no gray icons).
@@ -205,6 +212,7 @@ const moreMenuIconColors: Record<string, string> = {
   'Export': 'text-cyan-500',
   'Left Customer': 'text-red-500',
   'Delete Customer': 'text-red-500',
+  'Delete All Customers': 'text-rose-600',
 };
 
 export default function BillingPage() {
@@ -229,6 +237,9 @@ export default function BillingPage() {
   } = usePermissions();
   const { isSmsEnabled, isResellerEnabled } = useFeatureAvailability();
   const isAdmin = user?.role_code === 'admin' || user?.role_code === 'isp_admin';
+  const isSaasAdmin =
+    (user?.role_code || (user as any)?.role || '').toLowerCase() === 'saas_admin' ||
+    user?.user_type === 'saas';
   const isIspAdminOrManager = ['isp_admin', 'admin', 'manager', 'tenant_admin', 'saas_admin', 'super_admin'].includes(
     (user?.role_code || (user as any)?.role || '').toLowerCase()
   );
@@ -336,6 +347,7 @@ export default function BillingPage() {
     'BTRC Report',
     ...(canExportData ? ['Export'] : []),
     ...(canDeleteCustomer ? ['Left Customer', 'Delete Customer'] : []),
+    ...(isSaasAdmin ? ['Delete All Customers'] : []),
   ];
 
   const handleMoreMenuAction = async (action: string) => {
@@ -345,6 +357,29 @@ export default function BillingPage() {
         return;
       }
       setShowExportSubmenu(true);
+      return;
+    }
+    if (action === 'Delete All Customers') {
+      if (!isSaasAdmin) {
+        toast.error('Only SaaS Admin can delete all customers at once.');
+        return;
+      }
+      setShowMoreMenu(false);
+      setShowExportSubmenu(false);
+      setMoreMenuPosition(null);
+      const res = await runSaasDeleteAllCustomers({
+        selectedIds: Array.from(selectedCustomers),
+        totalCount,
+        setProgress: setDeleteProgress,
+      });
+      if (res.cancelled) return;
+      if (res.success) {
+        toast.success(res.message);
+        setSelectedCustomers(new Set());
+        loadCustomers();
+      } else {
+        toast.error(res.message);
+      }
       return;
     }
     if (selectedCustomers.size === 0) {
@@ -563,18 +598,27 @@ export default function BillingPage() {
       const confirmed = await openLeftCustomerModal();
       if (!confirmed) return;
       const ids = Array.from(selectedCustomers);
-      let successCount = 0;
-      const errors: string[] = [];
-      for (const customerId of ids) {
-        try {
-          await customersService.markLeft(customerId);
-          successCount += 1;
-        } catch (e: any) {
-          errors.push(`${customerId}: ${e?.response?.data?.message || e?.message || 'Failed'}`);
-        }
-      }
+      const customerList = customers.filter(
+        (c) => ids.includes(String(c.customer_id ?? c.customerId ?? ''))
+      );
+      const { successCount, errors } = await runSequentialCustomerBulkAction({
+        mode: 'left',
+        ids,
+        customerList,
+        setProgress: setDeleteProgress,
+        onItemSucceeded: (cid) => {
+          setCustomers((prev) =>
+            prev.map((c: any) =>
+              String(c.customer_id ?? c.customerId ?? '') === cid
+                ? { ...c, status: 'cancelled', billing_status: 'Left', billingStatus: 'Left' }
+                : c
+            )
+          );
+        },
+      });
       if (successCount > 0) {
-        toast.success(`Marked ${successCount} customer(s) as Left.`);
+        toast.success(`Marked ${successCount} of ${ids.length} customer(s) as Left.`);
+        setSelectedCustomers(new Set());
         loadCustomers();
       }
       if (errors.length > 0) {
@@ -601,45 +645,17 @@ export default function BillingPage() {
       }
       const confirmed = await openDeleteCustomerModal(ids.length);
       if (!confirmed) return;
-      let successCount = 0;
-      const errors: string[] = [];
-      setDeleteProgress({
-        isOpen: true,
-        title: `Deleting ${ids.length} Customer(s)...`,
-        total: ids.length,
-        processed: 0,
-        succeeded: 0,
-        failed: 0,
-      });
-      try {
-        for (const customerId of ids) {
-          const targetCustomer = customerList.find(
-            (c: any) => String(c.customer_id ?? c.customerId ?? '') === customerId,
+      const { successCount, errors } = await runSequentialCustomerBulkAction({
+        mode: 'delete',
+        ids,
+        customerList,
+        setProgress: setDeleteProgress,
+        onItemSucceeded: (cid) => {
+          setCustomers((prev) =>
+            prev.filter((c: any) => String(c.customer_id ?? c.customerId ?? '') !== cid)
           );
-          const label = targetCustomer
-            ? `${targetCustomer.name || targetCustomer.username || 'Customer'} (${formatCustomerIdDisplay(targetCustomer.customer_id || targetCustomer.customerId, targetCustomer.customer_code)})`
-            : customerId;
-          setDeleteProgress((prev) => ({ ...prev, currentLabel: label }));
-          try {
-            await customersService.deleteCustomer(customerId);
-            successCount += 1;
-            setDeleteProgress((prev) => ({
-              ...prev,
-              processed: prev.processed + 1,
-              succeeded: prev.succeeded + 1,
-            }));
-          } catch (e: any) {
-            errors.push(`${customerId}: ${e?.response?.data?.message || e?.message || 'Failed'}`);
-            setDeleteProgress((prev) => ({
-              ...prev,
-              processed: prev.processed + 1,
-              failed: prev.failed + 1,
-            }));
-          }
-        }
-      } finally {
-        setDeleteProgress((prev) => ({ ...prev, isOpen: false }));
-      }
+        },
+      });
       if (successCount > 0) {
         toast.success(`Deleted ${successCount} of ${ids.length} customer(s).`);
         setSelectedCustomers(new Set());
@@ -830,15 +846,17 @@ export default function BillingPage() {
     return `৳${Math.round(amount).toLocaleString('en-BD', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
   };
 
-  const handleSelectCustomer = (customerId: string) => {
-    const newSelected = new Set(selectedCustomers);
-    if (newSelected.has(customerId)) {
-      newSelected.delete(customerId);
-    } else {
-      newSelected.add(customerId);
-    }
-    setSelectedCustomers(newSelected);
-  };
+  const handleSelectCustomer = useCallback((customerId: string) => {
+    setSelectedCustomers((prev) => {
+      const next = new Set(prev);
+      if (next.has(customerId)) {
+        next.delete(customerId);
+      } else {
+        next.add(customerId);
+      }
+      return next;
+    });
+  }, []);
 
   const buildExportCsv = () => {
     const ids = Array.from(selectedCustomers);
@@ -991,9 +1009,19 @@ export default function BillingPage() {
   };
 
   const totalCustomers = customers.length;
-  const totalBilled = customers.reduce((sum, c: any) => sum + (parseFloat(String(c.bill_amount || c.package_price || 0)) || 0), 0);
-  const totalAdvance = customers.filter((c: any) => (c.balance ?? 0) > 0).reduce((sum, c: any) => sum + (c.balance ?? 0), 0);
-  const totalDue = customers.filter((c: any) => (c.balance ?? 0) < 0).reduce((sum, c: any) => sum + Math.abs(c.balance ?? 0), 0);
+  const { totalBilled, totalAdvance, totalDue } = useMemo(() => {
+    let billed = 0;
+    let adv = 0;
+    let due = 0;
+    for (let i = 0; i < customers.length; i++) {
+      const c: any = customers[i];
+      billed += parseFloat(String(c.bill_amount || c.package_price || 0)) || 0;
+      const bal = Number(c.balance ?? 0) || 0;
+      if (bal > 0) adv += bal;
+      else if (bal < 0) due += Math.abs(bal);
+    }
+    return { totalBilled: billed, totalAdvance: adv, totalDue: due };
+  }, [customers]);
 
   const { sortConfig, handleSort, sortedRows: sortedCustomers } = useTableSort(customers, {
     accessors: {
@@ -1017,34 +1045,61 @@ export default function BillingPage() {
   const validCurrentPage = Math.min(Math.max(1, currentPage), totalPages);
   const startIndex = pageSize === 'all' ? 0 : (validCurrentPage - 1) * effectivePageSize;
   const endIndex = pageSize === 'all' ? totalEntries : Math.min(startIndex + effectivePageSize, totalEntries);
-  const paginatedCustomers = sortedCustomers.slice(startIndex, endIndex);
+  const paginatedCustomers = useMemo(
+    () => sortedCustomers.slice(startIndex, endIndex),
+    [sortedCustomers, startIndex, endIndex]
+  );
 
-  const isAllPageSelected = paginatedCustomers.length > 0 && paginatedCustomers.every((c: any) => selectedCustomers.has(String(c.customer_id ?? c.customerId ?? '')));
+  const { isAllPageSelected, isIndeterminatePage } = useMemo(() => {
+    if (paginatedCustomers.length === 0) {
+      return { isAllPageSelected: false, isIndeterminatePage: false };
+    }
+    let selectedCount = 0;
+    for (let i = 0; i < paginatedCustomers.length; i++) {
+      const c: any = paginatedCustomers[i];
+      if (selectedCustomers.has(String(c.customer_id ?? c.customerId ?? ''))) {
+        selectedCount++;
+      }
+    }
+    return {
+      isAllPageSelected: selectedCount === paginatedCustomers.length,
+      isIndeterminatePage: selectedCount > 0 && selectedCount < paginatedCustomers.length,
+    };
+  }, [paginatedCustomers, selectedCustomers]);
 
-  const handleSelectAll = (checkedOrEvent?: boolean | React.ChangeEvent<HTMLInputElement>) => {
-    let shouldSelect: boolean;
+  const handleSelectAll = useCallback((checkedOrEvent?: boolean | React.ChangeEvent<HTMLInputElement>) => {
+    let explicitChoice: boolean | null = null;
     if (typeof checkedOrEvent === 'boolean') {
-      shouldSelect = checkedOrEvent;
+      explicitChoice = checkedOrEvent;
     } else if (checkedOrEvent && typeof checkedOrEvent === 'object' && 'target' in checkedOrEvent) {
-      shouldSelect = Boolean(checkedOrEvent.target?.checked);
-    } else {
-      shouldSelect = !isAllPageSelected;
+      explicitChoice = Boolean(checkedOrEvent.target?.checked);
     }
 
-    const next = new Set(selectedCustomers);
-    if (shouldSelect) {
-      paginatedCustomers.forEach((c: any) => {
-        const id = String(c.customer_id ?? c.customerId ?? '');
-        if (id) next.add(id);
-      });
-    } else {
-      paginatedCustomers.forEach((c: any) => {
-        const id = String(c.customer_id ?? c.customerId ?? '');
-        if (id) next.delete(id);
-      });
-    }
-    setSelectedCustomers(next);
-  };
+    setSelectedCustomers((prev) => {
+      const next = new Set(prev);
+      const shouldSelect =
+        explicitChoice !== null
+          ? explicitChoice
+          : !(
+              paginatedCustomers.length > 0 &&
+              paginatedCustomers.every((c: any) => next.has(String(c.customer_id ?? c.customerId ?? '')))
+            );
+      if (shouldSelect) {
+        for (let i = 0; i < paginatedCustomers.length; i++) {
+          const c: any = paginatedCustomers[i];
+          const id = String(c.customer_id ?? c.customerId ?? '');
+          if (id) next.add(id);
+        }
+      } else {
+        for (let i = 0; i < paginatedCustomers.length; i++) {
+          const c: any = paginatedCustomers[i];
+          const id = String(c.customer_id ?? c.customerId ?? '');
+          if (id) next.delete(id);
+        }
+      }
+      return next;
+    });
+  }, [paginatedCustomers]);
 
   const startEntryDisplay = totalEntries === 0 ? 0 : startIndex + 1;
   const endEntryDisplay = endIndex;
@@ -1392,8 +1447,8 @@ export default function BillingPage() {
                     <th className="px-3 py-3 text-left" style={{ width: '48px' }}>
                       <ModernCheckbox
                         checked={isAllPageSelected}
-                        indeterminate={paginatedCustomers.some((c: any) => selectedCustomers.has(String(c.customer_id ?? c.customerId ?? ''))) && !isAllPageSelected}
-                        onChange={(checked) => handleSelectAll(checked)}
+                        indeterminate={isIndeterminatePage}
+                        onChange={handleSelectAll}
                         title="Select all on this page"
                       />
                     </th>
@@ -1437,22 +1492,32 @@ export default function BillingPage() {
                   </tr>
                 </thead>
                 <tbody className="bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800">
-                  {paginatedCustomers.map((customer: any, idx: number) => {
-                    const customerId = String(customer.customer_id || customer.customerId || '');
-                    const customerCode = customer.customer_code || customer.customerCode || '';
-                    const fullName = customer.full_name || customer.fullName || '—';
-                    const phone = customer.phone || customer.mobile || '—';
-                    const username = customer.username || null;
-                    const isSelected = selectedCustomers.has(customerId);
-                    const isExpired = customer.billing_status === 'Expired';
-
+                  {paginatedCustomers.map((customerItem: any, rowIndex: number) => {
+                    const rowId = String(customerItem.customer_id || customerItem.customerId || '');
                     return (
-                      <tr
-                        key={customerId}
-                        className={`hover:bg-gradient-to-r hover:from-blue-50/50 hover:to-indigo-50/50 dark:hover:from-blue-900/10 dark:hover:to-indigo-900/10 transition-all duration-200 ${
-                          isSelected ? 'bg-blue-50/50 dark:bg-blue-900/10' : ''
-                        }`}
-                      >
+                      <MemoCustomerRow
+                        key={rowId}
+                        customer={customerItem}
+                        rowIdx={rowIndex}
+                        startIndex={startIndex}
+                        type={type}
+                        isSelected={selectedCustomers.has(rowId)}
+                        isActionOpen={openActionMenu === rowId}
+                        renderRow={(customer: any, idx: number, isSelected: boolean, isActionOpen: boolean) => {
+                          const customerId = String(customer.customer_id || customer.customerId || '');
+                          const customerCode = customer.customer_code || customer.customerCode || '';
+                          const fullName = customer.full_name || customer.fullName || '—';
+                          const phone = customer.phone || customer.mobile || '—';
+                          const username = customer.username || null;
+                          const isExpired = customer.billing_status === 'Expired';
+
+                          return (
+                            <tr
+                              key={customerId}
+                              className={`hover:bg-gradient-to-r hover:from-blue-50/50 hover:to-indigo-50/50 dark:hover:from-blue-900/10 dark:hover:to-indigo-900/10 transition-colors ${
+                                isSelected ? 'bg-blue-50/50 dark:bg-blue-900/10' : ''
+                              }`}
+                            >
                         <td className="px-2 py-2">
                           <ModernCheckbox
                             checked={isSelected}
@@ -1614,7 +1679,7 @@ export default function BillingPage() {
                               <button
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  if (openActionMenu === customerId) {
+                                  if (isActionOpen) {
                                     setOpenActionMenu(null);
                                     setActionMenuPosition(null);
                                   } else {
@@ -1632,6 +1697,9 @@ export default function BillingPage() {
                           </div>
                         </td>
                       </tr>
+                    );
+                        }}
+                      />
                     );
                   })}
                 </tbody>

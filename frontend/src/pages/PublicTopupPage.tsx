@@ -145,11 +145,7 @@ export default function PublicTopupPage() {
       })
       .then(({ data }) => setPaymentMethods(Array.isArray(data) ? data : []))
       .catch(() => {
-        setPaymentMethods([
-          { gateway: 'bkash', label: 'bKash Direct', description: 'Instant recharge via bKash mobile wallet' },
-          { gateway: 'nagad', label: 'Nagad Pay', description: 'Fast payment via Nagad checkout' },
-          { gateway: 'sslcommerz', label: 'Cards & NetBanking', description: 'Visa, MasterCard, Amex, Internet Banking' },
-        ]);
+        setPaymentMethods([]);
       });
   }, [result?.tenant_id]);
 

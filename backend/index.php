@@ -224,6 +224,9 @@ if ($method === 'POST' && $uri === '/customers/onboard') {
 if ($method === 'POST' && $uri === '/customers/import-batch') {
     CustomersController::importBatch();
 }
+if ($method === 'POST' && $uri === '/customers/delete-all') {
+    CustomersController::deleteAll();
+}
 if ($method === 'POST' && $uri === '/customers') {
     CustomersController::create();
 }

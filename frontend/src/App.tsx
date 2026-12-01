@@ -32,6 +32,7 @@ import PackageCopyPage from './pages/PackageCopyPage';
 import PlaceholderPage from './pages/PlaceholderPage';
 import PppoeLogsPage from './pages/PppoeLogsPage';
 import ChangePasswordPage from './pages/ChangePasswordPage';
+import SaaSProfilePage from './pages/SaaSProfilePage';
 import MerchantPaymentsPage from './pages/MerchantPaymentsPage';
 import FeatureGuard from './components/FeatureGuard';
 import PackagePlansPage from './pages/PackagePlansPage';
@@ -210,6 +211,8 @@ function AppContent() {
               <Route path="customers" element={<GlobalCustomersPage />} />
               <Route path="network" element={<GlobalNetworkPage />} />
               <Route path="settings" element={<SaaSSettingsPage />} />
+              <Route path="profile" element={<SaaSProfilePage />} />
+              <Route path="change-password" element={<ChangePasswordPage />} />
               <Route index element={<Navigate to="/saas/dashboard" replace />} />
             </Route>
 

@@ -87,6 +87,8 @@ const getPageTitle = (pathname: string): string => {
     'saas/customers': 'Global Customers',
     'saas/network': 'Network Telemetry',
     'saas/settings': 'Platform Settings',
+    'saas/profile': 'SaaS Admin Profile',
+    'saas/change-password': 'Change Password',
 
     // Customer Portal routes
     'customer/dashboard': 'Customer Dashboard',
@@ -728,15 +730,22 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
           )}
         </button>
 
-        {/* Dashboard header badges: User ID, SMS, Balance, Refresh - hide P and SMS on small screens for space */}
+        {/* Dashboard header badges: User ID, SMS, Balance, Refresh (ISP/Tenant only; never shown in SaaS panel) */}
         {user && (
           <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap justify-end">
-            <span className="hidden sm:inline-flex items-center px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full text-xs sm:text-sm font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-              P{user.user_id}
-            </span>
-            {canSendSms && isSmsEnabled && (
+            {userType !== 'saas' && (
+              <span className="hidden sm:inline-flex items-center px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full text-xs sm:text-sm font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                P{user.user_id}
+              </span>
+            )}
+            {userType !== 'saas' && canSendSms && isSmsEnabled && (
               <span className="hidden sm:inline-flex items-center px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full text-xs sm:text-sm font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700" title="SMS credit balance">
                 SMS: {smsBalance != null ? smsBalance.toLocaleString('en-BD') : '—'}
+              </span>
+            )}
+            {userType === 'saas' && (
+              <span className="hidden sm:inline-flex items-center px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full text-xs font-semibold bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                SaaS Super Admin
               </span>
             )}
             {(userType === 'isp' || userType === 'tenant') && !hideDashboardBalance && (
@@ -802,7 +811,7 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
           </div>
           {isAvatarDropdownOpen && (
             <div className="absolute right-0 top-full mt-2 w-56 py-1.5 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 z-50">
-              {user?.user_type === 'saas' && (
+              {user?.user_type === 'saas' && location.pathname.startsWith('/dashboard') && (
                 <button
                   type="button"
                   onClick={() => {
@@ -840,7 +849,10 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
               )}
               <button
                 type="button"
-                onClick={() => { navigate('/dashboard/settings/company-profile'); setIsAvatarDropdownOpen(false); }}
+                onClick={() => {
+                  navigate(userType === 'saas' ? '/saas/profile' : '/dashboard/settings/company-profile');
+                  setIsAvatarDropdownOpen(false);
+                }}
                 className="w-full flex items-center gap-3 px-4 py-2.5 text-left text-sm text-slate-700 dark:text-slate-200 hover:bg-sky-50 dark:hover:bg-sky-900/20 transition-colors"
               >
                 <span className="flex items-center justify-center w-8 h-8 rounded-lg bg-sky-100 dark:bg-sky-900/50 text-sky-600 dark:text-sky-400 shrink-0">
@@ -848,21 +860,28 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
                   </svg>
                 </span>
-                Company Profile
+                {userType === 'saas' ? 'SaaS Admin Profile' : 'Company Profile'}
               </button>
               <button
                 type="button"
-                onClick={() => { navigate('/dashboard/settings'); setIsAvatarDropdownOpen(false); }}
+                onClick={() => {
+                  navigate(userType === 'saas' ? '/saas/settings' : '/dashboard/settings');
+                  setIsAvatarDropdownOpen(false);
+                }}
                 className="w-full flex items-center gap-3 px-4 py-2.5 text-left text-sm text-slate-700 dark:text-slate-200 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-colors"
               >
                 <span className="flex items-center justify-center w-8 h-8 rounded-lg bg-amber-100 dark:bg-amber-900/50 text-amber-600 dark:text-amber-400 shrink-0">
                   <SettingsIcon />
                 </span>
-                Settings
+                {userType === 'saas' ? 'Platform Settings' : 'Settings'}
               </button>
               <button
                 type="button"
-                onClick={() => { navigate('/dashboard/change-password'); setIsAvatarDropdownOpen(false); }}
+                onClick={() => {
+                  const targetPw = !impersonated && user?.user_type === 'saas' ? '/saas/change-password' : '/dashboard/change-password';
+                  navigate(targetPw);
+                  setIsAvatarDropdownOpen(false);
+                }}
                 className="w-full flex items-center gap-3 px-4 py-2.5 text-left text-sm text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 transition-colors"
               >
                 <span className="flex items-center justify-center w-8 h-8 rounded-lg bg-emerald-100 dark:bg-emerald-900/50 text-emerald-600 dark:text-emerald-400 shrink-0">
@@ -899,7 +918,7 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
           </button>
           {isAvatarDropdownOpen && (
             <div className="absolute right-0 top-full mt-2 w-56 py-1.5 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 z-50">
-              {user?.user_type === 'saas' && (
+              {user?.user_type === 'saas' && location.pathname.startsWith('/dashboard') && (
                 <button
                   type="button"
                   onClick={() => {
@@ -937,7 +956,10 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
               )}
               <button
                 type="button"
-                onClick={() => { navigate('/dashboard/settings/company-profile'); setIsAvatarDropdownOpen(false); }}
+                onClick={() => {
+                  navigate(userType === 'saas' ? '/saas/profile' : '/dashboard/settings/company-profile');
+                  setIsAvatarDropdownOpen(false);
+                }}
                 className="w-full flex items-center gap-3 px-4 py-2.5 text-left text-sm text-slate-700 dark:text-slate-200 hover:bg-sky-50 dark:hover:bg-sky-900/20"
               >
                 <span className="flex items-center justify-center w-8 h-8 rounded-lg bg-sky-100 dark:bg-sky-900/50 text-sky-600 dark:text-sky-400 shrink-0">
@@ -945,21 +967,28 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
                   </svg>
                 </span>
-                Company Profile
+                {userType === 'saas' ? 'SaaS Admin Profile' : 'Company Profile'}
               </button>
               <button
                 type="button"
-                onClick={() => { navigate('/dashboard/settings'); setIsAvatarDropdownOpen(false); }}
+                onClick={() => {
+                  navigate(userType === 'saas' ? '/saas/settings' : '/dashboard/settings');
+                  setIsAvatarDropdownOpen(false);
+                }}
                 className="w-full flex items-center gap-3 px-4 py-2.5 text-left text-sm text-slate-700 dark:text-slate-200 hover:bg-amber-50 dark:hover:bg-amber-900/20"
               >
                 <span className="flex items-center justify-center w-8 h-8 rounded-lg bg-amber-100 dark:bg-amber-900/50 text-amber-600 dark:text-amber-400 shrink-0">
                   <SettingsIcon />
                 </span>
-                Settings
+                {userType === 'saas' ? 'Platform Settings' : 'Settings'}
               </button>
               <button
                 type="button"
-                onClick={() => { navigate('/dashboard/change-password'); setIsAvatarDropdownOpen(false); }}
+                onClick={() => {
+                  const targetPw = !impersonated && user?.user_type === 'saas' ? '/saas/change-password' : '/dashboard/change-password';
+                  navigate(targetPw);
+                  setIsAvatarDropdownOpen(false);
+                }}
                 className="w-full flex items-center gap-3 px-4 py-2.5 text-left text-sm text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-900/20"
               >
                 <span className="flex items-center justify-center w-8 h-8 rounded-lg bg-emerald-100 dark:bg-emerald-900/50 text-emerald-600 dark:text-emerald-400 shrink-0">

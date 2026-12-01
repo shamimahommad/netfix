@@ -1256,6 +1256,15 @@ class MikrotikSyncService {
 
         foreach ($routers as $router) {
             $rId = (int)$router['network_device_id'];
+
+            // Fetch existing network accounts for this router; skip router completely if none exist in software
+            $acctStmt = $db->prepare("SELECT network_account_id, username, is_online FROM customer_network_accounts WHERE network_device_id = :did");
+            $acctStmt->execute(['did' => $rId]);
+            $accts = $acctStmt->fetchAll(PDO::FETCH_ASSOC);
+            if (empty($accts)) {
+                continue;
+            }
+
             $api = self::connect($router, 5, true);
             if (!$api) {
                 $port = $router['management_port'] ?: 8728;
@@ -1315,11 +1324,6 @@ class MikrotikSyncService {
                 }
 
                 $db->beginTransaction();
-
-                // Fetch existing network accounts for this router
-                $acctStmt = $db->prepare("SELECT network_account_id, username, is_online FROM customer_network_accounts WHERE network_device_id = :did");
-                $acctStmt->execute(['did' => $rId]);
-                $accts = $acctStmt->fetchAll(PDO::FETCH_ASSOC);
 
                 $upOnline = $db->prepare("UPDATE customer_network_accounts 
                     SET is_online = 1, 
@@ -1417,8 +1421,22 @@ class MikrotikSyncService {
         $phone = trim(str_replace('|', '', (string)($customer['phone'] ?? $customer['mobile'] ?? '')));
         if (empty($phone)) $phone = '01700000000';
 
-        $area = trim(str_replace('|', '', (string)($customer['sub_area_name'] ?? $customer['area_name'] ?? $customer['area'] ?? $customer['state_province'] ?? $customer['city'] ?? '')));
-        if (empty($area) || $area === 'Dhaka, Bangladesh') {
+        $areaCandidates = [
+            $customer['sub_area_name'] ?? null,
+            $customer['area_name'] ?? null,
+            $customer['area'] ?? null,
+            $customer['state_province'] ?? null,
+            $customer['city'] ?? null,
+        ];
+        $area = '';
+        foreach ($areaCandidates as $cand) {
+            $cleaned = trim(str_replace('|', '', (string)$cand));
+            if ($cleaned !== '' && $cleaned !== 'Dhaka, Bangladesh') {
+                $area = $cleaned;
+                break;
+            }
+        }
+        if ($area === '') {
             $area = 'General';
         }
 
@@ -1552,7 +1570,15 @@ class MikrotikSyncService {
      * standardized comment: ID Number | Name | Phone | Area | Expire Date
      */
     public static function syncAllRouterCustomers(PDO $db, array $router, object $api, int $tenantId): array {
+        @set_time_limit(0);
         $deviceId = (int)$router['network_device_id'];
+
+        require_once __DIR__ . '/BillingCronService.php';
+        $tenantSettings = BillingCronService::getSettings($tenantId);
+        $cutoffAction = $tenantSettings['cutoffAction'] ?? 'disable_secret';
+        $suspendedProfileRaw = !empty($tenantSettings['suspendedProfileName'])
+            ? trim((string)$tenantSettings['suspendedProfileName'])
+            : 'SUSPENDED';
 
         $stmt = $db->prepare("SELECT 
                 c.customer_id, 
@@ -1564,9 +1590,10 @@ class MikrotikSyncService {
                 c.status as customer_status, 
                 c.billing_status,
                 c.metadata,
+                na.network_account_id,
                 na.username, 
                 na.password, 
-                na.caller_id,
+                na.mac_address,
                 cs.access_profile_id, 
                 cs.expires_at, 
                 cs.status as service_status,
@@ -1575,10 +1602,24 @@ class MikrotikSyncService {
                 sub.name as sub_area_name
             FROM customer_network_accounts na
             JOIN customers c ON c.customer_id = na.customer_id
-            LEFT JOIN customer_services cs ON cs.customer_id = c.customer_id
+            LEFT JOIN customer_services cs ON cs.customer_service_id = (
+                SELECT cs2.customer_service_id
+                FROM customer_services cs2
+                WHERE cs2.customer_id = c.customer_id
+                ORDER BY (cs2.status != 'cancelled') DESC, cs2.customer_service_id DESC
+                LIMIT 1
+            )
             LEFT JOIN access_profiles ap ON ap.access_profile_id = cs.access_profile_id
-            LEFT JOIN service_areas sa ON sa.service_area_id = CAST(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.service_area_id')) AS UNSIGNED)
-            LEFT JOIN sub_areas sub ON sub.sub_area_id = CAST(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.sub_area_id')) AS UNSIGNED)
+            LEFT JOIN service_areas sa ON sa.service_area_id = CASE
+                WHEN c.metadata IS NOT NULL AND JSON_VALID(c.metadata)
+                    THEN CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.service_area_id')), '') AS UNSIGNED)
+                ELSE NULL
+            END
+            LEFT JOIN sub_areas sub ON sub.sub_area_id = CASE
+                WHEN c.metadata IS NOT NULL AND JSON_VALID(c.metadata)
+                    THEN CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.sub_area_id')), '') AS UNSIGNED)
+                ELSE NULL
+            END
             WHERE na.network_device_id = :did AND na.protocol = 'pppoe' AND na.username IS NOT NULL AND na.username != ''");
         $stmt->execute(['did' => $deviceId]);
         $clients = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -1593,6 +1634,16 @@ class MikrotikSyncService {
             }
         }
 
+        $activeSessions = $api->comm('/ppp/active/print');
+        $activeIdsByUser = [];
+        if (is_array($activeSessions)) {
+            foreach ($activeSessions as $act) {
+                if (!empty($act['name']) && !empty($act['.id'])) {
+                    $activeIdsByUser[strtolower(trim($act['name']))][] = $act['.id'];
+                }
+            }
+        }
+
         $routerProfiles = $api->comm('/ppp/profile/print');
         $profileSet = [];
         if (is_array($routerProfiles)) {
@@ -1602,6 +1653,14 @@ class MikrotikSyncService {
                 }
             }
         }
+
+        $suspendedProfile = $profileSet[strtolower($suspendedProfileRaw)] ?? $suspendedProfileRaw;
+
+        $stmtUpdAcct = $db->prepare("UPDATE customer_network_accounts
+            SET status = :nst,
+                is_online = CASE WHEN :kicked = 1 THEN 0 ELSE is_online END,
+                updated_at = NOW()
+            WHERE network_account_id = :nid");
 
         $createdCount = 0;
         $updatedCount = 0;
@@ -1613,40 +1672,83 @@ class MikrotikSyncService {
             $lowerUname = strtolower($username);
             $comment = self::formatSecretComment($c);
 
-            $rawProf = trim($c['profile_name'] ?: 'default');
-            $profile = isset($profileSet[strtolower($rawProf)]) ? $profileSet[strtolower($rawProf)] : 'default';
+            $rawPaidProf = trim((string)($c['profile_name'] ?: 'default'));
+            $paidProfile = $profileSet[strtolower($rawPaidProf)] ?? null;
 
-            $isSuspended = ($c['customer_status'] === 'suspended' || 
-                            $c['billing_status'] === 'Expired' || 
-                            $c['service_status'] === 'suspended' ||
-                            (!empty($c['expires_at']) && strtotime($c['expires_at']) < time()));
-            $disabledVal = $isSuspended ? 'yes' : 'no';
+            $custStatus = strtolower((string)($c['customer_status'] ?? 'active'));
+            $svcStatus  = strtolower((string)($c['service_status'] ?? 'active'));
+            $isLeft      = in_array($custStatus, ['cancelled', 'terminated'], true) || $svcStatus === 'cancelled';
+            $isSuspended = ($custStatus === 'suspended' || $svcStatus === 'suspended');
+            $isExpired   = (
+                strcasecmp((string)($c['billing_status'] ?? ''), 'Expired') === 0 ||
+                (!empty($c['expires_at']) && strtotime($c['expires_at']) < time())
+            );
+
+            $useCutoffPool = (!$isLeft && ($isSuspended || $isExpired) && $cutoffAction === 'suspended_profile');
+
+            if ($isLeft) {
+                $disabledVal = 'yes';
+                $targetProfile = $paidProfile;
+            } elseif ($isSuspended || $isExpired) {
+                if ($cutoffAction === 'suspended_profile') {
+                    $disabledVal = 'no';
+                    $targetProfile = $suspendedProfile;
+                } else {
+                    $disabledVal = 'yes';
+                    $targetProfile = $paidProfile;
+                }
+            } else {
+                // Active / Paid customer
+                $disabledVal = 'no';
+                $targetProfile = $paidProfile;
+            }
 
             $password = !empty($c['password']) ? $c['password'] : '123456';
+            $kicked = 0;
 
             if (isset($secretMap[$lowerUname])) {
                 $sec = $secretMap[$lowerUname];
                 $secId = $sec['.id'];
+                $currDisabled = strtolower((string)($sec['disabled'] ?? 'no')) === 'yes' ? 'yes' : 'no';
+                $currProfile  = trim((string)($sec['profile'] ?? ''));
+                $currComment  = trim((string)($sec['comment'] ?? ''));
+                $currPassword = (string)($sec['password'] ?? '');
 
-                $updateParams = [
-                    '=.id=' . $secId,
-                    '=comment=' . $comment,
-                    '=disabled=' . $disabledVal,
-                ];
-                if (!empty($password) && ($sec['password'] ?? '') !== $password) {
-                    $updateParams[] = '=password=' . $password;
-                }
-                if (!empty($profile) && strtolower($sec['profile'] ?? '') !== strtolower($profile)) {
-                    $updateParams[] = '=profile=' . $profile;
-                }
+                $effectiveTargetProfile = $targetProfile ?: ($currProfile !== '' ? $currProfile : 'default');
+                $profileChanged  = (strtolower($currProfile) !== strtolower($effectiveTargetProfile));
+                $disabledChanged = ($currDisabled !== $disabledVal);
+                $commentChanged  = ($currComment !== $comment);
+                $passwordChanged = (!empty($password) && $currPassword !== $password);
 
-                $api->comm('/ppp/secret/set', $updateParams);
-                $updatedCount++;
+                if ($profileChanged || $disabledChanged || $commentChanged || $passwordChanged) {
+                    $updateParams = [
+                        '=.id=' . $secId,
+                        '=comment=' . $comment,
+                        '=disabled=' . $disabledVal,
+                    ];
+                    if ($passwordChanged) {
+                        $updateParams[] = '=password=' . $password;
+                    }
+                    if ($profileChanged) {
+                        $updateParams[] = '=profile=' . $effectiveTargetProfile;
+                    }
+                    $api->comm('/ppp/secret/set', $updateParams);
+                    $updatedCount++;
+
+                    // Immediately disconnect active session when status or pool/profile changes
+                    if (($disabledChanged || $profileChanged) && !empty($activeIdsByUser[$lowerUname])) {
+                        foreach ($activeIdsByUser[$lowerUname] as $aid) {
+                            $api->comm('/ppp/active/remove', ['=.id=' . $aid]);
+                        }
+                        $kicked = 1;
+                    }
+                }
             } else {
+                $addProfile = $targetProfile ?: 'default';
                 $addParams = [
                     '=name=' . $username,
                     '=password=' . $password,
-                    '=profile=' . $profile,
+                    '=profile=' . $addProfile,
                     '=service=pppoe',
                     '=comment=' . $comment,
                     '=disabled=' . $disabledVal,
@@ -1654,13 +1756,22 @@ class MikrotikSyncService {
                 $api->comm('/ppp/secret/add', $addParams);
                 $createdCount++;
             }
+
+            $dbNetStatus = ($disabledVal === 'yes') ? 'disabled' : 'active';
+            $stmtUpdAcct->execute([
+                'nst'    => $dbNetStatus,
+                'kicked' => $kicked,
+                'nid'    => (int)$c['network_account_id'],
+            ]);
         }
 
         return [
             'totalClients' => count($clients),
             'createdCount' => $createdCount,
             'updatedCount' => $updatedCount,
-            'syncedCount' => $createdCount + $updatedCount,
+            'syncedCount'  => $createdCount + $updatedCount,
+            'cutoffAction' => $cutoffAction,
+            'usedPool'     => $cutoffAction === 'suspended_profile' ? $suspendedProfile : null,
         ];
     }
 
@@ -1765,9 +1876,24 @@ class MikrotikSyncService {
     }
 
     /**
-     * Bind MAC address for all secrets on router
+     * Bind MAC address ONLY for secrets belonging to customers in our software.
      */
     public static function bindAllSecretsMac(object $api, PDO $db, int $deviceId): array {
+        @set_time_limit(0);
+        $stmtNet = $db->prepare("SELECT network_account_id, LOWER(username) as uname, mac_address FROM customer_network_accounts WHERE network_device_id = :did AND protocol = 'pppoe' AND username IS NOT NULL AND username != ''");
+        $stmtNet->execute(['did' => $deviceId]);
+        $softwareMap = [];
+        while ($r = $stmtNet->fetch(PDO::FETCH_ASSOC)) {
+            $softwareMap[trim((string)$r['uname'])] = [
+                'nid' => (int)$r['network_account_id'],
+                'mac' => !empty($r['mac_address']) ? trim((string)$r['mac_address']) : null,
+            ];
+        }
+
+        if (empty($softwareMap)) {
+            return ['bound' => 0, 'total' => 0];
+        }
+
         $secrets = $api->comm('/ppp/secret/print');
         $activeSessions = $api->comm('/ppp/active/print');
         $activeMacMap = [];
@@ -1779,60 +1905,83 @@ class MikrotikSyncService {
             }
         }
 
-        $stmtNet = $db->prepare("SELECT LOWER(username) as uname, mac_address FROM customer_network_accounts WHERE network_device_id = :did AND mac_address IS NOT NULL AND mac_address != ''");
-        $stmtNet->execute(['did' => $deviceId]);
-        $dbMacMap = [];
-        while ($r = $stmtNet->fetch()) {
-            $dbMacMap[$r['uname']] = trim($r['mac_address']);
-        }
+        $stmtSaveMac = $db->prepare("UPDATE customer_network_accounts SET mac_address = :mac, updated_at = NOW() WHERE network_account_id = :nid");
 
         $bound = 0;
-        $total = 0;
+        $matchedSoftware = 0;
         if (is_array($secrets)) {
-            $total = count($secrets);
             foreach ($secrets as $s) {
                 $name = strtolower(trim($s['name'] ?? ''));
-                if (empty($name)) continue;
+                if ($name === '' || !isset($softwareMap[$name])) {
+                    continue;
+                }
+                $matchedSoftware++;
 
                 $currentCallerId = trim($s['caller-id'] ?? '');
-                if (!empty($currentCallerId)) continue;
+                if (!empty($currentCallerId)) {
+                    continue;
+                }
 
-                $targetMac = $activeMacMap[$name] ?? ($dbMacMap[$name] ?? trim($s['last-caller-id'] ?? ''));
+                $targetMac = $activeMacMap[$name] ?? ($softwareMap[$name]['mac'] ?? trim($s['last-caller-id'] ?? ''));
                 if (!empty($targetMac)) {
                     $cleanMac = strtoupper(str_replace(['-', '.', ' '], ':', $targetMac));
                     $api->comm('/ppp/secret/set', [
                         '=.id=' . $s['.id'],
                         '=caller-id=' . $cleanMac,
                     ]);
+                    $stmtSaveMac->execute([
+                        'mac' => substr($cleanMac, 0, 17),
+                        'nid' => $softwareMap[$name]['nid'],
+                    ]);
                     $bound++;
                 }
             }
         }
 
-        return ['bound' => $bound, 'total' => $total];
+        return ['bound' => $bound, 'total' => $matchedSoftware];
     }
 
     /**
-     * Clear / Unbind MAC address for all secrets on router
+     * Clear / Unbind MAC address ONLY for secrets belonging to customers in our software.
      */
-    public static function unbindAllSecretsMac(object $api): array {
+    public static function unbindAllSecretsMac(object $api, PDO $db, int $deviceId): array {
+        @set_time_limit(0);
+        $stmtNet = $db->prepare("SELECT network_account_id, LOWER(username) as uname FROM customer_network_accounts WHERE network_device_id = :did AND protocol = 'pppoe' AND username IS NOT NULL AND username != ''");
+        $stmtNet->execute(['did' => $deviceId]);
+        $softwareSet = [];
+        while ($r = $stmtNet->fetch(PDO::FETCH_ASSOC)) {
+            $softwareSet[trim((string)$r['uname'])] = (int)$r['network_account_id'];
+        }
+
+        if (empty($softwareSet)) {
+            return ['unbound' => 0, 'total' => 0];
+        }
+
         $secrets = $api->comm('/ppp/secret/print');
+        $stmtClearMac = $db->prepare("UPDATE customer_network_accounts SET mac_address = NULL, updated_at = NOW() WHERE network_account_id = :nid");
+
         $unbound = 0;
-        $total = 0;
+        $matchedSoftware = 0;
         if (is_array($secrets)) {
-            $total = count($secrets);
             foreach ($secrets as $s) {
+                $name = strtolower(trim($s['name'] ?? ''));
+                if ($name === '' || !isset($softwareSet[$name])) {
+                    continue;
+                }
+                $matchedSoftware++;
+
                 $currentCallerId = trim($s['caller-id'] ?? '');
                 if (!empty($currentCallerId)) {
                     $api->comm('/ppp/secret/set', [
                         '=.id=' . $s['.id'],
                         '=caller-id=',
                     ]);
+                    $stmtClearMac->execute(['nid' => $softwareSet[$name]]);
                     $unbound++;
                 }
             }
         }
-        return ['unbound' => $unbound, 'total' => $total];
+        return ['unbound' => $unbound, 'total' => $matchedSoftware];
     }
 
     /**

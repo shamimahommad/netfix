@@ -11,6 +11,56 @@ require_once __DIR__ . '/../lib/HierarchySecurityService.php';
 
 class ActivityLogsController {
 
+    private static function isHiddenPlatformRole(?string $role): bool {
+        $r = strtolower(trim((string)$role));
+        return in_array($r, ['saas_admin', 'super_admin', 'superadmin', 'saasadmin'], true);
+    }
+
+    private static function maskPlatformName(?string $value): string {
+        $raw = trim((string)$value);
+        if ($raw === '') return 'Mugdho';
+        if (preg_match('/^(saas[\s_]*admin|saas[\s_]*super[\s_]*admin(istrator)?|super[\s_]*admin)$/i', $raw)) {
+            return 'Mugdho';
+        }
+        return $raw;
+    }
+
+    private static function formatLogUser(array $row, bool $includeMeta = false): array {
+        $rawRole = $row['role'] ?? ($includeMeta ? 'system' : 'staff');
+        $isHidden = self::isHiddenPlatformRole($rawRole);
+        $fullName = trim(($row['first_name'] ?? '') . ' ' . ($row['last_name'] ?? ''));
+        $baseName = $fullName ?: ($row['username'] ?? ($includeMeta ? 'System' : ''));
+        $displayName = $isHidden ? 'Mugdho' : self::maskPlatformName($baseName);
+        $displayUsername = $isHidden ? 'Mugdho' : self::maskPlatformName($row['username'] ?? 'System');
+        $displayRole = $isHidden ? 'Mugdho' : $rawRole;
+
+        if (!$includeMeta) {
+            return [
+                'userId' => (int)$row['user_id'],
+                'username' => $displayUsername,
+                'name' => $displayName,
+                'role' => $displayRole,
+            ];
+        }
+
+        return [
+            'id' => !empty($row['user_id']) ? (int)$row['user_id'] : null,
+            'username' => $displayUsername,
+            'name' => $displayName,
+            'role' => $displayRole,
+            'avatar' => $row['avatar_url'] ?? null,
+        ];
+    }
+
+    private static function sanitizePlatformText(?string $text): ?string {
+        if ($text === null || $text === '') return $text;
+        return preg_replace(
+            '/\b(saas\s*super\s*admin(?:istrator)?|saas[\s_]*admin|super[\s_]*admin)\b/i',
+            'Mugdho',
+            $text
+        ) ?? $text;
+    }
+
     /**
      * Seed or sync initial logs from existing login_logs & sample audit trail if empty
      */
@@ -188,15 +238,7 @@ class ActivityLogsController {
         Response::json([
             'success' => true,
             'data' => [
-                'users' => array_map(function($u) {
-                    $fullName = trim(($u['first_name'] ?? '') . ' ' . ($u['last_name'] ?? ''));
-                    return [
-                        'userId' => (int)$u['user_id'],
-                        'username' => $u['username'],
-                        'name' => $fullName ?: $u['username'],
-                        'role' => $u['role'] ?: 'staff',
-                    ];
-                }, $users),
+                'users' => array_map(fn($u) => self::formatLogUser($u, false), $users),
                 'modules' => $modules,
                 'actions' => $actions,
             ]
@@ -336,7 +378,6 @@ class ActivityLogsController {
         $rows = $stmt->fetchAll();
 
         $items = array_map(function($r) {
-            $fullName = trim(($r['first_name'] ?? '') . ' ' . ($r['last_name'] ?? ''));
             $meta = null;
             if (!empty($r['metadata'])) {
                 $decoded = json_decode($r['metadata'], true);
@@ -350,20 +391,14 @@ class ActivityLogsController {
                 'module' => $r['module'],
                 'targetId' => $r['target_id'],
                 'targetType' => $r['target_type'],
-                'description' => $r['description'],
+                'description' => self::sanitizePlatformText($r['description']),
                 'metadata' => $meta,
                 'ipAddress' => $r['ip_address'],
                 'userAgent' => $r['user_agent'],
                 'browser' => $r['browser'],
                 'platform' => $r['platform'],
                 'createdAt' => $r['created_at'],
-                'user' => [
-                    'id' => $r['user_id'] ? (int)$r['user_id'] : null,
-                    'username' => $r['username'] ?? 'System',
-                    'name' => $fullName ?: ($r['username'] ?? 'System'),
-                    'role' => $r['role'] ?? 'system',
-                    'avatar' => $r['avatar_url'] ?? null,
-                ]
+                'user' => self::formatLogUser($r, true),
             ];
         }, $rows);
 
@@ -421,7 +456,6 @@ class ActivityLogsController {
             }
         }
 
-        $fullName = trim(($row['first_name'] ?? '') . ' ' . ($row['last_name'] ?? ''));
         $meta = null;
         if (!empty($row['metadata'])) {
             $decoded = json_decode($row['metadata'], true);
@@ -437,20 +471,14 @@ class ActivityLogsController {
                 'module' => $row['module'],
                 'targetId' => $row['target_id'],
                 'targetType' => $row['target_type'],
-                'description' => $row['description'],
+                'description' => self::sanitizePlatformText($row['description']),
                 'metadata' => $meta,
                 'ipAddress' => $row['ip_address'],
                 'userAgent' => $row['user_agent'],
                 'browser' => $row['browser'],
                 'platform' => $row['platform'],
                 'createdAt' => $row['created_at'],
-                'user' => [
-                    'id' => $row['user_id'] ? (int)$row['user_id'] : null,
-                    'username' => $row['username'] ?? 'System',
-                    'name' => $fullName ?: ($row['username'] ?? 'System'),
-                    'role' => $row['role'] ?? 'system',
-                    'avatar' => $row['avatar_url'] ?? null,
-                ]
+                'user' => self::formatLogUser($row, true),
             ]
         ]);
     }

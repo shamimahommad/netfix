@@ -683,9 +683,11 @@ class CustomerLogsController {
                 t.created_at as time,
                 t.initiator_role,
                 u.username as operator_username,
-                u.first_name, u.last_name
+                u.first_name, u.last_name,
+                ten.tenant_name
             FROM transactions t
             LEFT JOIN users u ON u.user_id = t.initiator_user_id
+            LEFT JOIN tenants ten ON ten.tenant_id = t.tenant_id
             WHERE t.customer_id = :cid AND t.tenant_id = :tid
             ORDER BY t.transaction_id DESC
             LIMIT 100
@@ -712,7 +714,7 @@ class CustomerLogsController {
             }
 
             $opName = trim(($r['first_name'] ?? '') . ' ' . ($r['last_name'] ?? ''));
-            if (!$opName) $opName = $r['operator_username'] ?: ($r['initiator_role'] ? ucfirst($r['initiator_role']) : 'Admin');
+            if (!$opName) $opName = $r['operator_username'] ?: (!empty($r['tenant_name']) ? $r['tenant_name'] : ($r['initiator_role'] && strtolower($r['initiator_role']) !== 'admin' ? ucfirst($r['initiator_role']) : 'System'));
 
             $bal = ($r['balance'] !== null) ? number_format((float)$r['balance'], 2, '.', '') : '0.00';
 

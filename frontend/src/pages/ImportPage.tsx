@@ -47,6 +47,137 @@ import { useTableSort } from '@/hooks/useTableSort';
 
 type ImportTab = 'mikrotik' | 'csv';
 
+const IMPORT_PREVIEW_PAGE_SIZE = 25;
+
+const getPaginationItems = (current: number, total: number): (number | string)[] => {
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, i) => i + 1);
+  }
+  if (current <= 4) {
+    return [1, 2, 3, 4, 5, '...', total];
+  }
+  if (current >= total - 3) {
+    return [1, '...', total - 4, total - 3, total - 2, total - 1, total];
+  }
+  return [1, '...', current - 1, current, current + 1, '...', total];
+};
+
+interface ImportPreviewFooterBarProps {
+  currentPage: number;
+  totalPages: number;
+  totalFiltered: number;
+  startIndex: number;
+  endIndex: number;
+  selectedCount: number;
+  totalLoaded: number;
+  unitLabel: string;
+  clearLabel: string;
+  submitLabel: string;
+  isSubmitting: boolean;
+  onPageChange: (page: number) => void;
+  onClear: () => void;
+  onSubmit: () => void;
+}
+
+function ImportPreviewFooterBar({
+  currentPage,
+  totalPages,
+  totalFiltered,
+  startIndex,
+  endIndex,
+  selectedCount,
+  totalLoaded,
+  unitLabel,
+  clearLabel,
+  submitLabel,
+  isSubmitting,
+  onPageChange,
+  onClear,
+  onSubmit,
+}: ImportPreviewFooterBarProps) {
+  const startDisplay = totalFiltered === 0 ? 0 : startIndex + 1;
+  return (
+    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+      <div className="text-xs text-slate-500 dark:text-slate-400">
+        Showing <span className="font-semibold text-slate-800 dark:text-slate-200">{startDisplay}</span>–
+        <span className="font-semibold text-slate-800 dark:text-slate-200">{endIndex}</span> of{' '}
+        <span className="font-semibold text-slate-800 dark:text-slate-200">{totalFiltered}</span> •{' '}
+        <span className="font-bold text-slate-900 dark:text-white">{selectedCount}</span> of {totalLoaded}{' '}
+        {unitLabel}(s) selected
+      </div>
+
+      {totalPages > 1 && (
+        <div className="flex items-center flex-wrap gap-1 select-none">
+          <button
+            type="button"
+            onClick={() => onPageChange(Math.max(1, currentPage - 1))}
+            disabled={currentPage <= 1}
+            className="px-2.5 h-8 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+          >
+            Prev
+          </button>
+          {getPaginationItems(currentPage, totalPages).map((item, idx) =>
+            item === '...' ? (
+              <span key={`ellipsis-${idx}`} className="px-1.5 text-xs text-slate-400">
+                …
+              </span>
+            ) : (
+              <button
+                key={`page-${item}`}
+                type="button"
+                onClick={() => onPageChange(Number(item))}
+                className={`min-w-[32px] h-8 px-2 rounded-lg text-xs font-semibold transition-colors ${
+                  Number(item) === currentPage
+                    ? 'bg-cyan-600 text-white shadow-xs'
+                    : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                }`}
+              >
+                {item}
+              </button>
+            )
+          )}
+          <button
+            type="button"
+            onClick={() => onPageChange(Math.min(totalPages, currentPage + 1))}
+            disabled={currentPage >= totalPages}
+            className="px-2.5 h-8 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+          >
+            Next Page
+          </button>
+        </div>
+      )}
+
+      <div className="flex items-center gap-2.5">
+        <button
+          type="button"
+          onClick={onClear}
+          className="px-4 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+        >
+          {clearLabel}
+        </button>
+        <button
+          type="button"
+          onClick={onSubmit}
+          disabled={isSubmitting || selectedCount === 0}
+          className="inline-flex items-center gap-2 px-5 py-2 rounded-xl text-xs font-semibold bg-cyan-600 hover:bg-cyan-700 active:bg-cyan-800 text-white shadow-sm transition-all disabled:opacity-50"
+        >
+          {isSubmitting ? (
+            <>
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              Importing...
+            </>
+          ) : (
+            <>
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              {submitLabel} ({selectedCount})
+            </>
+          )}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export default function ImportPage() {
   const navigate = useNavigate();
   const toast = useToastContext();
@@ -61,6 +192,18 @@ export default function ImportPage() {
   const [resellers, setResellers] = useState<Reseller[]>([]);
   const [receivedByOptions, setReceivedByOptions] = useState<ReceivedByOption[]>([]);
   const [isLoadingMeta, setIsLoadingMeta] = useState(true);
+
+  const isSaasAdmin = useMemo(() => {
+    const roleVal = String((user as any)?.role_code || (user as any)?.role || '').toLowerCase();
+    const typeVal = String((user as any)?.user_type || '').toLowerCase();
+    return roleVal === 'saas_admin' || typeVal === 'saas';
+  }, [user]);
+
+  const selectableTopupOptions = useMemo(() => {
+    if (!isSaasAdmin) return receivedByOptions;
+    const tenantOnly = receivedByOptions.filter((o) => o.roleCode !== 'saas_admin');
+    return tenantOnly.length > 0 ? tenantOnly : receivedByOptions;
+  }, [receivedByOptions, isSaasAdmin]);
 
   const loggedInDisplayName = useMemo(() => {
     const full = [user?.first_name, user?.last_name].filter(Boolean).join(' ').trim();
@@ -88,7 +231,7 @@ export default function ImportPage() {
 
   // Additional options
   const [mtTargetReseller, setMtTargetReseller] = useState<string>('admin');
-  const [mtTopupByUserId, setMtTopupByUserId] = useState<string>(() => (user?.user_id ? String(user.user_id) : ''));
+  const [mtTopupByUserId, setMtTopupByUserId] = useState<string>(() => (!isSaasAdmin && user?.user_id ? String(user.user_id) : ''));
   const [mtDefaultArea, setMtDefaultArea] = useState<string>('');
   const [mtDefaultPackage, setMtDefaultPackage] = useState<string>('');
   const [mtDistrict, setMtDistrict] = useState<string>('');
@@ -102,6 +245,7 @@ export default function ImportPage() {
   const [mtStatusFilter, setMtStatusFilter] = useState<'all' | 'new' | 'existing'>('all');
   const [mtShowPasswords, setMtShowPasswords] = useState(false);
   const [mtIsImporting, setMtIsImporting] = useState(false);
+  const [mtCurrentPage, setMtCurrentPage] = useState(1);
 
   // -------------------------------------------------------------
   // TAB 2: CSV / XLSX CLIENTS STATE
@@ -110,7 +254,7 @@ export default function ImportPage() {
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const [csvFileName, setCsvFileName] = useState<string>('');
   const [csvImportTarget, setCsvImportTarget] = useState<string>('admin');
-  const [csvTopupByUserId, setCsvTopupByUserId] = useState<string>(() => (user?.user_id ? String(user.user_id) : ''));
+  const [csvTopupByUserId, setCsvTopupByUserId] = useState<string>(() => (!isSaasAdmin && user?.user_id ? String(user.user_id) : ''));
   const [csvImportAs, setCsvImportAs] = useState<'prepaid' | 'postpaid'>('prepaid');
   const [csvExpiryDate, setCsvExpiryDate] = useState<string>('');
   const [csvInvoiceMonth, setCsvInvoiceMonth] = useState<string>(
@@ -123,6 +267,34 @@ export default function ImportPage() {
   const [csvDefaultPackage, setCsvDefaultPackage] = useState<string>('');
   const [csvDefaultArea, setCsvDefaultArea] = useState<string>('');
 
+  const isAdminRoleCode = (roleCode?: string) =>
+    ['admin', 'isp_admin', 'tenant_admin', 'manager', 'super_admin', 'saas_admin'].includes(
+      (roleCode || '').toLowerCase()
+    );
+
+  const mtSelectedTopupOpt = useMemo(
+    () => receivedByOptions.find((o) => String(o.userId) === String(mtTopupByUserId)),
+    [receivedByOptions, mtTopupByUserId]
+  );
+  const csvSelectedTopupOpt = useMemo(
+    () => receivedByOptions.find((o) => String(o.userId) === String(csvTopupByUserId)),
+    [receivedByOptions, csvTopupByUserId]
+  );
+
+  const companyTargetLabel = useMemo(() => {
+    const adminOpt = selectableTopupOptions.find((o) => isAdminRoleCode(o.roleCode));
+    if (adminOpt?.fullName) return `${adminOpt.fullName} (Company Clients)`;
+    if (!isSaasAdmin && loggedInDisplayName) return `${loggedInDisplayName} (Company Clients)`;
+    return 'Company Clients';
+  }, [selectableTopupOptions, isSaasAdmin, loggedInDisplayName]);
+
+  const mtUsesResellerWallet = Boolean(
+    mtSelectedTopupOpt && !isAdminRoleCode(mtSelectedTopupOpt.roleCode)
+  );
+  const csvUsesResellerWallet = Boolean(
+    csvSelectedTopupOpt && !isAdminRoleCode(csvSelectedTopupOpt.roleCode)
+  );
+
   // CSV Preview & Rows
   const [csvLoadingPreview, setCsvLoadingPreview] = useState(false);
   const [csvRows, setCsvRows] = useState<CsvClientRow[]>([]);
@@ -130,6 +302,7 @@ export default function ImportPage() {
   const [csvStatusFilter, setCsvStatusFilter] = useState<'all' | 'valid' | 'existing' | 'error'>('all');
   const [csvShowPasswords, setCsvShowPasswords] = useState(false);
   const [csvIsImporting, setCsvIsImporting] = useState(false);
+  const [csvCurrentPage, setCsvCurrentPage] = useState(1);
 
   // -------------------------------------------------------------
   // INITIAL METADATA LOADING
@@ -176,10 +349,14 @@ export default function ImportPage() {
 
       if (recRes.status === 'fulfilled' && Array.isArray(recRes.value)) {
         setReceivedByOptions(recRes.value);
-        const selfOpt = recRes.value.find((o) => String(o.userId) === String(user?.user_id)) || recRes.value[0];
-        if (selfOpt) {
-          setMtTopupByUserId((prev) => prev || String(selfOpt.userId));
-          setCsvTopupByUserId((prev) => prev || String(selfOpt.userId));
+        const preferredOpt = isSaasAdmin
+          ? recRes.value.find((o) => ['admin', 'isp_admin', 'tenant_admin'].includes(o.roleCode)) ||
+            recRes.value.find((o) => o.roleCode !== 'saas_admin') ||
+            recRes.value[0]
+          : recRes.value.find((o) => String(o.userId) === String(user?.user_id)) || recRes.value[0];
+        if (preferredOpt) {
+          setMtTopupByUserId((prev) => (prev && (!isSaasAdmin || prev !== String(user?.user_id)) ? prev : String(preferredOpt.userId)));
+          setCsvTopupByUserId((prev) => (prev && (!isSaasAdmin || prev !== String(user?.user_id)) ? prev : String(preferredOpt.userId)));
         }
       }
 
@@ -233,6 +410,7 @@ export default function ImportPage() {
 
       if (res.success) {
         setMtPreviewList(res.data || []);
+        setMtCurrentPage(1);
         // By default select all new (non-existing) users
         const selectedMap: Record<string, boolean> = {};
         (res.data || []).forEach((u) => {
@@ -279,6 +457,19 @@ export default function ImportPage() {
   }, [mtPreviewList, mtStatusFilter, mtSearchQuery]);
 
   const { sortConfig: mtSort, handleSort: handleMtSort, sortedRows: sortedMtList } = useTableSort(filteredMtList);
+
+  useEffect(() => {
+    setMtCurrentPage(1);
+  }, [mtStatusFilter, mtSearchQuery]);
+
+  const mtTotalPages = Math.max(1, Math.ceil(sortedMtList.length / IMPORT_PREVIEW_PAGE_SIZE));
+  const mtValidPage = Math.min(Math.max(1, mtCurrentPage), mtTotalPages);
+  const mtStartIndex = (mtValidPage - 1) * IMPORT_PREVIEW_PAGE_SIZE;
+  const mtEndIndex = Math.min(mtStartIndex + IMPORT_PREVIEW_PAGE_SIZE, sortedMtList.length);
+  const paginatedMtList = useMemo(
+    () => sortedMtList.slice(mtStartIndex, mtEndIndex),
+    [sortedMtList, mtStartIndex, mtEndIndex]
+  );
 
   const mtSelectedCount = useMemo(() => {
     return Object.values(mtSelectedUsers).filter(Boolean).length;
@@ -331,7 +522,7 @@ export default function ImportPage() {
         savePasswords: mtSavePasswords,
         doNotOverwriteExisting: mtDoNotOverwrite,
         resellerId: mtTargetReseller === 'admin' ? null : mtTargetReseller,
-        topupByUserId: mtTopupByUserId || (user?.user_id ? String(user.user_id) : null),
+        topupByUserId: mtTopupByUserId || (!isSaasAdmin && user?.user_id ? String(user.user_id) : null),
         areaId: mtDefaultArea || null,
         defaultPackageId: mtDefaultPackage || null,
         users: toImport.map((u) => ({
@@ -356,7 +547,7 @@ export default function ImportPage() {
           title: 'Import Completed!',
           html: `<div class="text-left text-sm space-y-1">
             <p class="text-emerald-600 font-semibold">✓ ${res.importedCount} client(s) successfully created.</p>
-            ${(res.invoicedCount ?? 0) > 0 ? `<p class="text-cyan-600 font-medium">🧾 ${res.invoicedCount} top-up invoice(s) recorded under <strong>${escapeHtml(res.topupByName || loggedInDisplayName)}</strong>.</p>` : ''}
+            ${(res.invoicedCount ?? 0) > 0 ? `<p class="text-cyan-600 font-medium">🧾 ${res.invoicedCount} ${mtUsesResellerWallet ? 'pro-rata activation invoice(s)' : 'zero-amount activation invoice(s) (৳0.00 — no collection/balance change)'} recorded under <strong>${escapeHtml(res.topupByName || loggedInDisplayName)}</strong>.</p>` : ''}
             ${res.skippedCount > 0 ? `<p class="text-amber-600">⚠ ${res.skippedCount} existing client(s) skipped.</p>` : ''}
           </div>`,
           icon: 'success',
@@ -499,6 +690,7 @@ export default function ImportPage() {
       });
 
       setCsvRows(mappedRows);
+      setCsvCurrentPage(1);
       toast.success(`Parsed ${mappedRows.length} rows from ${csvFile.name}`);
     } catch (err: any) {
       toast.error('Failed to parse file: ' + (err.message || 'Invalid format'));
@@ -527,6 +719,19 @@ export default function ImportPage() {
   }, [csvRows, csvStatusFilter, csvSearchQuery]);
 
   const { sortConfig: csvSort, handleSort: handleCsvSort, sortedRows: sortedCsvRows } = useTableSort(filteredCsvRows);
+
+  useEffect(() => {
+    setCsvCurrentPage(1);
+  }, [csvStatusFilter, csvSearchQuery]);
+
+  const csvTotalPages = Math.max(1, Math.ceil(sortedCsvRows.length / IMPORT_PREVIEW_PAGE_SIZE));
+  const csvValidPage = Math.min(Math.max(1, csvCurrentPage), csvTotalPages);
+  const csvStartIndex = (csvValidPage - 1) * IMPORT_PREVIEW_PAGE_SIZE;
+  const csvEndIndex = Math.min(csvStartIndex + IMPORT_PREVIEW_PAGE_SIZE, sortedCsvRows.length);
+  const paginatedCsvRows = useMemo(
+    () => sortedCsvRows.slice(csvStartIndex, csvEndIndex),
+    [sortedCsvRows, csvStartIndex, csvEndIndex]
+  );
 
   const csvSelectedCount = useMemo(() => {
     return csvRows.filter((r) => r._selected && r._isValid).length;
@@ -583,7 +788,7 @@ export default function ImportPage() {
         expiryDate: csvImportAs === 'prepaid' ? csvExpiryDate : undefined,
         invoiceMonth: csvImportAs === 'postpaid' ? csvInvoiceMonth : undefined,
         createInvoice: csvCreateFirstInvoice,
-        topupByUserId: csvTopupByUserId || (user?.user_id ? String(user.user_id) : null),
+        topupByUserId: csvTopupByUserId || (!isSaasAdmin && user?.user_id ? String(user.user_id) : null),
         defaultDeviceId: csvDefaultRouter || undefined,
         defaultPackageId: csvDefaultPackage || undefined,
         defaultAreaId: csvDefaultArea || undefined,
@@ -594,7 +799,7 @@ export default function ImportPage() {
           title: 'Batch Import Complete!',
           html: `<div class="text-left text-sm space-y-1">
             <p class="text-emerald-600 font-semibold">✓ ${res.importedCount} client(s) successfully created.</p>
-            ${(res.invoicedCount ?? 0) > 0 ? `<p class="text-cyan-600 font-medium">🧾 ${res.invoicedCount} top-up invoice(s) recorded under <strong>${escapeHtml(res.topupByName || loggedInDisplayName)}</strong>.</p>` : ''}
+            ${(res.invoicedCount ?? 0) > 0 ? `<p class="text-cyan-600 font-medium">🧾 ${res.invoicedCount} ${csvUsesResellerWallet ? 'pro-rata activation invoice(s)' : 'zero-amount activation invoice(s) (৳0.00 — no collection/balance change)'} recorded under <strong>${escapeHtml(res.topupByName || loggedInDisplayName)}</strong>.</p>` : ''}
             ${res.skippedCount > 0 ? `<p class="text-amber-600">⚠ ${res.skippedCount} client(s) skipped (duplicates/errors).</p>` : ''}
           </div>`,
           icon: 'success',
@@ -821,7 +1026,7 @@ export default function ImportPage() {
                   onChange={(e) => setMtTargetReseller(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm outline-none focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
                 >
-                  <option value="admin">Admin (company clients)</option>
+                  <option value="admin">{companyTargetLabel}</option>
                   {resellers.map((r) => (
                     <option key={r.userId} value={r.userId}>
                       {r.name} ({r.role})
@@ -902,10 +1107,12 @@ export default function ImportPage() {
                   onChange={(e) => setMtTopupByUserId(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm outline-none focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
                 >
-                  {receivedByOptions.length === 0 ? (
-                    <option value={user?.user_id || ''}>{loggedInDisplayName} (Logged User)</option>
+                  {selectableTopupOptions.length === 0 ? (
+                    <option value={!isSaasAdmin && user?.user_id ? String(user.user_id) : ''}>
+                      {isSaasAdmin ? 'ISP Admin (Auto Assigned)' : `${loggedInDisplayName} (Logged User)`}
+                    </option>
                   ) : (
-                    receivedByOptions.map((opt) => (
+                    selectableTopupOptions.map((opt) => (
                       <option key={opt.userId} value={opt.userId}>
                         {opt.fullName} ({opt.roleCode.replace(/_/g, ' ')})
                         {String(opt.userId) === String(user?.user_id) ? ' — Logged User' : ''}
@@ -948,7 +1155,11 @@ export default function ImportPage() {
                   onChange={(e) => setMtGenerateFirstInvoice(e.target.checked)}
                   className="w-4 h-4 rounded text-cyan-600 focus:ring-cyan-500 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                 />
-                <span>Generate activation / top-up invoice (active expiry users &amp; postpaid)</span>
+                <span>
+                  {mtUsesResellerWallet
+                    ? 'Generate pro-rata activation invoice (by expiry days, deducts from selected user balance)'
+                    : 'Generate zero-amount activation invoice (৳0.00, expiry-date wise, no collection/balance)'}
+                </span>
               </label>
 
               {mtImportAs === 'postpaid' && (
@@ -1122,7 +1333,7 @@ export default function ImportPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                    {sortedMtList.map((u, idx) => {
+                    {paginatedMtList.map((u, idx) => {
                       const isSelected = Boolean(mtSelectedUsers[u.username]);
                       return (
                         <tr
@@ -1145,7 +1356,7 @@ export default function ImportPage() {
                             />
                           </td>
                           <td className="p-3 text-center font-mono text-slate-400">
-                            {idx + 1}
+                            {mtStartIndex + idx + 1}
                           </td>
                           <td className="p-3 whitespace-nowrap">
                             {u.exists_in_db ? (
@@ -1204,42 +1415,26 @@ export default function ImportPage() {
                 </table>
               </div>
 
-              {/* Bottom Floating / Sticky Import Bar */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
-                <div className="text-xs text-slate-500 dark:text-slate-400">
-                  <span className="font-bold text-slate-900 dark:text-white">
-                    {mtSelectedCount}
-                  </span>{' '}
-                  of {mtPreviewList.length} user(s) selected for import.
-                </div>
-                <div className="flex items-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setMtPreviewList([])}
-                    className="px-4 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
-                  >
-                    Clear Preview
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleConfirmMtImport}
-                    disabled={mtIsImporting || mtSelectedCount === 0}
-                    className="inline-flex items-center gap-2 px-5 py-2 rounded-xl text-xs font-semibold bg-cyan-600 hover:bg-cyan-700 active:bg-cyan-800 text-white shadow-sm transition-all disabled:opacity-50"
-                  >
-                    {mtIsImporting ? (
-                      <>
-                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                        Importing Clients...
-                      </>
-                    ) : (
-                      <>
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        Confirm & Import ({mtSelectedCount})
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
+              {/* Pagination & Submit Bar */}
+              <ImportPreviewFooterBar
+                currentPage={mtValidPage}
+                totalPages={mtTotalPages}
+                totalFiltered={sortedMtList.length}
+                startIndex={mtStartIndex}
+                endIndex={mtEndIndex}
+                selectedCount={mtSelectedCount}
+                totalLoaded={mtPreviewList.length}
+                unitLabel="user"
+                clearLabel="Clear Preview"
+                submitLabel="Confirm & Import"
+                isSubmitting={mtIsImporting}
+                onPageChange={setMtCurrentPage}
+                onClear={() => {
+                  setMtPreviewList([]);
+                  setMtCurrentPage(1);
+                }}
+                onSubmit={handleConfirmMtImport}
+              />
             </div>
           )}
         </div>
@@ -1306,7 +1501,7 @@ export default function ImportPage() {
                     onChange={(e) => setCsvImportTarget(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm outline-none focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
                   >
-                    <option value="admin">Admin (company clients)</option>
+                    <option value="admin">{companyTargetLabel}</option>
                     {resellers.map((r) => (
                       <option key={r.userId} value={r.userId}>
                         {r.name} ({r.role})
@@ -1327,10 +1522,12 @@ export default function ImportPage() {
                     onChange={(e) => setCsvTopupByUserId(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm outline-none focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
                   >
-                    {receivedByOptions.length === 0 ? (
-                      <option value={user?.user_id || ''}>{loggedInDisplayName} (Logged User)</option>
+                    {selectableTopupOptions.length === 0 ? (
+                      <option value={!isSaasAdmin && user?.user_id ? String(user.user_id) : ''}>
+                        {isSaasAdmin ? 'ISP Admin (Auto Assigned)' : `${loggedInDisplayName} (Logged User)`}
+                      </option>
                     ) : (
-                      receivedByOptions.map((opt) => (
+                      selectableTopupOptions.map((opt) => (
                         <option key={opt.userId} value={opt.userId}>
                           {opt.fullName} ({opt.roleCode.replace(/_/g, ' ')})
                           {String(opt.userId) === String(user?.user_id) ? ' — Logged User' : ''}
@@ -1399,7 +1596,11 @@ export default function ImportPage() {
                     onChange={(e) => setCsvCreateFirstInvoice(e.target.checked)}
                     className="w-4 h-4 rounded text-cyan-600 focus:ring-cyan-500 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                   />
-                  <span>Create activation / top-up invoice (for active expiry users &amp; postpaid)</span>
+                  <span>
+                    {csvUsesResellerWallet
+                      ? 'Create pro-rata activation invoice (by expiry days, deducts from selected user balance)'
+                      : 'Create zero-amount activation invoice (৳0.00, expiry-date wise, no collection/balance)'}
+                  </span>
                 </label>
               </div>
 
@@ -1637,7 +1838,7 @@ export default function ImportPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                    {sortedCsvRows.map((r, i) => {
+                    {paginatedCsvRows.map((r, i) => {
                       const isSelected = Boolean(r._selected);
                       const origIdx = csvRows.indexOf(r);
                       return (
@@ -1661,7 +1862,7 @@ export default function ImportPage() {
                             />
                           </td>
                           <td className="p-3 text-center font-mono text-slate-400">
-                            {i + 1}
+                            {csvStartIndex + i + 1}
                           </td>
                           <td className="p-3 whitespace-nowrap">
                             {r._isValid ? (
@@ -1710,47 +1911,29 @@ export default function ImportPage() {
                 </table>
               </div>
 
-              {/* Bottom Sticky Action Bar */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
-                <div className="text-xs text-slate-500 dark:text-slate-400">
-                  <span className="font-bold text-slate-900 dark:text-white">
-                    {csvSelectedCount}
-                  </span>{' '}
-                  of {csvRows.length} client(s) ready to import.
-                </div>
-                <div className="flex items-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCsvRows([]);
-                      setCsvFile(null);
-                      setCsvFileName('');
-                      if (fileInputRef.current) fileInputRef.current.value = '';
-                    }}
-                    className="px-4 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
-                  >
-                    Clear File
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleConfirmCsvImport}
-                    disabled={csvIsImporting || csvSelectedCount === 0}
-                    className="inline-flex items-center gap-2 px-5 py-2 rounded-xl text-xs font-semibold bg-cyan-600 hover:bg-cyan-700 active:bg-cyan-800 text-white shadow-sm transition-all disabled:opacity-50"
-                  >
-                    {csvIsImporting ? (
-                      <>
-                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                        Importing Customers...
-                      </>
-                    ) : (
-                      <>
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        Confirm & Import ({csvSelectedCount})
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
+              {/* Pagination & Submit Bar */}
+              <ImportPreviewFooterBar
+                currentPage={csvValidPage}
+                totalPages={csvTotalPages}
+                totalFiltered={sortedCsvRows.length}
+                startIndex={csvStartIndex}
+                endIndex={csvEndIndex}
+                selectedCount={csvSelectedCount}
+                totalLoaded={csvRows.length}
+                unitLabel="client"
+                clearLabel="Clear File"
+                submitLabel="Confirm & Import"
+                isSubmitting={csvIsImporting}
+                onPageChange={setCsvCurrentPage}
+                onClear={() => {
+                  setCsvRows([]);
+                  setCsvFile(null);
+                  setCsvFileName('');
+                  setCsvCurrentPage(1);
+                  if (fileInputRef.current) fileInputRef.current.value = '';
+                }}
+                onSubmit={handleConfirmCsvImport}
+              />
             </div>
           )}
         </div>

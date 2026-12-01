@@ -162,23 +162,7 @@ class PublicTopupController {
 
         $activeGws = PaymentGatewayService::getActiveGateways($db, $tenantId);
         if (empty($activeGws)) {
-            Response::json([
-                [
-                    'gateway' => 'bkash',
-                    'label' => 'bKash Direct',
-                    'description' => 'Instant recharge via bKash mobile wallet or QR code',
-                ],
-                [
-                    'gateway' => 'surjopay',
-                    'label' => 'SurjoPay PGW',
-                    'description' => 'Fast payment via SurjoPay gateway (Cards & MFS)',
-                ],
-                [
-                    'gateway' => 'sslcommerz',
-                    'label' => 'Cards & NetBanking',
-                    'description' => 'Visa, MasterCard, Amex, Rocket & Internet Banking',
-                ],
-            ]);
+            Response::json([]);
             return;
         }
 

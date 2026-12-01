@@ -197,50 +197,23 @@ class PaymentGatewayController {
         $gateways = PaymentGatewayService::getActiveGateways($db, $tenantId);
         $methods = [];
 
-        // If no gateways saved yet in table, return defaults
-        if (empty($gateways)) {
-            $methods = [
-                [
-                    'gateway' => 'bkash',
-                    'label' => 'bKash Direct',
-                    'description' => 'Instant recharge via bKash mobile wallet or QR code',
-                    'isEnabled' => true,
-                    'icon' => 'bkash',
-                ],
-                [
-                    'gateway' => 'surjopay',
-                    'label' => 'SurjoPay PGW',
-                    'description' => 'Fast payment via SurjoPay gateway (Cards & MFS)',
-                    'isEnabled' => true,
-                    'icon' => 'surjopay',
-                ],
-                [
-                    'gateway' => 'ssl',
-                    'label' => 'SSLCommerz',
-                    'description' => 'Visa, MasterCard, Amex, Rocket & Internet Banking',
-                    'isEnabled' => true,
-                    'icon' => 'ssl',
-                ],
-            ];
-        } else {
-            foreach ($gateways as $gw) {
-                $code = $gw['gateway'];
-                $isBkash = ($code === 'bkash');
-                $isSurjo = ($code === 'surjopay');
-                $isSsl = ($code === 'ssl' || $code === 'sslcommerz');
+        foreach ($gateways as $gw) {
+            $code = $gw['gateway'];
+            $isBkash = ($code === 'bkash');
+            $isSurjo = ($code === 'surjopay');
+            $isSsl = ($code === 'ssl' || $code === 'sslcommerz');
 
-                $methods[] = [
-                    'gateway' => $isSsl ? 'ssl' : $code,
-                    'label' => $isBkash ? 'bKash Direct' : ($isSurjo ? 'SurjoPay PGW' : 'SSLCommerz Gateway'),
-                    'description' => $isBkash 
-                        ? 'Instant recharge via bKash mobile wallet or QR code' 
-                        : ($isSurjo 
-                            ? 'Cards, MFS & NetBanking checkout via SurjoPay' 
-                            : 'Visa, MasterCard, Amex, Rocket & Internet Banking'),
-                    'isEnabled' => (bool)$gw['is_active'],
-                    'icon' => $code,
-                ];
-            }
+            $methods[] = [
+                'gateway' => $isSsl ? 'ssl' : $code,
+                'label' => $isBkash ? 'bKash Direct' : ($isSurjo ? 'SurjoPay PGW' : 'SSLCommerz Gateway'),
+                'description' => $isBkash 
+                    ? 'Instant recharge via bKash mobile wallet or QR code' 
+                    : ($isSurjo 
+                        ? 'Cards, MFS & NetBanking checkout via SurjoPay' 
+                        : 'Visa, MasterCard, Amex, Rocket & Internet Banking'),
+                'isEnabled' => (bool)$gw['is_active'],
+                'icon' => $code,
+            ];
         }
 
         Response::json($methods);

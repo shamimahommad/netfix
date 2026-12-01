@@ -6,13 +6,15 @@
 
 ## 🏗️ আর্কিটেকচার ওভারভিউ (Architecture Overview)
 
-Mugdho ISP SaaS একটি অপ্টিমাইজড **Multi-Stage Docker Architecture** ব্যবহার করে:
-- **Frontend:** React + Vite (বিল্ড হয়ে সিঙ্গেল স্টেজ Nginx `public` ডিরেক্টরিতে যায়)।
-- **Backend:** Pure PHP 8.3-FPM (REST API Engine + PDO MySQL)।
-- **Web Server:** Nginx (Single Port 80-এ Frontend SPA ও Backend API রাউটিং হ্যান্ডেল করে, কোনো CORS সমস্যা নেই)।
-- **Background Cron:** Alpine Crond (প্রতি ২ ঘণ্টা পর পর OLT ব্যাকগ্রাউন্ড ক্যাশ সিঙ্ক ও ইনভয়েস শিডিউল রান করে)।
-- **Database:** MariaDB 10.11 / MySQL 8.0 (স্বয়ংক্রিয়ভাবে `schema.sql` রান করে ডাটাবেস ও টেবিল তৈরি করে)।
-- **SSL / Reverse Proxy:** Coolify-র বিল্ট-ইন Traefik স্বয়ংক্রিয়ভাবে ফ্রি Let's Encrypt SSL সার্টিফিকেট ইস্যু এবং রিনিউ করে।
+Mugdho ISP SaaS একটি অপ্টিমাইজড **Multi-Service Docker Compose Architecture** ব্যবহার করে:
+- **Frontend:** React + Vite (বিল্ড হয়ে Nginx `public` ডিরেক্টরিতে যায়)।
+- **Backend:** Pure PHP 8.5-FPM (REST API Engine + PDO MySQL + Sockets + `supervisord`)।
+- **Web Server:** Nginx (Single Port `80`-এ Frontend SPA ও Backend API রাউটিং হ্যান্ডেল করে)।
+- **Real-Time Syslog Daemon:** Supervisor পরিচালিত `syslog_collector.php` (`UDP 514`) — `syslog_hybrid` টেন্যান্টদের কানেক্ট/ডিসকানেক্ট ইভেন্ট রিয়েল-টাইমে প্রসেস করে।
+- **Background Cron (`crond`):** ৫-মিনিট PPPoE পোলিং (`polling_5m`), ৩০-মিনিট Delta Reconciliation (`reconcile`), ১০-মিনিট Auto-Cutoff (`expire_worker.php`), ২-ঘণ্টা OLT সিঙ্ক (`sync_olt.php`) ও দৈনিক লগ ক্লিনআপ (`cleanup_logs.php`)।
+- **Database:** MariaDB 11.4 (প্রথমবার ফাঁকা ভলিউমে `backend/database/schema.sql` ইমপোর্ট করে সব টেবিল তৈরি করে)।
+- **Cache & Log Storage:** Redis 8 (Live Buffer ও Session Cache) + VictoriaLogs (Long-Term Compressed Logs)।
+- **SSL / Reverse Proxy:** Coolify-র বিল্ট-ইন Traefik স্বয়ংক্রিয়ভাবে ফ্রি Let's Encrypt SSL সার্টিফিকেট ইস্যু ও রিনিউ করে।
 
 ---
 
@@ -24,161 +26,153 @@ Mugdho ISP SaaS একটি অপ্টিমাইজড **Multi-Stage Docker
    curl -fsSL https://cdn.coollabs.io/coolify/install.sh | bash
    ```
 3. আপনার ডোমেইন প্রোভাইডারে (e.g. Cloudflare, Namecheap) DNS সেটআপ:
-   - **A Record:** `isp.yourdomain.com` ➔ `Your_VPS_IP`
-   - *(Cloudflare ব্যবহার করলে শুরুতে Proxy Status DNS-only অর্থাৎ Grey Cloud রাখতে পারেন, SSL ইস্যু হওয়ার পর Orange Cloud করতে পারেন)*।
+   - **A Record:** `mugdho.net` (এবং `www`) ➔ `Your_VPS_IP`
+   - *(Cloudflare ব্যবহার করলে শুরুতে Proxy Status DNS-only অর্থাৎ Grey Cloud রাখুন, SSL ইস্যু হওয়ার পর প্রয়োজনে Proxied করতে পারেন)*।
 
 ---
 
 ## 🚀 ডেপ্লয়মেন্ট পদ্ধতি ১: Coolify Docker Compose (সবচেয়ে সহজ ও রেকমেন্ডেড)
 
-এই পদ্ধতিতে Coolify একটি সিঙ্গেল স্ট্যাকের ভেতরে অ্যাপ্লিকেশন (`app`) এবং ডাটাবেস (`db`) উভয়ই স্বয়ংক্রিয় নেটওয়ার্কিং ও ভলিউম পারসিস্টেন্স সহ চালু করে।
+এই পদ্ধতিতে Coolify একটি সিঙ্গেল স্ট্যাকের ভেতরে `app`, `db` (MariaDB), `redis`, এবং `victorialogs` সার্ভিসগুলো স্বয়ংক্রিয় নেটওয়ার্কিং ও ভলিউম পারসিস্টেন্সসহ চালু করে।
 
 ### ধাপ ১: Coolify-তে প্রজেক্ট তৈরি করুন
-1. Coolify ড্যাশবোর্ডে লগইন করুন (default `http://your-vps-ip:8000`)।
-2. **Projects** ট্যাবে যান ➔ **+ Add Project**-এ ক্লিক করে একটি নাম দিন (যেমন: `Mugdho ISP SaaS`)।
+1. Coolify ড্যাশবোর্ডে লগইন করুন (`http://your-vps-ip:8000`)।
+2. **Projects** ট্যাবে যান ➔ **+ Add Project**-এ ক্লিক করে নাম দিন (যেমন: `mugdho.net`)।
 3. তৈরি করা Environment (Default `production`)-এ ক্লিক করুন।
 
 ### ধাপ ২: Resource যোগ করুন
 1. **+ New Resource** বাটনে ক্লিক করুন।
 2. অপশন থেকে সিলেক্ট করুন: **Docker Compose**।
-3. Source হিসেবে সিলেক্ট করুন: **Git-based** (অথবা **Docker Compose Raw**)।
+3. Source হিসেবে সিলেক্ট করুন: **GitHub App / Public Repository**।
    - **Git Repository URL:** `https://github.com/shamimahommad/netfix.git`
    - **Branch:** `main`
    - **Docker Compose Location:** `/docker-compose.yml`
 
 ### ধাপ ৩: Environment Variables কনফিগার করুন
-Coolify ড্যাশবোর্ডের **Environment Variables** ট্যাবে গিয়ে নিচের ভেরিয়েবলগুলো নিশ্চিত করুন:
+Coolify ড্যাশবোর্ডের **Environment Variables** ➔ **Developer View** ট্যাবে গিয়ে নিচের সব ভেরিয়েবল সেট করুন (রেফারেন্স টেমপ্লেট: `.env.example`):
 
 ```env
-# Database Settings
+# App, Build & Timezone
+APP_ENV=production
+TZ=Asia/Dhaka
+FRONTEND_URL=https://mugdho.net
+CORS_ALLOWED_ORIGINS=https://mugdho.net,https://www.mugdho.net,https://mugdho.me,https://www.mugdho.me
+VITE_API_BASE_URL=/api/v1
+
+# Database Settings (MariaDB)
 DB_HOST=db
 DB_PORT=3306
 DB_NAME=mugdho_db
 DB_USER=mugdho_user
-DB_PASS=YourSuperSecretPassword2026!
-MYSQL_ROOT_PASSWORD=YourRootPassword2026!
-MYSQL_DATABASE=mugdho_db
-MYSQL_USER=mugdho_user
-MYSQL_PASSWORD=YourSuperSecretPassword2026!
+DB_PASS=REPLACE_WITH_32_CHAR_HEX_PASSWORD
+MYSQL_ROOT_PASSWORD=REPLACE_WITH_32_CHAR_HEX_PASSWORD
 
-# JWT Auth & Security
-JWT_SECRET=b8f3e1a9c72d4e6f8a0b2c4d6e8f0a2b4c6d8e0f2a4b6c8d0e2f4a6b8c0d2e4
-APP_ENV=production
-VITE_API_BASE_URL=/api/v1
+# JWT Auth (min 32 characters)
+JWT_SECRET=REPLACE_WITH_64_CHAR_HEX_SECRET
+JWT_EXPIRATION=86400
+
+# Redis
+REDIS_ENABLED=true
+REDIS_HOST=redis
+REDIS_PORT=6379
+REDIS_PASSWORD=REPLACE_WITH_48_CHAR_HEX_PASSWORD
+
+# Cron & Webhook Security Keys
+CRON_SECRET_KEY=REPLACE_WITH_48_CHAR_HEX_SECRET
+WEBHOOK_SECRET=REPLACE_WITH_48_CHAR_HEX_SECRET
+PAYBILL_WEBHOOK_SECRET=REPLACE_WITH_48_CHAR_HEX_SECRET
+
+# VictoriaLogs, Syslog Push & MikroTik
+VICTORIALOGS_URL=http://victorialogs:9428
+SYSLOG_PORT=514
+SYSLOG_PUBLIC_IP=
+LOG_RETENTION_DAYS=7
+MIKROTIK_TIMEOUT=3
 ```
 
-> [!TIP]
-> `JWT_SECRET` এবং `DB_PASS`-এ যেকোনো শক্তিশালী সিক্রেট পাসওয়ার্ড ব্যবহার করুন।
+> [!CAUTION]
+> `REDIS_PASSWORD` বা `DB_PASS`-এ `$` চিহ্ন বা কোটেশন ব্যবহার করবেন না — Docker Compose এনভায়রনমেন্ট ইন্টারপোলেশনে `$` থাকলে পাসওয়ার্ড ভেঙে যেতে পারে। সব সিক্রেটের জন্য শুধু আলফানিউমেরিক/হেক্স (`a-f0-9`) কী ব্যবহার করুন।
 
 ### ধাপ ৪: Domains & FQDN কনফিগারেশন
-1. `app` সার্ভিসের সেটিংসে যান।
-2. **Domains** ফিল্ডে আপনার ফুল ডোমেইন লিখুন (HTTPS সহ):
+1. রিসোর্সের **Configuration ➔ General** পেজে `app` সার্ভিসের **Domains** ফিল্ডে আপনার ডোমেইন দিন:
    ```text
-   https://isp.yourdomain.com
+   https://mugdho.net
    ```
-3. Port Mapping: Coolify Traefik স্বয়ংক্রিয়ভাবে Port `80` ডিটেক্ট করবে।
+   *(প্রয়োজনে কমা দিয়ে `https://www.mugdho.net` যুক্ত করতে পারেন)*।
+2. Port `80` Traefik স্বয়ংক্রিয়ভাবে ডিটেক্ট করবে। Save করুন।
 
 ### ধাপ ৫: Deploy ক্লিক করুন!
 1. উপরের ডানে **Deploy** বাটনে ক্লিক করুন।
-2. Coolify গিটহাব থেকে কোড টানবে, মাল্টি-স্টেজ ডকার বিল্ড করবে, MariaDB চালু করবে এবং প্রথমবার চালু হওয়ার সময় `./backend/database/schema.sql` এক্সিকিউট করে সম্পূর্ণ ডাটাবেস সিড করে দেবে।
-3. বিল্ড শেষ হলে স্ট্যাটাস **Healthy** দেখাবে।
+2. Coolify কোড পুল করবে, `Dockerfile` দিয়ে মাল্টি-স্টেজ বিল্ড করবে (`npm run build` + PHP 8.5 + Nginx + Supervisor), এবং `db`, `redis`, `victorialogs`, ও `app` কন্টেইনার চালু করবে।
+3. প্রথমবার চালু হওয়ার সময় MariaDB `./backend/database/schema.sql` রান করে সব টেবিল তৈরি করে দেবে।
+4. সব কন্টেইনার **Running (Healthy)** দেখালে ডেপ্লয়মেন্ট সম্পন্ন!
 
 ---
 
-## 🛠️ ডেপ্লয়মেন্ট পদ্ধতি ২: Coolify Application (Dockerfile) + Standalone Database
+## 🗄️ নতুন সার্ভারে ডেটাবেস ব্যাকআপ ইমপোর্ট / ইনিশিয়াল অ্যাক্সেস
 
-যদি আপনি Coolify-র ম্যানেজড ডেটাবেস UI আলাদাভাবে মনিটর ও ব্যাকআপ নিতে চান:
+`backend/database/schema.sql` হলো **Structure-Only** স্কিমা (এতে কোনো হার্ডকোডেড ডিফল্ট পাসওয়ার্ড বা ইউজার নেই)। তাই ব্র্যান্ড-নিউ সার্ভারে প্রথম ডেপ্লয়ের পর নিচের যেকোনো একটি কাজ করুন:
 
-### ধাপ ১: MariaDB ডেটাবেস তৈরি করুন
-1. **+ New Resource** ➔ **Databases** ➔ **MariaDB**।
-2. Database Name দিন: `mugdho_db`।
-3. User দিন: `mugdho_user`।
-4. একটি পাসওয়ার্ড সেট করুন।
-5. **Start Database**-এ ক্লিক করুন।
-
-### ধাপ ২: ডাটাবেস স্কিমা ইমপোর্ট করুন
-Coolify ডেটাবেসের **Terminal** অথবা VPS টার্মিনালে রান করুন:
+### অপশন ১: পুরনো ডেটাবেস ব্যাকআপ ইমপোর্ট (রেকমেন্ডেড)
+আপনার আগের সার্ভার বা লোকাল MariaDB-র SQL ডাম্প থাকলে Coolify-র `db` কন্টেইনারে ইমপোর্ট করুন:
 ```bash
-docker exec -i <mariadb_container_name> mysql -u mugdho_user -p mugdho_db < backend/database/schema.sql
+mariadb -u "$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" < backup.sql
+```
+*(হোস্ট VPS থেকে চালাতে চাইলে `docker exec -i <db_container_name> mariadb -u mugdho_user -p mugdho_db < backup.sql`)*।
+
+### অপশন ২: একদম নতুন সিস্টেমে প্রথম SaaS Admin তৈরি
+ফাঁকা ডেটাবেজে শুরু করলে `db` কন্টেইনারের ভেতর থেকে একটি `saas_admin` ইউজার ইনসার্ট করুন (PHP `password_hash` দিয়ে পাসওয়ার্ড জেনারেট করে)। এরপর `https://mugdho.net/login` থেকে লগইন করে সঙ্গে সঙ্গে পাসওয়ার্ড পরিবর্তন করে নেবেন।
+
+---
+
+## 📡 MikroTik Syslog (`UDP 514`) ও PPTP VPN ফায়ারওয়াল সেটআপ
+
+`docker-compose.yml`-এ `${SYSLOG_PORT:-514}:${SYSLOG_PORT:-514}/udp` ম্যাপ করা আছে এবং কন্টেইনারের ভেতরে `syslog_collector.php` রিয়েল-টাইম UDP লিসেনার হিসেবে চলে।
+
+### ১. আপনি যদি MikroTik-গুলো PPTP VPN দিয়ে সার্ভারের সাথে কানেক্ট করেন (সবচেয়ে নিরাপদ)
+- **Public Internet-এ `UDP 514` খোলা রাখার দরকার নেই!** VPS ফায়ারওয়ালে (`ufw` / `iptables`) বাইরের `0.0.0.0/0` থেকে `UDP 514` ব্লক রেখে শুধু PPTP VPN ইন্টারফেস (`ppp+`) বা VPN সাবনেট (`10.x.x.x/24`) থেকে `UDP 514` Allow করুন।
+- Coolify Environment Variables-এ `SYSLOG_PUBLIC_IP=<আপনার_PPTP_Server_VPN_Gateway_IP>` সেট করুন — তাহলে অটো-জেনারেটেড MikroTik স্ক্রিপ্ট সরাসরি PPTP টানেলের ভেতর দিয়েই Syslog পাঠাবে।
+
+### ২. আপনি যদি Public Internet দিয়ে Syslog নিতে চান (VPN ছাড়া)
+- VPS ফায়ারওয়ালে `UDP 514` (বা কাস্টম `SYSLOG_PORT`) ওপেন করুন:
+  ```bash
+  sudo ufw allow 514/udp
+  ```
+- এবং `SYSLOG_PUBLIC_IP=<আপনার_VPS_Public_IP>` সেট করুন (খালি রাখলে সিস্টেম HTTP Host / WAN IP থেকে অটো-ডিটেক্ট করার চেষ্টা করবে)।
+
+### ৩. টেন্যান্ট অনুযায়ী Sync Mode নির্বাচন
+SaaS Admin প্যানেল থেকে **ISP Profile ➔ Sync & Syslog Policy** ট্যাবে গিয়ে প্রতিটি ISP-র জন্য আলাদাভাবে মোড নির্বাচন করা যাবে:
+- **Syslog Hybrid Push + 30m Reconcile** *(Zero-CPU, ROS v6/v7)*: রিয়েল-টাইম অনলাইন/অফলাইন ও MAC আপডেট হবে UDP Syslog থেকে, আর প্রতি ৩০ মিনিটে হালকা Delta Reconciliation চলবে।
+- **Standard 5-Minute Polling** *(API/REST)*: যেসব ISP রাউটার UDP Syslog পাঠাতে পারে না, তাদের জন্য প্রতি ৫ মিনিটে রাউটার পোল করবে।
+
+---
+
+## ⚙️ ব্যাকগ্রাউন্ড ক্রন জব ও Supervisor ভেরিফিকেশন
+
+`app` কন্টেইনারে `supervisord` একসাথে `php-fpm`, `nginx`, `cron`, এবং `syslog_collector` চালায়। Coolify-র `app` কন্টেইনার টার্মিনালে গিয়ে যাচাই করতে পারবেন:
+
+```bash
+supervisorctl status
+cat /etc/crontabs/root
 ```
 
-### ধাপ ৩: অ্যাপ্লিকেশন তৈরি করুন
-1. **+ New Resource** ➔ **Public / Private Repository**।
-2. Repo URL: `https://github.com/shamimahommad/netfix.git`।
-3. Build Pack সিলেক্ট করুন: **Dockerfile**।
-4. **Environment Variables**-এ যোগ করুন:
-   ```env
-   DB_HOST=<coolify_db_internal_host>
-   DB_PORT=3306
-   DB_NAME=mugdho_db
-   DB_USER=mugdho_user
-   DB_PASS=<your_password>
-   JWT_SECRET=your_random_secret_here
-   VITE_API_BASE_URL=/api/v1
-   APP_ENV=production
-   ```
-5. Domains-এ `https://isp.yourdomain.com` দিন এবং **Deploy** করুন।
+ক্রন শিডিউল (`/etc/crontabs/root`):
+```text
+*/5 * * * * php /var/www/html/backend/cron/sync_pppoe_sessions.php --mode=polling_5m >> /var/log/cron.log 2>&1
+*/30 * * * * php /var/www/html/backend/cron/sync_pppoe_sessions.php --mode=reconcile >> /var/log/cron.log 2>&1
+*/10 * * * * php /var/www/html/backend/cron/expire_worker.php >> /var/log/cron.log 2>&1
+0 */2 * * * php /var/www/html/backend/cron/sync_olt.php >> /var/log/cron.log 2>&1
+0 0 * * * php /var/www/html/backend/cron/cleanup_logs.php >> /var/log/cron.log 2>&1
+```
 
 ---
 
-## 🔑 ডিফল্ট লগইন ক্রেডেনশিয়াল (Default Access Credentials)
+## 🔍 ট্রাবলশুটিং (Troubleshooting)
 
-ডেপ্লয়মেন্ট সম্পন্ন হওয়ার পর আপনার ডোমেইনে ব্রাউজ করে নিচের ক্রেডেনশিয়াল দিয়ে টেস্ট করুন:
-
-### ১. SaaS Platform Super Admin (মালিকানা পোর্টাল):
-- **URL:** `https://isp.yourdomain.com/login`
-- **Email:** `admin@ispsaas.com`
-- **Password:** `password123` *(বা `password`)*
-- **Dashboard:** `/saas/dashboard` (লাইভ টেন্যান্ট পরিসংখ্যান, ISP লিস্ট, এবং টেন্যান্ট ইম্পার্সনেশন)।
-
-### ২. Default ISP Tenant Admin (আইএসপি ম্যানেজার পোর্টাল):
-- **URL:** `https://isp.yourdomain.com/login`
-- **Email:** `admin@mugdho.com`
-- **Password:** `password123` *(বা `password`)*
-- **Dashboard:** `/dashboard` (কাস্টমার, বিলিং, MikroTik, OLT, ইত্যাদি)।
-
-> [!CAUTION]
-> প্রোডাকশনে প্রথম লগইনের পর অবিলম্বে প্রোফাইল থেকে ডিফল্ট পাসওয়ার্ড পরিবর্তন করুন।
-
----
-
-## ⚙️ ব্যাকগ্রাউন্ড শিডিউলার ও ক্রন জব (Background Cron Verification)
-
-আমাদের ডকার কন্টেইনারে `crond` সুপারভাইজারের মাধ্যমে ব্যাকগ্রাউন্ডে সবসময় রানিং থাকে।
-- **কার্যক্রম:** প্রতি ২ ঘণ্টা পর পর `sync_olt.php` ব্যাকগ্রাউন্ড ক্যাশিং এক্সিকিউট করে।
-- **ভেরিফাই করার কমান্ড:**
-  Coolify-র কন্টেইনার টার্মিনালে ঢুকে চেক করতে পারেন:
-  ```bash
-  cat /etc/crontabs/root
-  ```
-  আউটপুট দেখতে পাবেন:
-  ```text
-  0 */2 * * * php /var/www/html/backend/cron/sync_olt.php >> /var/log/cron.log 2>&1
-  ```
-
----
-
-## 🔍 ট্রাবলশুটিং ও প্রায়শই জিজ্ঞাসিত প্রশ্ন (FAQ)
-
-### ১. ডেটাবেস কানেকশন এরর দেখালে কি করব?
-- `docker-compose.yml` ব্যবহার করলে `DB_HOST` অবশ্যই `db` হবে।
-- আলাদা ডেটাবেস হলে Coolify-র দেওয়া Internal Hostname (যেমন `mariadb-123456`) বা Internal IP ব্যবহার করবেন।
-
-### ২. ডোমেইনে SSL / HTTPS কাজ না করলে কি করব?
-- Coolify Traefik নিজে থেকেই Let's Encrypt SSL তৈরি করে।
-- ডোমেইনের DNS A Record সঠিকভাবে VPS IP-তে পয়েন্ট করা আছে কিনা নিশ্চিত করুন।
-- Cloudflare থাকলে সাময়িকভাবে SSL/TLS Mode "Full" বা "Full (Strict)" এ রাখুন।
-
-### ৩. নতুন কোড পুশ করার পর কিভাবে অটো আপডেট হবে?
-- Coolify-র অ্যাপ সেটিংসে গিয়ে **Auto Deploy (Webhooks)** অন করে রাখুন।
-- গিটহাবে `git push origin main` করার সাথে সাথে Coolify কোনো ডাউনটাইম ছাড়াই অটোমেটিক রি-বিল্ড ও রি-ডেপ্লয় করে দেবে।
-
-### ৪. ডাটাবেস ব্যাকআপ কিভাবে নিব?
-Coolify-র ডেটাবেস সেকশনে **Backups** অপশন রয়েছে:
-- শিডিউল ব্যাকআপ সেট করুন (যেমন: Daily / Weekly)।
-- সরাসরি S3/Backblaze/Wasabi বা লোকাল স্টোরেজে ব্যাকআপ সেভ করার সুবিধা পাওয়া যায়।
-
----
-
-🎉 **অভিনন্দন! আপনার Mugdho ISP SaaS এখন Coolify ক্লাউডে সম্পূর্ণ প্রোডাকশন রেডি!**
-
+1. **ডেটাবেস কানেকশন এরর দেখালে:**
+   - Docker Compose স্ট্যাকে `DB_HOST` অবশ্যই `db` হতে হবে (`127.0.0.1` নয়)।
+   - Standalone/External DB হলে Coolify ডেটাবেসের Internal Hostname দিন।
+2. **Redis বা Auth এরর দেখালে:**
+   - নিশ্চিত করুন `REDIS_PASSWORD` ও `DB_PASS`-এ কোনো `$` ক্যারেক্টার নেই এবং প্রতিটি রিকোয়ার্ড কী সেট করা আছে।
+3. **নতুন কোড পুশ করার পর অটো আপডেট:**
+   - কোনো ডেটাবেস স্কিমা পরিবর্তন করলে লোকালি `php backend/database/export_schema.php` চালিয়ে `backend/database/schema_structure_only.sql` ও `backend/database/schema.sql` কমিটসহ পুশ করুন, তারপর Coolify-তে Deploy (বা Auto Deploy Webhook) চালান।

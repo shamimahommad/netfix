@@ -116,24 +116,17 @@ export default function TopupBalancePage() {
     api
       .get<PaymentMethodItem[]>('/public/topup/payment-methods', { params: { tenant_id: tenantId } })
       .then(({ data }) => {
-        const methods = Array.isArray(data) && data.length > 0 ? data : [
-          { gateway: 'bkash', label: 'bKash Direct', description: 'Instant recharge via bKash mobile wallet' },
-          { gateway: 'nagad', label: 'Nagad Gateway', description: 'Fast automated checkout with Nagad' },
-          { gateway: 'sslcommerz', label: 'Cards & NetBanking', description: 'Visa, MasterCard, Amex, Rocket & Internet Banking' },
-        ];
+        const methods = Array.isArray(data) ? data : [];
         setPaymentMethods(methods);
         if (methods.length > 0) {
           setSelectedGateway(methods[0].gateway);
+        } else {
+          setSelectedGateway('');
         }
       })
       .catch(() => {
-        const fallback: PaymentMethodItem[] = [
-          { gateway: 'bkash', label: 'bKash Direct', description: 'Instant recharge via bKash mobile wallet' },
-          { gateway: 'nagad', label: 'Nagad Gateway', description: 'Fast automated checkout with Nagad' },
-          { gateway: 'sslcommerz', label: 'Cards & NetBanking', description: 'Visa, MasterCard, Amex, Rocket & Internet Banking' },
-        ];
-        setPaymentMethods(fallback);
-        setSelectedGateway('bkash');
+        setPaymentMethods([]);
+        setSelectedGateway('');
       })
       .finally(() => setLoadingMethods(false));
   }, [user?.tenant_id]);

@@ -9,6 +9,7 @@ require_once __DIR__ . '/../lib/Response.php';
 require_once __DIR__ . '/../lib/AuthMiddleware.php';
 require_once __DIR__ . '/../lib/RouterosAPI.php';
 require_once __DIR__ . '/../lib/TenantSequenceService.php';
+require_once __DIR__ . '/../lib/ActivityLogger.php';
 
 class NetworkController {
     public static function requireAdminOrCompanyRole(array $user): void {
@@ -2402,7 +2403,7 @@ class NetworkController {
                     return;
 
                 case 'ppp_mac_unbind_all':
-                    $res = MikrotikSyncService::unbindAllSecretsMac($api);
+                    $res = MikrotikSyncService::unbindAllSecretsMac($api, $db, (int)$router['network_device_id']);
                     $execTime = (int)round((microtime(true) - $startTime) * 1000);
                     Response::json([
                         'success' => true,
@@ -3231,13 +3232,16 @@ class NetworkController {
         $generateInvoice = isset($data['generateInvoice']) ? (bool)$data['generateInvoice'] : true;
         $savePasswords = isset($data['savePasswords']) ? (bool)$data['savePasswords'] : true;
         $doNotOverwrite = isset($data['doNotOverwriteExisting']) ? (bool)$data['doNotOverwriteExisting'] : true;
+        $deductResellerBalance = isset($data['deductResellerBalance']) ? (bool)$data['deductResellerBalance'] : true;
         $resellerId = !empty($data['resellerId']) ? (int)$data['resellerId'] : null;
         $areaId = $data['areaId'] ?? null;
         $subAreaId = $data['subAreaId'] ?? null;
         $defaultPackageId = $data['defaultPackageId'] ?? null;
 
+        $db = Database::getConnection();
+        ActivityLogger::ensureTable($db);
         require_once __DIR__ . '/../lib/CustomerImportAuditHelper.php';
-        $actor = CustomerImportAuditHelper::resolveActor($user, $data, $tenantId ? (int)$tenantId : null);
+        $actor = CustomerImportAuditHelper::resolveActor($user, $data, $tenantId ? (int)$tenantId : null, $db);
 
         // Expiry date and Expired status handling
         // If expired date is NOT provided: all added customers go to Expired!
@@ -3252,7 +3256,6 @@ class NetworkController {
             $custBillingStatus = 'Expired';
         }
 
-        $db = Database::getConnection();
         $db->beginTransaction();
 
         try {
@@ -3266,12 +3269,18 @@ class NetworkController {
                 return;
             }
 
-            // Determine owner
-            $ownerId = $resellerId ?: (int)$user['user_id'];
-            $ownerUser = HierarchySecurityService::getUser($ownerId);
-            $ownerRole = $ownerUser['role'] ?? 'admin';
-            $ownerLevel = $ownerUser['role_level'] ?? 100;
-            $ownerPath = $ownerUser['hierarchy_path'] ?? "/{$ownerId}/";
+            // Determine owner (never assign ISP customers to saas_admin)
+            $ownerCtx = CustomerImportAuditHelper::resolveTargetOwner(
+                $db,
+                $user,
+                $tenantId ? (int)$tenantId : null,
+                $resellerId ? (int)$resellerId : null
+            );
+            $ownerId = $ownerCtx['ownerId'];
+            $ownerUser = $ownerCtx['ownerUser'];
+            $ownerRole = $ownerCtx['ownerRole'];
+            $ownerLevel = $ownerCtx['ownerLevel'];
+            $ownerPath = $ownerCtx['ownerPath'];
 
             // Pre-fetch packages
             $pkgStmt = $db->prepare("SELECT access_profile_id, LOWER(profile_name) as pname, LOWER(profile_code) as pcode, price FROM access_profiles WHERE tenant_id = :tid OR :is_saas = 1");
@@ -3293,8 +3302,7 @@ class NetworkController {
             $existingStmt->execute(['tid' => $tenantId]);
             $existingUsernames = array_flip($existingStmt->fetchAll(PDO::FETCH_COLUMN));
 
-            $existingCodesStmt = $db->prepare("SELECT customer_code FROM customers WHERE tenant_id = :tid");
-            $existingCodesStmt->execute(['tid' => $tenantId]);
+            $existingCodesStmt = $db->query("SELECT customer_code FROM customers");
             $existingCodes = array_flip($existingCodesStmt->fetchAll(PDO::FETCH_COLUMN));
 
             $stmtCustomer = $db->prepare("INSERT INTO customers 
@@ -3397,8 +3405,8 @@ class NetworkController {
                     'email' => null,
                     'phone' => $phone,
                     'addr' => $address,
-                    'city' => $district,
-                    'state_province' => $thana,
+                    'city' => $district ? mb_substr($district, 0, 100) : null,
+                    'state_province' => $thana ? mb_substr($thana, 0, 100) : null,
                     'status' => $custStatus,
                     'billing_status' => $rowBillingStatus,
                     'oid' => $ownerId,
@@ -3416,7 +3424,7 @@ class NetworkController {
                         'imported_by_name' => $actor['loggedUserName'],
                         'topup_by_user_id' => $actor['topupByUserId'],
                         'topup_by_name' => $actor['topupByName'],
-                    ]),
+                    ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{}',
                     'created_by' => $actor['loggedUserId'],
                 ]);
                 $customerId = $db->lastInsertId();
@@ -3458,9 +3466,10 @@ class NetworkController {
                     'importAs'        => $importAs,
                     'generateInvoice' => $generateInvoice,
                     'invoiceMonth'    => $invoiceMonth,
-                    'chargedUserId'   => $resellerId ?: $actor['topupByUserId'],
-                    'actor'           => $actor,
-                    'sourceLabel'     => 'MikroTik Import',
+                    'chargedUserId'         => $resellerId ?: $actor['topupByUserId'],
+                    'deductResellerBalance' => $deductResellerBalance,
+                    'actor'                 => $actor,
+                    'sourceLabel'           => 'MikroTik Import',
                 ]);
                 if (!empty($auditRes['invoiceCreated'])) {
                     $invoicedCount++;
@@ -3469,18 +3478,23 @@ class NetworkController {
                 $imported++;
             }
 
-            $db->commit();
+            if ($db->inTransaction()) {
+                $db->commit();
+            }
 
-            CustomerImportAuditHelper::recordBatchSummaryLog($actor, (int)$tenantId, [
-                'source'      => 'mikrotik',
-                'sourceLabel' => 'MikroTik Import',
-                'imported'    => $imported,
-                'skipped'     => $skipped,
-                'invoiced'    => $invoicedCount,
-                'expiryLabel' => $expiryDate ?: 'Per-user / Default',
-                'topupByName' => $actor['topupByName'],
-                'deviceId'    => $deviceId,
-            ]);
+            try {
+                CustomerImportAuditHelper::recordBatchSummaryLog($actor, (int)$tenantId, [
+                    'source'           => 'mikrotik',
+                    'sourceLabel'      => 'MikroTik Import',
+                    'imported'         => $imported,
+                    'skipped'          => $skipped,
+                    'invoiced'         => $invoicedCount,
+                    'expiryLabel'      => $expiryDate ?: 'Per-user / Default',
+                    'topupByName'      => $actor['topupByName'],
+                    'deviceId'         => $deviceId,
+                    'zeroAmountImport' => (CustomerImportAuditHelper::resolveWalletActorId($actor, $resellerId) === 0),
+                ]);
+            } catch (Throwable $ignore) {}
 
             Response::json([
                 'success' => true,
@@ -3491,8 +3505,15 @@ class NetworkController {
                 'topupByName' => $actor['topupByName'],
                 'loggedUserName' => $actor['loggedUserName'],
             ]);
+        } catch (DomainException $de) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            Response::error($de->getMessage(), 400);
         } catch (Throwable $e) {
-            $db->rollBack();
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
             error_log('Import MikroTik users failed: ' . $e->getMessage());
             Response::error('Failed to import MikroTik users. Please try again later.', 500);
         }
