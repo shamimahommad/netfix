@@ -279,6 +279,22 @@ class PaymentSplitService {
                 ]);
                 $stmtLegacyTxn->closeCursor();
 
+                // Keep reseller_ledger in sync for reseller/agent margin credits
+                if (!$item['is_isp']) {
+                    $db->prepare("INSERT INTO reseller_ledger
+                        (tenant_id, user_id, credit, debit, reference_type, reference_id, notes, created_by)
+                        VALUES (:tid, :uid, :amt, 0.00, :ref_type, :ref_id, :notes, :cb)")
+                        ->execute([
+                            'tid' => $tenantId,
+                            'uid' => $bUid,
+                            'amt' => $disburseAmt,
+                            'ref_type' => strtoupper($purpose),
+                            'ref_id' => $txnGroupId,
+                            'notes' => $descr,
+                            'cb' => $bUid,
+                        ]);
+                }
+
                 $totalDisbursed += $disburseAmt;
 
                 $auditTrail[] = [

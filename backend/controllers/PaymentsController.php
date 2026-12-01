@@ -944,7 +944,12 @@ class PaymentsController {
                 // Reseller / Agent self recharge / topup / transfer
                 $resellerName = !empty($r['pop_name']) ? $r['pop_name'] : (!empty($r['pop_username']) ? $r['pop_username'] : 'Reseller');
                 $resellerUname = !empty($r['pop_username']) ? " (User: {$r['pop_username']})" : '';
-                $initDisp = !empty($r['initiator_name']) ? $r['initiator_name'] : (!empty($r['initiator_username']) ? $r['initiator_username'] : '');
+                $initRoleRaw = strtolower(trim((string)($r['initiator_role'] ?? '')));
+                if ($initRoleRaw === 'saas_admin' || $initRoleRaw === 'super_admin' || $initRoleRaw === 'superadmin') {
+                    $initDisp = 'Mugdho';
+                } else {
+                    $initDisp = !empty($r['initiator_name']) ? $r['initiator_name'] : (!empty($r['initiator_username']) ? $r['initiator_username'] : '');
+                }
 
                 if ($refType === 'TRANSFER_IN') {
                     $desc = "Fund Transfer Received: {$resellerName}{$resellerUname}" . (!empty($initDisp) ? " from {$initDisp}" : '');
@@ -959,7 +964,13 @@ class PaymentsController {
                 } elseif ($refType === 'OPENING_BALANCE') {
                     $desc = "Opening Balance: {$resellerName}{$resellerUname}";
                 } elseif ($refType === 'MANUAL_DEBIT') {
-                    $desc = "Balance Debit: {$resellerName}{$resellerUname}" . (!empty($initDisp) ? " by {$initDisp}" : '');
+                    $rawRemark = trim((string)($r['description'] ?? ''));
+                    $cleanRemark = trim((string)preg_replace('/^\[[^\]]+\]\s*/', '', $rawRemark));
+                    if ($cleanRemark !== '' && strcasecmp($cleanRemark, 'Manual Balance Debit') !== 0) {
+                        $desc = $cleanRemark . (!empty($initDisp) ? " by {$initDisp}" : '');
+                    } else {
+                        $desc = "Balance Debit: {$resellerName}{$resellerUname}" . (!empty($initDisp) ? " by {$initDisp}" : '');
+                    }
                 } else {
                     $desc = "Reseller Transaction: {$resellerName}{$resellerUname} - " . $r['description'];
                 }

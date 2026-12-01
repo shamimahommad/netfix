@@ -360,7 +360,7 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
   // Load SMS balance for dashboard header (isp/tenant)
   useEffect(() => {
     if (isFeaturesLoading) return;
-    if (!user || !isSmsEnabled || (userType !== 'isp' && userType !== 'tenant' && userType !== 'saas')) {
+    if (!user || !isSmsEnabled || (userType !== 'isp' && userType !== 'tenant')) {
       setSmsBalance(null);
       return;
     }
@@ -475,7 +475,8 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
           <MenuIcon />
         </button>
 
-        {/* Search Bar with Dropdown - responsive width */}
+        {/* Search Bar with Dropdown (ISP/Tenant workspaces only; hidden on SaaS Admin platform) */}
+        {userType !== 'saas' && (
         <div className="flex-1 min-w-0 relative" ref={searchDropdownRef}>
           <form onSubmit={(e) => e.preventDefault()} className="relative">
             <div className="relative">
@@ -632,6 +633,7 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
             </div>
           )}
         </div>
+        )}
       </div>
 
       {/* Center: Page title + ISP Badge */}
@@ -641,31 +643,25 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
           {pageTitle}
         </h2>
 
-        {/* Active ISP Badge/Dropdown (only for SaaS admin) */}
-        {userType === 'saas' && (
+        {/* Active ISP Badge/Dropdown (only shown on SaaS admin when an ISP is explicitly selected) */}
+        {userType === 'saas' && selectedTenant && (
           <div className="relative" ref={dropdownRef}>
-            {selectedTenant ? (
-              <div className="flex items-center space-x-2">
-                <button
-                  onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-                  className="flex items-center space-x-2 px-3 py-1.5 bg-primary-100 dark:bg-primary-900 text-primary-700 dark:text-primary-300 rounded-lg hover:bg-primary-200 dark:hover:bg-primary-800 transition-colors text-sm font-medium"
+            <div className="flex items-center space-x-2">
+              <button
+                onClick={() => setIsDropdownOpen(!isDropdownOpen)}
+                className="flex items-center space-x-2 px-3 py-1.5 bg-primary-100 dark:bg-primary-900 text-primary-700 dark:text-primary-300 rounded-lg hover:bg-primary-200 dark:hover:bg-primary-800 transition-colors text-sm font-medium"
+              >
+                <span>{selectedTenant.tenantName}</span>
+                <svg
+                  className={`w-4 h-4 transition-transform ${isDropdownOpen ? 'rotate-180' : ''}`}
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
                 >
-                  <span>{selectedTenant.tenantName}</span>
-                  <svg
-                    className={`w-4 h-4 transition-transform ${isDropdownOpen ? 'rotate-180' : ''}`}
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                  </svg>
-                </button>
-              </div>
-            ) : (
-              <div className="px-3 py-1.5 bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 rounded-lg text-sm">
-                No ISP Selected
-              </div>
-            )}
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                </svg>
+              </button>
+            </div>
 
             {/* Dropdown Menu */}
             {isDropdownOpen && (

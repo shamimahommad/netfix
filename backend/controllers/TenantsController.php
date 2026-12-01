@@ -419,6 +419,7 @@ class TenantsController {
                 'providerName' => $sms['provider'],
                 'isEnabled' => (bool)$sms['is_active'],
                 'credentials' => [
+                    'userName' => $sms['api_username'] ?? '',
                     'apiKey' => self::maskSecret($sms['api_key'] ?? ''),
                     'senderId' => $sms['sender_id'] ?? '',
                     'balance' => (float)$sms['balance'],
@@ -1121,8 +1122,14 @@ class TenantsController {
         $enabled = !empty($data['isEnabled']) ? 1 : 0;
         $creds = $data['credentials'] ?? [];
 
-        $apiKey = trim($creds['apiKey'] ?? ($creds['apikey'] ?? ($creds['api_key'] ?? '')));
-        $senderId = trim($creds['senderId'] ?? ($creds['senderName'] ?? ($creds['sender_id'] ?? '')));
+        // Ensure api_username column exists even on older databases
+        if (!$db->query("SHOW COLUMNS FROM sms_gateway_settings LIKE 'api_username'")->fetchColumn()) {
+            $db->exec("ALTER TABLE sms_gateway_settings ADD COLUMN api_username VARCHAR(255) DEFAULT NULL AFTER provider");
+        }
+
+        $apiUsername = trim((string)($creds['userName'] ?? ($creds['username'] ?? ($creds['api_username'] ?? ''))));
+        $apiKey = trim((string)($creds['apiKey'] ?? ($creds['apikey'] ?? ($creds['api_key'] ?? ''))));
+        $senderId = trim((string)($creds['senderId'] ?? ($creds['senderName'] ?? ($creds['sender_id'] ?? ''))));
 
         $stmt = $db->prepare("SELECT id, api_key FROM sms_gateway_settings WHERE tenant_id = :tid LIMIT 1");
         $stmt->execute(['tid' => $realTenantId]);
@@ -1131,21 +1138,23 @@ class TenantsController {
         if ($exists) {
             $finalApiKey = ($apiKey === '' || $apiKey === '********') ? ($exists['api_key'] ?? '') : $apiKey;
             $stmtUp = $db->prepare("UPDATE sms_gateway_settings 
-                SET provider = :p, is_active = :act, api_key = :ak, sender_id = :sid
+                SET provider = :p, api_username = :au, is_active = :act, api_key = :ak, sender_id = :sid
                 WHERE id = :id");
             $stmtUp->execute([
                 'p' => $provider,
+                'au' => $apiUsername !== '' ? $apiUsername : null,
                 'act' => $enabled,
                 'ak' => $finalApiKey,
                 'sid' => $senderId,
                 'id' => $exists['id'],
             ]);
         } else {
-            $stmtIn = $db->prepare("INSERT INTO sms_gateway_settings (tenant_id, provider, api_key, sender_id, is_active)
-                VALUES (:tid, :p, :ak, :sid, :act)");
+            $stmtIn = $db->prepare("INSERT INTO sms_gateway_settings (tenant_id, provider, api_username, api_key, sender_id, is_active)
+                VALUES (:tid, :p, :au, :ak, :sid, :act)");
             $stmtIn->execute([
                 'tid' => $realTenantId,
                 'p' => $provider,
+                'au' => $apiUsername !== '' ? $apiUsername : null,
                 'ak' => ($apiKey === '********' ? '' : $apiKey),
                 'sid' => $senderId,
                 'act' => $enabled,
@@ -1293,13 +1302,153 @@ class TenantsController {
         ]);
     }
 
+    private static function deleteByIds(PDO $db, string $table, string $column, array $ids): void {
+        if (empty($ids)) {
+            return;
+        }
+        foreach (array_chunk($ids, 500) as $chunk) {
+            $placeholders = implode(',', array_fill(0, count($chunk), '?'));
+            $stmt = $db->prepare("DELETE FROM `{$table}` WHERE `{$column}` IN ({$placeholders})");
+            $stmt->execute(array_values($chunk));
+        }
+    }
+
     public static function delete(string $id): void {
-        $user = self::requireSaasAdmin();
+        self::requireSaasAdmin();
         $db = Database::getConnection();
+        $tid = (int)$id;
 
-        $stmt = $db->prepare("UPDATE tenants SET status = 'terminated', terminated_at = NOW() WHERE tenant_id = :id");
-        $stmt->execute(['id' => $id]);
+        if ($tid <= 0) {
+            Response::error('Invalid ISP tenant ID', 400);
+            return;
+        }
 
-        Response::json(['success' => true, 'message' => 'Tenant terminated']);
+        $tStmt = $db->prepare("SELECT tenant_id, tenant_name, logo_url FROM tenants WHERE tenant_id = :id LIMIT 1");
+        $tStmt->execute(['id' => $tid]);
+        $tenant = $tStmt->fetch(PDO::FETCH_ASSOC);
+
+        if (!$tenant) {
+            Response::error('ISP tenant not found', 404);
+            return;
+        }
+
+        $existingTables = [];
+        foreach ($db->query("SHOW TABLES")->fetchAll(PDO::FETCH_COLUMN) as $tbl) {
+            $existingTables[(string)$tbl] = true;
+        }
+
+        // Collect tenant users (never touch platform SaaS admins) and customers
+        $uStmt = $db->prepare("SELECT user_id FROM users WHERE tenant_id = :tid AND role NOT IN ('saas_admin', 'super_admin', 'superadmin')");
+        $uStmt->execute(['tid' => $tid]);
+        $userIds = array_map('intval', $uStmt->fetchAll(PDO::FETCH_COLUMN));
+
+        $cStmt = $db->prepare("SELECT customer_id FROM customers WHERE tenant_id = :tid");
+        $cStmt->execute(['tid' => $tid]);
+        $customerIds = array_map('intval', $cStmt->fetchAll(PDO::FETCH_COLUMN));
+
+        $db->beginTransaction();
+        try {
+            // 1. User-keyed tables without tenant_id
+            foreach (['login_logs', 'user_permissions'] as $tbl) {
+                if (isset($existingTables[$tbl])) {
+                    self::deleteByIds($db, $tbl, 'user_id', $userIds);
+                }
+            }
+
+            // 2. Customer-keyed child cleanup (covers any rows linked only by customer_id)
+            foreach ([
+                'client_task_logs',
+                'customer_tickets',
+                'customer_network_accounts',
+                'customer_services',
+                'ftth_box_ports',
+                'payment_intents',
+                'transactions',
+                'invoices',
+            ] as $tbl) {
+                if (isset($existingTables[$tbl])) {
+                    self::deleteByIds($db, $tbl, 'customer_id', $customerIds);
+                }
+            }
+
+            // 3. All tenant-scoped tables in child-before-parent order
+            $tenantTables = [
+                'wallet_ledger',
+                'wallet_transactions',
+                'wallets',
+                'reseller_ledger',
+                'commission_logs',
+                'payment_intents',
+                'transactions',
+                'invoices',
+                'saas_invoices',
+                'client_task_logs',
+                'pppoe_connection_logs',
+                'customer_tickets',
+                'customer_network_accounts',
+                'customer_services',
+                'customer_id_reservations',
+                'customers',
+                'ftth_box_ports',
+                'ftth_boxes',
+                'ftth_cables',
+                'ftth_noc_stations',
+                'olt_onus',
+                'olt_cron_runs',
+                'access_profiles',
+                'tier_packages',
+                'reseller_plan_permission',
+                'network_devices',
+                'sub_areas',
+                'service_areas',
+                'sms_log',
+                'sms_templates',
+                'sms_gateway_settings',
+                'payment_gateway_settings',
+                'activity_logs',
+                'billing_cron_runs',
+                'tenant_settings',
+                'tenant_limits',
+                'tenant_sequences',
+            ];
+
+            foreach ($tenantTables as $tbl) {
+                if (isset($existingTables[$tbl])) {
+                    $delStmt = $db->prepare("DELETE FROM `{$tbl}` WHERE tenant_id = :tid");
+                    $delStmt->execute(['tid' => $tid]);
+                }
+            }
+
+            // 4. Delete all staff, reseller, admin, and customer user accounts belonging to this tenant
+            $delUsers = $db->prepare("DELETE FROM users WHERE tenant_id = :tid AND role NOT IN ('saas_admin', 'super_admin', 'superadmin')");
+            $delUsers->execute(['tid' => $tid]);
+
+            // 5. Delete tenant row itself
+            $delTenant = $db->prepare("DELETE FROM tenants WHERE tenant_id = :tid");
+            $delTenant->execute(['tid' => $tid]);
+
+            $db->commit();
+        } catch (Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            error_log('Tenant permanent delete failed: ' . $e->getMessage());
+            Response::error('Failed to delete ISP and its associated records. Please try again later.', 500);
+            return;
+        }
+
+        // Clean up local uploaded logo file if present
+        $logoUrl = trim((string)($tenant['logo_url'] ?? ''));
+        if ($logoUrl !== '' && str_contains($logoUrl, '/uploads/logos/')) {
+            $logoFile = __DIR__ . '/../uploads/logos/' . basename($logoUrl);
+            if (is_file($logoFile)) {
+                @unlink($logoFile);
+            }
+        }
+
+        Response::json([
+            'success' => true,
+            'message' => 'ISP and all associated records permanently deleted',
+        ]);
     }
 }

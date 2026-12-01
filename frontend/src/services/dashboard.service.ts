@@ -53,19 +53,16 @@ export interface SaaSDashboardOverview {
   suspendedTenants: number;
   expiredTenants: number;
   newTenantsThisMonth: number;
-  totalSubscribers: number;
-  activeSubscribers: number;
-  suspendedSubscribers: number;
-  expiredSubscribers: number;
-  newSubscribersThisMonth: number;
-  totalRouters: number;
-  totalOlts: number;
-  totalDevices: number;
-  activeDevices: number;
-  revenueThisMonth: number;
-  revenueLastMonth: number;
-  totalTransactions: number;
-  totalWalletBalance: number;
+  totalPackages: number;
+  subscribedTenants: number;
+  paidTenantsCount: number;
+  dueTenantsCount: number;
+  mrr: number;
+  saasRevenueThisMonth: number;
+  totalSaasCollected: number;
+  paidInvoicesCount: number;
+  totalSaasDue: number;
+  dueInvoicesCount: number;
 }
 
 export interface SaaSTenantItem {
@@ -73,17 +70,19 @@ export interface SaaSTenantItem {
   tenantCode: string;
   tenantName: string;
   status: 'active' | 'suspended' | 'trial' | 'expired' | 'terminated';
+  billingStatus: 'paid' | 'trial' | 'due' | 'suspended' | 'expired';
   countryCode: string;
   businessEmail: string;
   businessPhone: string | null;
   createdAt: string;
-  totalCustomers: number;
-  totalRouters: number;
-  totalOlts: number;
-  maxCustomers: number;
-  maxRouters: number;
-  maxOlts: number;
-  walletBalance: number;
+  trialEndsAt: string | null;
+  packageName: string | null;
+  packageCode: string | null;
+  packagePrice: number;
+  billingCycle: 'monthly' | 'yearly' | null;
+  saasPaid: number;
+  saasDue: number;
+  nextDueDate: string | null;
 }
 
 export interface SaaSPlatformHealth {

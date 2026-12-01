@@ -403,7 +403,7 @@ function EditISPModal({ isOpen, tenant, onClose, onSuccess }: EditISPModalProps)
 /* ========================================================================= */
 export default function ISPsListPage() {
   const navigate = useNavigate();
-  const { setSelectedTenant } = useTenantStore();
+  const { selectedTenant, setSelectedTenant, clearSelectedTenant } = useTenantStore();
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -450,13 +450,16 @@ export default function ISPsListPage() {
   const handleDelete = async (tenant: Tenant) => {
     const result = await showDeleteConfirm(
       tenant.tenantName,
-      `All associated customer accounts, MikroTik and OLT mappings for ${tenant.tenantName} will be affected.`
+      `This will permanently delete "${tenant.tenantName}" along with all users, customers, invoices, wallets, routers, OLTs, and logs. This action cannot be undone.`
     );
     if (!result.isConfirmed) return;
 
     try {
       await tenantsService.deleteTenant(tenant.tenantId);
-      await showSuccess('Deleted!', `ISP "${tenant.tenantName}" has been deleted.`);
+      if (selectedTenant?.tenantId === tenant.tenantId) {
+        clearSelectedTenant();
+      }
+      await showSuccess('Deleted!', `ISP "${tenant.tenantName}" and all of its records have been permanently deleted.`);
       loadTenants();
     } catch (err: any) {
       console.error('Error deleting tenant:', err);

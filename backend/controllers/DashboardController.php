@@ -318,8 +318,10 @@ class DashboardController {
         }
 
         $db = Database::getConnection();
+        require_once __DIR__ . '/../lib/SaaSSchemaHelper.php';
+        SaaSSchemaHelper::ensureTables($db);
 
-        // 1. Tenants Aggregate
+        // 1. Tenants Aggregate (ISPs using our SaaS)
         $stmt = $db->query("SELECT 
             COUNT(*) as total_tenants,
             SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) as active_tenants,
@@ -330,38 +332,64 @@ class DashboardController {
             FROM tenants");
         $tenantStats = $stmt->fetch() ?: [];
 
-        // 2. Customers / Subscribers Aggregate across platform
-        $stmt = $db->query("SELECT 
-            COUNT(*) as total_subscribers,
-            SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) as active_subscribers,
-            SUM(CASE WHEN status = 'suspended' THEN 1 ELSE 0 END) as suspended_subscribers,
-            SUM(CASE WHEN billing_status = 'Expired' OR status = 'terminated' THEN 1 ELSE 0 END) as expired_subscribers,
-            SUM(CASE WHEN created_at >= DATE_FORMAT(NOW(), '%Y-%m-01') THEN 1 ELSE 0 END) as new_subscribers_this_month
-            FROM customers");
-        $subscriberStats = $stmt->fetch() ?: [];
+        // Check optional SaaS packages / invoices schema presence
+        $hasSaasPackages = (bool)$db->query("SHOW TABLES LIKE 'saas_packages'")->fetchColumn();
+        $hasSaasInvoices = (bool)$db->query("SHOW TABLES LIKE 'saas_invoices'")->fetchColumn();
+        $hasPackageCol = (bool)$db->query("SHOW COLUMNS FROM tenants LIKE 'saas_package_id'")->fetchColumn();
 
-        // 3. Hardware & Network Telemetry
-        $stmt = $db->query("SELECT 
-            COUNT(*) as total_devices,
-            SUM(CASE WHEN device_type = 'router' THEN 1 ELSE 0 END) as total_routers,
-            SUM(CASE WHEN device_type = 'olt' THEN 1 ELSE 0 END) as total_olts,
-            SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) as active_devices
-            FROM network_devices");
-        $deviceStats = $stmt->fetch() ?: [];
+        // 2. SaaS Packages & Subscriptions Aggregate
+        $totalPackages = 0;
+        $subscribedTenants = 0;
+        $mrr = 0.0;
 
-        // 4. Financial Collection across platform
-        $stmt = $db->query("SELECT 
-            SUM(CASE WHEN created_at >= DATE_FORMAT(NOW(), '%Y-%m-01') THEN amount ELSE 0 END) as revenue_this_month,
-            SUM(CASE WHEN created_at >= DATE_SUB(CURDATE(), INTERVAL 1 MONTH) AND created_at < DATE_FORMAT(NOW(), '%Y-%m-01') THEN amount ELSE 0 END) as revenue_last_month,
-            COUNT(*) as total_transactions
-            FROM transactions");
-        $revenueStats = $stmt->fetch() ?: [];
+        if ($hasSaasPackages) {
+            $totalPackages = (int)($db->query("SELECT COUNT(*) FROM saas_packages WHERE status = 'active'")->fetchColumn() ?: 0);
+            if ($hasPackageCol) {
+                $subRow = $db->query("SELECT 
+                    COUNT(CASE WHEN t.saas_package_id IS NOT NULL THEN 1 END) as subscribed_tenants,
+                    COALESCE(SUM(CASE WHEN t.status = 'active' AND p.id IS NOT NULL THEN (CASE WHEN p.billing_cycle = 'yearly' THEN p.price / 12 ELSE p.price END) ELSE 0 END), 0) as mrr
+                    FROM tenants t
+                    LEFT JOIN saas_packages p ON p.id = t.saas_package_id")->fetch(PDO::FETCH_ASSOC) ?: [];
+                $subscribedTenants = (int)($subRow['subscribed_tenants'] ?? 0);
+                $mrr = round((float)($subRow['mrr'] ?? 0), 2);
+            }
+        }
 
-        // 5. Tenant Wallets Aggregate
-        $stmt = $db->query("SELECT SUM(balance) as total_wallet_balance FROM wallets");
-        $walletStats = $stmt->fetch() ?: [];
+        // 3. SaaS Subscription Invoices Aggregate (Platform Revenue Sold to ISPs)
+        $saasRevenueThisMonth = 0.0;
+        $totalSaasCollected = 0.0;
+        $paidInvoicesCount = 0;
+        $totalSaasDue = 0.0;
+        $dueInvoicesCount = 0;
 
-        // 6. Registered Tenants Detailed List
+        if ($hasSaasInvoices) {
+            $invStats = $db->query("SELECT 
+                COALESCE(SUM(CASE WHEN paid_at >= DATE_FORMAT(NOW(), '%Y-%m-01') THEN paid_amount ELSE 0 END), 0) as saas_rev_month,
+                COALESCE(SUM(paid_amount), 0) as total_saas_collected,
+                SUM(CASE WHEN status = 'paid' THEN 1 ELSE 0 END) as paid_invoices_count,
+                COALESCE(SUM(CASE WHEN status IN ('due', 'overdue') THEN balance_due ELSE 0 END), 0) as total_saas_due,
+                SUM(CASE WHEN status IN ('due', 'overdue') THEN 1 ELSE 0 END) as due_invoices_count
+                FROM saas_invoices")->fetch(PDO::FETCH_ASSOC) ?: [];
+            $saasRevenueThisMonth = round((float)($invStats['saas_rev_month'] ?? 0), 2);
+            $totalSaasCollected = round((float)($invStats['total_saas_collected'] ?? 0), 2);
+            $paidInvoicesCount = (int)($invStats['paid_invoices_count'] ?? 0);
+            $totalSaasDue = round((float)($invStats['total_saas_due'] ?? 0), 2);
+            $dueInvoicesCount = (int)($invStats['due_invoices_count'] ?? 0);
+        }
+
+        // 4. Registered ISP Tenants Detailed List (SaaS Plan & Billing Focus)
+        $pkgSelect = ($hasSaasPackages && $hasPackageCol)
+            ? "p.name as package_name, p.code as package_code, p.price as package_price, p.billing_cycle"
+            : "NULL as package_name, NULL as package_code, 0 as package_price, NULL as billing_cycle";
+        $pkgJoin = ($hasSaasPackages && $hasPackageCol)
+            ? "LEFT JOIN saas_packages p ON p.id = t.saas_package_id"
+            : "";
+        $invSelect = $hasSaasInvoices
+            ? "(SELECT COALESCE(SUM(si.paid_amount), 0) FROM saas_invoices si WHERE si.tenant_id = t.tenant_id) as saas_paid,
+               (SELECT COALESCE(SUM(si.balance_due), 0) FROM saas_invoices si WHERE si.tenant_id = t.tenant_id AND si.status IN ('due', 'overdue')) as saas_due,
+               (SELECT MIN(si.due_date) FROM saas_invoices si WHERE si.tenant_id = t.tenant_id AND si.status IN ('due', 'overdue')) as next_due_date"
+            : "0 as saas_paid, 0 as saas_due, NULL as next_due_date";
+
         $stmt = $db->query("SELECT 
             t.tenant_id,
             t.tenant_code,
@@ -370,34 +398,80 @@ class DashboardController {
             t.country_code,
             t.business_email,
             t.business_phone,
+            t.trial_ends_at,
             t.created_at,
-            tl.max_customers,
-            tl.max_routers,
-            tl.max_resellers,
-            (SELECT COUNT(*) FROM customers c WHERE c.tenant_id = t.tenant_id) as total_customers,
-            (SELECT COUNT(*) FROM network_devices nd WHERE nd.tenant_id = t.tenant_id AND nd.device_type = 'router') as total_routers,
-            (SELECT COUNT(*) FROM network_devices nd WHERE nd.tenant_id = t.tenant_id AND nd.device_type = 'olt') as total_olts,
-            (SELECT balance FROM wallets w WHERE w.tenant_id = t.tenant_id LIMIT 1) as wallet_balance
+            {$pkgSelect},
+            {$invSelect}
             FROM tenants t
-            LEFT JOIN tenant_limits tl ON tl.tenant_id = t.tenant_id
-            ORDER BY total_customers DESC, t.tenant_id ASC");
-        $tenantsList = $stmt->fetchAll() ?: [];
+            {$pkgJoin}
+            ORDER BY t.tenant_id DESC");
+        $tenantsList = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
-        // 7. Recent Platform Activity
+        $now = new DateTime();
+        $paidTenantsCount = 0;
+        $dueTenantsCount = 0;
+        $mappedTenants = [];
+
+        foreach ($tenantsList as $t) {
+            $tStatus = (string)($t['status'] ?? 'active');
+            $trialEnds = !empty($t['trial_ends_at']) ? new DateTime($t['trial_ends_at']) : null;
+            $isTrial = ($tStatus === 'trial') || ($trialEnds && $trialEnds > $now);
+            $saasDue = round((float)($t['saas_due'] ?? 0), 2);
+            $saasPaid = round((float)($t['saas_paid'] ?? 0), 2);
+
+            if ($isTrial) {
+                $billingStatus = 'trial';
+            } elseif ($tStatus === 'suspended') {
+                $billingStatus = 'suspended';
+                if ($saasDue > 0) $dueTenantsCount++;
+            } elseif ($tStatus === 'expired') {
+                $billingStatus = 'expired';
+                if ($saasDue > 0) $dueTenantsCount++;
+            } elseif ($saasDue > 0) {
+                $billingStatus = 'due';
+                $dueTenantsCount++;
+            } else {
+                $billingStatus = 'paid';
+                if ($tStatus === 'active') $paidTenantsCount++;
+            }
+
+            $mappedTenants[] = [
+                'tenantId' => (string)$t['tenant_id'],
+                'tenantCode' => $t['tenant_code'],
+                'tenantName' => $t['tenant_name'],
+                'status' => $tStatus,
+                'billingStatus' => $billingStatus,
+                'countryCode' => $t['country_code'] ?? 'BD',
+                'businessEmail' => $t['business_email'],
+                'businessPhone' => $t['business_phone'],
+                'createdAt' => $t['created_at'],
+                'trialEndsAt' => $t['trial_ends_at'],
+                'packageName' => $t['package_name'] ?? null,
+                'packageCode' => $t['package_code'] ?? null,
+                'packagePrice' => round((float)($t['package_price'] ?? 0), 2),
+                'billingCycle' => $t['billing_cycle'] ?? null,
+                'saasPaid' => $saasPaid,
+                'saasDue' => $saasDue,
+                'nextDueDate' => $t['next_due_date'] ?? null,
+            ];
+        }
+
+        // 5. Recent Platform & ISP Admin Login Activity (no customer/reseller noise)
         $stmt = $db->query("SELECT 
             ll.id as logId,
-            u.username,
-            u.email,
+            CASE WHEN u.role IN ('saas_admin', 'super_admin', 'superadmin') THEN 'Mugdho' ELSE u.username END as username,
+            CASE WHEN u.role IN ('saas_admin', 'super_admin', 'superadmin') THEN 'Platform' ELSE u.email END as email,
             ll.ip,
             ll.browser,
             ll.os,
             ll.created_at as createdAt
             FROM login_logs ll
             LEFT JOIN users u ON u.user_id = ll.user_id
+            WHERE u.role IN ('saas_admin', 'admin', 'tenant_admin')
             ORDER BY ll.id DESC LIMIT 8");
-        $recentLogs = $stmt->fetchAll() ?: [];
+        $recentLogs = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
-        // 8. Infrastructure Health & Comprehensive Diagnostics (Restricted to SaaS Admin)
+        // 6. Infrastructure Health & Comprehensive Diagnostics (Restricted to SaaS Admin)
         $diagnostics = HealthController::getDetailedDiagnostics();
         $health = [
             'phpVersion' => PHP_VERSION,
@@ -417,42 +491,18 @@ class DashboardController {
                 'suspendedTenants' => (int)($tenantStats['suspended_tenants'] ?? 0),
                 'expiredTenants' => (int)($tenantStats['expired_tenants'] ?? 0),
                 'newTenantsThisMonth' => (int)($tenantStats['new_tenants_this_month'] ?? 0),
-
-                'totalSubscribers' => (int)($subscriberStats['total_subscribers'] ?? 0),
-                'activeSubscribers' => (int)($subscriberStats['active_subscribers'] ?? 0),
-                'suspendedSubscribers' => (int)($subscriberStats['suspended_subscribers'] ?? 0),
-                'expiredSubscribers' => (int)($subscriberStats['expired_subscribers'] ?? 0),
-                'newSubscribersThisMonth' => (int)($subscriberStats['new_subscribers_this_month'] ?? 0),
-
-                'totalRouters' => (int)($deviceStats['total_routers'] ?? 0),
-                'totalOlts' => (int)($deviceStats['total_olts'] ?? 0),
-                'totalDevices' => (int)($deviceStats['total_devices'] ?? 0),
-                'activeDevices' => (int)($deviceStats['active_devices'] ?? 0),
-
-                'revenueThisMonth' => (float)($revenueStats['revenue_this_month'] ?? 0),
-                'revenueLastMonth' => (float)($revenueStats['revenue_last_month'] ?? 0),
-                'totalTransactions' => (int)($revenueStats['total_transactions'] ?? 0),
-                'totalWalletBalance' => (float)($walletStats['total_wallet_balance'] ?? 0),
+                'totalPackages' => $totalPackages,
+                'subscribedTenants' => $subscribedTenants,
+                'paidTenantsCount' => $paidTenantsCount,
+                'dueTenantsCount' => $dueTenantsCount,
+                'mrr' => $mrr,
+                'saasRevenueThisMonth' => $saasRevenueThisMonth,
+                'totalSaasCollected' => $totalSaasCollected,
+                'paidInvoicesCount' => $paidInvoicesCount,
+                'totalSaasDue' => $totalSaasDue,
+                'dueInvoicesCount' => $dueInvoicesCount,
             ],
-            'tenants' => array_map(function($t) {
-                return [
-                    'tenantId' => (string)$t['tenant_id'],
-                    'tenantCode' => $t['tenant_code'],
-                    'tenantName' => $t['tenant_name'],
-                    'status' => $t['status'],
-                    'countryCode' => $t['country_code'] ?? 'BD',
-                    'businessEmail' => $t['business_email'],
-                    'businessPhone' => $t['business_phone'],
-                    'createdAt' => $t['created_at'],
-                    'totalCustomers' => (int)($t['total_customers'] ?? 0),
-                    'totalRouters' => (int)($t['total_routers'] ?? 0),
-                    'totalOlts' => (int)($t['total_olts'] ?? 0),
-                    'maxCustomers' => (int)($t['max_customers'] ?? 5000),
-                    'maxRouters' => (int)($t['max_routers'] ?? 10),
-                    'maxOlts' => (int)($t['max_olts'] ?? 5),
-                    'walletBalance' => (float)($t['wallet_balance'] ?? 0),
-                ];
-            }, $tenantsList),
+            'tenants' => $mappedTenants,
             'recentLogs' => $recentLogs,
             'health' => $health,
             'telemetry' => $diagnostics

@@ -24,20 +24,13 @@ class SmsService {
     }
 
     /**
-     * Get active SMS gateway settings for a tenant
+     * Get active SMS gateway settings strictly for the given tenant
      */
     public static function getGatewaySettings(PDO $db, int $tenantId): ?array {
         $stmt = $db->prepare("SELECT * FROM sms_gateway_settings WHERE tenant_id = :tid AND is_active = 1 LIMIT 1");
         $stmt->execute(['tid' => $tenantId]);
-        $row = $stmt->fetch();
-        if ($row && !empty($row['api_key'])) {
-            return $row;
-        }
-
-        // Fallback: Check if any platform-level default is active
-        $stmtFallback = $db->query("SELECT * FROM sms_gateway_settings WHERE is_active = 1 AND api_key IS NOT NULL AND api_key != '' ORDER BY id ASC LIMIT 1");
-        $fallback = $stmtFallback ? $stmtFallback->fetch() : null;
-        return $fallback ?: ($row ?: null);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row ?: null;
     }
 
     /**
@@ -58,6 +51,7 @@ class SmsService {
 
         $settings = self::getGatewaySettings($db, $tenantId);
         $provider = $settings['provider'] ?? 'mim_sms';
+        $apiUsername = trim((string)($settings['api_username'] ?? ''));
         $apiKey = trim($settings['api_key'] ?? '');
         $senderId = trim($settings['sender_id'] ?? '');
 
@@ -73,33 +67,41 @@ class SmsService {
             // Real HTTP dispatch
             try {
                 if ($provider === 'mim_sms') {
-                    $url = 'https://api.mimsms.com/api/v3/send-sms';
-                    $payload = [
-                        'api_key' => $apiKey,
-                        'type' => 'text',
-                        'contacts' => $cleanPhone,
-                        'senderid' => $senderId,
-                        'msg' => $message,
-                    ];
-                    $res = self::httpPost($url, $payload, true);
-                    if ($res['http_code'] === 200 && (strtolower($res['data']['status'] ?? '') === 'success' || !empty($res['data']['trx_id']))) {
-                        $status = 'success';
-                        $trxnId = $res['data']['trx_id'] ?? $trxnId;
+                    if ($apiUsername === '') {
+                        $errorMessage = 'MiM SMS API Username (login email) is required. Please enter it in SMS Gateway settings.';
                     } else {
-                        // Fallback to esms.mimsms.com/smsapi GET/POST endpoint
-                        $altUrl = 'https://esms.mimsms.com/smsapi';
-                        $altPayload = [
-                            'api_key' => $apiKey,
-                            'type' => 'text',
-                            'contacts' => $cleanPhone,
-                            'senderid' => $senderId,
-                            'msg' => $message,
+                        $url = 'https://api.mimsms.com/api/V2/SMS';
+                        $payload = [
+                            'apiKey' => $apiKey,
+                            'userName' => $apiUsername,
+                            'campaignName' => 'null',
+                            'senderName' => $senderId,
+                            'transactionType' => 'T',
+                            'mobileNumber' => $cleanPhone,
+                            'message' => $message,
                         ];
-                        $altRes = self::httpPost($altUrl, $altPayload, false);
-                        if ($altRes['http_code'] === 200 && (strpos($altRes['raw'], 'SMS_SUBMIT_SUCCESS') !== false || strpos($altRes['raw'], '100') !== false || ($altRes['data']['status'] ?? '') === 'success')) {
+                        $res = self::httpPost($url, $payload, true);
+                        $statusCode = (string)($res['data']['statusCode'] ?? '');
+                        $respStatus = strtolower((string)($res['data']['status'] ?? ''));
+
+                        if ($res['http_code'] === 200 && ($statusCode === '200' || $respStatus === 'success' || $respStatus === 'ok')) {
                             $status = 'success';
+                            if (!empty($res['data']['trxnId'])) {
+                                $trxnId = (string)$res['data']['trxnId'];
+                            }
                         } else {
-                            $errorMessage = $res['data']['message'] ?? ($altRes['raw'] ?: ($res['error'] ?: 'MIM SMS failed'));
+                            $errDetail = $res['data']['responseResult'] ?? '';
+                            if (empty($errDetail) && !empty($res['data']['error_Data'][0]['error'])) {
+                                $errDetail = $res['data']['error_Data'][0]['error'];
+                            }
+                            if (empty($errDetail) && !empty($res['data']['errors']) && is_array($res['data']['errors'])) {
+                                $flatErrs = [];
+                                foreach ($res['data']['errors'] as $field => $msgs) {
+                                    $flatErrs[] = $field . ': ' . (is_array($msgs) ? implode(', ', $msgs) : (string)$msgs);
+                                }
+                                $errDetail = implode('; ', $flatErrs);
+                            }
+                            $errorMessage = $errDetail ?: ($res['data']['title'] ?? ($res['error'] ?: 'MIM SMS failed'));
                         }
                     }
                 } else if ($provider === 'greenweb') {
@@ -209,6 +211,7 @@ class SmsService {
         }
 
         $provider = $settings['provider'] ?? 'mim_sms';
+        $apiUsername = trim((string)($settings['api_username'] ?? ''));
         $apiKey = trim($settings['api_key'] ?? '');
 
         if (empty($apiKey) || $apiKey === 'sandbox_key' || $apiKey === 'test') {
@@ -216,7 +219,17 @@ class SmsService {
         }
 
         try {
-            if ($provider === 'bulksmsbd') {
+            if ($provider === 'mim_sms' && $apiUsername !== '') {
+                $res = self::httpPost('https://api.mimsms.com/api/V2/BalanceCheck', [
+                    'userName' => $apiUsername,
+                    'apiKey' => $apiKey,
+                ], true);
+                if ($res['http_code'] === 200 && (string)($res['data']['statusCode'] ?? '') === '200' && isset($res['data']['responseResult']) && is_numeric($res['data']['responseResult'])) {
+                    $bal = (float)$res['data']['responseResult'];
+                    $db->prepare("UPDATE sms_gateway_settings SET balance = :b WHERE id = :id")->execute(['b' => $bal, 'id' => $settings['id']]);
+                    return ['balance' => $bal, 'provider' => $provider];
+                }
+            } else if ($provider === 'bulksmsbd') {
                 $res = self::httpGet("http://bulksmsbd.net/api/getBalanceApi?api_key=" . urlencode($apiKey));
                 if (!empty($res['data']['balance'])) {
                     $bal = (float)$res['data']['balance'];

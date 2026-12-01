@@ -2,7 +2,6 @@ import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Building2,
-  Users,
   Server,
   ShieldCheck,
   Activity,
@@ -11,24 +10,19 @@ import {
   Plus,
   RefreshCw,
   AlertCircle,
-  CheckCircle2,
-  Radio,
   Search,
   ExternalLink,
   Cpu,
-  Clock,
   Wallet,
-  Globe,
   Sliders,
-  Sparkles,
   Package,
   Receipt,
   Database,
   HardDrive,
+  TrendingUp,
 } from 'lucide-react';
 import { dashboardService, SaaSDashboardResponse, SaaSTenantItem } from '@/services/dashboard.service';
 import { useTenantStore } from '@/stores/tenantStore';
-import { useAuthStore } from '@/stores/authStore';
 import { useToastContext } from '@/contexts/ToastContext';
 import { PageHeader, SortableTableHeader } from '@/components/common';
 import { useTableSort } from '@/hooks/useTableSort';
@@ -37,16 +31,15 @@ import { TenantStatus } from '@/types/tenant.types';
 
 const CARD_COLORS = [
   'from-blue-600 to-indigo-600',
-  'from-purple-600 to-pink-600',
   'from-emerald-500 to-teal-600',
   'from-amber-500 to-orange-600',
   'from-cyan-500 to-blue-600',
+  'from-slate-600 to-slate-800',
 ];
 
 export default function SaaSDashboard() {
   const navigate = useNavigate();
   const toast = useToastContext();
-  const { user } = useAuthStore();
   const { setSelectedTenant } = useTenantStore();
 
   const [data, setData] = useState<SaaSDashboardResponse | null>(null);
@@ -56,7 +49,7 @@ export default function SaaSDashboard() {
 
   // Filters for tenant preview table
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | TenantStatus>('all');
+  const [statusFilter] = useState<'all' | TenantStatus>('all');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
 
   const loadData = async (refresh = false) => {
@@ -69,11 +62,14 @@ export default function SaaSDashboard() {
       if (response && response.success) {
         setData(response);
       } else {
-        setError('Unable to load SaaS platform telemetry');
+        setError('Unable to load SaaS platform metrics');
       }
     } catch (err: any) {
       console.error('Error loading SaaS dashboard:', err);
-      const msg = err.response?.data?.message || err.message || 'Service temporarily unavailable. Please try again later.';
+      const msg =
+        err.response?.data?.message ||
+        err.message ||
+        'Service temporarily unavailable. Please try again later.';
       setError(msg);
       toast.error(msg);
     } finally {
@@ -102,7 +98,8 @@ export default function SaaSDashboard() {
       const codeMatch = t.tenantCode?.toLowerCase().includes(q);
       const emailMatch = t.businessEmail?.toLowerCase().includes(q);
       const phoneMatch = t.businessPhone?.toLowerCase().includes(q);
-      return nameMatch || codeMatch || emailMatch || phoneMatch;
+      const pkgMatch = t.packageName?.toLowerCase().includes(q);
+      return nameMatch || codeMatch || emailMatch || phoneMatch || pkgMatch;
     });
   }, [tenants, statusFilter, searchQuery]);
 
@@ -128,9 +125,6 @@ export default function SaaSDashboard() {
       countryCode: tenant.countryCode,
       status: tenant.status,
       createdAt: tenant.createdAt,
-      totalCustomers: tenant.totalCustomers,
-      totalRouters: tenant.totalRouters,
-      totalOlts: tenant.totalOlts,
     } as any);
     toast.success(`Switched context to ${tenant.tenantName}`);
     navigate('/dashboard');
@@ -138,33 +132,46 @@ export default function SaaSDashboard() {
 
   const getStatusBadge = (status: string) => {
     switch (status) {
+      case 'paid':
       case 'active':
         return {
-          badge: 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800',
+          badge:
+            'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800',
           dot: 'bg-emerald-500',
-          label: 'Active',
+          label: status === 'paid' ? 'Paid' : 'Active',
         };
       case 'trial':
         return {
-          badge: 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-400 border-blue-200 dark:border-blue-800',
+          badge:
+            'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-400 border-blue-200 dark:border-blue-800',
           dot: 'bg-blue-500',
           label: 'Trial',
         };
+      case 'due':
+        return {
+          badge:
+            'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800',
+          dot: 'bg-amber-500',
+          label: 'Due',
+        };
       case 'suspended':
         return {
-          badge: 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800',
+          badge:
+            'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800',
           dot: 'bg-amber-500',
           label: 'Suspended',
         };
       case 'expired':
         return {
-          badge: 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-800',
+          badge:
+            'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-800',
           dot: 'bg-rose-500',
           label: 'Expired',
         };
       default:
         return {
-          badge: 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700',
+          badge:
+            'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700',
           dot: 'bg-slate-400',
           label: status,
         };
@@ -173,19 +180,19 @@ export default function SaaSDashboard() {
 
   return (
     <div className="w-full min-w-0 space-y-6 pb-12">
-      {/* Unified Page Header conforming to Mugdho design guidelines */}
+      {/* Unified Page Header */}
       <PageHeader
         icon={<ShieldCheck className="w-5 h-5 text-blue-600 dark:text-blue-400" />}
-        title="SaaS Platform Command Center"
-        subtitle="Unified multi-tenant orchestration, live customer quotas, and global infrastructure telemetry"
-        badge="SaaS Super Admin"
+        title="SaaS Platform Overview"
+        subtitle="Subscribed ISP companies, software plans sold, subscription revenue, and platform health"
+        badge="Mugdho SaaS"
         actions={
           <div className="flex items-center gap-2.5">
             <button
               onClick={() => loadData(true)}
               disabled={isRefreshing || isLoading}
               className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 text-xs font-semibold transition-all shadow-2xs active:scale-95 disabled:opacity-50"
-              title="Refresh live telemetry"
+              title="Refresh platform metrics"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-blue-600' : ''}`} />
               <span>Refresh</span>
@@ -195,7 +202,7 @@ export default function SaaSDashboard() {
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 text-xs font-semibold transition-all shadow-2xs"
             >
               <Building2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-              <span>Tenants</span>
+              <span>ISPs</span>
             </button>
             <button
               onClick={() => navigate('/saas/packages')}
@@ -238,9 +245,9 @@ export default function SaaSDashboard() {
         </div>
       )}
 
-      {/* Top 5 Critical Platform KPIs Grid */}
+      {/* Top 5 SaaS Software Business KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        {/* Total Tenants */}
+        {/* 1. Registered / Sold ISPs */}
         <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">
@@ -248,13 +255,13 @@ export default function SaaSDashboard() {
                 <span className="p-1 rounded-lg bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400">
                   <Building2 className="w-3.5 h-3.5" />
                 </span>
-                ISP Tenants
+                Total ISPs
               </span>
               <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400">
                 {overview?.activeTenants ?? 0} Active
               </span>
             </div>
-            <div className="text-2xl font-black text-slate-900 dark:text-slate-100 mt-1">
+            <div className="text-2xl font-bold text-slate-900 dark:text-slate-100 mt-1 tabular-nums">
               {isLoading ? '...' : overview?.totalTenants ?? 0}
             </div>
           </div>
@@ -263,107 +270,106 @@ export default function SaaSDashboard() {
           </p>
         </div>
 
-        {/* Global Customers */}
-        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">
-              <span className="flex items-center gap-1.5">
-                <span className="p-1 rounded-lg bg-emerald-50 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400">
-                  <Users className="w-3.5 h-3.5" />
-                </span>
-                Total Customers
-              </span>
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 dark:bg-blue-950/50 text-blue-700 dark:text-blue-400">
-                Network Wide
-              </span>
-            </div>
-            <div className="text-2xl font-black text-slate-900 dark:text-slate-100 mt-1">
-              {isLoading ? '...' : (overview?.totalSubscribers ?? 0).toLocaleString()}
-            </div>
-          </div>
-          <p className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-2 font-medium flex items-center gap-1">
-            <CheckCircle2 className="w-3 h-3" />
-            {overview?.activeSubscribers ?? 0} active connections
-          </p>
-        </div>
-
-        {/* MikroTik Core Routers */}
+        {/* 2. Subscribed Plans & Paid ISPs */}
         <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">
               <span className="flex items-center gap-1.5">
                 <span className="p-1 rounded-lg bg-indigo-50 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400">
-                  <Server className="w-3.5 h-3.5" />
+                  <Package className="w-3.5 h-3.5" />
                 </span>
-                MikroTik Routers
+                Subscribed Plans
               </span>
               <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-400">
-                BRAS Nodes
+                {overview?.totalPackages ?? 0} Plans
               </span>
             </div>
-            <div className="text-2xl font-black text-slate-900 dark:text-slate-100 mt-1">
-              {isLoading ? '...' : overview?.totalRouters ?? 0}
+            <div className="text-2xl font-bold text-slate-900 dark:text-slate-100 mt-1 tabular-nums">
+              {isLoading ? '...' : overview?.subscribedTenants ?? 0}
             </div>
           </div>
           <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-2 font-medium">
-            Core & Edge API Gateways
+            {overview?.paidTenantsCount ?? 0} Paid ISPs · {overview?.dueTenantsCount ?? 0} With Dues
           </p>
         </div>
 
-        {/* OLT Nodes */}
+        {/* 3. Monthly Recurring Revenue (MRR) */}
         <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">
               <span className="flex items-center gap-1.5">
-                <span className="p-1 rounded-lg bg-purple-50 dark:bg-purple-900/40 text-purple-600 dark:text-purple-400">
-                  <Radio className="w-3.5 h-3.5" />
+                <span className="p-1 rounded-lg bg-cyan-50 dark:bg-cyan-900/40 text-cyan-600 dark:text-cyan-400">
+                  <TrendingUp className="w-3.5 h-3.5" />
                 </span>
-                OLT Devices
+                Monthly MRR
               </span>
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 dark:bg-purple-950/50 text-purple-700 dark:text-purple-400">
-                GPON / EPON
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-cyan-100 dark:bg-cyan-950/50 text-cyan-700 dark:text-cyan-400">
+                SaaS
               </span>
             </div>
-            <div className="text-2xl font-black text-slate-900 dark:text-slate-100 mt-1">
-              {isLoading ? '...' : overview?.totalOlts ?? 0}
+            <div className="text-2xl font-bold text-slate-900 dark:text-slate-100 mt-1 tabular-nums">
+              ৳{isLoading ? '...' : (overview?.mrr ?? 0).toLocaleString()}
             </div>
           </div>
           <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-2 font-medium">
-            Optical Line Terminals Synced
+            Expected monthly software billing
           </p>
         </div>
 
-        {/* Platform Volume */}
+        {/* 4. SaaS Revenue Collected */}
+        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">
+              <span className="flex items-center gap-1.5">
+                <span className="p-1 rounded-lg bg-emerald-50 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400">
+                  <Wallet className="w-3.5 h-3.5" />
+                </span>
+                SaaS Collected
+              </span>
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400">
+                MTD: ৳{(overview?.saasRevenueThisMonth ?? 0).toLocaleString()}
+              </span>
+            </div>
+            <div className="text-2xl font-bold text-slate-900 dark:text-slate-100 mt-1 tabular-nums">
+              ৳{isLoading ? '...' : (overview?.totalSaasCollected ?? 0).toLocaleString()}
+            </div>
+          </div>
+          <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-2 font-medium">
+            {overview?.paidInvoicesCount ?? 0} settled SaaS invoices
+          </p>
+        </div>
+
+        {/* 5. Pending SaaS Dues */}
         <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">
               <span className="flex items-center gap-1.5">
                 <span className="p-1 rounded-lg bg-amber-50 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400">
-                  <Wallet className="w-3.5 h-3.5" />
+                  <Receipt className="w-3.5 h-3.5" />
                 </span>
-                Monthly Volume
+                Pending Dues
               </span>
               <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-400">
-                MTD
+                {overview?.dueInvoicesCount ?? 0} Due
               </span>
             </div>
-            <div className="text-2xl font-black text-slate-900 dark:text-slate-100 mt-1">
-              ৳{isLoading ? '...' : (overview?.revenueThisMonth ?? 0).toLocaleString()}
+            <div className="text-2xl font-bold text-slate-900 dark:text-slate-100 mt-1 tabular-nums">
+              ৳{isLoading ? '...' : (overview?.totalSaasDue ?? 0).toLocaleString()}
             </div>
           </div>
           <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-2 font-medium">
-            {overview?.totalTransactions ?? 0} processed collections
+            Unpaid ISP subscription fees
           </p>
         </div>
       </div>
 
-      {/* Platform Quick Operations Hub */}
+      {/* SaaS Quick Operations Hub */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {[
-          { label: 'Tenants Directory', path: '/saas/tenants', desc: 'Registered ISP networks & quotas', icon: Building2 },
-          { label: 'SaaS Packages & Plans', path: '/saas/packages', desc: 'Tier pricing, caps & permissions', icon: Package },
-          { label: 'Platform Subscriptions & Billing', path: '/saas/billing', desc: 'Paid ISPs, due balances & trials', icon: Wallet },
-          { label: 'Core Network Hardware', path: '/mikrotik', desc: 'MikroTik BRAS & OLT nodes', icon: Server },
+          { label: 'ISP Tenants Directory', path: '/saas/tenants', desc: 'Onboard & manage ISP companies', icon: Building2 },
+          { label: 'SaaS Packages & Plans', path: '/saas/packages', desc: 'Tier pricing, quotas & modules', icon: Package },
+          { label: 'Platform Subscriptions & Billing', path: '/saas/billing', desc: 'SaaS invoices, dues & trials', icon: Wallet },
+          { label: 'Platform Settings', path: '/saas/settings', desc: 'System config & automation jobs', icon: Sliders },
         ].map((item, idx) => {
           const Icon = item.icon;
           return (
@@ -385,7 +391,7 @@ export default function SaaSDashboard() {
         })}
       </div>
 
-      {/* Live System Health & Infrastructure Telemetry Row (Restricted SaaS Admin Only) */}
+      {/* Live System Health & Infrastructure Telemetry Row */}
       <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-4">
         <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
@@ -400,48 +406,40 @@ export default function SaaSDashboard() {
               </span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Detailed database engine latency, storage capacity, memory profile, and runtime diagnostics
+              Core server engine health, storage capacity, memory profile, and API runtime
             </p>
           </div>
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
               {telemetry?.overall === 'healthy' || health?.dbStatus === 'connected' ? 'Core Online' : 'System Degraded'}
             </span>
             {telemetry?.total_latency_ms !== undefined && (
-              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                ⚡ {telemetry.total_latency_ms}ms
+              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 tabular-nums">
+                {telemetry.total_latency_ms}ms
               </span>
             )}
           </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {/* Database Engine Probe */}
           <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/60 dark:border-slate-800 flex flex-col justify-between gap-2">
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-lg bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
                 <Database className="w-4 h-4" />
               </div>
               <div>
-                <p className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">MySQL Database Core</p>
+                <p className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Database Engine</p>
                 <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                  {telemetry?.checks?.database?.driver ? telemetry.checks.database.driver.toUpperCase() : 'MySQL 8 Engine'}
+                  {telemetry?.checks?.database?.driver ? telemetry.checks.database.driver.toUpperCase() : 'MySQL Engine'}
                 </p>
                 <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">
-                  {telemetry?.checks?.database?.latency_ms !== undefined ? `Active (${telemetry.checks.database.latency_ms}ms)` : 'Operational (Port 3306)'}
+                  {telemetry?.checks?.database?.latency_ms !== undefined ? `Active (${telemetry.checks.database.latency_ms}ms)` : 'Operational'}
                 </p>
               </div>
             </div>
-            {telemetry?.checks?.database?.registered_users !== undefined && (
-              <div className="pt-1.5 border-t border-slate-200/40 dark:border-slate-800 text-[10px] text-slate-500 flex justify-between">
-                <span>Total DB Users:</span>
-                <span className="font-semibold text-slate-700 dark:text-slate-300">{telemetry.checks.database.registered_users}</span>
-              </div>
-            )}
           </div>
 
-          {/* Storage & Filesystem Capacity */}
           <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/60 dark:border-slate-800 flex flex-col justify-between gap-2">
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-lg bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
@@ -477,7 +475,6 @@ export default function SaaSDashboard() {
             )}
           </div>
 
-          {/* Memory Allocation */}
           <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/60 dark:border-slate-800 flex flex-col justify-between gap-2">
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-lg bg-indigo-100 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
@@ -497,13 +494,8 @@ export default function SaaSDashboard() {
                 </p>
               </div>
             </div>
-            <div className="pt-1.5 border-t border-slate-200/40 dark:border-slate-800 text-[10px] text-slate-500 flex justify-between">
-              <span>Memory Limit:</span>
-              <span className="font-semibold text-slate-700 dark:text-slate-300">{telemetry?.checks?.memory?.memory_limit || 'Unlimited'}</span>
-            </div>
           </div>
 
-          {/* REST API & PHP Runtime */}
           <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/60 dark:border-slate-800 flex flex-col justify-between gap-2">
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-lg bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
@@ -519,36 +511,30 @@ export default function SaaSDashboard() {
                 </p>
               </div>
             </div>
-            <div className="pt-1.5 border-t border-slate-200/40 dark:border-slate-800 text-[10px] text-slate-500 flex justify-between">
-              <span>Server Time:</span>
-              <span className="font-semibold text-slate-700 dark:text-slate-300">{health?.serverTime?.split(' ')[1] || 'Realtime'}</span>
-            </div>
           </div>
         </div>
       </div>
 
-      {/* Tenants Table & Quick Impersonation (Follows pure table list standard) */}
+      {/* Subscribed ISP Companies Table (SaaS Sales & Billing Ledger) */}
       <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">
-        {/* Header & Filter Controls */}
         <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <Building2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-              Registered ISP Tenant Networks
+              Subscribed ISP Companies
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Live quotas, customers, routers, and one-click workspace impersonation
+              ISPs using Mugdho SaaS, assigned packages, and subscription billing status
             </p>
           </div>
 
           <div className="flex items-center gap-2.5 flex-wrap sm:flex-nowrap">
-            {/* Search */}
             <div className="relative w-full sm:w-64">
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search tenant..."
+                placeholder="Search ISP or plan..."
                 className="w-full pl-8 pr-7 py-1.5 text-xs bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-slate-900 dark:text-slate-100 placeholder-slate-400 transition-all font-medium"
               />
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -572,38 +558,35 @@ export default function SaaSDashboard() {
           </div>
         </div>
 
-        {/* Table Content */}
         <div className="overflow-x-auto">
           {isLoading ? (
             <div className="p-12 flex flex-col items-center justify-center text-slate-400">
               <div className="w-8 h-8 border-2 border-slate-200 border-t-blue-600 rounded-full animate-spin mb-3" />
-              <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">Loading tenant networks...</p>
+              <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">Loading ISP accounts...</p>
             </div>
           ) : filteredTenants.length === 0 ? (
             <div className="p-12 text-center text-slate-400">
               <Building2 className="w-10 h-10 mx-auto mb-2 text-slate-300 dark:text-slate-600" />
-              <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">No tenants matched your query</p>
+              <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">No ISPs matched your query</p>
             </div>
           ) : (
             <table className="w-full text-left text-xs" style={{ tableLayout: 'fixed' }}>
               <thead className="bg-slate-50/80 dark:bg-slate-950/50 border-b border-slate-200/80 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider">
                 <tr>
                   <th className="px-3 py-3 font-bold text-center" style={{ width: '5%' }}>SL</th>
-                  <SortableTableHeader label="ISP / Tenant Name" sortKey="tenantName" currentSort={tenantSort} onSort={handleTenantSort} className="px-4 py-3 font-bold" />
-                  <SortableTableHeader label="Status" sortKey="status" currentSort={tenantSort} onSort={handleTenantSort} className="px-4 py-3 font-bold" />
-                  <SortableTableHeader label="Customers & Quota" sortKey="totalCustomers" currentSort={tenantSort} onSort={handleTenantSort} className="px-4 py-3 font-bold" />
-                  <SortableTableHeader label="Routers" sortKey="totalRouters" currentSort={tenantSort} onSort={handleTenantSort} align="center" className="px-4 py-3 font-bold" />
-                  <SortableTableHeader label="OLTs" sortKey="totalOlts" currentSort={tenantSort} onSort={handleTenantSort} align="center" className="px-4 py-3 font-bold" />
-                  <SortableTableHeader label="Created" sortKey="createdAt" currentSort={tenantSort} onSort={handleTenantSort} className="px-4 py-3 font-bold" />
-                  <th className="px-4 py-3 font-bold text-right" style={{ width: '12%' }}>Actions</th>
+                  <SortableTableHeader label="ISP Company" sortKey="tenantName" currentSort={tenantSort} onSort={handleTenantSort} className="px-4 py-3 font-bold" />
+                  <SortableTableHeader label="Account Status" sortKey="status" currentSort={tenantSort} onSort={handleTenantSort} className="px-4 py-3 font-bold" />
+                  <SortableTableHeader label="SaaS Package" sortKey="packageName" currentSort={tenantSort} onSort={handleTenantSort} className="px-4 py-3 font-bold" />
+                  <SortableTableHeader label="SaaS Paid" sortKey="saasPaid" currentSort={tenantSort} onSort={handleTenantSort} align="right" className="px-4 py-3 font-bold" />
+                  <SortableTableHeader label="Due / Billing" sortKey="saasDue" currentSort={tenantSort} onSort={handleTenantSort} align="right" className="px-4 py-3 font-bold" />
+                  <SortableTableHeader label="Joined" sortKey="createdAt" currentSort={tenantSort} onSort={handleTenantSort} className="px-4 py-3 font-bold" />
+                  <th className="px-4 py-3 font-bold text-right" style={{ width: '13%' }}>Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 bg-white dark:bg-slate-900">
                 {sortedTenants.map((t, idx) => {
                   const st = getStatusBadge(t.status);
-                  const maxSubs = t.maxCustomers || 5000;
-                  const currentSubs = t.totalCustomers || 0;
-                  const pct = Math.min(100, Math.round((currentSubs / maxSubs) * 100));
+                  const bst = getStatusBadge(t.billingStatus);
                   const gradient = CARD_COLORS[idx % CARD_COLORS.length];
 
                   return (
@@ -615,7 +598,6 @@ export default function SaaSDashboard() {
                       <td className="px-3 py-3 text-center font-mono text-slate-400">
                         {idx + 1}
                       </td>
-                      {/* Name & Contact */}
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2.5 min-w-0">
                           <div
@@ -639,7 +621,6 @@ export default function SaaSDashboard() {
                         </div>
                       </td>
 
-                      {/* Status */}
                       <td className="px-4 py-3">
                         <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold border ${st.badge}`}>
                           <span className={`w-1.5 h-1.5 rounded-full ${st.dot}`} />
@@ -647,44 +628,54 @@ export default function SaaSDashboard() {
                         </span>
                       </td>
 
-                      {/* Customer Quota Bar */}
-                      <td className="px-4 py-3 font-mono">
-                        <div className="flex items-center justify-between text-[11px] mb-1 font-semibold text-slate-700 dark:text-slate-300">
-                          <span>{currentSubs.toLocaleString()}</span>
-                          <span className="text-slate-400 text-[10px]">Max: {maxSubs.toLocaleString()}</span>
+                      <td className="px-4 py-3">
+                        {t.packageName ? (
+                          <div>
+                            <span className="font-semibold text-slate-900 dark:text-slate-100 block truncate">
+                              {t.packageName}
+                            </span>
+                            <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                              ৳{t.packagePrice.toLocaleString()} / {t.billingCycle === 'yearly' ? 'yr' : 'mo'}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">No plan assigned</span>
+                        )}
+                      </td>
+
+                      <td className="px-4 py-3 text-right font-mono font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                        ৳{(t.saasPaid ?? 0).toLocaleString()}
+                      </td>
+
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex flex-col items-end gap-0.5">
+                          {(t.saasDue ?? 0) > 0 ? (
+                            <span className="font-mono font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+                              ৳{t.saasDue.toLocaleString()}
+                            </span>
+                          ) : (
+                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${bst.badge}`}>
+                              {bst.label}
+                            </span>
+                          )}
+                          {t.nextDueDate && (
+                            <span className="text-[10px] text-slate-400 font-mono">
+                              Due: {t.nextDueDate}
+                            </span>
+                          )}
                         </div>
-                        <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                          <div
-                            className={`h-full rounded-full ${
-                              pct >= 90 ? 'bg-rose-500' : pct >= 75 ? 'bg-amber-500' : 'bg-blue-600'
-                            }`}
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
                       </td>
 
-                      {/* Routers */}
-                      <td className="px-4 py-3 text-center font-bold text-slate-900 dark:text-slate-100">
-                        {t.totalRouters}
-                      </td>
-
-                      {/* OLTs */}
-                      <td className="px-4 py-3 text-center font-bold text-slate-900 dark:text-slate-100">
-                        {t.totalOlts}
-                      </td>
-
-                      {/* Created */}
                       <td className="px-4 py-3 text-slate-500 dark:text-slate-400 font-mono text-[11px]">
                         {t.createdAt?.split(' ')[0] || '—'}
                       </td>
 
-                      {/* Actions */}
                       <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-1.5">
                           <button
                             onClick={() => handleLoginToTenant(t)}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 hover:bg-blue-600 hover:text-white dark:hover:bg-blue-600 text-[11px] font-bold transition-all active:scale-95 shadow-2xs"
-                            title="Login directly into this tenant ISP workspace"
+                            title="Open ISP workspace as support"
                           >
                             <LogIn className="w-3 h-3" />
                             <span>Login</span>
@@ -692,7 +683,7 @@ export default function SaaSDashboard() {
                           <button
                             onClick={() => navigate(`/saas/tenants/${t.tenantId}`)}
                             className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                            title="View Full Profile"
+                            title="View ISP Account"
                           >
                             <ExternalLink className="w-3.5 h-3.5" />
                           </button>
@@ -707,13 +698,13 @@ export default function SaaSDashboard() {
         </div>
         <div className="px-5 py-3 bg-slate-50/80 dark:bg-slate-950/40 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
           <span>
-            Displaying <strong>{filteredTenants.length}</strong> of <strong>{tenants.length}</strong> total ISP tenants
+            Displaying <strong>{filteredTenants.length}</strong> of <strong>{tenants.length}</strong> ISP accounts
           </span>
-          <span className="font-mono text-[11px]">Mugdho Multi-Tenant Core v1.0</span>
+          <span className="font-mono text-[11px]">Mugdho SaaS Platform</span>
         </div>
       </div>
 
-      {/* Recent Platform Security & Login Audit Log */}
+      {/* Recent Platform Authentication Audit Log */}
       {recentLogs.length > 0 && (
         <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden space-y-0">
           <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
@@ -723,7 +714,7 @@ export default function SaaSDashboard() {
                 Recent Platform Authentication Audit
               </h2>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                Real-time security telemetry of administrative session initiations
+                Recent platform and ISP administrator logins
               </p>
             </div>
             <span className="text-[11px] font-semibold text-slate-400">Latest 8 events</span>
@@ -747,7 +738,7 @@ export default function SaaSDashboard() {
                       {idx + 1}
                     </td>
                     <td className="px-4 py-2.5">
-                      <span className="font-bold text-slate-900 dark:text-slate-100">{log.username || 'Administrator'}</span>
+                      <span className="font-bold text-slate-900 dark:text-slate-100">{log.username || 'Mugdho'}</span>
                       <span className="text-slate-400 ml-1.5 font-mono text-[10px]">({log.email || '—'})</span>
                     </td>
                     <td className="px-4 py-2.5 font-mono text-slate-600 dark:text-slate-400">{log.ip || '127.0.0.1'}</td>

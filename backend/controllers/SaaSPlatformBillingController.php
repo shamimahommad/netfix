@@ -13,6 +13,8 @@ class SaaSPlatformBillingController {
             ], 403);
             exit;
         }
+        require_once __DIR__ . '/../lib/SaaSSchemaHelper.php';
+        SaaSSchemaHelper::ensureTables(Database::getConnection());
         return $user;
     }
 

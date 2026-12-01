@@ -252,6 +252,7 @@ class Database {
                 `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
                 `tenant_id` BIGINT UNSIGNED NOT NULL,
                 `provider` VARCHAR(50) NOT NULL DEFAULT 'mim_sms',
+                `api_username` VARCHAR(255) DEFAULT NULL,
                 `api_key` VARCHAR(255) DEFAULT NULL,
                 `sender_id` VARCHAR(100) DEFAULT NULL,
                 `balance` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
@@ -262,6 +263,7 @@ class Database {
                 KEY `idx_sms_gw_tenant` (`tenant_id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
 
+            self::ensureColumn($pdo, 'sms_gateway_settings', 'api_username', 'VARCHAR(255) DEFAULT NULL AFTER `provider`');
             self::ensureColumn($pdo, 'sms_gateway_settings', 'updated_at', 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP');
 
             // Ensure sms_log table

@@ -79,14 +79,13 @@ class ResellersController {
             u.parent_id,
             p.username as parent_username,
             TRIM(CONCAT(p.first_name, ' ', p.last_name)) as parent_name,
-            COALESCE(SUM(l.credit - l.debit), 0) as balance,
+            COALESCE(w.balance, (SELECT COALESCE(SUM(l.credit - l.debit), 0) FROM reseller_ledger l WHERE l.user_id = u.user_id), 0) as balance,
             CAST(JSON_UNQUOTE(JSON_EXTRACT(u.metadata, '$.credit_limit')) AS DECIMAL(10,2)) as credit_limit,
             CAST(JSON_UNQUOTE(JSON_EXTRACT(u.metadata, '$.network_device_id')) AS CHAR) as serverId
             FROM users u
             LEFT JOIN users p ON p.user_id = u.parent_id
-            LEFT JOIN reseller_ledger l ON l.user_id = u.user_id
+            LEFT JOIN wallets w ON w.user_id = u.user_id
             WHERE {$whereSql}
-            GROUP BY u.user_id
             ORDER BY u.role_level DESC, u.user_id DESC");
         $stmt->execute($params);
         $rows = $stmt->fetchAll();
@@ -174,11 +173,11 @@ class ResellersController {
         $db = Database::getConnection();
         self::requireResellerModule($tenantId ? (string)$tenantId : null, $db);
 
-        $stmt = $db->prepare("SELECT u.*, COALESCE(SUM(l.credit - l.debit), 0) as balance 
+        $stmt = $db->prepare("SELECT u.*, COALESCE(w.balance, (SELECT COALESCE(SUM(l.credit - l.debit), 0) FROM reseller_ledger l WHERE l.user_id = u.user_id), 0) as balance 
             FROM users u
-            LEFT JOIN reseller_ledger l ON l.user_id = u.user_id
+            LEFT JOIN wallets w ON w.user_id = u.user_id
             WHERE u.user_id = :id AND u.tenant_id = :tid
-            GROUP BY u.user_id LIMIT 1");
+            LIMIT 1");
         $stmt->execute(['id' => $id, 'tid' => $tenantId]);
         $row = $stmt->fetch();
 

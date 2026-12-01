@@ -3,9 +3,7 @@ import { Package } from 'lucide-react';
 import {
   DashboardIcon,
   UsersIcon,
-  CustomersIcon,
   BillingIcon,
-  NetworkIcon,
   SettingsIcon,
 } from '../icons/Icons';
 
@@ -29,16 +27,6 @@ const sidebarItems: SidebarItem[] = [
     label: 'Billing',
     icon: <BillingIcon />,
     path: '/saas/billing',
-  },
-  {
-    label: 'Customers',
-    icon: <CustomersIcon />,
-    path: '/saas/customers',
-  },
-  {
-    label: 'Network',
-    icon: <NetworkIcon />,
-    path: '/saas/network',
   },
   {
     label: 'Settings',

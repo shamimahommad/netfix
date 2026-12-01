@@ -210,15 +210,8 @@ class WalletLedgerService {
             $balanceBefore = (float)$wallet['balance'];
             $availableFunds = round($balanceBefore + $creditLimit, 2);
 
-            // Fetch actor user to check permissions
-            $actorStmt = $db->prepare("SELECT user_id, username, role FROM users WHERE user_id = :uid LIMIT 1");
-            $actorStmt->execute(['uid' => $actorUserId]);
-            $actorUser = $actorStmt->fetch(PDO::FETCH_ASSOC);
-            $actorRole = strtolower($actorUser['role'] ?? '');
-            $isAdmin = in_array($actorRole, ['superadmin', 'admin', 'tenant_admin', 'operator'], true);
-
-            // If not admin, check available funds
-            if (!$isAdmin && $availableFunds < $amount) {
+            // Prevent debiting beyond available funds (wallet balance + credit limit)
+            if ($availableFunds < $amount) {
                 $limitText = $creditLimit > 0 ? " (Credit Limit: ৳" . number_format($creditLimit, 2) . ")" : "";
                 $userLabel = !empty($targetUser['username']) ? $targetUser['username'] : "User #{$targetUserId}";
                 throw new DomainException(
