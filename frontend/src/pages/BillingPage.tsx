@@ -22,7 +22,7 @@ import { runSequentialCustomerBulkAction, runSaasDeleteAllCustomers } from '@/li
 import { customersService } from '@/services/customers.service';
 import { smsService } from '@/services/sms.service';
 import ModernCheckbox from '@/components/common/ModernCheckbox';
-import { SortableTableHeader, BulkDeleteProgressModal } from '@/components/common';
+import { SortableTableHeader, BulkDeleteProgressModal, BulkSmsModal } from '@/components/common';
 import type { BulkDeleteProgressState } from '@/components/common';
 import { MemoCustomerRow } from '@/components/common/MemoCustomerRow';
 import { useTableSort } from '@/hooks/useTableSort';
@@ -268,6 +268,7 @@ export default function BillingPage() {
 
   const [isBulkRenewModalOpen, setIsBulkRenewModalOpen] = useState(false);
   const [bulkRenewDuration, setBulkRenewDuration] = useState<string>('full_month');
+  const [isBulkSmsModalOpen, setIsBulkSmsModalOpen] = useState(false);
   const [deleteProgress, setDeleteProgress] = useState<BulkDeleteProgressState>({
     isOpen: false,
     title: 'Deleting Customers...',
@@ -336,7 +337,7 @@ export default function BillingPage() {
   }, [type, dateRange, startDate, endDate, search]);
 
   const moreMenuItems = [
-    'Suspend / Restore',
+    ...(canEditCustomer ? ['Suspend / Restore'] : []),
     ...(isIspAdminOrManager && isResellerEnabled ? ['Transfer to Reseller'] : []),
     ...(canChangeZone ? ['Change Area'] : []),
     ...(canEditCustomer ? ['Change Customer Type', 'Change Billing Type'] : []),
@@ -344,13 +345,23 @@ export default function BillingPage() {
     ...(canChangePackage ? ['Change Package'] : []),
     ...(canRecharge ? ['Advance Renew'] : []),
     ...(canExtendDate ? ['Change Expiry Date'] : []),
-    'BTRC Report',
-    ...(canExportData ? ['Export'] : []),
+    ...(canExportData ? ['BTRC Report', 'Export'] : []),
     ...(canDeleteCustomer ? ['Left Customer', 'Delete Customer'] : []),
     ...(isSaasAdmin ? ['Delete All Customers'] : []),
   ];
 
   const handleMoreMenuAction = async (action: string) => {
+    if (action === 'BTRC Report') {
+      if (!canExportData) {
+        toast.error('Permission denied: You cannot access BTRC Report');
+        return;
+      }
+      setShowMoreMenu(false);
+      setShowExportSubmenu(false);
+      setMoreMenuPosition(null);
+      navigate('/dashboard/report/btrc');
+      return;
+    }
     if (action === 'Export') {
       if (!canExportData) {
         toast.error('Permission denied: You cannot export data');
@@ -667,7 +678,16 @@ export default function BillingPage() {
       return;
     }
 
-    toast.info(`${action} for ${selectedCustomers.size} customers (not implemented)`);
+    if (action === 'Advance Renew') {
+      if (!canRecharge) {
+        toast.error('Permission denied: You cannot renew subscriptions');
+        return;
+      }
+      setIsBulkRenewModalOpen(true);
+      return;
+    }
+
+    toast.info(`${action} action is unavailable.`);
   };
 
   const handleOpenMoreMenu = (buttonElement: HTMLButtonElement) => {
@@ -1350,7 +1370,13 @@ export default function BillingPage() {
               {canSendSms && isSmsEnabled && (
                 <button
                   type="button"
-                  onClick={() => toast.info('Bulk SMS (not implemented)')}
+                  onClick={() => {
+                    if (selectedCustomers.size === 0) {
+                      toast.error('Please select customers to send SMS');
+                      return;
+                    }
+                    setIsBulkSmsModalOpen(true);
+                  }}
                   disabled={selectedCustomers.size === 0}
                   className="px-3 py-1.5 sm:py-2 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap text-xs flex items-center gap-1.5"
                 >
@@ -2218,6 +2244,19 @@ export default function BillingPage() {
         </div>,
         document.body
       )}
+
+      <BulkSmsModal
+        open={isBulkSmsModalOpen}
+        recipients={customers
+          .filter((c: any) => selectedCustomers.has(String(c.customer_id ?? c.customerId ?? '')))
+          .map((c: any) => ({
+            id: String(c.customer_id ?? c.customerId ?? ''),
+            name: c.full_name || c.fullName || 'Customer',
+            phone: c.phone || c.mobile || c.mobileNumber || null,
+            code: c.customer_code || c.customerCode || null,
+          }))}
+        onClose={() => setIsBulkSmsModalOpen(false)}
+      />
 
       <BulkDeleteProgressModal state={deleteProgress} />
     </div>

@@ -19,7 +19,7 @@ import { openChangeExpiryDateModal } from '@/lib/changeExpiryDateModal';
 import { openLeftCustomerModal } from '@/lib/leftCustomerModal';
 import { openDeleteCustomerModal } from '@/lib/deleteCustomerModal';
 import { runSequentialCustomerBulkAction, runSaasDeleteAllCustomers } from '@/lib/bulkCustomerActions';
-import { PageHeader, BulkDeleteProgressModal } from '@/components/common';
+import { PageHeader, BulkDeleteProgressModal, BulkSmsModal } from '@/components/common';
 import type { BulkDeleteProgressState } from '@/components/common';
 import { MemoCustomerRow } from '@/components/common/MemoCustomerRow';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -415,6 +415,7 @@ export default function CustomersPage() {
   const [sortConfig, setSortConfig] = useState<{ key: string; direction: SortDirection }>({ key: '', direction: null });
   const [isBulkRenewModalOpen, setIsBulkRenewModalOpen] = useState(false);
   const [bulkRenewDuration, setBulkRenewDuration] = useState<string>('full_month');
+  const [isBulkSmsModalOpen, setIsBulkSmsModalOpen] = useState(false);
   const [isSyncingSessions, setIsSyncingSessions] = useState(false);
   const [isDesktopViewport, setIsDesktopViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : true
@@ -1121,11 +1122,15 @@ export default function CustomersPage() {
   };
 
   const handleBulkSMS = () => {
+    if (!permissions.canSendSms || !isSmsEnabled) {
+      toast.error('Permission denied: SMS sending is not enabled for your account');
+      return;
+    }
     if (selectedCustomers.size === 0) {
       toast.error('Please select customers to send SMS');
       return;
     }
-    toast.info(`Bulk SMS for ${selectedCustomers.size} customers (not implemented)`);
+    setIsBulkSmsModalOpen(true);
   };
 
   const handleQuickRenew = (customerId: string, e: React.MouseEvent) => {
@@ -1150,6 +1155,17 @@ export default function CustomersPage() {
   ];
 
   const handleMoreMenuAction = async (action: string) => {
+    if (action === 'BTRC Report') {
+      if (!permissions.canExportData) {
+        toast.error('Permission denied: You do not have permission to view BTRC Report');
+        return;
+      }
+      setShowMoreMenu(false);
+      setShowExportSubmenu(false);
+      setMoreMenuPosition(null);
+      navigate('/dashboard/report/btrc');
+      return;
+    }
     if (action === 'Export') {
       if (!permissions.canExportData) {
         toast.error('Permission denied: You do not have permission to export data');
@@ -1462,7 +1478,16 @@ export default function CustomersPage() {
       return;
     }
 
-    toast.info(`${action} for ${selectedCustomers.size} customers (not implemented)`);
+    if (action === 'Advance Renew') {
+      if (!permissions.canRecharge) {
+        toast.error('Permission denied: You do not have permission to renew subscriptions');
+        return;
+      }
+      setIsBulkRenewModalOpen(true);
+      return;
+    }
+
+    toast.info(`${action} action is unavailable.`);
   };
 
   const buildExportCsv = () => {
@@ -3516,6 +3541,19 @@ export default function CustomersPage() {
         </div>,
         document.body
       )}
+
+      <BulkSmsModal
+        open={isBulkSmsModalOpen}
+        recipients={customers
+          .filter((c) => selectedCustomers.has(String(c.customer_id ?? c.customerId ?? '')))
+          .map((c: any) => ({
+            id: String(c.customer_id ?? c.customerId ?? ''),
+            name: c.full_name || c.fullName || 'Customer',
+            phone: c.phone || c.mobile || c.mobileNumber || null,
+            code: c.customer_code || c.customerCode || null,
+          }))}
+        onClose={() => setIsBulkSmsModalOpen(false)}
+      />
 
       <BulkDeleteProgressModal state={deleteProgress} />
     </div>

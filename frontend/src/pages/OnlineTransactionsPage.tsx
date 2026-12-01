@@ -25,6 +25,7 @@ import {
 import { formatInvoiceIdDisplay } from '@/lib/formatInvoiceId';
 import { PageHeader, SortableTableHeader } from '@/components/common';
 import AssignPaymentModal from '@/components/AssignPaymentModal';
+import { useToastContext } from '@/contexts/ToastContext';
 
 const STATUS_OPTIONS = [
   { value: 'all', label: 'All' },
@@ -127,6 +128,7 @@ const defaultSummary: OnlineTransactionsSummary = {
 
 export default function OnlineTransactionsPage() {
   const navigate = useNavigate();
+  const toast = useToastContext();
 
   // Filters State
   const [popInCharge, setPopInCharge] = useState('');
@@ -245,7 +247,7 @@ export default function OnlineTransactionsPage() {
 
   const handleExport = () => {
     if (!sortedItems || sortedItems.length === 0) {
-      window.alert('No records available to export.');
+      toast.error('No records available to export.');
       return;
     }
     const headers = [

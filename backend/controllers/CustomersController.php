@@ -2290,23 +2290,126 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
     }
 
     public static function getRouter(string $id): void {
-        AuthMiddleware::requireAuth();
+        $user = AuthMiddleware::requireAuth();
+        if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
+            Response::error('Forbidden', 403);
+        }
+        $tenantId = AuthMiddleware::getTenantId();
+        $db = Database::getConnection();
+        $isSaas = (($user['role'] ?? '') === 'saas_admin');
+        $realCid = self::getRealCustomerId($db, $id, $tenantId, $isSaas, (int)$user['user_id']);
+        if (!$realCid) {
+            Response::error('Customer not found', 404);
+            return;
+        }
+
+        $stmt = $db->prepare("SELECT c.metadata, na.remote_address
+            FROM customers c
+            LEFT JOIN customer_network_accounts na ON na.customer_id = c.customer_id
+            WHERE c.customer_id = :cid LIMIT 1");
+        $stmt->execute(['cid' => $realCid]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+        $meta = !empty($row['metadata']) ? (json_decode($row['metadata'], true) ?: []) : [];
+        $cfg = is_array($meta['router_config'] ?? null) ? $meta['router_config'] : [];
+        $hidePwd = HierarchySecurityService::hasPermission((int)$user['user_id'], 'hide_customer_password');
+
         Response::json([
             'success' => true,
             'data' => [
-                'routerIp' => '',
-                'routerPort' => 80,
-                'username' => 'admin',
-                'password' => '',
+                'routerIp' => (string)($cfg['routerIp'] ?? ($row['remote_address'] ?? '')),
+                'routerModel' => (string)($cfg['routerModel'] ?? ''),
+                'routerPort' => (string)($cfg['routerPort'] ?? '80'),
+                'routerUsername' => (string)($cfg['routerUsername'] ?? ''),
+                'routerPassword' => $hidePwd ? '' : (string)($cfg['routerPassword'] ?? ''),
             ],
         ]);
     }
 
     public static function saveRouter(string $id): void {
-        AuthMiddleware::requireAuth();
+        $user = AuthMiddleware::requireAuth();
+        if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
+            Response::error('Forbidden', 403);
+        }
+        HierarchySecurityService::requirePermission((int)$user['user_id'], 'can_edit_customer');
+        $tenantId = AuthMiddleware::getTenantId();
+        $db = Database::getConnection();
+        $isSaas = (($user['role'] ?? '') === 'saas_admin');
+        $realCid = self::getRealCustomerId($db, $id, $tenantId, $isSaas, (int)$user['user_id']);
+        if (!$realCid) {
+            Response::error('Customer not found', 404);
+            return;
+        }
+
+        $data = json_decode(file_get_contents('php://input'), true) ?: [];
+        $routerIp = trim((string)($data['routerIp'] ?? ''));
+        if ($routerIp === '') {
+            Response::error('Router IP address is required', 400);
+            return;
+        }
+        $routerModel = trim((string)($data['routerModel'] ?? ''));
+        $rawPort = trim((string)($data['routerPort'] ?? '80'));
+        $routerPort = ($rawPort !== '' && ctype_digit($rawPort) && (int)$rawPort >= 1 && (int)$rawPort <= 65535) ? $rawPort : '80';
+        $routerUsername = trim((string)($data['routerUsername'] ?? ($data['username'] ?? '')));
+        $incomingPwd = array_key_exists('routerPassword', $data)
+            ? (string)$data['routerPassword']
+            : (string)($data['password'] ?? '');
+
+        $stmt = $db->prepare("SELECT tenant_id, metadata FROM customers WHERE customer_id = :cid LIMIT 1");
+        $stmt->execute(['cid' => $realCid]);
+        $cust = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$cust) {
+            Response::error('Customer not found', 404);
+            return;
+        }
+
+        $meta = !empty($cust['metadata']) ? (json_decode($cust['metadata'], true) ?: []) : [];
+        $existingCfg = is_array($meta['router_config'] ?? null) ? $meta['router_config'] : [];
+        $hidePwd = HierarchySecurityService::hasPermission((int)$user['user_id'], 'hide_customer_password');
+        $finalPwd = ($hidePwd && $incomingPwd === '')
+            ? (string)($existingCfg['routerPassword'] ?? '')
+            : $incomingPwd;
+
+        $routerCfg = [
+            'routerIp' => $routerIp,
+            'routerModel' => $routerModel,
+            'routerPort' => $routerPort,
+            'routerUsername' => $routerUsername,
+            'routerPassword' => $finalPwd,
+            'updatedAt' => date('c'),
+        ];
+        $meta['router_config'] = $routerCfg;
+
+        $upStmt = $db->prepare("UPDATE customers SET metadata = :meta, updated_at = NOW() WHERE customer_id = :cid");
+        $upStmt->execute([
+            'meta' => json_encode($meta, JSON_UNESCAPED_UNICODE),
+            'cid' => $realCid,
+        ]);
+
+        try {
+            require_once __DIR__ . '/../lib/ActivityLogger.php';
+            ActivityLogger::log([
+                'tenant_id' => (int)($cust['tenant_id'] ?? $tenantId ?? 1),
+                'user_id' => (int)$user['user_id'],
+                'log_type' => 'client_task',
+                'action' => 'save_customer_router',
+                'module' => 'customers',
+                'target_id' => (string)$realCid,
+                'target_type' => 'customer',
+                'description' => "Saved CPE router config ({$routerIp}:{$routerPort}) for customer #{$realCid}",
+                'metadata' => ['customer_id' => $realCid, 'router_ip' => $routerIp, 'router_port' => $routerPort],
+            ]);
+        } catch (\Throwable $ignored) {}
+
         Response::json([
             'success' => true,
             'message' => 'Router login configuration saved',
+            'data' => [
+                'routerIp' => $routerIp,
+                'routerModel' => $routerModel,
+                'routerPort' => $routerPort,
+                'routerUsername' => $routerUsername,
+                'routerPassword' => $hidePwd ? '' : $finalPwd,
+            ],
         ]);
     }
 

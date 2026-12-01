@@ -1015,7 +1015,12 @@ export default function CustomerDetailPage() {
   };
 
   const handleSaveRouter = async () => {
+    if (!canEditCustomer) {
+      toast.error('Permission denied: You do not have permission to edit router settings');
+      return;
+    }
     if (!id || !routerData.routerIp) {
+      toast.error('Router IP address is required');
       return;
     }
     setIsSavingRouter(true);
@@ -1024,7 +1029,7 @@ export default function CustomerDetailPage() {
       toast.success('Router details saved successfully.');
       setIsRouterModalOpen(false);
     } catch (err: any) {
-      alert(err.message || 'Failed to save router details.');
+      toast.error(err?.response?.data?.message || err?.message || 'Failed to save router details.');
     } finally {
       setIsSavingRouter(false);
     }
@@ -1032,7 +1037,7 @@ export default function CustomerDetailPage() {
 
   const handleRouterLogin = () => {
     if (!routerData.routerIp) {
-      alert('Please enter Router IP first.');
+      toast.error('Please enter Router IP first.');
       return;
     }
     const port = (routerData.routerPort || '80').trim();
@@ -1283,8 +1288,9 @@ export default function CustomerDetailPage() {
       setNewAreaName('');
       setIsAddAreaModalOpen(false);
       await loadAreas();
+      toast.success('Service area created successfully.');
     } catch (err: any) {
-      alert(err.message || 'Failed to create area.');
+      toast.error(err?.response?.data?.message || err?.message || 'Failed to create area.');
     } finally {
       setIsCreatingArea(false);
     }
@@ -1460,6 +1466,7 @@ export default function CustomerDetailPage() {
     onRouterLoginOpen: () => {
       setRouterData((prev) => ({ ...prev, routerIp: customerData?.network?.ipAddress ?? prev.routerIp ?? '' }));
       setIsRouterModalOpen(true);
+      void loadRouterData();
     },
     onPing: handlePing,
     onSync: (e?: any) => {
@@ -1621,6 +1628,7 @@ export default function CustomerDetailPage() {
                 <KeyIcon className="w-4 h-4" />
                 Login
               </button>
+              {canEditCustomer && (
               <button
                 onClick={handleSaveRouter}
                 disabled={isSavingRouter || !routerData.routerIp}
@@ -1643,6 +1651,7 @@ export default function CustomerDetailPage() {
                   </>
                 )}
               </button>
+              )}
             </div>
           </div>
         </div>
