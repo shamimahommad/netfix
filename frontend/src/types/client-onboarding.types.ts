@@ -29,7 +29,7 @@ export interface CreateClientPayload {
   // 3) Ownership/status
   /** Assign customer to this user (Reseller/Sub Reseller/Agent). Admin: any; Reseller: self + downline; Sub Reseller: self + agents; Agent: do not send */
   ownerId?: string;
-  initialStatus?: 'active' | 'pending_activation';
+  initialStatus?: 'active' | 'pending_activation' | 'expired';
   /** Customer category: Prepaid, Postpaid, VIP, Free */
   clientCategory?: 'prepaid' | 'postpaid' | 'vip' | 'free';
   /** Balance adjustment at creation: positive = credit (add), negative = debit (less). Amount in ৳ */

@@ -827,7 +827,7 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
 
             $stmt = $db->prepare("INSERT INTO customers 
                 (tenant_id, customer_code, customer_type, full_name, email, phone, installation_address, status, billing_status, connection_date, owner_id, owner_role, owner_role_level, owner_path, created_by)
-                VALUES (:tid, :code, :type, :name, :email, :phone, :addr, 'active', 'Paid', CURDATE(), :oid, :orole, :olevel, :opath, :created_by)");
+                VALUES (:tid, :code, :type, :name, :email, :phone, :addr, 'active', 'Expired', CURDATE(), :oid, :orole, :olevel, :opath, :created_by)");
             $stmt->execute([
                 'tid' => $tenantId,
                 'code' => $customerCode,
@@ -996,14 +996,14 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
                 $customerCode = TenantSequenceService::generateNextCode($db, (string)$tenantId, 'customer', 6);
             }
 
-            // 1. Insert Customer
+            // 1. Insert Customer (Starts as Expired until first Recharge / Renew is completed)
             $ownerId = (int)($data['ownerId'] ?? $user['user_id']);
             $ownerUser = HierarchySecurityService::getUser($ownerId);
             $ownerPath = $ownerUser['hierarchy_path'] ?? "/{$ownerId}/";
 
             $stmt = $db->prepare("INSERT INTO customers 
                 (tenant_id, customer_code, customer_type, full_name, email, phone, installation_address, status, billing_status, connection_date, owner_id, owner_role, owner_role_level, owner_path, metadata, created_by)
-                VALUES (:tid, :code, :type, :name, :email, :phone, :addr, 'active', 'Paid', CURDATE(), :oid, :orole, :olevel, :opath, :meta, :created_by)");
+                VALUES (:tid, :code, :type, :name, :email, :phone, :addr, 'active', 'Expired', CURDATE(), :oid, :orole, :olevel, :opath, :meta, :created_by)");
             $stmt->execute([
                 'tid' => $tenantId,
                 'code' => $customerCode,
@@ -1024,10 +1024,10 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
             ]);
             $customerId = $db->lastInsertId();
 
-            // 2. Insert Customer Service
+            // 2. Insert Customer Service (Inactive & expired immediately until Recharge / Renew)
             $stmtService = $db->prepare("INSERT INTO customer_services 
                 (tenant_id, customer_id, access_profile_id, network_device_id, protocol, billing_cycle, status, starts_at, expires_at, created_by)
-                VALUES (:tid, :cid, :pid, :did, 'pppoe', 'monthly', 'active', NOW(), DATE_ADD(NOW(), INTERVAL 30 DAY), :uid)");
+                VALUES (:tid, :cid, :pid, :did, 'pppoe', 'monthly', 'inactive', NOW(), DATE_SUB(NOW(), INTERVAL 1 SECOND), :uid)");
             $stmtService->execute([
                 'tid' => $tenantId,
                 'cid' => $customerId,
@@ -1037,53 +1037,22 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
             ]);
             $serviceId = $db->lastInsertId();
 
-            // 3. Insert Network Account (PPPoE Secret)
+            // 3. Insert Network Account (PPPoE Secret):
+            // Active only if Expired/Suspended Pool is configured in Auto-Cutoff policy; otherwise disabled.
+            require_once __DIR__ . '/../lib/MikrotikSyncService.php';
+            $cutoffPolicy = MikrotikSyncService::resolveCutoffPolicy((int)$tenantId);
+            $initialNetStatus = $cutoffPolicy['hasPool'] ? 'active' : 'disabled';
+
             $stmtNet = $db->prepare("INSERT INTO customer_network_accounts 
                 (tenant_id, customer_id, network_device_id, protocol, username, password, status, is_online)
-                VALUES (:tid, :cid, :did, 'pppoe', :uname, :pwd, 'active', 0)");
+                VALUES (:tid, :cid, :did, 'pppoe', :uname, :pwd, :nst, 0)");
             $stmtNet->execute([
                 'tid' => $tenantId,
                 'cid' => $customerId,
                 'did' => $deviceId,
                 'uname' => $username,
                 'pwd' => $password,
-            ]);
-
-            // 4. Generate first invoice
-            $stmtPkg = $db->prepare("SELECT price FROM access_profiles WHERE access_profile_id = :pid");
-            $stmtPkg->execute(['pid' => $packageId]);
-            $price = (float)($stmtPkg->fetchColumn() ?: 500.00);
-
-            $invNumber = TenantSequenceService::generateNextCode($db, (string)$tenantId, 'invoice', 4);
-
-            // Strict Pre-Flight Balance & Credit Limit Enforcement for Reseller, Sub-Reseller, Dealer, Agent
-            if ($callerLevel > 0) {
-                require_once __DIR__ . '/../lib/WalletLedgerService.php';
-                WalletLedgerService::rechargeWithMarginCascade(
-                    (int)$user['user_id'],
-                    (int)$customerId,
-                    (int)$packageId,
-                    $invNumber,
-                    $tenantId ? (int)$tenantId : null,
-                    1
-                );
-            }
-
-            $stmtInv = $db->prepare("INSERT INTO invoices 
-                (tenant_id, customer_id, customer_service_id, invoice_number, invoice_no, invoice_date, due_date, status, subtotal, total_amount, paid_amount, balance_due, base_price, sell_price, created_by)
-                VALUES (:tid, :cid, :sid, :inv_num, :inv_no, CURDATE(), DATE_ADD(CURDATE(), INTERVAL 10 DAY), 'paid', :sub, :tot, :paid, 0.00, :base, :sell, :uid)");
-            $stmtInv->execute([
-                'tid' => $tenantId,
-                'cid' => $customerId,
-                'sid' => $serviceId,
-                'inv_num' => $invNumber,
-                'inv_no' => $invNumber,
-                'sub' => $price,
-                'tot' => $price,
-                'paid' => $price,
-                'base' => $price,
-                'sell' => $price,
-                'uid' => $user['user_id'],
+                'nst' => $initialNetStatus,
             ]);
 
             $db->commit();
@@ -1092,11 +1061,11 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
             $leaseToken = trim($data['leaseToken'] ?? $data['lease_token'] ?? $data['session_token'] ?? '');
             CustomerIdReservationService::markUsed($db, $customerCode, $leaseToken ?: null);
 
-            // Auto-provision PPPoE secret on MikroTik Router with standard comment:
-            // Format: ID Number | Name | Phone | Area | Expire Date
+            // Auto-provision PPPoE secret on MikroTik Router:
+            // Places new Expired customer into Expired/Suspended Pool if active, else creates secret as disabled=yes
+            $provisionRes = ['success' => false, 'message' => ''];
             try {
-                require_once __DIR__ . '/../lib/MikrotikSyncService.php';
-                MikrotikSyncService::provisionCustomerSecret($db, (int)$customerId, (int)$tenantId);
+                $provisionRes = MikrotikSyncService::provisionCustomerSecret($db, (int)$customerId, (int)$tenantId);
             } catch (\Throwable $mkErr) {
                 error_log("MikroTik auto-provision notice on customer creation: " . $mkErr->getMessage());
             }
@@ -1111,25 +1080,29 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
                     'module' => 'customers',
                     'target_id' => (string)$customerId,
                     'target_type' => 'customer',
-                    'description' => "Created and onboarded new customer #{$customerCode} ({$fullName}) with username {$username}",
+                    'description' => "Created new customer #{$customerCode} ({$fullName}) with username {$username} as Expired (pending Recharge/Renew)",
                     'metadata' => [
                         'customer_id' => $customerId,
                         'customer_code' => $customerCode,
                         'username' => $username,
                         'full_name' => $fullName,
+                        'billing_status' => 'Expired',
+                        'cutoff_pool' => $cutoffPolicy['hasPool'] ? $cutoffPolicy['suspendedProfile'] : 'disabled',
                     ],
                 ]);
             } catch (\Throwable $actErr) {}
 
             Response::json([
                 'success' => true,
-                'message' => 'Customer onboarded successfully with active package and credentials',
+                'message' => 'Customer created (Expired until recharged/renewed). ' . ($provisionRes['message'] ?? ''),
                 'customerId' => (string)$customerId,
                 'customerCode' => $customerCode,
                 'data' => [
                     'customerId' => (string)$customerId,
                     'customerCode' => $customerCode,
                     'username' => $username,
+                    'billingStatus' => 'Expired',
+                    'serviceId' => (string)$serviceId,
                 ],
             ], 201);
         } catch (Throwable $e) {

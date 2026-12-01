@@ -9,7 +9,7 @@ import { usePingStatus } from '@/hooks/usePingStatus';
 import { usePingStatusStore } from '@/stores/pingStatusStore';
 import { PageHeader, SortableTableHeader } from '@/components/common';
 import { useTableSort } from '@/hooks/useTableSort';
-import { Lock, Activity, Server, Cpu, RefreshCw, X, Users, Clock, AlertTriangle, CheckCircle2, Radio, Key, Building2 } from 'lucide-react';
+import { Lock, Activity, Server, Cpu, RefreshCw, X, Users, Clock, AlertTriangle, CheckCircle2, Radio, Key, Building2, Eye, EyeOff } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
 import { useTenantStore } from '@/stores/tenantStore';
 import { tenantsService } from '@/services/tenants.service';
@@ -91,6 +91,28 @@ const PingStatusIndicator = memo(({
 
 PingStatusIndicator.displayName = 'PingStatusIndicator';
 
+const DeviceStatusBadge = memo(({
+  deviceId,
+  fallbackStatus,
+}: {
+  deviceId: string;
+  fallbackStatus: NetworkDevice['status'];
+}) => {
+  const liveStatus = usePingStatusStore((state) => state.pingStatuses.get(String(deviceId)));
+  const isManualState = fallbackStatus === 'maintenance' || fallbackStatus === 'decommissioned' || fallbackStatus === 'inactive';
+  const resolvedStatus: NetworkDevice['status'] = !isManualState && liveStatus?.pingStatus
+    ? (liveStatus.pingStatus === 'online' ? 'active' : 'offline')
+    : fallbackStatus;
+
+  return (
+    <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold border ${getStatusBadgeClass(resolvedStatus)}`}>
+      {getStatusLabel(resolvedStatus)}
+    </span>
+  );
+});
+
+DeviceStatusBadge.displayName = 'DeviceStatusBadge';
+
 export default function MikroTikPage() {
   const navigate = useNavigate();
   const toast = useToastContext();
@@ -153,8 +175,8 @@ export default function MikroTikPage() {
     message: string;
     latencyMs?: number | null;
   } | null>(null);
-  const [useSsl, setUseSsl] = useState<boolean>(false);
   const [connMode, setConnMode] = useState<'api' | 'ssl' | 'rest'>('api');
+  const [showApiPassword, setShowApiPassword] = useState<boolean>(false);
 
   const handleTestPing = async (targetForm: CreateNetworkDevicePayload) => {
     if (!targetForm.managementIp) {
@@ -164,15 +186,18 @@ export default function MikroTikPage() {
     setIsTestingPing(true);
     setTestResult(null);
     try {
+      const resolvedPort = connMode === 'rest'
+        ? (targetForm.webPort || 80)
+        : (targetForm.managementPort || (connMode === 'ssl' ? 8729 : 8728));
       const res = await networkService.testDeviceConnection({
         testType: 'ping',
         deviceType: 'router',
         vendor: 'mikrotik',
         managementIp: targetForm.managementIp,
-        managementPort: targetForm.managementPort,
+        managementPort: resolvedPort,
         winboxPort: targetForm.winboxPort,
-        webPort: targetForm.webPort,
-        useSsl: connMode === 'ssl' || targetForm.managementPort === 8729,
+        webPort: targetForm.webPort || 80,
+        useSsl: connMode === 'ssl',
         apiType: connMode === 'rest' ? 'rest' : (connMode === 'ssl' ? 'api-ssl' : 'api'),
       });
       setTestResult({
@@ -207,14 +232,17 @@ export default function MikroTikPage() {
     setIsTestingLogin(true);
     setTestResult(null);
     try {
+      const resolvedPort = connMode === 'rest'
+        ? (targetForm.webPort || 80)
+        : (targetForm.managementPort || (connMode === 'ssl' ? 8729 : 8728));
       const res = await networkService.testDeviceConnection({
         testType: 'login',
         deviceType: 'router',
         vendor: 'mikrotik',
         managementIp: targetForm.managementIp,
-        managementPort: targetForm.managementPort,
-        webPort: targetForm.webPort,
-        useSsl: connMode === 'ssl' || targetForm.managementPort === 8729,
+        managementPort: resolvedPort,
+        webPort: targetForm.webPort || 80,
+        useSsl: connMode === 'ssl',
         apiType: connMode === 'rest' ? 'rest' : (connMode === 'ssl' ? 'api-ssl' : 'api'),
         apiUsername: targetForm.apiUsername,
         apiPassword: targetForm.apiPassword,
@@ -459,8 +487,16 @@ export default function MikroTikPage() {
 
     setIsSubmitting(true);
     try {
+      const resolvedWebPort = formData.webPort || 80;
+      const resolvedManagementPort = connMode === 'rest'
+        ? resolvedWebPort
+        : (formData.managementPort || (connMode === 'ssl' ? 8729 : 8728));
+
       const payload: CreateNetworkDevicePayload = {
         ...formData,
+        managementPort: resolvedManagementPort,
+        winboxPort: formData.winboxPort || 8291,
+        webPort: resolvedWebPort,
         deviceType: 'router',
         vendor: 'mikrotik',
         apiType: connMode === 'rest' ? 'rest' : (connMode === 'ssl' ? 'api-ssl' : 'api'),
@@ -488,13 +524,18 @@ export default function MikroTikPage() {
 
     setIsSubmitting(true);
     try {
+      const resolvedWebPort = formData.webPort || 80;
+      const resolvedManagementPort = connMode === 'rest'
+        ? resolvedWebPort
+        : (formData.managementPort || (connMode === 'ssl' ? 8729 : 8728));
+
       const payload: UpdateNetworkDevicePayload = {
         deviceName: formData.deviceName,
         managementIp: formData.managementIp,
         dnsName: formData.dnsName,
-        managementPort: formData.managementPort,
-        winboxPort: formData.winboxPort,
-        webPort: formData.webPort,
+        managementPort: resolvedManagementPort,
+        winboxPort: formData.winboxPort || 8291,
+        webPort: resolvedWebPort,
         apiType: connMode === 'rest' ? 'rest' : (connMode === 'ssl' ? 'api-ssl' : 'api'),
         useSsl: connMode === 'ssl',
         apiUsername: formData.apiUsername,
@@ -506,7 +547,12 @@ export default function MikroTikPage() {
       setShowEditModal(false);
       setEditingDevice(null);
       resetForm();
-      loadDevices();
+      await loadDevices();
+      networkService.getPingStatuses().then((res) => {
+        if (res.success && res.data) {
+          usePingStatusStore.getState().setPingStatuses(res.data);
+        }
+      }).catch(() => {});
     } catch (err: any) {
       const errorMessage = err.response?.data?.message || err.message || 'Failed to update server';
       await showError('Error!', errorMessage);
@@ -523,7 +569,9 @@ export default function MikroTikPage() {
       : (device.managementPort === 80 || device.managementPort === 443 || device.managementPort === 50000 || Boolean(device.webPort && device.webPort > 0 && device.managementPort === device.webPort));
     const isSsl = explicitMode ? explicitMode === 'api-ssl' : (!isRest && device.managementPort === 8729);
     setConnMode(isRest ? 'rest' : (isSsl ? 'ssl' : 'api'));
-    setUseSsl(isSsl);
+    setShowApiPassword(false);
+    setFormErrors({});
+    setTestResult(null);
     setFormData({
       deviceCode: device.deviceCode,
       deviceName: device.deviceName,
@@ -858,8 +906,8 @@ export default function MikroTikPage() {
       isProduction: true,
       tenantId: isSaas ? defaultTenantId : undefined,
     });
-    setUseSsl(false);
     setConnMode('api');
+    setShowApiPassword(false);
     setFormErrors({});
     setTestResult(null);
     setIsTestingPing(false);
@@ -869,6 +917,408 @@ export default function MikroTikPage() {
         setFormData((prev) => ({ ...prev, deviceCode: res.deviceCode }));
       }
     }).catch(() => {});
+  };
+
+  const handleConnModeChange = (nextMode: 'api' | 'ssl' | 'rest') => {
+    setConnMode(nextMode);
+    setTestResult(null);
+    setFormData((prev) => {
+      if (nextMode === 'api') {
+        const useDefault = !prev.managementPort || prev.managementPort === 8729 || prev.managementPort === 80 || prev.managementPort === 443;
+        return { ...prev, managementPort: useDefault ? 8728 : prev.managementPort };
+      }
+      if (nextMode === 'ssl') {
+        const useDefault = !prev.managementPort || prev.managementPort === 8728 || prev.managementPort === 80 || prev.managementPort === 443;
+        return { ...prev, managementPort: useDefault ? 8729 : prev.managementPort };
+      }
+      const fallbackRestPort = prev.webPort || (prev.managementPort && prev.managementPort !== 8728 && prev.managementPort !== 8729 ? prev.managementPort : 80);
+      return { ...prev, webPort: fallbackRestPort };
+    });
+  };
+
+  const renderRouterModal = (mode: 'add' | 'edit') => {
+    const isEdit = mode === 'edit';
+    const closeModal = () => {
+      if (isEdit) {
+        setShowEditModal(false);
+        setEditingDevice(null);
+      } else {
+        setShowAddModal(false);
+      }
+      resetForm();
+    };
+
+    const activeProtocolPort = connMode === 'rest' ? (formData.webPort || '') : (formData.managementPort || '');
+    const defaultPortHint = connMode === 'rest' ? '80' : (connMode === 'ssl' ? '8729' : '8728');
+    const protocolPortLabel = connMode === 'rest' ? 'REST / WWW Port' : (connMode === 'ssl' ? 'API-SSL Port' : 'API Port');
+    const protocolBadgeLabel = connMode === 'rest'
+      ? `REST · ${formData.webPort || 80}`
+      : (connMode === 'ssl' ? `SSL · ${formData.managementPort || 8729}` : `API · ${formData.managementPort || 8728}`);
+
+    const inputClass = (hasError?: string) =>
+      `w-full px-3.5 py-2.5 rounded-xl border bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium ${
+        hasError ? 'border-red-500' : 'border-slate-200 dark:border-slate-800'
+      }`;
+
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xl w-full max-w-2xl max-h-[92vh] overflow-hidden flex flex-col">
+          {/* Modal Header */}
+          <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/70 dark:bg-slate-900/80 shrink-0">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                <Server className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  {isEdit ? 'Edit MikroTik Server' : 'Add MikroTik Server'}
+                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                    RouterOS
+                  </span>
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {isEdit
+                    ? 'Update router connection method, service ports, and API credentials'
+                    : 'Select a connection method, assign service ports, and verify router access'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={closeModal}
+              className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Modal Form */}
+          <form onSubmit={isEdit ? handleEditSubmit : handleAddSubmit} className="flex flex-col min-h-0 flex-1">
+            <div className="overflow-y-auto px-6 py-5 space-y-5 flex-1">
+              {/* Router Identity */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {!isEdit && isSaas && (
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Assigned ISP / Tenant Organization <span className="text-red-500">*</span>
+                    </label>
+                    <div className="relative">
+                      <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                        <Building2 className="w-4 h-4" />
+                      </span>
+                      <select
+                        required
+                        value={formData.tenantId || ''}
+                        onChange={(e) => {
+                          const tid = e.target.value;
+                          setFormData((prev) => ({ ...prev, tenantId: tid }));
+                          networkService.getNextDeviceCode(tid).then((res) => {
+                            if (res?.deviceCode) {
+                              setFormData((prev) => ({ ...prev, deviceCode: res.deviceCode }));
+                            }
+                          }).catch(() => {});
+                        }}
+                        className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium cursor-pointer"
+                      >
+                        <option value="" disabled>-- Select ISP / Tenant Organization --</option>
+                        {tenantsList.map((t) => (
+                          <option key={t.tenantId} value={t.tenantId}>
+                            {t.tenantName} ({t.tenantCode || `ID: ${t.tenantId}`})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Device ID
+                  </label>
+                  <div className="relative">
+                    <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                      <Lock className="w-4 h-4" />
+                    </span>
+                    <input
+                      type="text"
+                      readOnly
+                      tabIndex={-1}
+                      value={formData.deviceCode || ''}
+                      className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100/70 dark:bg-slate-800/50 text-slate-700 dark:text-slate-300 cursor-not-allowed font-mono font-semibold text-sm select-none"
+                      placeholder="Auto-generating..."
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Server Name <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={formData.deviceName}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, deviceName: e.target.value }))}
+                    className={inputClass(formErrors.deviceName)}
+                    placeholder="e.g., Core Router-01"
+                  />
+                  {formErrors.deviceName && <p className="text-xs text-red-500 mt-1">{formErrors.deviceName}</p>}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Management IP / Host <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={formData.managementIp}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, managementIp: e.target.value }))}
+                    className={`${inputClass(formErrors.managementIp)} font-mono`}
+                    placeholder="e.g., 103.100.20.1"
+                  />
+                  {formErrors.managementIp && <p className="text-xs text-red-500 mt-1">{formErrors.managementIp}</p>}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    DNS Name (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.dnsName}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, dnsName: e.target.value }))}
+                    className={inputClass()}
+                    placeholder="e.g., core.isp.net"
+                  />
+                </div>
+              </div>
+
+              {/* Connection Method & Ports */}
+              <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4 space-y-3.5">
+                <div className="flex items-center justify-between border-b border-slate-200/70 dark:border-slate-800 pb-2.5">
+                  <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider flex items-center gap-2">
+                    <Radio className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                    Connection Method & Ports
+                  </h3>
+                  <span className={`text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-full border ${
+                    connMode === 'ssl'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                      : connMode === 'rest'
+                        ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800'
+                        : 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800'
+                  }`}>
+                    {protocolBadgeLabel}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
+                  <div className="sm:col-span-7">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Connection Method <span className="text-red-500">*</span>
+                    </label>
+                    <select
+                      value={connMode}
+                      onChange={(e) => handleConnModeChange(e.target.value as 'api' | 'ssl' | 'rest')}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium cursor-pointer"
+                    >
+                      <option value="api">API — RouterOS Native API (Default 8728)</option>
+                      <option value="ssl">SSL — RouterOS API-SSL Encrypted (Default 8729)</option>
+                      <option value="rest">REST — RouterOS v7 REST / WWW (Default 80)</option>
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-5">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      {protocolPortLabel} <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="65535"
+                      value={activeProtocolPort}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        const val = raw === '' ? 0 : (parseInt(raw, 10) || 0);
+                        if (connMode === 'rest') {
+                          setFormData((prev) => ({ ...prev, webPort: val }));
+                        } else {
+                          setFormData((prev) => ({ ...prev, managementPort: val }));
+                        }
+                      }}
+                      className={`${inputClass(formErrors.managementPort)} font-mono`}
+                      placeholder={defaultPortHint}
+                    />
+                    {formErrors.managementPort && <p className="text-xs text-red-500 mt-1">{formErrors.managementPort}</p>}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Winbox Port
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="65535"
+                      value={formData.winboxPort || ''}
+                      onChange={(e) => {
+                        const val = e.target.value === '' ? 0 : (parseInt(e.target.value, 10) || 0);
+                        setFormData((prev) => ({ ...prev, winboxPort: val }));
+                      }}
+                      className={`${inputClass(formErrors.winboxPort)} font-mono`}
+                      placeholder="8291"
+                    />
+                  </div>
+
+                  {connMode !== 'rest' && (
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                        Web / WWW Port
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="65535"
+                        value={formData.webPort || ''}
+                        onChange={(e) => {
+                          const val = e.target.value === '' ? 0 : (parseInt(e.target.value, 10) || 0);
+                          setFormData((prev) => ({ ...prev, webPort: val }));
+                        }}
+                        className={`${inputClass(formErrors.webPort)} font-mono`}
+                        placeholder="80"
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* API Credentials */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    API Username <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={formData.apiUsername}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, apiUsername: e.target.value }))}
+                    className={inputClass(formErrors.apiUsername)}
+                    placeholder="e.g., admin"
+                  />
+                  {formErrors.apiUsername && <p className="text-xs text-red-500 mt-1">{formErrors.apiUsername}</p>}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    API Password {isEdit ? '(Leave blank to keep current)' : <span className="text-red-500">*</span>}
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showApiPassword ? 'text' : 'password'}
+                      required={!isEdit}
+                      value={formData.apiPassword}
+                      onChange={(e) => setFormData((prev) => ({ ...prev, apiPassword: e.target.value }))}
+                      className={`${inputClass(formErrors.apiPassword)} pr-10`}
+                      placeholder={isEdit ? 'Enter new password or leave blank' : 'Enter API password'}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowApiPassword((prev) => !prev)}
+                      className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
+                      tabIndex={-1}
+                      aria-label={showApiPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showApiPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                  {formErrors.apiPassword && <p className="text-xs text-red-500 mt-1">{formErrors.apiPassword}</p>}
+                </div>
+              </div>
+
+              {/* Pre-flight Connection Verification */}
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2">
+                    <div className="w-2 h-2 rounded-full bg-blue-500"></div>
+                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Pre-flight Verification
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleTestPing(formData)}
+                      disabled={isTestingPing || isTestingLogin || !formData.managementIp}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 transition-all shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {isTestingPing ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Radio className="w-3.5 h-3.5" />}
+                      <span>{isTestingPing ? 'Pinging...' : 'PING Test'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleTestLogin(formData)}
+                      disabled={isTestingPing || isTestingLogin || !formData.managementIp || !formData.apiUsername}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-900/30 transition-all shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {isTestingLogin ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Key className="w-3.5 h-3.5" />}
+                      <span>{isTestingLogin ? 'Checking...' : 'Login Test'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {testResult && (
+                  <div className={`mt-2.5 px-3 py-2 rounded-lg text-xs font-medium flex items-center justify-between border ${
+                    testResult.success
+                      ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                      : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+                  }`}>
+                    <div className="flex items-center gap-2">
+                      {testResult.success ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                      ) : (
+                        <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
+                      )}
+                      <span>{testResult.message}</span>
+                    </div>
+                    {testResult.latencyMs !== undefined && testResult.latencyMs !== null && (
+                      <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-white/70 dark:bg-slate-900/70">
+                        {testResult.latencyMs} ms
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-6 py-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/60 flex items-center justify-end gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={closeModal}
+                className="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="inline-flex items-center gap-2 px-6 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-sm transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <span>
+                  {isSubmitting
+                    ? (isEdit ? 'Updating...' : 'Adding...')
+                    : (isEdit ? 'Update Server' : 'Add Server')}
+                </span>
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    );
   };
 
   return (
@@ -948,667 +1398,9 @@ export default function MikroTikPage() {
         </div>
       )}
 
-        {/* Add Server Modal */}
-        {showAddModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xl w-full max-w-2xl overflow-hidden [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
-              {/* Header */}
-              <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/60 dark:bg-slate-900/60">
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
-                    <Server className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                      Add MikroTik Server
-                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                        RouterOS
-                      </span>
-                    </h2>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">Configure router management IP and API credentials</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowAddModal(false);
-                    resetForm();
-                  }}
-                  className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Form Body */}
-              <form onSubmit={handleAddSubmit} className="p-5 space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {/* SaaS Admin: Select ISP */}
-                  {isSaas && (
-                    <div className="sm:col-span-2">
-                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                        Assigned ISP / Tenant Organization <span className="text-red-500">*</span>
-                      </label>
-                      <div className="relative">
-                        <select
-                          required
-                          value={formData.tenantId || ''}
-                          onChange={(e) => {
-                            const tid = e.target.value;
-                            setFormData((prev) => ({ ...prev, tenantId: tid }));
-                            networkService.getNextDeviceCode(tid).then((res) => {
-                              if (res?.deviceCode) {
-                                setFormData((prev) => ({ ...prev, deviceCode: res.deviceCode }));
-                              }
-                            }).catch(() => {});
-                          }}
-                          className="w-full pl-9 pr-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-medium text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all cursor-pointer"
-                        >
-                          <option value="" disabled>-- Select ISP / Tenant Organization --</option>
-                          {tenantsList.map((t) => (
-                            <option key={t.tenantId} value={t.tenantId}>
-                              {t.tenantName} ({t.tenantCode || `ID: ${t.tenantId}`})
-                            </option>
-                          ))}
-                        </select>
-                        <Building2 className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Device ID */}
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      Device ID (System Locked)
-                    </label>
-                    <div className="relative">
-                      <input
-                        type="text"
-                        readOnly
-                        tabIndex={-1}
-                        value={formData.deviceCode || ''}
-                        className="w-full pl-8 pr-3 py-1.5 bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-800 dark:text-slate-200 font-mono text-xs font-bold tracking-wider cursor-not-allowed select-none"
-                        placeholder="Auto-generating..."
-                      />
-                      <Lock className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    </div>
-                  </div>
-
-                  {/* Device Name */}
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      Server Name <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={formData.deviceName}
-                      onChange={(e) => setFormData((prev) => ({ ...prev, deviceName: e.target.value }))}
-                      className={`w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-900 border rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-900 dark:text-slate-100 transition-all ${
-                        formErrors.deviceName ? 'border-red-500' : 'border-slate-200 dark:border-slate-700'
-                      }`}
-                      placeholder="e.g., Core Router-01"
-                    />
-                    {formErrors.deviceName && <p className="mt-0.5 text-[11px] text-red-500">{formErrors.deviceName}</p>}
-                  </div>
-
-                  {/* Management IP */}
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      Management IP / Host <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={formData.managementIp}
-                      onChange={(e) => setFormData((prev) => ({ ...prev, managementIp: e.target.value }))}
-                      className={`w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-900 border rounded-xl font-mono text-sm outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-900 dark:text-slate-100 transition-all ${
-                        formErrors.managementIp ? 'border-red-500' : 'border-slate-200 dark:border-slate-700'
-                      }`}
-                      placeholder="e.g., 103.100.20.1"
-                    />
-                    {formErrors.managementIp && <p className="mt-0.5 text-[11px] text-red-500">{formErrors.managementIp}</p>}
-                  </div>
-
-                  {/* DNS Name */}
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      DNS Name (Optional)
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.dnsName}
-                      onChange={(e) => setFormData((prev) => ({ ...prev, dnsName: e.target.value }))}
-                      className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-900 dark:text-slate-100 transition-all"
-                      placeholder="e.g., core.isp.net"
-                    />
-                  </div>
-                </div>
-
-                {/* Ports 3-column Grid */}
-                <div className="grid grid-cols-3 gap-2.5">
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                        {connMode === 'rest' ? 'REST / WWW Port' : connMode === 'ssl' ? 'API-SSL Port' : 'API Port'}
-                      </label>
-                      <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setConnMode('api');
-                            setUseSsl(false);
-                            setFormData((prev) => ({ ...prev, managementPort: prev.managementPort === 8729 || !prev.managementPort ? 8728 : prev.managementPort }));
-                          }}
-                          className={`px-1.5 py-0.5 rounded transition-all cursor-pointer ${
-                            connMode === 'api'
-                              ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-xs font-bold'
-                              : 'text-slate-500 hover:text-slate-700 dark:text-slate-400'
-                          }`}
-                          title="Standard RouterOS API (Port 8728)"
-                        >
-                          API
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setConnMode('ssl');
-                            setUseSsl(true);
-                            setFormData((prev) => ({ ...prev, managementPort: 8729 }));
-                          }}
-                          className={`px-1.5 py-0.5 rounded transition-all cursor-pointer ${
-                            connMode === 'ssl'
-                              ? 'bg-emerald-500 text-white shadow-xs font-bold'
-                              : 'text-slate-500 hover:text-slate-700 dark:text-slate-400'
-                          }`}
-                          title="RouterOS API-SSL (Port 8729)"
-                        >
-                          SSL
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setConnMode('rest');
-                            setUseSsl(false);
-                            setFormData((prev) => ({ ...prev, webPort: prev.webPort || 80 }));
-                          }}
-                          className={`px-1.5 py-0.5 rounded transition-all cursor-pointer ${
-                            connMode === 'rest'
-                              ? 'bg-blue-600 text-white shadow-xs font-bold'
-                              : 'text-slate-500 hover:text-slate-700 dark:text-slate-400'
-                          }`}
-                          title="RouterOS v7 REST API / WWW (Port 80 or custom Web Port)"
-                        >
-                          REST
-                        </button>
-                      </div>
-                    </div>
-                    <input
-                      type="number"
-                      min="1"
-                      max="65535"
-                      value={connMode === 'rest' ? (formData.webPort || '') : (formData.managementPort || '')}
-                      onChange={(e) => {
-                        const val = parseInt(e.target.value) || 0;
-                        if (connMode === 'rest') {
-                          setFormData((prev) => ({ ...prev, webPort: val }));
-                        } else {
-                          setFormData((prev) => ({ ...prev, managementPort: val }));
-                          if (val === 8729) { setConnMode('ssl'); setUseSsl(true); }
-                          else if (val === 8728) { setConnMode('api'); setUseSsl(false); }
-                        }
-                      }}
-                      className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl font-mono text-xs outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-900 dark:text-slate-100"
-                      placeholder={connMode === 'rest' ? '80' : (connMode === 'ssl' ? '8729' : '8728')}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      Winbox Port
-                    </label>
-                    <input
-                      type="number"
-                      min="1"
-                      max="65535"
-                      value={formData.winboxPort}
-                      onChange={(e) => setFormData((prev) => ({ ...prev, winboxPort: parseInt(e.target.value) || 8291 }))}
-                      className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl font-mono text-xs outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-900 dark:text-slate-100"
-                      placeholder="8291"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      Web Port
-                    </label>
-                    <input
-                      type="number"
-                      min="1"
-                      max="65535"
-                      value={formData.webPort}
-                      onChange={(e) => setFormData((prev) => ({ ...prev, webPort: parseInt(e.target.value) || 80 }))}
-                      className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl font-mono text-xs outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-900 dark:text-slate-100"
-                      placeholder="80"
-                    />
-                  </div>
-                </div>
-
-                {/* API Credentials */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      API Username <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={formData.apiUsername}
-                      onChange={(e) => setFormData((prev) => ({ ...prev, apiUsername: e.target.value }))}
-                      className={`w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-900 border rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-900 dark:text-slate-100 transition-all ${
-                        formErrors.apiUsername ? 'border-red-500' : 'border-slate-200 dark:border-slate-700'
-                      }`}
-                      placeholder="e.g., admin"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      API Password <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="password"
-                      required
-                      value={formData.apiPassword}
-                      onChange={(e) => setFormData((prev) => ({ ...prev, apiPassword: e.target.value }))}
-                      className={`w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-900 border rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-900 dark:text-slate-100 transition-all ${
-                        formErrors.apiPassword ? 'border-red-500' : 'border-slate-200 dark:border-slate-700'
-                      }`}
-                      placeholder="Enter API password"
-                    />
-                  </div>
-                </div>
-
-                {/* Pre-flight Testing & Verification Section */}
-                <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <div className="w-2 h-2 rounded-full bg-blue-500 animate-pulse"></div>
-                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                        Pre-flight Verification:
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleTestPing(formData)}
-                        disabled={isTestingPing || isTestingLogin || !formData.managementIp}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 transition-all shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        {isTestingPing ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Radio className="w-3.5 h-3.5" />}
-                        <span>{isTestingPing ? 'Pinging...' : 'PING Test'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleTestLogin(formData)}
-                        disabled={isTestingPing || isTestingLogin || !formData.managementIp || !formData.apiUsername}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-900/30 transition-all shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        {isTestingLogin ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Key className="w-3.5 h-3.5" />}
-                        <span>{isTestingLogin ? 'Checking...' : 'Login Test'}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {testResult && (
-                    <div className={`mt-2 px-3 py-1.5 rounded-lg text-xs font-medium flex items-center justify-between border ${
-                      testResult.success
-                        ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
-                        : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
-                    }`}>
-                      <div className="flex items-center gap-2">
-                        {testResult.success ? (
-                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                        ) : (
-                          <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
-                        )}
-                        <span>{testResult.message}</span>
-                      </div>
-                      {testResult.latencyMs !== undefined && testResult.latencyMs !== null && (
-                        <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-white/70 dark:bg-slate-900/70">
-                          {testResult.latencyMs} ms
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* Form Actions Footer */}
-                <div className="flex items-center justify-end gap-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowAddModal(false);
-                      resetForm();
-                    }}
-                    className="px-4 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold rounded-xl hover:bg-slate-50 dark:hover:bg-slate-700 transition-all"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="px-5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-xl transition-all shadow-sm hover:shadow active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    {isSubmitting ? 'Adding...' : 'Add Server'}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
-
-        {/* Edit Server Modal */}
-        {showEditModal && editingDevice && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xl w-full max-w-2xl overflow-hidden [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
-              <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/60 dark:bg-slate-900/60">
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
-                    <Server className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                      Edit MikroTik Server
-                    </h2>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">Update router parameters and API credentials</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowEditModal(false);
-                    setEditingDevice(null);
-                    resetForm();
-                  }}
-                  className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <form onSubmit={handleEditSubmit} className="p-5 space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {/* Device Name */}
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      Device Name <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={formData.deviceName}
-                      onChange={(e) => setFormData((prev) => ({ ...prev, deviceName: e.target.value }))}
-                      className={`w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-900 border rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-900 dark:text-slate-100 transition-all ${
-                        formErrors.deviceName ? 'border-red-500' : 'border-slate-200 dark:border-slate-700'
-                      }`}
-                    />
-                    {formErrors.deviceName && <p className="mt-0.5 text-[11px] text-red-500">{formErrors.deviceName}</p>}
-                  </div>
-
-                  {/* Management IP */}
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      Management IP <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={formData.managementIp}
-                      onChange={(e) => setFormData((prev) => ({ ...prev, managementIp: e.target.value }))}
-                      className={`w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-900 border rounded-xl font-mono text-sm outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-900 dark:text-slate-100 transition-all ${
-                        formErrors.managementIp ? 'border-red-500' : 'border-slate-200 dark:border-slate-700'
-                      }`}
-                    />
-                    {formErrors.managementIp && <p className="mt-0.5 text-[11px] text-red-500">{formErrors.managementIp}</p>}
-                  </div>
-
-                  {/* DNS Name */}
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      DNS Name (Optional)
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.dnsName}
-                      onChange={(e) => setFormData((prev) => ({ ...prev, dnsName: e.target.value }))}
-                      className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-900 dark:text-slate-100 transition-all"
-                    />
-                  </div>
-
-                  {/* API Username */}
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      API Username <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={formData.apiUsername}
-                      onChange={(e) => setFormData((prev) => ({ ...prev, apiUsername: e.target.value }))}
-                      className={`w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-900 border rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-900 dark:text-slate-100 transition-all ${
-                        formErrors.apiUsername ? 'border-red-500' : 'border-slate-200 dark:border-slate-700'
-                      }`}
-                    />
-                  </div>
-                </div>
-
-                {/* Ports 3-column Grid */}
-                <div className="grid grid-cols-3 gap-2.5">
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                        {connMode === 'rest' ? 'REST / WWW Port' : connMode === 'ssl' ? 'API-SSL Port' : 'API Port'}
-                      </label>
-                      <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setConnMode('api');
-                            setUseSsl(false);
-                            setFormData((prev) => ({ ...prev, managementPort: prev.managementPort === 8729 || !prev.managementPort ? 8728 : prev.managementPort }));
-                          }}
-                          className={`px-1.5 py-0.5 rounded transition-all cursor-pointer ${
-                            connMode === 'api'
-                              ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-xs font-bold'
-                              : 'text-slate-500 hover:text-slate-700 dark:text-slate-400'
-                          }`}
-                          title="Standard RouterOS API (Port 8728)"
-                        >
-                          API
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setConnMode('ssl');
-                            setUseSsl(true);
-                            setFormData((prev) => ({ ...prev, managementPort: 8729 }));
-                          }}
-                          className={`px-1.5 py-0.5 rounded transition-all cursor-pointer ${
-                            connMode === 'ssl'
-                              ? 'bg-emerald-500 text-white shadow-xs font-bold'
-                              : 'text-slate-500 hover:text-slate-700 dark:text-slate-400'
-                          }`}
-                          title="RouterOS API-SSL (Port 8729)"
-                        >
-                          SSL
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setConnMode('rest');
-                            setUseSsl(false);
-                            setFormData((prev) => ({ ...prev, webPort: prev.webPort || 80 }));
-                          }}
-                          className={`px-1.5 py-0.5 rounded transition-all cursor-pointer ${
-                            connMode === 'rest'
-                              ? 'bg-blue-600 text-white shadow-xs font-bold'
-                              : 'text-slate-500 hover:text-slate-700 dark:text-slate-400'
-                          }`}
-                          title="RouterOS v7 REST API / WWW (Port 80 or custom Web Port)"
-                        >
-                          REST
-                        </button>
-                      </div>
-                    </div>
-                    <input
-                      type="number"
-                      min="1"
-                      max="65535"
-                      value={connMode === 'rest' ? (formData.webPort || '') : (formData.managementPort || '')}
-                      onChange={(e) => {
-                        const val = parseInt(e.target.value) || 0;
-                        if (connMode === 'rest') {
-                          setFormData((prev) => ({ ...prev, webPort: val }));
-                        } else {
-                          setFormData((prev) => ({ ...prev, managementPort: val }));
-                          if (val === 8729) { setConnMode('ssl'); setUseSsl(true); }
-                          else if (val === 8728) { setConnMode('api'); setUseSsl(false); }
-                        }
-                      }}
-                      className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl font-mono text-xs outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-900 dark:text-slate-100"
-                      placeholder={connMode === 'rest' ? '80' : (connMode === 'ssl' ? '8729' : '8728')}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      Winbox Port
-                    </label>
-                    <input
-                      type="number"
-                      min="1"
-                      max="65535"
-                      value={formData.winboxPort}
-                      onChange={(e) => setFormData((prev) => ({ ...prev, winboxPort: parseInt(e.target.value) || 8291 }))}
-                      className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl font-mono text-xs outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-900 dark:text-slate-100"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      Web Port
-                    </label>
-                    <input
-                      type="number"
-                      min="1"
-                      max="65535"
-                      value={formData.webPort || ''}
-                      onChange={(e) => {
-                        const val = e.target.value === '' ? 0 : parseInt(e.target.value) || 0;
-                        setFormData((prev) => ({ ...prev, webPort: val }));
-                      }}
-                      className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl font-mono text-xs outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-900 dark:text-slate-100"
-                      placeholder="80"
-                    />
-                  </div>
-                </div>
-
-                {/* Password Change */}
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                    API Password (leave blank to keep current)
-                  </label>
-                  <input
-                    type="password"
-                    value={formData.apiPassword}
-                    onChange={(e) => setFormData((prev) => ({ ...prev, apiPassword: e.target.value }))}
-                    className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-900 dark:text-slate-100 transition-all"
-                    placeholder="Enter new password or leave blank"
-                  />
-                </div>
-
-                {/* Pre-flight Testing & Verification Section */}
-                <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <div className="w-2 h-2 rounded-full bg-blue-500 animate-pulse"></div>
-                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                        Connection Verification:
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleTestPing(formData)}
-                        disabled={isTestingPing || isTestingLogin || !formData.managementIp}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 transition-all shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        {isTestingPing ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Radio className="w-3.5 h-3.5" />}
-                        <span>{isTestingPing ? 'Pinging...' : 'PING Test'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleTestLogin(formData)}
-                        disabled={isTestingPing || isTestingLogin || !formData.managementIp || !formData.apiUsername}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-900/30 transition-all shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        {isTestingLogin ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Key className="w-3.5 h-3.5" />}
-                        <span>{isTestingLogin ? 'Checking...' : 'Login Test'}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {testResult && (
-                    <div className={`mt-2 px-3 py-1.5 rounded-lg text-xs font-medium flex items-center justify-between border ${
-                      testResult.success
-                        ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
-                        : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
-                    }`}>
-                      <div className="flex items-center gap-2">
-                        {testResult.success ? (
-                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                        ) : (
-                          <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
-                        )}
-                        <span>{testResult.message}</span>
-                      </div>
-                      {testResult.latencyMs !== undefined && testResult.latencyMs !== null && (
-                        <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-white/70 dark:bg-slate-900/70">
-                          {testResult.latencyMs} ms
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* Form Actions Footer */}
-                <div className="flex items-center justify-end gap-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowEditModal(false);
-                      setEditingDevice(null);
-                      resetForm();
-                    }}
-                    className="px-4 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold rounded-xl hover:bg-slate-50 dark:hover:bg-slate-700 transition-all"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="px-5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-xl transition-all shadow-sm hover:shadow active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    {isSubmitting ? 'Updating...' : 'Update Server'}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
+        {/* Add & Edit MikroTik Server Modals */}
+        {showAddModal && renderRouterModal('add')}
+        {showEditModal && editingDevice && renderRouterModal('edit')}
 
         {/* Router Diagnostics Modal */}
         {selectedRouterForDiag && (
@@ -1979,9 +1771,10 @@ export default function MikroTikPage() {
                         )}
                       </td>
                       <td className="px-3 py-4">
-                        <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold border ${getStatusBadgeClass(device.status)}`}>
-                          {getStatusLabel(device.status)}
-                        </span>
+                        <DeviceStatusBadge
+                          deviceId={device.networkDeviceId}
+                          fallbackStatus={device.status}
+                        />
                       </td>
                       <td className="px-3 py-4">
                         <PingStatusIndicator 

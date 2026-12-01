@@ -381,19 +381,69 @@ class MikrotikSyncService {
     }
 
     /**
+     * Resolve tenant's Expired / Suspended Pool cutoff policy and exact MikroTik profile name.
+     * Returns ['hasPool' => bool, 'cutoffAction' => string, 'suspendedProfile' => ?string]
+     */
+    public static function resolveCutoffPolicy(int $tenantId, ?array $profileSet = null): array {
+        require_once __DIR__ . '/BillingCronService.php';
+        $tenantSettings = BillingCronService::getSettings($tenantId);
+        $cutoffAction = strtolower(trim((string)($tenantSettings['cutoffAction'] ?? 'disable_secret')));
+        $suspendedProfileRaw = trim((string)($tenantSettings['suspendedProfileName'] ?? ''));
+
+        if ($cutoffAction !== 'suspended_profile' || $suspendedProfileRaw === '') {
+            return [
+                'hasPool' => false,
+                'cutoffAction' => 'disable_secret',
+                'suspendedProfile' => null,
+            ];
+        }
+
+        if (is_array($profileSet) && !empty($profileSet)) {
+            $matched = $profileSet[strtolower($suspendedProfileRaw)] ?? null;
+            if (!$matched) {
+                return [
+                    'hasPool' => false,
+                    'cutoffAction' => 'disable_secret',
+                    'suspendedProfile' => null,
+                ];
+            }
+            return [
+                'hasPool' => true,
+                'cutoffAction' => 'suspended_profile',
+                'suspendedProfile' => $matched,
+            ];
+        }
+
+        return [
+            'hasPool' => true,
+            'cutoffAction' => 'suspended_profile',
+            'suspendedProfile' => $suspendedProfileRaw,
+        ];
+    }
+
+    /**
      * Full Sync of a customer with MikroTik and match with OLT ONU
      */
     public static function syncCustomer(PDO $db, $customerId, ?int $tenantId = null, bool $allowProvision = false): array {
         // Fetch customer and network account
-        $stmt = $db->prepare("SELECT c.*, na.username, na.password, na.mac_address, na.current_ip, na.network_device_id, na.protocol, cs.access_profile_id, cs.expires_at, COALESCE(ap.mikrotik_profile_name, ap.profile_name) as profile_name,
+        $stmt = $db->prepare("SELECT c.*, na.username, na.password, na.mac_address, na.current_ip, na.network_device_id, na.protocol, cs.access_profile_id, cs.expires_at, cs.status as service_status, COALESCE(ap.mikrotik_profile_name, ap.profile_name) as profile_name,
                 sa.name as area_name, sub.name as sub_area_name
             FROM customers c
             LEFT JOIN customer_network_accounts na ON na.customer_id = c.customer_id
             LEFT JOIN customer_services cs ON cs.customer_id = c.customer_id
             LEFT JOIN access_profiles ap ON ap.access_profile_id = cs.access_profile_id
-            LEFT JOIN service_areas sa ON sa.service_area_id = CAST(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.service_area_id')) AS UNSIGNED)
-            LEFT JOIN sub_areas sub ON sub.sub_area_id = CAST(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.sub_area_id')) AS UNSIGNED)
-            WHERE c.customer_id = :cid LIMIT 1");
+            LEFT JOIN service_areas sa ON sa.service_area_id = CASE
+                WHEN c.metadata IS NOT NULL AND JSON_VALID(c.metadata)
+                    THEN CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.service_area_id')), '') AS UNSIGNED)
+                ELSE NULL
+            END
+            LEFT JOIN sub_areas sub ON sub.sub_area_id = CASE
+                WHEN c.metadata IS NOT NULL AND JSON_VALID(c.metadata)
+                    THEN CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.sub_area_id')), '') AS UNSIGNED)
+                ELSE NULL
+            END
+            WHERE c.customer_id = :cid
+            ORDER BY cs.customer_service_id DESC LIMIT 1");
         $stmt->execute(['cid' => $customerId]);
         $cust = $stmt->fetch();
 
@@ -486,25 +536,55 @@ class MikrotikSyncService {
             } elseif ($allowProvision) {
                 // User explicitly triggered Provision to Router
                 $lines[] = "PPPoE Secret: Provisioning new secret to router...";
-                $pkgProfile = $cust['profile_name'] ?: 'default';
-                if (!empty($pkgProfile) && strtolower($pkgProfile) !== 'default') {
-                    $allProfs = $api->comm('/ppp/profile/print');
+                $allProfs = $api->comm('/ppp/profile/print');
+                $profileSet = [];
+                if (is_array($allProfs)) {
                     foreach ($allProfs as $p) {
-                        if (isset($p['name']) && strcasecmp($p['name'], $pkgProfile) === 0) {
-                            $pkgProfile = $p['name'];
-                            break;
+                        if (!empty($p['name'])) {
+                            $profileSet[strtolower(trim($p['name']))] = $p['name'];
                         }
                     }
                 }
+                $rawPkgProf = trim((string)($cust['profile_name'] ?: 'default'));
+                $pkgProfile = $profileSet[strtolower($rawPkgProf)] ?? 'default';
+
+                $cStatus = strtolower((string)($cust['status'] ?? 'active'));
+                $sStatus = strtolower((string)($cust['service_status'] ?? 'active'));
+                $isLeft = in_array($cStatus, ['cancelled', 'terminated'], true) || $sStatus === 'cancelled';
+                $isSuspended = ($cStatus === 'suspended' || $sStatus === 'suspended');
+                $isExpired = (
+                    strcasecmp((string)($cust['billing_status'] ?? ''), 'Expired') === 0 ||
+                    (!empty($cust['expires_at']) && strtotime($cust['expires_at']) < time())
+                );
+
+                $policy = self::resolveCutoffPolicy((int)($tenantId ?: $cust['tenant_id']), $profileSet);
+                if ($isLeft) {
+                    $disabledVal = 'yes';
+                    $targetProfile = $pkgProfile;
+                } elseif ($isSuspended || $isExpired) {
+                    if ($policy['hasPool'] && !empty($policy['suspendedProfile'])) {
+                        $disabledVal = 'no';
+                        $targetProfile = $policy['suspendedProfile'];
+                    } else {
+                        $disabledVal = 'yes';
+                        $targetProfile = $pkgProfile;
+                    }
+                } else {
+                    $disabledVal = 'no';
+                    $targetProfile = $pkgProfile;
+                }
+
                 $api->comm('/ppp/secret/add', [
                     '=name=' . $username,
                     '=password=' . ($cust['password'] ?: '123456'),
-                    '=profile=' . $pkgProfile,
+                    '=profile=' . $targetProfile,
                     '=service=pppoe',
-                    '=disabled=no',
+                    '=disabled=' . $disabledVal,
                     '=comment=' . self::formatSecretComment($cust),
                 ]);
-                $lines[] = "PPPoE Secret: Successfully created on router with profile '{$pkgProfile}'";
+                $db->prepare("UPDATE customer_network_accounts SET status = :nst, updated_at = NOW() WHERE customer_id = :cid")
+                   ->execute(['nst' => ($disabledVal === 'yes' ? 'disabled' : 'active'), 'cid' => $customerId]);
+                $lines[] = "PPPoE Secret: Provisioned on router (profile '{$targetProfile}', disabled={$disabledVal})";
                 $secretExists = true;
             } else {
                 // Pure Sync inspection: Truthfully report that secret does NOT exist on MikroTik
@@ -906,9 +986,18 @@ class MikrotikSyncService {
             LEFT JOIN customer_network_accounts na ON na.customer_id = c.customer_id
             LEFT JOIN customer_services cs ON cs.customer_id = c.customer_id
             LEFT JOIN access_profiles ap ON ap.access_profile_id = COALESCE(:pid, cs.access_profile_id)
-            LEFT JOIN service_areas sa ON sa.service_area_id = CAST(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.service_area_id')) AS UNSIGNED)
-            LEFT JOIN sub_areas sub ON sub.sub_area_id = CAST(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.sub_area_id')) AS UNSIGNED)
-            WHERE c.customer_id = :cid LIMIT 1");
+            LEFT JOIN service_areas sa ON sa.service_area_id = CASE
+                WHEN c.metadata IS NOT NULL AND JSON_VALID(c.metadata)
+                    THEN CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.service_area_id')), '') AS UNSIGNED)
+                ELSE NULL
+            END
+            LEFT JOIN sub_areas sub ON sub.sub_area_id = CASE
+                WHEN c.metadata IS NOT NULL AND JSON_VALID(c.metadata)
+                    THEN CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.sub_area_id')), '') AS UNSIGNED)
+                ELSE NULL
+            END
+            WHERE c.customer_id = :cid
+            ORDER BY cs.customer_service_id DESC LIMIT 1");
         $stmt->execute(['pid' => $planId, 'cid' => $customerId]);
         $cust = $stmt->fetch();
 
@@ -1838,13 +1927,35 @@ class MikrotikSyncService {
                 }
             }
             $rawProf = trim($c['profile_name'] ?: 'default');
-            $profile = isset($profileSet[strtolower($rawProf)]) ? $profileSet[strtolower($rawProf)] : 'default';
+            $paidProfile = isset($profileSet[strtolower($rawProf)]) ? $profileSet[strtolower($rawProf)] : 'default';
 
-            $isSuspended = ($c['customer_status'] === 'suspended' || 
-                            $c['billing_status'] === 'Expired' || 
-                            $c['service_status'] === 'suspended' ||
-                            (!empty($c['expires_at']) && strtotime($c['expires_at']) < time()));
-            $disabledVal = $isSuspended ? 'yes' : 'no';
+            $custStatus = strtolower((string)($c['customer_status'] ?? 'active'));
+            $svcStatus  = strtolower((string)($c['service_status'] ?? 'active'));
+            $isLeft      = in_array($custStatus, ['cancelled', 'terminated'], true) || $svcStatus === 'cancelled';
+            $isSuspended = ($custStatus === 'suspended' || $svcStatus === 'suspended');
+            $isExpired   = (
+                strcasecmp((string)($c['billing_status'] ?? ''), 'Expired') === 0 ||
+                (!empty($c['expires_at']) && strtotime($c['expires_at']) < time())
+            );
+
+            $actualTenantId = (int)($tenantId ?: $c['tenant_id']);
+            $policy = self::resolveCutoffPolicy($actualTenantId, $profileSet);
+
+            if ($isLeft) {
+                $disabledVal = 'yes';
+                $profile = $paidProfile;
+            } elseif ($isSuspended || $isExpired) {
+                if ($policy['hasPool'] && !empty($policy['suspendedProfile'])) {
+                    $disabledVal = 'no';
+                    $profile = $policy['suspendedProfile'];
+                } else {
+                    $disabledVal = 'yes';
+                    $profile = $paidProfile;
+                }
+            } else {
+                $disabledVal = 'no';
+                $profile = $paidProfile;
+            }
 
             $password = !empty($c['password']) ? $c['password'] : '123456';
 
@@ -1869,10 +1980,116 @@ class MikrotikSyncService {
                 ]);
             }
 
-            return ['success' => true, 'message' => "Secret for '{$username}' successfully provisioned on router"];
+            $db->prepare("UPDATE customer_network_accounts SET status = :nst, updated_at = NOW() WHERE customer_id = :cid")
+               ->execute([
+                   'nst' => ($disabledVal === 'yes' ? 'disabled' : 'active'),
+                   'cid' => $customerId,
+               ]);
+
+            return [
+                'success' => true,
+                'message' => "Secret for '{$username}' provisioned on router (profile: {$profile}, state: " . ($disabledVal === 'yes' ? 'disabled' : 'enabled') . ")",
+            ];
         } finally {
             $api->disconnect();
         }
+    }
+
+    /**
+     * Enforce expired/cutoff policy on MikroTik for a single customer:
+     * Moves secret to Expired/Suspended Pool if active; otherwise disables secret, and kicks active session.
+     */
+    public static function disableCustomer(PDO $db, int $customerId, ?int $tenantId = null): array {
+        $stmt = $db->prepare("SELECT c.customer_id, c.tenant_id, na.username
+            FROM customers c
+            LEFT JOIN customer_network_accounts na ON na.customer_id = c.customer_id
+            WHERE c.customer_id = :cid LIMIT 1");
+        $stmt->execute(['cid' => $customerId]);
+        $cust = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if (!$cust || empty($cust['username'])) {
+            $db->prepare("UPDATE customer_network_accounts SET status = 'disabled', is_online = 0, uptime_seconds = 0, updated_at = NOW() WHERE customer_id = :cid")
+               ->execute(['cid' => $customerId]);
+            return ['success' => false, 'message' => 'Customer PPPoE username not found'];
+        }
+
+        $actualTenantId = (int)($tenantId ?: $cust['tenant_id']);
+        $username = trim((string)$cust['username']);
+        $router = self::getRouter($db, $customerId, $actualTenantId);
+        if (!$router) {
+            $policy = self::resolveCutoffPolicy($actualTenantId);
+            $db->prepare("UPDATE customer_network_accounts SET status = :nst, is_online = 0, uptime_seconds = 0, updated_at = NOW() WHERE customer_id = :cid")
+               ->execute(['nst' => ($policy['hasPool'] ? 'active' : 'disabled'), 'cid' => $customerId]);
+            return ['success' => false, 'message' => 'No active router configured'];
+        }
+
+        $api = self::connect($router, 4, true);
+        if (!$api) {
+            $policy = self::resolveCutoffPolicy($actualTenantId);
+            $db->prepare("UPDATE customer_network_accounts SET status = :nst, is_online = 0, uptime_seconds = 0, updated_at = NOW() WHERE customer_id = :cid")
+               ->execute(['nst' => ($policy['hasPool'] ? 'active' : 'disabled'), 'cid' => $customerId]);
+            return ['success' => false, 'message' => "Could not connect to router {$router['device_name']}"];
+        }
+
+        try {
+            $routerProfiles = $api->comm('/ppp/profile/print');
+            $profileSet = [];
+            if (is_array($routerProfiles)) {
+                foreach ($routerProfiles as $rp) {
+                    if (!empty($rp['name'])) {
+                        $profileSet[strtolower(trim($rp['name']))] = $rp['name'];
+                    }
+                }
+            }
+            $policy = self::resolveCutoffPolicy($actualTenantId, $profileSet);
+
+            $secList = $api->comm('/ppp/secret/print', ['?name' => $username]);
+            if (!empty($secList[0])) {
+                $sec = $secList[0];
+                $setParams = ['=.id=' . $sec['.id']];
+                if ($policy['hasPool'] && !empty($policy['suspendedProfile'])) {
+                    $setParams[] = '=disabled=no';
+                    $setParams[] = '=profile=' . $policy['suspendedProfile'];
+                } else {
+                    $setParams[] = '=disabled=yes';
+                }
+                $api->comm('/ppp/secret/set', $setParams);
+            } else {
+                return self::provisionCustomerSecret($db, $customerId, $actualTenantId);
+            }
+
+            // Drop active session so policy (pool switch or secret disable) takes effect immediately
+            $activeList = $api->comm('/ppp/active/print', ['?name' => $username]);
+            if (is_array($activeList)) {
+                foreach ($activeList as $s) {
+                    if (!empty($s['.id'])) {
+                        $api->comm('/ppp/active/remove', ['=.id=' . $s['.id']]);
+                    }
+                }
+            }
+
+            $dbNetStatus = ($policy['hasPool'] && !empty($policy['suspendedProfile'])) ? 'active' : 'disabled';
+            $db->prepare("UPDATE customer_network_accounts SET status = :nst, is_online = 0, uptime_seconds = 0, updated_at = NOW() WHERE customer_id = :cid")
+               ->execute(['nst' => $dbNetStatus, 'cid' => $customerId]);
+
+            return [
+                'success' => true,
+                'action' => $policy['cutoffAction'],
+                'profile' => $policy['suspendedProfile'],
+                'message' => $policy['hasPool']
+                    ? "Customer '{$username}' moved to Expired/Suspended Pool '{$policy['suspendedProfile']}'"
+                    : "Customer '{$username}' secret disabled on router",
+            ];
+        } finally {
+            $api->disconnect();
+        }
+    }
+
+    /**
+     * Re-enable customer on MikroTik and restore their package profile (used on recharge/transfer).
+     */
+    public static function enableCustomer(PDO $db, int $customerId, ?int $planId = null): array {
+        return self::renewCustomer($db, $customerId, $planId);
     }
 
     /**
@@ -2025,6 +2242,8 @@ class MikrotikSyncService {
         $insertLog = $db->prepare("INSERT INTO pppoe_connection_logs 
             (tenant_id, router_id, username, event_type, assigned_ip, caller_mac, interface_name, session_time_seconds, bytes_uploaded, bytes_downloaded, disconnect_reason, raw_message, logged_at) 
             VALUES (:tid, :rid, :uname, :event, :ip, :mac, :iface, :stime, :up, :down, :reason, :raw, :logged_at)");
+
+        $tenantPolicyCache = [];
 
         foreach ($routers as $router) {
             $rId = (int)$router['network_device_id'];
@@ -2261,26 +2480,50 @@ class MikrotikSyncService {
                     if ($rawSec = ($secretRawMap[$lowerU] ?? null)) {
                         $secDisabled = ($rawSec['disabled'] ?? '') === 'true' || ($rawSec['disabled'] ?? '') === 'yes' || ($rawSec['disabled'] ?? '') === true;
                         $secId = $rawSec['.id'] ?? null;
+                        $currSecProfile = trim((string)($rawSec['profile'] ?? ''));
                         $isExp = (strcasecmp($acct['billing_status'] ?? '', 'Expired') === 0 || (!empty($acct['expires_at']) && strtotime($acct['expires_at']) < time()));
                         $isSusp = ($acct['customer_status'] === 'suspended');
 
-                        if (($isExp || $isSusp) && !$secDisabled && $secId) {
-                            // Router was offline when customer expired/suspended: enforce cutoff now!
-                            try {
-                                $api->comm('/ppp/secret/set', ['=.id=' . $secId, '=disabled=yes']);
-                                if (isset($activeMap[$lowerU]['.id'])) {
-                                    $api->comm('/ppp/active/remove', ['=.id=' . $activeMap[$lowerU]['.id']]);
+                        $acctTid = (int)($acct['tenant_id'] ?: $rTenantId);
+                        if (!isset($tenantPolicyCache[$acctTid])) {
+                            $tenantPolicyCache[$acctTid] = self::resolveCutoffPolicy($acctTid);
+                        }
+                        $acctPolicy = $tenantPolicyCache[$acctTid];
+
+                        if (($isExp || $isSusp) && $secId) {
+                            if ($acctPolicy['hasPool'] && !empty($acctPolicy['suspendedProfile'])) {
+                                $poolName = $acctPolicy['suspendedProfile'];
+                                if ($secDisabled || strcasecmp($currSecProfile, $poolName) !== 0) {
+                                    try {
+                                        $api->comm('/ppp/secret/set', ['=.id=' . $secId, '=disabled=no', '=profile=' . $poolName]);
+                                        if (isset($activeMap[$lowerU]['.id'])) {
+                                            $api->comm('/ppp/active/remove', ['=.id=' . $activeMap[$lowerU]['.id']]);
+                                        }
+                                    } catch (\Throwable $ignored) {}
                                 }
-                            } catch (\Throwable $ignored) {}
-                        } elseif (!$isExp && !$isSusp && $secDisabled && $secId) {
-                            // Router was offline when customer renewed/recharged: auto-restore line now!
-                            try {
-                                $setParams = ['=.id=' . $secId, '=disabled=no'];
-                                if (!empty($acct['profile_name']) && strtolower($acct['profile_name']) !== 'default') {
-                                    $setParams[] = '=profile=' . $acct['profile_name'];
-                                }
-                                $api->comm('/ppp/secret/set', $setParams);
-                            } catch (\Throwable $ignored) {}
+                            } elseif (!$secDisabled) {
+                                try {
+                                    $api->comm('/ppp/secret/set', ['=.id=' . $secId, '=disabled=yes']);
+                                    if (isset($activeMap[$lowerU]['.id'])) {
+                                        $api->comm('/ppp/active/remove', ['=.id=' . $activeMap[$lowerU]['.id']]);
+                                    }
+                                } catch (\Throwable $ignored) {}
+                            }
+                        } elseif (!$isExp && !$isSusp && $secId) {
+                            $inSuspPool = ($acctPolicy['hasPool'] && !empty($acctPolicy['suspendedProfile']) && strcasecmp($currSecProfile, $acctPolicy['suspendedProfile']) === 0);
+                            if ($secDisabled || $inSuspPool) {
+                                // Router was offline when customer renewed/recharged: auto-restore line now!
+                                try {
+                                    $setParams = ['=.id=' . $secId, '=disabled=no'];
+                                    if (!empty($acct['profile_name']) && strtolower($acct['profile_name']) !== 'default') {
+                                        $setParams[] = '=profile=' . $acct['profile_name'];
+                                    }
+                                    $api->comm('/ppp/secret/set', $setParams);
+                                    if ($inSuspPool && isset($activeMap[$lowerU]['.id'])) {
+                                        $api->comm('/ppp/active/remove', ['=.id=' . $activeMap[$lowerU]['.id']]);
+                                    }
+                                } catch (\Throwable $ignored) {}
+                            }
                         }
                     }
                 }

@@ -431,12 +431,12 @@ export default function AddClientPage() {
         leaseToken: leaseToken || undefined,
         latitude: form.latitude != null ? form.latitude : undefined,
         longitude: form.longitude != null ? form.longitude : undefined,
-        initialStatus: 'active',
+        initialStatus: 'expired',
       };
 
       const res = await customersService.onboardClient(payload);
       commitReservation();
-      toast.success('Customer created and provisioned successfully');
+      toast.success('Customer created (Expired until Recharge/Renew) and synced to router');
 
       const cid =
         (res as any)?.data?.customerId ||
@@ -1265,20 +1265,16 @@ export default function AddClientPage() {
 
               <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
                 <p className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                  Initial Expiry Date
+                  Initial Account Status
                 </p>
-                <p className="text-sm font-semibold text-slate-800 dark:text-slate-200 mt-1">
-                  {form.clientCategory === 'free'
-                    ? 'Lifetime Free'
-                    : form.clientCategory === 'prepaid' ||
-                      form.clientCategory === 'postpaid' ||
-                      form.clientCategory === 'vip'
-                      ? 'Today (Awaiting First Payment / Recharge)'
-                      : expiryPreview
-                        ? expiryPreview.toLocaleDateString('en-GB')
-                        : 'Select a package plan'}
+                <p className="text-sm font-semibold text-rose-600 dark:text-rose-400 mt-1">
+                  Expired (Awaiting Recharge / Renew)
                 </p>
-                <p className="text-[11px] text-slate-400 mt-1">Updates on billing cycle renewal or recharge</p>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  {expiryPreview
+                    ? `Package validity (${selectedPackage?.validity?.days ?? (selectedPackage as any)?.validityDays ?? 30} days) begins on first recharge`
+                    : 'Activates on first billing recharge or renewal'}
+                </p>
               </div>
             </div>
           </div>
@@ -1582,13 +1578,9 @@ export default function AddClientPage() {
                     </span>
                   </div>
                   <div className="flex justify-between py-1">
-                    <span className="text-slate-500">Initial Expiry:</span>
-                    <span className="font-medium">
-                      {form.clientCategory === 'free'
-                        ? 'Lifetime'
-                        : expiryPreview
-                          ? expiryPreview.toLocaleDateString('en-GB')
-                          : '—'}
+                    <span className="text-slate-500">Initial Status:</span>
+                    <span className="font-semibold text-rose-600 dark:text-rose-400">
+                      Expired (Pending Recharge / Renew)
                     </span>
                   </div>
                 </div>

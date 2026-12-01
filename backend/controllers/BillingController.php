@@ -1090,8 +1090,9 @@ class BillingController {
             Response::error('Invoice not found', 404);
         }
 
-        if ($inv['status'] === 'returned') {
-            Response::error('Invoice has already been returned and refunded.', 400);
+        if (in_array(strtolower($inv['status'] ?? ''), ['cancelled', 'returned'], true)) {
+            Response::error('Invoice has already been cancelled or returned.', 400);
+            return;
         }
 
         $invId = (int)$inv['invoice_id'];
@@ -1264,40 +1265,8 @@ class BillingController {
                    ]);
             }
 
-            // 3. Revert Customer Service Expiry Date
-            $stmtCs = $db->prepare("SELECT * FROM customer_services WHERE customer_id = :cid ORDER BY customer_service_id DESC LIMIT 1");
-            $stmtCs->execute(['cid' => $customerId]);
-            $cs = $stmtCs->fetch(PDO::FETCH_ASSOC);
-
-            if ($cs) {
-                if (!empty($inv['previous_expire_date'])) {
-                    $newExp = $inv['previous_expire_date'];
-                } else {
-                    $newExp = date('Y-m-d H:i:s', strtotime('-30 days', strtotime($cs['expires_at'])));
-                }
-
-                $isPastExpiry = strtotime($newExp) < time();
-                $newCsStatus = $isPastExpiry ? 'suspended' : ($cs['status'] === 'active' ? 'active' : 'inactive');
-
-                $db->prepare("UPDATE customer_services SET expires_at = :exp, status = :st, updated_at = NOW() WHERE customer_service_id = :sid")
-                   ->execute([
-                       'exp' => $newExp,
-                       'st' => $newCsStatus,
-                       'sid' => $cs['customer_service_id'],
-                   ]);
-
-                // Update MikroTik Router if expired
-                if ($isPastExpiry) {
-                    $db->prepare("UPDATE customers SET billing_status = 'Expired', updated_at = NOW() WHERE customer_id = :cid AND status != 'suspended'")
-                       ->execute(['cid' => $customerId]);
-                    try {
-                        require_once __DIR__ . '/../lib/MikrotikSyncService.php';
-                        MikrotikSyncService::disableCustomer($db, $customerId);
-                    } catch (\Throwable $mke) {
-                        error_log("MikroTik disable notice on invoice return: " . $mke->getMessage());
-                    }
-                }
-            }
+            // 3. Revert Customer Service Expiry Date & Enforce Expired / Pool / Disabled Policy
+            $revertResult = self::revertCustomerAfterInvoiceRemoval($db, $customerId, $inv);
 
             // 4. Update Invoice status to 'cancelled' with refund notes
             $noteMsg = " [Returned & Refunded ৳{$refundAmount} on " . date('Y-m-d H:i') . "]";
@@ -1314,6 +1283,16 @@ class BillingController {
             $db->rollBack();
             error_log('Invoice return error: ' . $e->getMessage());
             Response::error('Failed to process invoice return. Please try again later.', 500);
+        }
+
+        // Sync MikroTik outside transaction so router latency never holds DB locks
+        if (!empty($revertResult['isExpired'])) {
+            try {
+                require_once __DIR__ . '/../lib/MikrotikSyncService.php';
+                MikrotikSyncService::disableCustomer($db, $customerId, $effectiveTenantId);
+            } catch (\Throwable $mke) {
+                error_log("MikroTik disable notice on invoice return: " . $mke->getMessage());
+            }
         }
 
         $actorNewBal = WalletLedgerService::getBalance($collectedBy);
@@ -1379,14 +1358,20 @@ class BillingController {
         $effectiveTenantId = (int)($inv['tenant_id'] ?? $tenantId);
 
         // 2. Fetch source customer
-        $stmtSource = $db->prepare("SELECT * FROM customers WHERE customer_id = :cid AND (tenant_id = :tid OR :tid2 IS NULL) LIMIT 1");
+        $stmtSource = $db->prepare("SELECT c.*, na.username
+            FROM customers c
+            LEFT JOIN customer_network_accounts na ON na.customer_id = c.customer_id
+            WHERE c.customer_id = :cid AND (c.tenant_id = :tid OR :tid2 IS NULL)
+            LIMIT 1");
         $stmtSource->execute(['cid' => $sourceCustomerId, 'tid' => $effectiveTenantId, 'tid2' => $effectiveTenantId]);
         $sourceCust = $stmtSource->fetch(PDO::FETCH_ASSOC);
 
-        // 3. Fetch target customer (by customer_id, customer_code, or username)
-        $stmtTarget = $db->prepare("SELECT * FROM customers 
-            WHERE (tenant_id = :tid OR :tid2 IS NULL) 
-              AND (customer_id = :cid OR customer_code = :ccode OR username = :uname) 
+        // 3. Fetch target customer (by customer_id, customer_code, or PPPoE username)
+        $stmtTarget = $db->prepare("SELECT c.*, na.username
+            FROM customers c
+            LEFT JOIN customer_network_accounts na ON na.customer_id = c.customer_id
+            WHERE (c.tenant_id = :tid OR :tid2 IS NULL)
+              AND (c.customer_id = :cid OR c.customer_code = :ccode OR na.username = :uname)
             LIMIT 1");
         $stmtTarget->execute([
             'tid' => $effectiveTenantId,
@@ -1408,65 +1393,36 @@ class BillingController {
             return;
         }
 
+        $sourceRevertResult = ['isExpired' => false];
         $db->beginTransaction();
         try {
-            // A. Revert Source Customer Service Expiry
-            $stmtCs = $db->prepare("SELECT * FROM customer_services WHERE customer_id = :cid ORDER BY customer_service_id DESC LIMIT 1");
-            $stmtCs->execute(['cid' => $sourceCustomerId]);
-            $sourceCs = $stmtCs->fetch(PDO::FETCH_ASSOC);
-
-            if ($sourceCs) {
-                if (!empty($inv['previous_expire_date'])) {
-                    $newSourceExp = $inv['previous_expire_date'];
-                } else {
-                    $newSourceExp = date('Y-m-d H:i:s', strtotime('-30 days', strtotime($sourceCs['expires_at'])));
-                }
-
-                $isSourceExpired = strtotime($newSourceExp) < time();
-                $newSourceStatus = $isSourceExpired ? 'suspended' : ($sourceCs['status'] === 'active' ? 'active' : 'inactive');
-
-                $db->prepare("UPDATE customer_services SET expires_at = :exp, status = :st, updated_at = NOW() WHERE customer_service_id = :sid")
-                   ->execute(['exp' => $newSourceExp, 'st' => $newSourceStatus, 'sid' => $sourceCs['customer_service_id']]);
-
-                if ($isSourceExpired) {
-                    $db->prepare("UPDATE customers SET billing_status = 'Expired', updated_at = NOW() WHERE customer_id = :cid AND status != 'suspended'")
-                       ->execute(['cid' => $sourceCustomerId]);
-                    try {
-                        require_once __DIR__ . '/../lib/MikrotikSyncService.php';
-                        MikrotikSyncService::disableCustomer($db, $sourceCustomerId);
-                    } catch (\Throwable $mke) {
-                        error_log("MikroTik disable notice on invoice transfer: " . $mke->getMessage());
-                    }
-                }
-            }
+            // A. Revert Source Customer Service Expiry & Enforce Expired / Pool / Disabled Policy
+            $sourceRevertResult = self::revertCustomerAfterInvoiceRemoval($db, $sourceCustomerId, $inv);
 
             // B. Extend Target Customer Service Expiry
+            $addDays = self::parseInvoiceDurationDays($inv);
             $stmtTargetCs = $db->prepare("SELECT * FROM customer_services WHERE customer_id = :cid ORDER BY customer_service_id DESC LIMIT 1");
             $stmtTargetCs->execute(['cid' => $targetCustomerId]);
             $targetCs = $stmtTargetCs->fetch(PDO::FETCH_ASSOC);
 
             $now = time();
+            $targetPrevExp = $targetCs['expires_at'] ?? null;
             if ($targetCs) {
                 $targetCurrentExp = strtotime($targetCs['expires_at']);
                 $baseTime = ($targetCurrentExp && $targetCurrentExp > $now) ? $targetCurrentExp : $now;
-                $newTargetExp = date('Y-m-d H:i:s', strtotime('+30 days', $baseTime));
+                $newTargetExp = date('Y-m-d H:i:s', strtotime("+{$addDays} days", $baseTime));
 
                 $db->prepare("UPDATE customer_services SET expires_at = :exp, status = 'active', updated_at = NOW() WHERE customer_service_id = :sid")
                    ->execute(['exp' => $newTargetExp, 'sid' => $targetCs['customer_service_id']]);
             } else {
-                $newTargetExp = date('Y-m-d H:i:s', strtotime('+30 days', $now));
+                $newTargetExp = date('Y-m-d H:i:s', strtotime("+{$addDays} days", $now));
             }
 
-            // Activate Target Customer
-            $db->prepare("UPDATE customers SET status = 'active', billing_status = 'Paid', updated_at = NOW() WHERE customer_id = :cid")
-               ->execute(['cid' => $targetCustomerId]);
-
-            try {
-                require_once __DIR__ . '/../lib/MikrotikSyncService.php';
-                MikrotikSyncService::enableCustomer($db, $targetCustomerId);
-            } catch (\Throwable $mke) {
-                error_log("MikroTik enable notice on invoice transfer: " . $mke->getMessage());
-            }
+            // Activate Target Customer (Due if transferred invoice is pending/unpaid, else Paid)
+            $isInvPaid = strtolower((string)($inv['status'] ?? '')) === 'paid' && (float)($inv['balance_due'] ?? 0) <= 0;
+            $targetBillingStatus = $isInvPaid ? 'Paid' : 'Due';
+            $db->prepare("UPDATE customers SET status = 'active', billing_status = :bs, updated_at = NOW() WHERE customer_id = :cid")
+               ->execute(['bs' => $targetBillingStatus, 'cid' => $targetCustomerId]);
 
             // C. Update Invoice Record
             $sourceIdentifier = $sourceCust ? ($sourceCust['customer_code'] ?: $sourceCust['username'] ?: (string)$sourceCustomerId) : (string)$sourceCustomerId;
@@ -1474,10 +1430,11 @@ class BillingController {
             $transferNote = " [Transferred from Customer #{$sourceIdentifier} to #{$targetIdentifier} by {$user['username']} on " . date('Y-m-d H:i') . "]";
 
             $db->prepare("UPDATE invoices 
-                SET customer_id = :targetCid, notes = CONCAT(COALESCE(notes, ''), :note), updated_at = NOW() 
+                SET customer_id = :targetCid, previous_expire_date = :prevExp, notes = CONCAT(COALESCE(notes, ''), :note), updated_at = NOW() 
                 WHERE invoice_id = :id")
                ->execute([
                    'targetCid' => $targetCustomerId,
+                   'prevExp' => $targetPrevExp,
                    'note' => $transferNote,
                    'id' => $invId,
                ]);
@@ -1503,14 +1460,104 @@ class BillingController {
             return;
         }
 
+        // Sync both source and target customers with MikroTik outside DB transaction
+        require_once __DIR__ . '/../lib/MikrotikSyncService.php';
+        if (!empty($sourceRevertResult['isExpired'])) {
+            try {
+                MikrotikSyncService::disableCustomer($db, $sourceCustomerId, $effectiveTenantId);
+            } catch (\Throwable $mke) {
+                error_log("MikroTik disable notice on invoice transfer: " . $mke->getMessage());
+            }
+        }
+        try {
+            MikrotikSyncService::enableCustomer($db, $targetCustomerId);
+        } catch (\Throwable $mke) {
+            error_log("MikroTik enable notice on invoice transfer: " . $mke->getMessage());
+        }
+
+        $targetDisplay = $targetCust['full_name'] ?? $targetCust['name'] ?? $targetCust['username'] ?? $targetIdentifier;
         Response::json([
             'success' => true,
-            'message' => "Invoice #{$invNum} transferred successfully to customer {$targetCust['username']} ({$targetCust['name']}).",
+            'message' => "Invoice #{$invNum} transferred successfully to customer {$targetDisplay}.",
             'data' => [
                 'invoiceId' => (string)$invId,
                 'targetCustomerId' => (string)$targetCustomerId,
-                'targetCustomerName' => $targetCust['name'] ?? $targetCust['username'],
+                'targetCustomerName' => $targetDisplay,
+                'newTargetExpiry' => $newTargetExp,
             ],
         ]);
+    }
+
+    private static function parseInvoiceDurationDays(array $inv): int {
+        $notes = (string)($inv['notes'] ?? '');
+        if (preg_match('/(\d+)\s*Day/i', $notes, $dm)) {
+            return max(1, (int)$dm[1]);
+        }
+        if (preg_match('/(\d+)\s*Month/i', $notes, $mm)) {
+            return max(1, (int)$mm[1]) * 30;
+        }
+        return 30;
+    }
+
+    private static function revertCustomerAfterInvoiceRemoval(PDO $db, int $customerId, array $inv): array {
+        $invId = (int)($inv['invoice_id'] ?? 0);
+        $revertDays = self::parseInvoiceDurationDays($inv);
+
+        $stmtCs = $db->prepare("SELECT * FROM customer_services WHERE customer_id = :cid ORDER BY customer_service_id DESC LIMIT 1");
+        $stmtCs->execute(['cid' => $customerId]);
+        $cs = $stmtCs->fetch(PDO::FETCH_ASSOC);
+
+        // Check if customer still has any other valid paid or active credit-due invoice
+        $stmtOtherActiveInv = $db->prepare("SELECT COUNT(*) FROM invoices
+            WHERE customer_id = :cid
+              AND invoice_id != :id
+              AND (status = 'paid' OR (status = 'pending' AND renew_mode IN ('CREDIT_DUE', 'RESELLER_CREDIT_DUE')))");
+        $stmtOtherActiveInv->execute(['cid' => $customerId, 'id' => $invId]);
+        $hasOtherActiveInv = ((int)$stmtOtherActiveInv->fetchColumn() > 0);
+
+        $now = time();
+        $expiredTimestampStr = date('Y-m-d H:i:s', $now - 1);
+
+        if ($cs) {
+            if (!empty($inv['previous_expire_date'])) {
+                $newExp = $inv['previous_expire_date'];
+            } elseif (!empty($cs['expires_at'])) {
+                $newExp = date('Y-m-d H:i:s', strtotime("-{$revertDays} days", strtotime($cs['expires_at'])));
+            } else {
+                $newExp = $expiredTimestampStr;
+            }
+
+            $isPastExpiry = (strtotime($newExp) <= $now) || !$hasOtherActiveInv;
+            if ($isPastExpiry && strtotime($newExp) > $now) {
+                $newExp = $expiredTimestampStr;
+            }
+
+            $newCsStatus = $isPastExpiry ? 'inactive' : ($cs['status'] === 'active' ? 'active' : 'inactive');
+            $db->prepare("UPDATE customer_services SET expires_at = :exp, status = :st, updated_at = NOW() WHERE customer_service_id = :sid")
+               ->execute([
+                   'exp' => $newExp,
+                   'st' => $newCsStatus,
+                   'sid' => $cs['customer_service_id'],
+               ]);
+        } else {
+            $newExp = $expiredTimestampStr;
+            $isPastExpiry = true;
+        }
+
+        if ($isPastExpiry) {
+            $db->prepare("UPDATE customers SET billing_status = 'Expired', updated_at = NOW() WHERE customer_id = :cid AND status NOT IN ('cancelled', 'terminated')")
+               ->execute(['cid' => $customerId]);
+        } else {
+            $stmtDue = $db->prepare("SELECT COUNT(*) FROM invoices WHERE customer_id = :cid AND invoice_id != :id AND status = 'pending' AND balance_due > 0");
+            $stmtDue->execute(['cid' => $customerId, 'id' => $invId]);
+            $hasDue = ((int)$stmtDue->fetchColumn() > 0);
+            $db->prepare("UPDATE customers SET billing_status = :bs, updated_at = NOW() WHERE customer_id = :cid AND status NOT IN ('cancelled', 'terminated', 'suspended')")
+               ->execute(['bs' => ($hasDue ? 'Due' : 'Paid'), 'cid' => $customerId]);
+        }
+
+        return [
+            'isExpired' => $isPastExpiry,
+            'newExpiry' => $newExp,
+        ];
     }
 }

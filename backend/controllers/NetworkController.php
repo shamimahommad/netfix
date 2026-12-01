@@ -103,6 +103,7 @@ class NetworkController {
                 'vendor' => $r['vendor'],
                 'status' => $r['status'],
                 'managementIp' => $r['management_ip'],
+                'dnsName' => $r['dns_name'] ?? null,
                 'managementPort' => (int)$r['management_port'],
                 'winboxPort' => $r['winbox_port'] ? (int)$r['winbox_port'] : null,
                 'webPort' => $r['web_port'] ? (int)$r['web_port'] : null,
@@ -397,7 +398,7 @@ class NetworkController {
         $db = Database::getConnection();
 
         $fields = [];
-        $params = ['id' => $id, 'tid' => $tenantId];
+        $params = ['id' => $id];
 
         if (isset($data['deviceName'])) {
             $fields[] = "device_name = :name";
@@ -411,9 +412,17 @@ class NetworkController {
             $fields[] = "management_ip = :ip";
             $params['ip'] = $data['managementIp'];
         }
+        if (isset($data['dnsName'])) {
+            $fields[] = "dns_name = :dns";
+            $params['dns'] = $data['dnsName'] !== '' ? $data['dnsName'] : null;
+        }
         if (isset($data['managementPort'])) {
             $fields[] = "management_port = :port";
             $params['port'] = (int)$data['managementPort'];
+        }
+        if (isset($data['winboxPort'])) {
+            $fields[] = "winbox_port = :winbox";
+            $params['winbox'] = (int)$data['winboxPort'];
         }
         if (isset($data['webPort'])) {
             $fields[] = "web_port = :web";
@@ -452,9 +461,24 @@ class NetworkController {
         }
 
         if (!empty($fields)) {
-            $sql = "UPDATE network_devices SET " . implode(', ', $fields) . " WHERE network_device_id = :id AND tenant_id = :tid";
+            $where = "network_device_id = :id";
+            if ($user['role'] !== 'saas_admin' || $tenantId !== null) {
+                $where .= " AND tenant_id = :tid";
+                $params['tid'] = $tenantId;
+            }
+            $sql = "UPDATE network_devices SET " . implode(', ', $fields) . " WHERE {$where}";
             $stmt = $db->prepare($sql);
             $stmt->execute($params);
+
+            // Invalidate cached ping status and unreachable marker so updated port/protocol takes effect immediately
+            $cacheDir = __DIR__ . '/../../cache';
+            foreach (glob($cacheDir . '/ping_*.json') ?: [] as $cf) {
+                @unlink($cf);
+            }
+            $unreachableFile = __DIR__ . '/../cache/router_' . (int)$id . '_unreachable.txt';
+            if (file_exists($unreachableFile)) {
+                @unlink($unreachableFile);
+            }
         }
 
         Response::json([
@@ -1273,10 +1297,10 @@ class NetworkController {
         }
 
         if ($user['role'] !== 'saas_admin' || $tenantId !== null) {
-            $stmt = $db->prepare("SELECT network_device_id, device_name, device_type, vendor, management_ip, management_port, winbox_port, web_port, status, last_sync_at FROM network_devices WHERE tenant_id = :tid");
+            $stmt = $db->prepare("SELECT network_device_id, device_name, device_type, vendor, management_ip, management_port, winbox_port, web_port, api_type, status, last_sync_at FROM network_devices WHERE tenant_id = :tid");
             $stmt->execute(['tid' => $tenantId]);
         } else {
-            $stmt = $db->query("SELECT network_device_id, device_name, device_type, vendor, management_ip, management_port, winbox_port, web_port, status, last_sync_at FROM network_devices");
+            $stmt = $db->query("SELECT network_device_id, device_name, device_type, vendor, management_ip, management_port, winbox_port, web_port, api_type, status, last_sync_at FROM network_devices");
         }
         $devices = $stmt->fetchAll();
 
@@ -1434,16 +1458,41 @@ class NetworkController {
 
         $pass2Results = !empty($retryTargets) ? $probeBatch($retryTargets, 2.0) : [];
 
+        // Pass 3: Probe third port (e.g. custom web_port like 50000 for REST) if Pass 1 & Pass 2 failed
+        $pass3Targets = [];
+        foreach ($pass1Results as $did => $res) {
+            if (!empty($res['online']) || !empty($pass2Results[$did]['online'])) {
+                continue;
+            }
+            $d = $deviceMap[$did];
+            $ip = trim($d['management_ip'] ?? '');
+            $ports = $pass1Targets[$did]['ports'] ?? [];
+            $isSharedNatIp = (($ipCounts[$ip] ?? 1) > 1);
+            if (!empty($ports[2])) {
+                $thirdPort = (int)$ports[2];
+                if (!$isSharedNatIp || !in_array($thirdPort, [23, 80, 443], true)) {
+                    $pass3Targets[$did] = ['device' => $d, 'port' => $thirdPort];
+                }
+            }
+        }
+
+        $pass3Results = !empty($pass3Targets) ? $probeBatch($pass3Targets, 2.0) : [];
+
         $newStates = [];
         $nowTs = time();
         foreach ($pass1Targets as $did => $targetInfo) {
             $d = $targetInfo['device'];
             $res1 = $pass1Results[$did] ?? ['online' => false, 'latencyMs' => null, 'port' => $targetInfo['port']];
             $res2 = $pass2Results[$did] ?? null;
+            $res3 = $pass3Results[$did] ?? null;
 
-            $probeOnline = !empty($res1['online']) || (!empty($res2['online']));
-            $lat = !empty($res1['online']) ? $res1['latencyMs'] : ($res2['latencyMs'] ?? null);
-            $portTested = !empty($res1['online']) ? $res1['port'] : ($res2['port'] ?? $res1['port']);
+            $probeOnline = !empty($res1['online']) || !empty($res2['online']) || !empty($res3['online']);
+            $lat = !empty($res1['online'])
+                ? $res1['latencyMs']
+                : (!empty($res2['online']) ? ($res2['latencyMs'] ?? null) : ($res3['latencyMs'] ?? null));
+            $portTested = !empty($res1['online'])
+                ? $res1['port']
+                : (!empty($res2['online']) ? ($res2['port'] ?? $res1['port']) : ($res3['port'] ?? $res1['port']));
 
             $prev = $prevStates[$did] ?? null;
             $prevStatus = $prev['pingStatus'] ?? null;
@@ -3588,6 +3637,7 @@ class NetworkController {
                 'vendor' => $r['vendor'],
                 'status' => $r['status'],
                 'managementIp' => $r['management_ip'],
+                'dnsName' => $r['dns_name'] ?? null,
                 'managementPort' => (int)$r['management_port'],
                 'winboxPort' => $r['winbox_port'] ? (int)$r['winbox_port'] : null,
                 'webPort' => $r['web_port'] ? (int)$r['web_port'] : null,

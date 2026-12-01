@@ -134,6 +134,7 @@ class BillingCronService {
                     LEFT JOIN network_devices nd ON nd.network_device_id = COALESCE(na.network_device_id, cs.network_device_id)
                     WHERE c.tenant_id = :tid
                       AND (cs.status = 'active' OR c.status = 'active')
+                      AND COALESCE(c.billing_status, '') != 'Expired'
                       AND cs.expires_at IS NOT NULL
                       AND TIMESTAMP(DATE_ADD(DATE(cs.expires_at), INTERVAL :grace DAY), :cutoff_time) <= NOW()
                     ORDER BY nd.network_device_id ASC
