@@ -17,10 +17,24 @@ class ServiceAreaController {
         $callerId = (int)$user['user_id'];
         $role = strtolower($user['role'] ?? '');
         $isLevel0 = (HierarchySecurityService::getHierarchyLevel($role) === 0 || $role === 'saas_admin');
+        $allowedZoneIds = $isLevel0 ? null : HierarchySecurityService::getAllowedZoneIds($callerId, $tenantId ? (int)$tenantId : null);
+
+        if ($allowedZoneIds !== null && empty($allowedZoneIds)) {
+            Response::json([
+                'success' => true,
+                'data' => [],
+            ]);
+            return;
+        }
 
         $params = ['tid' => $tenantId];
         $custTable = "customers c";
         $unassignedScopeWhere = "";
+        $areaRestrictionSql = "";
+
+        if ($allowedZoneIds !== null) {
+            $areaRestrictionSql = " AND sa.service_area_id IN (" . implode(',', array_map('intval', $allowedZoneIds)) . ")";
+        }
 
         if (!$isLevel0) {
             $rawPath = $user['hierarchy_path'] ?? "/{$callerId}/";
@@ -70,7 +84,7 @@ class ServiceAreaController {
             )
             LEFT JOIN customer_services cs ON cs.customer_id = c.customer_id AND cs.status != 'cancelled'
             LEFT JOIN customer_network_accounts na ON na.customer_id = c.customer_id
-            WHERE sa.tenant_id = :tid 
+            WHERE sa.tenant_id = :tid {$areaRestrictionSql}
             GROUP BY sa.service_area_id, sa.name, sa.description, sa.created_at, sa.updated_at
             ORDER BY sa.name ASC");
         $stmt->execute($params);
@@ -97,7 +111,8 @@ class ServiceAreaController {
             ];
         }, $rows);
 
-        // Also check if unassigned customers exist for this tenant (scoped downward)
+        // Also check if unassigned customers exist for this tenant (scoped downward, only when unrestricted)
+        if ($allowedZoneIds === null) {
         $unassignedStmt = $db->prepare("
             SELECT 
                 COUNT(DISTINCT c.customer_id) as totalUsers,
@@ -152,6 +167,7 @@ class ServiceAreaController {
                 'updatedAt' => null,
             ];
         }
+        }
 
         Response::json([
             'success' => true,
@@ -163,6 +179,13 @@ class ServiceAreaController {
         $user = AuthMiddleware::requireAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
+
+        $role = strtolower($user['role'] ?? '');
+        $isLevel0 = (HierarchySecurityService::getHierarchyLevel($role) === 0 || $role === 'saas_admin');
+        if (!$isLevel0 && HierarchySecurityService::getAllowedZoneIds((int)$user['user_id'], $tenantId ? (int)$tenantId : null) !== null) {
+            Response::error('Permission denied: You cannot create new top-level service areas while zone restrictions apply.', 403);
+            return;
+        }
 
         $name = trim($data['name'] ?? '');
         if (empty($name)) {
@@ -258,8 +281,23 @@ class ServiceAreaController {
         $serviceAreaId = $_GET['serviceAreaId'] ?? null;
         $db = Database::getConnection();
 
+        $role = strtolower($user['role'] ?? '');
+        $isLevel0 = (HierarchySecurityService::getHierarchyLevel($role) === 0 || $role === 'saas_admin');
+        $allowedZoneIds = $isLevel0 ? null : HierarchySecurityService::getAllowedZoneIds((int)$user['user_id'], $tenantId ? (int)$tenantId : null);
+        if ($allowedZoneIds !== null && empty($allowedZoneIds)) {
+            Response::json([
+                'success' => true,
+                'data' => [],
+            ]);
+            return;
+        }
+
         $where = ["tenant_id = :tid"];
         $params = ['tid' => $tenantId];
+
+        if ($allowedZoneIds !== null) {
+            $where[] = "service_area_id IN (" . implode(',', array_map('intval', $allowedZoneIds)) . ")";
+        }
 
         if ($serviceAreaId) {
             $where[] = "service_area_id = :aid";
@@ -308,6 +346,13 @@ class ServiceAreaController {
 
         if (empty($name) || !$serviceAreaId) {
             Response::error('Sub-area name and Service Area ID are required', 400);
+        }
+
+        $role = strtolower($user['role'] ?? '');
+        $isLevel0 = (HierarchySecurityService::getHierarchyLevel($role) === 0 || $role === 'saas_admin');
+        if (!$isLevel0 && !HierarchySecurityService::canUseServiceArea((int)$user['user_id'], $tenantId ? (int)$tenantId : null, $serviceAreaId)) {
+            Response::error('Permission denied: Selected service area is outside your permitted zones.', 403);
+            return;
         }
 
         $db = Database::getConnection();

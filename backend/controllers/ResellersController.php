@@ -742,6 +742,9 @@ class ResellersController {
             $db->prepare("DELETE FROM user_permissions WHERE user_id = :id")->execute(['id' => $userId]);
             $db->prepare("DELETE FROM tier_packages WHERE user_id = :id")->execute(['id' => $userId]);
             $db->prepare("DELETE FROM reseller_plan_permission WHERE user_id = :id")->execute(['id' => $userId]);
+            try {
+                $db->prepare("DELETE FROM reseller_zone_permission WHERE user_id = :id")->execute(['id' => $userId]);
+            } catch (Throwable $ignored) {}
             $db->prepare("DELETE FROM wallets WHERE user_id = :id")->execute(['id' => $userId]);
             $db->prepare("DELETE FROM wallet_ledger WHERE user_id = :id")->execute(['id' => $userId]);
             $db->prepare("DELETE FROM wallet_transactions WHERE user_id = :id")->execute(['id' => $userId]);
@@ -1409,6 +1412,216 @@ class ResellersController {
                 $db->rollBack();
             }
             Response::error("Failed to update permissions: " . $e->getMessage(), 500);
+        }
+    }
+
+    public static function getZonePermissions(string $userId): void {
+        $currentUser = AuthMiddleware::requireAuth();
+        $tenantId = AuthMiddleware::getTenantId();
+        $db = Database::getConnection();
+        self::requireResellerModule($tenantId ? (string)$tenantId : null, $db);
+
+        $targetUserId = (int)$userId;
+        $stmt = $db->prepare("SELECT user_id, username, first_name, last_name, role, tenant_id FROM users WHERE user_id = :uid LIMIT 1");
+        $stmt->execute(['uid' => $targetUserId]);
+        $targetUser = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$targetUser) {
+            Response::error('User not found', 404);
+        }
+
+        $callerRole = strtolower($currentUser['role'] ?? '');
+        $callerId = (int)$currentUser['user_id'];
+        $isLevel0 = (HierarchySecurityService::getHierarchyLevel($callerRole) === 0 || $callerRole === 'saas_admin');
+        if (!$isLevel0) {
+            HierarchySecurityService::requirePermission($callerId, 'can_manage_permissions');
+            if (!HierarchySecurityService::isStrictSubordinate($callerId, $targetUserId)) {
+                Response::error("Access denied: You cannot view zone permissions for user #{$targetUserId}", 403);
+            }
+        }
+
+        $effectiveTenantId = !empty($targetUser['tenant_id']) ? (int)$targetUser['tenant_id'] : (int)$tenantId;
+        if ($callerRole !== 'saas_admin' && $tenantId !== null && (string)$effectiveTenantId !== (string)$tenantId) {
+            Response::error('Access denied', 403);
+        }
+
+        $callerAllowedZones = $isLevel0 ? null : HierarchySecurityService::getAllowedZoneIds($callerId, $effectiveTenantId);
+
+        $areaWhere = "sa.tenant_id = :tid";
+        $areaParams = ['tid' => $effectiveTenantId];
+        if ($callerAllowedZones !== null) {
+            if (empty($callerAllowedZones)) {
+                Response::json([
+                    'success' => true,
+                    'unrestricted' => false,
+                    'callerRestricted' => true,
+                    'user' => [
+                        'userId' => (string)$targetUser['user_id'],
+                        'username' => $targetUser['username'],
+                        'name' => trim(($targetUser['first_name'] ?? '') . ' ' . ($targetUser['last_name'] ?? '')),
+                    ],
+                    'items' => [],
+                ]);
+                return;
+            }
+            $inList = implode(',', array_map('intval', $callerAllowedZones));
+            $areaWhere .= " AND sa.service_area_id IN ({$inList})";
+        }
+
+        $areasStmt = $db->prepare("
+            SELECT sa.service_area_id, sa.name, sa.description,
+                   (SELECT COUNT(*) FROM sub_areas sub WHERE sub.service_area_id = sa.service_area_id) AS sub_area_count
+            FROM service_areas sa
+            WHERE {$areaWhere}
+            ORDER BY sa.name ASC
+        ");
+        $areasStmt->execute($areaParams);
+        $areas = $areasStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+        $permStmt = $db->prepare("
+            SELECT service_area_id, is_allowed
+            FROM reseller_zone_permission
+            WHERE tenant_id = :tid AND user_id = :uid
+        ");
+        $permStmt->execute(['tid' => $effectiveTenantId, 'uid' => $targetUserId]);
+        $permRows = $permStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+        $unrestricted = (count($permRows) === 0);
+        $allowedMap = [];
+        foreach ($permRows as $pr) {
+            $allowedMap[(int)$pr['service_area_id']] = ((int)$pr['is_allowed'] === 1);
+        }
+
+        $items = array_map(function ($a) use ($unrestricted, $allowedMap) {
+            $aid = (int)$a['service_area_id'];
+            return [
+                'serviceAreaId' => (string)$aid,
+                'name' => $a['name'],
+                'description' => $a['description'] ?? '',
+                'subAreaCount' => (int)$a['sub_area_count'],
+                'allowed' => $unrestricted ? true : ($allowedMap[$aid] ?? false),
+            ];
+        }, $areas);
+
+        Response::json([
+            'success' => true,
+            'unrestricted' => $unrestricted && ($callerAllowedZones === null),
+            'callerRestricted' => ($callerAllowedZones !== null),
+            'user' => [
+                'userId' => (string)$targetUser['user_id'],
+                'username' => $targetUser['username'],
+                'name' => trim(($targetUser['first_name'] ?? '') . ' ' . ($targetUser['last_name'] ?? '')),
+            ],
+            'items' => $items,
+        ]);
+    }
+
+    public static function putZonePermissions(string $userId): void {
+        $currentUser = AuthMiddleware::requireAuth();
+        $tenantId = AuthMiddleware::getTenantId();
+        $db = Database::getConnection();
+        self::requireResellerModule($tenantId ? (string)$tenantId : null, $db);
+
+        $targetUserId = (int)$userId;
+        $stmt = $db->prepare("SELECT user_id, username, role, tenant_id FROM users WHERE user_id = :uid LIMIT 1");
+        $stmt->execute(['uid' => $targetUserId]);
+        $targetUser = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$targetUser) {
+            Response::error('User not found', 404);
+        }
+
+        $targetRole = strtolower($targetUser['role'] ?? '');
+        if (HierarchySecurityService::getHierarchyLevel($targetRole) === 0 || $targetRole === 'saas_admin') {
+            Response::error('Administrator zone permissions cannot be restricted.', 403);
+        }
+
+        $callerRole = strtolower($currentUser['role'] ?? '');
+        $callerId = (int)$currentUser['user_id'];
+        $isLevel0 = (HierarchySecurityService::getHierarchyLevel($callerRole) === 0 || $callerRole === 'saas_admin');
+        if (!$isLevel0) {
+            HierarchySecurityService::requirePermission($callerId, 'can_manage_permissions');
+            if (!HierarchySecurityService::isStrictSubordinate($callerId, $targetUserId)) {
+                Response::error("Access denied: You cannot configure zone permissions for user #{$targetUserId}", 403);
+            }
+        }
+
+        $effectiveTenantId = !empty($targetUser['tenant_id']) ? (int)$targetUser['tenant_id'] : (int)$tenantId;
+        if ($callerRole !== 'saas_admin' && $tenantId !== null && (string)$effectiveTenantId !== (string)$tenantId) {
+            Response::error('Access denied', 403);
+        }
+
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        $unrestricted = !empty($input['unrestricted']);
+        $rawAreaIds = $input['serviceAreaIds'] ?? ($input['allowedAreaIds'] ?? []);
+        $allowedAreaIds = is_array($rawAreaIds) ? array_values(array_unique(array_map('intval', $rawAreaIds))) : [];
+
+        $callerAllowedZones = $isLevel0 ? null : HierarchySecurityService::getAllowedZoneIds($callerId, $effectiveTenantId);
+        if ($callerAllowedZones !== null) {
+            if ($unrestricted) {
+                Response::error('Restricted parent accounts cannot grant unrestricted zone access.', 403);
+            }
+            $allowedAreaIds = array_values(array_intersect($allowedAreaIds, $callerAllowedZones));
+        }
+
+        try {
+            $db->beginTransaction();
+
+            $delStmt = $db->prepare("DELETE FROM reseller_zone_permission WHERE tenant_id = :tid AND user_id = :uid");
+            $delStmt->execute(['tid' => $effectiveTenantId, 'uid' => $targetUserId]);
+
+            if (!$unrestricted) {
+                $allAreaIdsStmt = $db->prepare("SELECT service_area_id FROM service_areas WHERE tenant_id = :tid");
+                $allAreaIdsStmt->execute(['tid' => $effectiveTenantId]);
+                $allAreaIds = $allAreaIdsStmt->fetchAll(PDO::FETCH_COLUMN) ?: [];
+
+                if (!empty($allAreaIds)) {
+                    $insStmt = $db->prepare("
+                        INSERT INTO reseller_zone_permission (tenant_id, user_id, service_area_id, is_allowed)
+                        VALUES (:tid, :uid, :aid, :allowed)
+                    ");
+                    foreach ($allAreaIds as $aid) {
+                        $aidInt = (int)$aid;
+                        $insStmt->execute([
+                            'tid' => $effectiveTenantId,
+                            'uid' => $targetUserId,
+                            'aid' => $aidInt,
+                            'allowed' => in_array($aidInt, $allowedAreaIds, true) ? 1 : 0,
+                        ]);
+                    }
+                }
+            }
+
+            $db->commit();
+
+            try {
+                require_once __DIR__ . '/../lib/ActivityLogger.php';
+                ActivityLogger::log([
+                    'tenant_id' => $effectiveTenantId ?: 1,
+                    'user_id' => $callerId,
+                    'log_type' => 'security',
+                    'action' => 'update_zone_permissions',
+                    'module' => 'reseller',
+                    'target_id' => (string)$targetUserId,
+                    'target_type' => 'reseller',
+                    'description' => $unrestricted
+                        ? "Set unrestricted (all zones) permission for user #{$targetUserId} ({$targetUser['username']})"
+                        : "Updated allowed service zones (" . count($allowedAreaIds) . " selected) for user #{$targetUserId} ({$targetUser['username']})",
+                    'metadata' => [
+                        'unrestricted' => $unrestricted,
+                        'allowed_area_count' => count($allowedAreaIds),
+                    ],
+                ]);
+            } catch (Throwable $actErr) {}
+
+            Response::json([
+                'success' => true,
+                'message' => 'Zone permissions updated successfully',
+            ]);
+        } catch (Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            error_log('Update zone permissions error: ' . $e->getMessage());
+            Response::error('Failed to update zone permissions. Please try again later.', 500);
         }
     }
 

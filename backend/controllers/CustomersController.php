@@ -940,6 +940,11 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
                     return;
                 }
                 $deviceId = $assignedServerId;
+                if (!HierarchySecurityService::canUseServiceArea((int)$user['user_id'], $tenantId ? (int)$tenantId : null, $data['areaId'] ?? null, $data['area'] ?? null)) {
+                    $db->rollBack();
+                    Response::error('Access Denied: Selected service area is not permitted for your account.', 403);
+                    return;
+                }
             } elseif ($ownerLevel > 0) {
                 // If ISP Admin is onboarding on behalf of a reseller/agent, lock to that reseller's assigned server
                 $ownerServerId = HierarchySecurityService::getAssignedServerId($ownerId);
@@ -1284,6 +1289,15 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
         if (isset($data['metadata']['subArea']) && (string)$data['metadata']['subArea'] !== (string)($meta['sub_area_name'] ?? '')) $zoneChanged = true;
         if ($zoneChanged) {
             HierarchySecurityService::requirePermission($callerUid, 'can_change_zone');
+            $callerLevel = HierarchySecurityService::getHierarchyLevel($user['role'] ?? '');
+            if ($callerLevel > 0 && (isset($data['area']) || isset($data['service_area_id']) || isset($data['zoneId']) || isset($data['metadata']['area']))) {
+                $targetAreaId = $data['service_area_id'] ?? $data['zoneId'] ?? null;
+                $targetAreaName = $data['area'] ?? ($data['metadata']['area'] ?? null);
+                if (!HierarchySecurityService::canUseServiceArea($callerUid, $customerTenantId, $targetAreaId, $targetAreaName)) {
+                    Response::error('Access Denied: Selected service area is not permitted for your account.', 403);
+                    return;
+                }
+            }
         }
         if (isset($data['area'])) $meta['area_name'] = $data['area'];
         if (isset($data['subArea'])) $meta['sub_area_name'] = $data['subArea'];

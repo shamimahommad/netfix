@@ -31,8 +31,12 @@ import {
   Pencil,
   KeyRound,
   Trash2,
+  ArrowUpRight,
+  ArrowDownLeft,
+  Hash,
 } from 'lucide-react';
 import { PageHeader } from '@/components/common';
+import ModernCheckbox from '@/components/common/ModernCheckbox';
 import {
   resellerService,
   Reseller,
@@ -49,6 +53,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { usePermissions } from '@/hooks/usePermissions';
 import { ResellerHierarchyTree } from '@/components/reseller/ResellerHierarchyTree';
 import { ResellerPermissionModal } from '@/components/reseller/ResellerPermissionModal';
+import { ResellerZonePermissionModal } from '@/components/reseller/ResellerZonePermissionModal';
 import api from '@/lib/api';
 
 const RESELLER_ROLE_LABELS: Record<string, string> = {
@@ -360,6 +365,7 @@ export default function ResellerPage() {
   const [submitting, setSubmitting] = useState(false);
   const [userPanelUser, setUserPanelUser] = useState<Reseller | null>(null);
   const [permissionModalUser, setPermissionModalUser] = useState<Reseller | null>(null);
+  const [zonePermissionModalUser, setZonePermissionModalUser] = useState<Reseller | null>(null);
   const [addBalanceUserId, setAddBalanceUserId] = useState<string | null>(null);
   const [addBalanceAmount, setAddBalanceAmount] = useState('');
   const [rechargeAction, setRechargeAction] = useState<'credit' | 'debit'>('credit');
@@ -1273,19 +1279,28 @@ export default function ResellerPage() {
                     </div>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => toast.info('Zone Permission – coming soon')}
-                    className="group flex items-center gap-3 p-2.5 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-left transition-all"
-                  >
-                    <span className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0">
-                      <MapPin className="w-4 h-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-slate-800 dark:text-slate-100">Zone Permission</div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">Area restriction access</div>
-                    </div>
-                  </button>
+                  {permissions.canManagePermissions && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setZonePermissionModalUser(userPanelUser);
+                        setUserPanelUser(null);
+                      }}
+                      disabled={targetIsAdmin}
+                      title={targetIsAdmin ? 'Root admin zone access cannot be restricted' : undefined}
+                      className="group flex items-center gap-3 p-2.5 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-blue-300 dark:hover:border-blue-700 hover:bg-blue-50/40 dark:hover:bg-blue-950/30 text-left transition-all disabled:opacity-45 disabled:cursor-not-allowed"
+                    >
+                      <span className="w-9 h-9 rounded-lg bg-blue-100/80 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                        <MapPin className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-800 dark:text-slate-100">Zone Permission</div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          {targetIsAdmin ? 'Protected account' : 'Area restriction access'}
+                        </div>
+                      </div>
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -1335,177 +1350,286 @@ export default function ResellerPage() {
         />
       )}
 
-      {/* Balance Recharge modal — elegant sky/teal theme */}
+      {/* Reseller Zone Permission Modal */}
+      {zonePermissionModalUser && (
+        <ResellerZonePermissionModal
+          user={zonePermissionModalUser}
+          onClose={() => setZonePermissionModalUser(null)}
+          onSuccess={() => loadList()}
+        />
+      )}
+
+      {/* Balance Recharge modal — Unified Blue/Indigo SaaS Design */}
       {addBalanceUserId && (() => {
         const target = list.find((r) => r.userId === addBalanceUserId);
-        const userEmail = target?.email && !String(target.email).endsWith('@reseller.local')
+        const userHandle = target?.email && !String(target.email).endsWith('@reseller.local')
           ? target.email
-          : (target?.username || '—');
-        const currentBalance = target?.balance ?? 0;
+          : (target?.username ? `@${target.username}` : '—');
+        const currentBalance = Number(target?.balance ?? 0);
+        const parsedAmount = Number(addBalanceAmount);
+        const hasValidAmount = !isNaN(parsedAmount) && parsedAmount > 0;
+        const projectedBalance = hasValidAmount
+          ? (rechargeAction === 'debit' ? currentBalance - parsedAmount : currentBalance + parsedAmount)
+          : currentBalance;
+        const isDebitMode = canShowDebit && rechargeAction === 'debit';
+
         return (
           <div
-            className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/50"
+            className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/50 animate-in fade-in duration-150"
             onClick={() => !submitting && closeRechargeModal()}
           >
             <div
-              className="bg-white dark:bg-slate-800/95 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden border border-white/20 dark:border-slate-600/50"
+              className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col border border-slate-200 dark:border-slate-800"
               onClick={(e) => e.stopPropagation()}
             >
-              {/* Header — soft sky/teal gradient */}
-              <div className="bg-gradient-to-r from-sky-50 to-teal-50/80 dark:from-sky-950/50 dark:to-teal-950/40 px-4 py-3 border-b border-sky-100/80 dark:border-slate-700/80 flex items-center justify-between">
-                <h3 className="text-lg font-bold text-slate-800 dark:text-white">Balance Recharge</h3>
+              {/* Header */}
+              <div className="bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 dark:from-blue-700 dark:via-indigo-700 dark:to-blue-800 px-5 sm:px-6 py-4 text-white flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center text-white shrink-0">
+                    <Wallet className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-base sm:text-lg font-bold leading-tight">
+                      {isDebitMode ? 'Debit Reseller Balance' : 'Balance Recharge'}
+                    </h3>
+                    <p className="text-xs text-blue-100/90 mt-0.5 truncate">
+                      {target?.name || 'Reseller'} <span className="text-blue-200/80">({userHandle})</span>
+                    </p>
+                  </div>
+                </div>
                 <button
                   type="button"
                   onClick={() => !submitting && closeRechargeModal()}
-                  className="p-2 rounded-xl text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-700/60 transition-colors"
+                  className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors shrink-0"
                   aria-label="Close"
                 >
-                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                  </svg>
+                  <X className="w-4 h-4" />
                 </button>
               </div>
-              <div className="p-4 space-y-4 bg-slate-50/20 dark:bg-slate-900/20">
-                {/* User & Balance chips — soft sky & teal */}
-                <div className="flex flex-wrap gap-1.5">
-                  <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-100 dark:bg-sky-900/40 text-sky-700 dark:text-sky-300 text-sm font-semibold">
-                    <span className="w-2 h-2 rounded-full bg-sky-500" /> {userEmail}
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-100 dark:bg-teal-900/40 text-teal-700 dark:text-teal-300 text-sm font-bold">
-                    Balance {formatCurrency(currentBalance)}
-                  </span>
+
+              {/* Body */}
+              <div className="p-5 sm:p-6 space-y-4">
+                {/* Balance & Projected Strip */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Current Balance</div>
+                      <div
+                        className={`text-sm font-bold font-mono mt-0.5 ${
+                          currentBalance < 0
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : 'text-emerald-600 dark:text-emerald-400'
+                        }`}
+                      >
+                        {formatCurrency(currentBalance)}
+                      </div>
+                    </div>
+                    <div className="w-8 h-8 rounded-lg bg-emerald-100/80 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                      <Wallet className="w-4 h-4" />
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">New Balance</div>
+                      <div
+                        className={`text-sm font-bold font-mono mt-0.5 ${
+                          projectedBalance < 0
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : hasValidAmount
+                            ? isDebitMode
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-blue-600 dark:text-blue-400'
+                            : 'text-slate-700 dark:text-slate-200'
+                        }`}
+                      >
+                        {formatCurrency(projectedBalance)}
+                      </div>
+                    </div>
+                    <div
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                        isDebitMode
+                          ? 'bg-rose-100/80 dark:bg-rose-900/30 text-rose-600 dark:text-rose-400'
+                          : 'bg-blue-100/80 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400'
+                      }`}
+                    >
+                      {isDebitMode ? <ArrowDownLeft className="w-4 h-4" /> : <ArrowUpRight className="w-4 h-4" />}
+                    </div>
+                  </div>
                 </div>
-                {/* Choose Action — soft pill toggle for Admin, or Transfer Notice */}
+
+                {/* Action Selector (Admin) or Wallet Transfer Notice (Reseller) */}
                 {canShowDebit ? (
                   <div>
-                    <div className="text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Choose Action</div>
-                    <div className="flex gap-1 p-1 rounded-xl bg-slate-200/60 dark:bg-slate-700/50 w-fit">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Transaction Type
+                    </label>
+                    <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70">
                       <button
                         type="button"
                         onClick={() => setRechargeAction('credit')}
-                        className={`px-4 py-2.5 rounded-lg text-sm font-semibold transition-all ${
+                        className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-bold transition-all ${
                           rechargeAction === 'credit'
-                            ? 'bg-teal-500 text-white shadow-md shadow-teal-500/30'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                            ? 'bg-emerald-600 text-white shadow-sm'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                         }`}
                       >
-                        Credit
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                        <span>Credit (Add Funds)</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => setRechargeAction('debit')}
-                        className={`px-4 py-2.5 rounded-lg text-sm font-semibold transition-all ${
+                        className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-bold transition-all ${
                           rechargeAction === 'debit'
-                            ? 'bg-rose-400 text-white shadow-md shadow-rose-400/30'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                            ? 'bg-rose-600 text-white shadow-sm'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                         }`}
                       >
-                        Debit
+                        <ArrowDownLeft className="w-3.5 h-3.5" />
+                        <span>Debit (Deduct)</span>
                       </button>
                     </div>
                   </div>
                 ) : (
-                  <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-800 dark:text-amber-200 space-y-1">
+                  <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-800/60 text-xs text-amber-800 dark:text-amber-200 space-y-1">
                     <div className="font-semibold flex items-center gap-1.5">
                       <span className="w-2 h-2 rounded-full bg-amber-500" />
-                      <span>Fund Transfer from Your Account</span>
+                      <span>Wallet Fund Transfer</span>
                     </div>
-                    <p className="text-amber-700 dark:text-amber-300">
-                      Recharged amount will be debited from your personal wallet (Your Balance: <strong className="font-mono">{formatCurrency(myBalance ?? 0)}</strong>) and credited to this sub-reseller.
+                    <p className="text-amber-700 dark:text-amber-300 leading-relaxed">
+                      Amount will be deducted from your wallet (Available: <strong className="font-mono">{formatCurrency(myBalance ?? 0)}</strong>) and credited to this account.
                     </p>
                   </div>
                 )}
-                {/* Form — clean inputs, sky focus */}
-                <div className="space-y-3">
+
+                {/* Form Inputs */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
-                    <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1">Method</label>
-                    <select
-                      value={rechargeMethod}
-                      onChange={(e) => setRechargeMethod(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-white px-4 py-2.5 focus:ring-2 focus:ring-sky-400/60 focus:border-sky-400 dark:focus:ring-sky-500/50 dark:focus:border-sky-500 transition-all"
-                    >
-                      <option value="cash">Cash</option>
-                      <option value="bkash">Bkash</option>
-                      <option value="bank">Bank</option>
-                      <option value="card">Card</option>
-                      <option value="other">Other</option>
-                    </select>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Payment Method
+                    </label>
+                    <div className="relative">
+                      <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                        <CreditCard className="w-4 h-4" />
+                      </span>
+                      <select
+                        value={rechargeMethod}
+                        onChange={(e) => setRechargeMethod(e.target.value)}
+                        className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                      >
+                        <option value="cash">Cash</option>
+                        <option value="bkash">Bkash</option>
+                        <option value="bank">Bank</option>
+                        <option value="card">Card</option>
+                        <option value="other">Other</option>
+                      </select>
+                    </div>
                   </div>
-                  {rechargeMethod !== 'cash' && (
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                        Transaction ID <span className="text-rose-500">*</span>
-                      </label>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Amount (BDT) <span className="text-rose-500">*</span>
+                    </label>
+                    <div className="relative">
+                      <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500 font-bold text-sm">
+                        ৳
+                      </span>
+                      <input
+                        type="number"
+                        min={0.01}
+                        step={0.01}
+                        value={addBalanceAmount}
+                        onChange={(e) => setAddBalanceAmount(e.target.value)}
+                        placeholder="0.00"
+                        className="w-full pl-8 pr-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-mono font-bold"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {rechargeMethod !== 'cash' && (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Transaction ID / Reference <span className="text-rose-500">*</span>
+                    </label>
+                    <div className="relative">
+                      <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                        <Hash className="w-4 h-4" />
+                      </span>
                       <input
                         type="text"
                         value={rechargeTransactionId}
                         onChange={(e) => setRechargeTransactionId(e.target.value)}
                         placeholder="Enter transaction / reference ID"
-                        className="w-full rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-white px-4 py-2.5 focus:ring-2 focus:ring-sky-400/60 focus:border-sky-400 dark:focus:ring-sky-500/50 transition-all placeholder-slate-400"
+                        className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-mono font-medium"
                       />
                     </div>
-                  )}
-                  <div>
-                    <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                      Amount <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="number"
-                      min={0.01}
-                      step={0.01}
-                      value={addBalanceAmount}
-                      onChange={(e) => setAddBalanceAmount(e.target.value)}
-                      placeholder="Enter Amount"
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-white px-4 py-2.5 focus:ring-2 focus:ring-sky-400/60 focus:border-sky-400 dark:focus:ring-sky-500/50 transition-all placeholder-slate-400"
-                    />
                   </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                      Transaction Remarks <span className="text-rose-500">*</span>
-                    </label>
-                    <textarea
-                      value={rechargeRemarks}
-                      onChange={(e) => setRechargeRemarks(e.target.value)}
-                      placeholder="Enter remarks"
-                      rows={3}
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-white px-4 py-2.5 resize-y focus:ring-2 focus:ring-sky-400/60 focus:border-sky-400 dark:focus:ring-sky-500/50 transition-all placeholder-slate-400"
-                    />
-                  </div>
-                  {isSmsEnabled && (
-                  <label className="inline-flex items-center gap-2.5 cursor-pointer group">
-                    <input
-                      type="checkbox"
-                      checked={rechargeSendSms}
-                      onChange={(e) => setRechargeSendSms(e.target.checked)}
-                      className="rounded border-slate-300 text-sky-500 focus:ring-sky-400 w-4 h-4"
-                    />
-                    <span className="text-sm font-medium text-slate-700 dark:text-slate-300 group-hover:text-slate-800 dark:group-hover:text-white">Send Sms</span>
+                )}
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Transaction Remarks <span className="text-rose-500">*</span>
                   </label>
+                  <textarea
+                    value={rechargeRemarks}
+                    onChange={(e) => setRechargeRemarks(e.target.value)}
+                    placeholder="Enter remarks or payment note"
+                    rows={2}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all resize-none font-medium"
+                  />
+                </div>
+
+                {isSmsEnabled && (
+                  <div className="inline-flex items-center gap-2.5 select-none">
+                    <ModernCheckbox
+                      id="reseller-recharge-sms"
+                      checked={rechargeSendSms}
+                      onChange={setRechargeSendSms}
+                    />
+                    <label
+                      htmlFor="reseller-recharge-sms"
+                      className="text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer"
+                    >
+                      Send SMS notification to reseller
+                    </label>
+                  </div>
+                )}
+              </div>
+
+              {/* Footer */}
+              <div className="px-5 sm:px-6 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/80 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={closeRechargeModal}
+                  disabled={submitting}
+                  className="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRechargeConfirm}
+                  disabled={submitting}
+                  className={`inline-flex items-center justify-center gap-2 px-5 py-2 rounded-xl text-white font-semibold text-sm shadow-sm transition-all active:scale-95 disabled:opacity-50 ${
+                    isDebitMode
+                      ? 'bg-rose-600 hover:bg-rose-700'
+                      : 'bg-blue-600 hover:bg-blue-700'
+                  }`}
+                >
+                  {submitting ? (
+                    <>
+                      <RotateCw className="w-4 h-4 animate-spin" />
+                      <span>Processing...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>{isDebitMode ? 'Confirm Debit' : 'Confirm Recharge'}</span>
+                    </>
                   )}
-                </div>
-                {/* Actions */}
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={closeRechargeModal}
-                    className="flex-1 py-2.5 rounded-xl font-semibold text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 transition-colors"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleRechargeConfirm}
-                    disabled={submitting}
-                    className="flex-1 py-2.5 rounded-xl font-semibold text-white bg-blue-600 hover:bg-blue-700 shadow-sm hover:shadow active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
-                  >
-                    {submitting ? (
-                      <span className="inline-flex items-center justify-center gap-2">
-                        <svg className="animate-spin w-5 h-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" /></svg>
-                        Confirm
-                      </span>
-                    ) : 'Confirm'}
-                  </button>
-                </div>
+                </button>
               </div>
             </div>
           </div>

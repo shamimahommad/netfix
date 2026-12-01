@@ -495,6 +495,111 @@ class HierarchySecurityService {
     }
 
     /**
+     * Resolve allowed service_area_id list for a user (intersecting any non-admin ancestor restrictions).
+     * Returns null if unrestricted (all zones allowed).
+     * Returns int[] (possibly empty) when explicit zone restrictions apply.
+     */
+    public static function getAllowedZoneIds(int $userId, ?int $tenantId = null): ?array {
+        $user = self::getUser($userId);
+        if (!$user) {
+            return [];
+        }
+
+        if (self::getHierarchyLevel($user['role'] ?? '') === 0 || ($user['role'] ?? '') === 'saas_admin') {
+            return null;
+        }
+
+        $effectiveTenantId = $tenantId ?? (!empty($user['tenant_id']) ? (int)$user['tenant_id'] : null);
+        $rawPath = trim((string)($user['hierarchy_path'] ?? ''), '/');
+        $chainIds = $rawPath !== ''
+            ? array_values(array_unique(array_filter(array_map('intval', explode('/', $rawPath)), fn($v) => $v > 0)))
+            : [$userId];
+        if (!in_array($userId, $chainIds, true)) {
+            $chainIds[] = $userId;
+        }
+
+        $db = Database::getConnection();
+        try {
+            $placeholders = implode(',', array_fill(0, count($chainIds), '?'));
+            $sql = "SELECT rzp.user_id, rzp.service_area_id, rzp.is_allowed
+                FROM reseller_zone_permission rzp
+                JOIN users u ON u.user_id = rzp.user_id
+                WHERE rzp.user_id IN ({$placeholders})
+                  AND LOWER(COALESCE(u.role, '')) NOT IN ('admin', 'isp_admin', 'manager', 'tenant_admin', 'saas_admin', 'super_admin')";
+            $params = $chainIds;
+            if ($effectiveTenantId !== null) {
+                $sql .= " AND rzp.tenant_id = ?";
+                $params[] = $effectiveTenantId;
+            }
+            $stmt = $db->prepare($sql);
+            $stmt->execute($params);
+            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        } catch (Throwable $e) {
+            return null;
+        }
+
+        if (empty($rows)) {
+            return null;
+        }
+
+        $byUser = [];
+        foreach ($rows as $row) {
+            $uid = (int)$row['user_id'];
+            if (!isset($byUser[$uid])) {
+                $byUser[$uid] = [];
+            }
+            if ((int)$row['is_allowed'] === 1) {
+                $byUser[$uid][] = (int)$row['service_area_id'];
+            }
+        }
+
+        $intersection = null;
+        foreach ($byUser as $allowedList) {
+            $uniqueList = array_values(array_unique($allowedList));
+            if ($intersection === null) {
+                $intersection = $uniqueList;
+            } else {
+                $intersection = array_values(array_intersect($intersection, $uniqueList));
+            }
+        }
+
+        return $intersection ?? [];
+    }
+
+    /**
+     * Check whether a user is allowed to use a given service area (by ID or name).
+     */
+    public static function canUseServiceArea(int $userId, ?int $tenantId, int|string|null $areaId, ?string $areaName = null): bool {
+        $allowedIds = self::getAllowedZoneIds($userId, $tenantId);
+        if ($allowedIds === null) {
+            return true;
+        }
+        if (empty($allowedIds)) {
+            return false;
+        }
+
+        $resolvedId = is_numeric($areaId) ? (int)$areaId : 0;
+        if ($resolvedId <= 0 && !empty($areaName)) {
+            $db = Database::getConnection();
+            $sql = "SELECT service_area_id FROM service_areas WHERE LOWER(TRIM(name)) = LOWER(TRIM(:name))";
+            $params = ['name' => $areaName];
+            if ($tenantId !== null) {
+                $sql .= " AND tenant_id = :tid";
+                $params['tid'] = $tenantId;
+            }
+            $sql .= " LIMIT 1";
+            $st = $db->prepare($sql);
+            $st->execute($params);
+            $val = $st->fetchColumn();
+            if ($val !== false) {
+                $resolvedId = (int)$val;
+            }
+        }
+
+        return $resolvedId > 0 && in_array($resolvedId, $allowedIds, true);
+    }
+
+    /**
      * Get all direct and indirect downline users for a user
      */
     public static function getDownlineUsers(int $currentUserId, ?int $tenantId = null): array {

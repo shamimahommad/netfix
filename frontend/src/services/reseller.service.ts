@@ -456,6 +456,34 @@ export const resellerService = {
     );
     return res.data;
   },
+
+  async getZonePermissions(userId: string | number): Promise<{
+    success: boolean;
+    unrestricted: boolean;
+    callerRestricted?: boolean;
+    user: { userId: string; username: string; name: string };
+    items: Array<{
+      serviceAreaId: string;
+      name: string;
+      description?: string;
+      subAreaCount: number;
+      allowed: boolean;
+    }>;
+  }> {
+    const res = await api.get(`/resellers/${userId}/zone-permissions`);
+    return res.data;
+  },
+
+  async updateZonePermissions(
+    userId: string | number,
+    payload: { unrestricted: boolean; serviceAreaIds: number[] }
+  ): Promise<{ success: boolean; message?: string }> {
+    const res = await api.put<{ success: boolean; message?: string }>(
+      `/resellers/${userId}/zone-permissions`,
+      payload
+    );
+    return res.data;
+  },
 };
 
 export default resellerService;

@@ -352,6 +352,9 @@ if ($method === 'GET' && $uri === '/payments/online-transactions') {
 if ($method === 'GET' && $uri === '/payments/merchant-payments') {
     PaymentsController::merchantPayments();
 }
+if ($method === 'POST' && $uri === '/payments/merchant-payments') {
+    PaymentsController::createMerchantPayment();
+}
 if ($method === 'GET' && $uri === '/payments/recharge-history') {
     PaymentsController::rechargeHistory();
 }
@@ -518,6 +521,12 @@ if ($method === 'GET' && preg_match('#^/resellers/([^/]+)/permissions$#', $uri, 
 }
 if ($method === 'PUT' && preg_match('#^/resellers/([^/]+)/permissions$#', $uri, $m)) {
     ResellersController::putPermissions($m[1]);
+}
+if ($method === 'GET' && preg_match('#^/resellers/([^/]+)/zone-permissions$#', $uri, $m)) {
+    ResellersController::getZonePermissions($m[1]);
+}
+if ($method === 'PUT' && preg_match('#^/resellers/([^/]+)/zone-permissions$#', $uri, $m)) {
+    ResellersController::putZonePermissions($m[1]);
 }
 if ($method === 'GET' && preg_match('#^/resellers/([^/]+)/ledger$#', $uri, $m)) {
     ResellersController::ledger($m[1]);

@@ -292,6 +292,19 @@ class Database {
             // Ensure syslog_token on network_devices
             self::ensureColumn($pdo, 'network_devices', 'syslog_token', 'VARCHAR(64) DEFAULT NULL UNIQUE');
 
+            // Ensure reseller_zone_permission table
+            $pdo->exec("CREATE TABLE IF NOT EXISTS `reseller_zone_permission` (
+                `tenant_id` BIGINT UNSIGNED NOT NULL,
+                `user_id` BIGINT UNSIGNED NOT NULL,
+                `service_area_id` BIGINT UNSIGNED NOT NULL,
+                `is_allowed` TINYINT(1) NOT NULL DEFAULT 1,
+                `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                PRIMARY KEY (`tenant_id`, `user_id`, `service_area_id`),
+                KEY `idx_rzp_user` (`user_id`),
+                KEY `idx_rzp_area` (`service_area_id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+
             // Ensure critical columns in customer_network_accounts
             self::ensureColumn($pdo, 'customer_network_accounts', 'last_disconnect_reason', 'VARCHAR(100) DEFAULT NULL');
             self::ensureColumn($pdo, 'customer_network_accounts', 'last_offline_at', 'DATETIME DEFAULT NULL');

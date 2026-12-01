@@ -220,6 +220,21 @@ export const paymentsService = {
     return response.data.data;
   },
 
+  async createMerchantPayment(payload: {
+    customerId?: string;
+    senderName?: string;
+    gateway: string;
+    transactionRef: string;
+    amount: number;
+    notes?: string;
+  }): Promise<{ success: boolean; message?: string; data?: any }> {
+    const response = await api.post<{ success: boolean; message?: string; data?: any }>(
+      '/payments/merchant-payments',
+      payload
+    );
+    return response.data;
+  },
+
   /** Customer payments only: recharge/renew/topup/manual cash from transactions table */
   async getRechargeHistory(params: RechargeHistoryParams): Promise<{
     data: Array<{

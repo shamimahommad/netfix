@@ -286,6 +286,7 @@ class PaymentsController {
             pi.customer_id as customerId,
             COALESCE(
                 NULLIF(c.full_name, ''),
+                NULLIF(JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.sender_name')), ''),
                 NULLIF(TRIM(CONCAT(COALESCE(u_meta.first_name, ''), ' ', COALESCE(u_meta.last_name, ''))), ''),
                 u_meta.username,
                 'Subscriber / Topup'
@@ -424,6 +425,145 @@ class PaymentsController {
 
     public static function merchantPayments(): void {
         self::onlineTransactions();
+    }
+
+    public static function createMerchantPayment(): void {
+        $user = AuthMiddleware::requireAuth();
+        $tenantId = (int)(AuthMiddleware::getTenantId() ?? 0);
+        if ($tenantId <= 0) {
+            Response::error('Invalid tenant context', 400);
+        }
+
+        $role = strtolower($user['role'] ?? '');
+        $isLevel0 = (HierarchySecurityService::getHierarchyLevel($role) === 0 || $role === 'saas_admin');
+        if (!$isLevel0) {
+            Response::error('Access denied: Administrator permissions required', 403);
+        }
+        HierarchySecurityService::requirePermission((int)$user['user_id'], 'can_collect_payment');
+
+        $data = json_decode(file_get_contents('php://input'), true) ?: [];
+        $gateway = strtolower(trim((string)($data['gateway'] ?? '')));
+        $allowedGateways = ['bkash', 'nagad', 'aamarpay', 'ssl', 'sslcommerz', 'shurjopay', 'surjopay', 'bank', 'card'];
+        if (!in_array($gateway, $allowedGateways, true)) {
+            Response::error('Valid payment method / gateway is required', 400);
+        }
+
+        $amount = round((float)($data['amount'] ?? 0), 2);
+        if ($amount <= 0) {
+            Response::error('Positive payment amount is required', 400);
+        }
+
+        $transactionRef = trim((string)($data['transactionRef'] ?? ($data['trxId'] ?? '')));
+        if ($transactionRef === '') {
+            Response::error('Transaction ID / Reference is required', 400);
+        }
+
+        $customerId = !empty($data['customerId']) ? (int)$data['customerId'] : null;
+        $senderName = trim((string)($data['senderName'] ?? ''));
+        $notes = trim((string)($data['notes'] ?? ''));
+
+        $db = Database::getConnection();
+
+        // Prevent duplicate transaction reference
+        $dupIntent = $db->prepare("SELECT id FROM payment_intents WHERE tenant_id = :tid AND (transaction_ref = :ref OR gateway_payment_id = :ref2) AND status = 'completed' LIMIT 1");
+        $dupIntent->execute(['tid' => $tenantId, 'ref' => $transactionRef, 'ref2' => $transactionRef]);
+        if ($dupIntent->fetch()) {
+            Response::error("A completed payment with Transaction ID '{$transactionRef}' already exists.", 409);
+        }
+
+        if ($customerId) {
+            $stmtC = $db->prepare("SELECT customer_id, full_name, phone FROM customers WHERE customer_id = :cid AND tenant_id = :tid LIMIT 1");
+            $stmtC->execute(['cid' => $customerId, 'tid' => $tenantId]);
+            $cust = $stmtC->fetch(PDO::FETCH_ASSOC);
+            if (!$cust) {
+                Response::error('Selected customer was not found in this tenant.', 404);
+            }
+            if ($senderName === '') {
+                $senderName = (string)($cust['full_name'] ?? '');
+            }
+        } elseif ($senderName === '') {
+            Response::error('Please select a customer or enter a sender name.', 400);
+        }
+
+        $meta = [
+            'user_id' => (int)$user['user_id'],
+            'role' => $user['role'] ?? 'admin',
+            'sender_name' => $senderName,
+            'notes' => $notes,
+            'manual_entry' => true,
+            'channel' => strtoupper($gateway),
+        ];
+
+        $insIntent = $db->prepare("INSERT INTO payment_intents
+            (tenant_id, customer_id, amount, gateway, gateway_payment_id, transaction_ref, status, metadata, created_at)
+            VALUES (:tid, :cid, :amt, :gw, :gpid, :ref, 'initiated', :meta, NOW())");
+        $insIntent->execute([
+            'tid' => $tenantId,
+            'cid' => $customerId,
+            'amt' => $amount,
+            'gw' => $gateway,
+            'gpid' => $transactionRef,
+            'ref' => $transactionRef,
+            'meta' => json_encode($meta, JSON_UNESCAPED_UNICODE),
+        ]);
+        $intentId = (int)$db->lastInsertId();
+
+        if ($customerId) {
+            require_once __DIR__ . '/../lib/PaymentGatewayService.php';
+            $settle = PaymentGatewayService::processPaymentSuccess(
+                $db,
+                $tenantId,
+                $gateway,
+                $transactionRef,
+                $transactionRef,
+                $amount,
+                $customerId,
+                null,
+                ['manual_merchant_entry' => true, 'notes' => $notes]
+            );
+            if (empty($settle['success'])) {
+                $db->prepare("DELETE FROM payment_intents WHERE id = :id")->execute(['id' => $intentId]);
+                Response::error($settle['message'] ?? 'Failed to settle merchant payment', 500);
+            }
+            Response::json([
+                'success' => true,
+                'message' => 'Merchant payment recorded and settled for customer.',
+                'data' => [
+                    'paymentIntentId' => (string)$intentId,
+                    'trxID' => $transactionRef,
+                    'amount' => $amount,
+                ],
+            ], 201);
+            return;
+        }
+
+        // Non-customer merchant entry: mark intent completed directly
+        $db->prepare("UPDATE payment_intents SET status = 'completed' WHERE id = :id")->execute(['id' => $intentId]);
+
+        try {
+            require_once __DIR__ . '/../lib/ActivityLogger.php';
+            ActivityLogger::log([
+                'tenant_id' => $tenantId,
+                'user_id' => (int)$user['user_id'],
+                'log_type' => 'activity',
+                'action' => 'merchant_payment_added',
+                'module' => 'billing',
+                'target_id' => (string)$intentId,
+                'target_type' => 'payment_intent',
+                'description' => "Recorded manual {$gateway} merchant payment ৳{$amount} from {$senderName} (Ref: {$transactionRef})",
+                'metadata' => ['intent_id' => $intentId, 'amount' => $amount, 'gateway' => $gateway],
+            ]);
+        } catch (Throwable $ignored) {}
+
+        Response::json([
+            'success' => true,
+            'message' => 'Merchant payment recorded successfully.',
+            'data' => [
+                'paymentIntentId' => (string)$intentId,
+                'trxID' => $transactionRef,
+                'amount' => $amount,
+            ],
+        ], 201);
     }
 
     public static function customerPayments(): void {
