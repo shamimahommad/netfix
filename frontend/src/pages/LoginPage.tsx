@@ -7,32 +7,33 @@ import {
   Eye,
   EyeOff,
   ArrowRight,
-  CheckCircle2,
-  Sparkles,
-  Router,
-  Receipt,
-  Network,
-  Users,
-  Activity,
   Building2,
   ChevronRight,
+  ChevronLeft,
   AlertCircle,
   X,
   Search,
-  Zap,
   HelpCircle,
   Globe,
   ShieldCheck,
+  Check,
+  Loader2,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import { authService, AuthError } from '@/services/auth.service';
 import { sanitizeErrorMessage } from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
-import { tenantsService } from '@/services/tenants.service';
+import { useTheme } from '@/contexts/ThemeContext';
 import { Tenant } from '@/types/tenant.types';
+
+const EASE_OUT: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 export default function LoginPage() {
   const navigate = useNavigate();
   const { setUser, user, isAuthenticated } = useAuthStore();
+  const { theme, toggleTheme } = useTheme();
+  const isDark = theme === 'dark';
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -43,12 +44,11 @@ export default function LoginPage() {
 
   // Tenant selection state
   const [showTenants, setShowTenants] = useState(false);
-  const [tenants, setTenants] = useState<Tenant[]>([]);
-  const [isLoadingTenants, setIsLoadingTenants] = useState(false);
+  const [tenants] = useState<Tenant[]>([]);
   const [selectedTenant, setSelectedTenant] = useState<Tenant | null>(null);
   const [tenantSearch, setTenantSearch] = useState('');
 
-  // UI helpers
+  // Help modal / mobile bottom sheet
   const [showHelpModal, setShowHelpModal] = useState(false);
 
   // Load remembered email on mount
@@ -59,21 +59,6 @@ export default function LoginPage() {
       setRememberMe(true);
     }
   }, []);
-
-  const loadTenants = async () => {
-    setIsLoadingTenants(true);
-    try {
-      const response = await tenantsService.getTenants();
-      setTenants(response.data || []);
-    } catch (err: any) {
-      if (err?.response?.status !== 403) {
-        console.error('Failed to load tenants:', err);
-      }
-      setTenants([]);
-    } finally {
-      setIsLoadingTenants(false);
-    }
-  };
 
   const filteredTenants = useMemo(() => {
     if (!tenantSearch.trim()) return tenants;
@@ -104,7 +89,7 @@ export default function LoginPage() {
       if (!userObj) {
         setError(
           (response as any)?.message ||
-          'Authentication failed. Invalid response from server.'
+            'Authentication failed. Invalid response from server.'
         );
         return;
       }
@@ -127,7 +112,10 @@ export default function LoginPage() {
       }
     } catch (err: any) {
       const authError = err as AuthError;
-      const msg = authError?.message || (err?.response?.data?.message) || 'Invalid email or password. Please try again.';
+      const msg =
+        authError?.message ||
+        err?.response?.data?.message ||
+        'Invalid email or password. Please try again.';
       setError(sanitizeErrorMessage(msg));
     } finally {
       setIsLoading(false);
@@ -142,595 +130,570 @@ export default function LoginPage() {
     setPassword('');
   };
 
-
   if (isAuthenticated && user) {
     const target =
       user.user_type === 'saas'
         ? '/saas/dashboard'
         : user.user_type === 'isp'
-        ? '/dashboard'
-        : '/customer/dashboard';
+          ? '/dashboard'
+          : '/customer/dashboard';
     return <Navigate to={target} replace />;
   }
 
   return (
-    <div className="min-h-screen w-full bg-slate-950 text-slate-100 flex flex-col justify-between relative overflow-x-hidden select-none">
-      {/* Dynamic Background Glows */}
-      <div className="absolute top-0 left-0 -translate-x-1/4 -translate-y-1/4 w-[28rem] sm:w-[42rem] h-[28rem] sm:h-[42rem] bg-emerald-500/10 rounded-full blur-[120px] pointer-events-none" />
-      <div className="absolute bottom-0 right-0 translate-x-1/4 translate-y-1/4 w-[28rem] sm:w-[42rem] h-[28rem] sm:h-[42rem] bg-cyan-500/10 rounded-full blur-[140px] pointer-events-none" />
-      <div className="absolute inset-0 bg-[linear-gradient(to_right,#33415510_1px,transparent_1px),linear-gradient(to_bottom,#33415510_1px,transparent_1px)] bg-[size:3.5rem_3.5rem] pointer-events-none" />
+    <div className="min-h-[100dvh] w-full bg-[#eef2f7] dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 flex flex-col justify-between relative overflow-x-hidden transition-colors duration-200">
+      {/* Subtle Animated 3D Studio Background */}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
+        {/* Top Studio Specular Highlight */}
+        <div className="absolute inset-x-0 top-0 h-[420px] bg-[radial-gradient(ellipse_70%_55%_at_50%_0%,rgba(255,255,255,0.92),transparent)] dark:bg-[radial-gradient(ellipse_70%_55%_at_50%_0%,rgba(30,41,59,0.5),transparent)]" />
 
-      {/* Top Header Bar */}
-      <header className="relative z-20 w-full max-w-7xl mx-auto px-4 sm:px-8 py-4 sm:py-6 flex items-center justify-between">
-        {/* Brand Logo */}
-        <Link to="/login" className="flex items-center gap-3 group focus:outline-none">
-          <img 
-            src="/logo-icon.svg" 
-            alt="Mugdho Logo" 
-            className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl shadow-lg shadow-emerald-500/20 group-hover:shadow-emerald-500/40 group-hover:scale-105 transition-all" 
-          />
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-xl sm:text-2xl font-black tracking-tight text-white font-sans">
-                Mug<span className="text-emerald-400">dho</span>
-              </span>
-              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                Next Gen ISP Solution
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-400 hidden sm:block">Intelligent Network &amp; Billing Automation</p>
+        {/* Masked Subtle Dot Depth Plane */}
+        <motion.div
+          animate={{ y: [-10, 10] }}
+          transition={{ duration: 16, ease: 'easeInOut', repeat: Infinity, repeatType: 'reverse' }}
+          className="absolute -inset-6 opacity-50 dark:opacity-35 bg-[radial-gradient(rgba(15,23,42,0.12)_1px,transparent_1px)] dark:bg-[radial-gradient(rgba(255,255,255,0.11)_1px,transparent_1px)] [background-size:26px_26px] [mask-image:radial-gradient(ellipse_75%_65%_at_50%_45%,#000_25%,transparent_85%)] will-change-transform"
+        />
+
+        {/* Soft Drifting Emerald Studio Aura */}
+        <motion.div
+          animate={{ x: [-24, 28], y: [-18, 22], scale: [1, 1.06] }}
+          transition={{ duration: 14, ease: 'easeInOut', repeat: Infinity, repeatType: 'reverse' }}
+          className="absolute -top-28 -left-24 w-[28rem] sm:w-[38rem] h-[28rem] sm:h-[38rem] rounded-full bg-emerald-400/20 dark:bg-emerald-500/12 blur-[100px] will-change-transform"
+        />
+
+        {/* Soft Drifting Sky Depth Aura */}
+        <motion.div
+          animate={{ x: [22, -26], y: [20, -20], scale: [1.05, 0.98] }}
+          transition={{ duration: 18, ease: 'easeInOut', repeat: Infinity, repeatType: 'reverse' }}
+          className="absolute -bottom-32 -right-24 w-[26rem] sm:w-[36rem] h-[26rem] sm:h-[36rem] rounded-full bg-sky-400/20 dark:bg-cyan-500/10 blur-[110px] will-change-transform"
+        />
+      </div>
+
+      {/* Top App Bar (Both Mobile App Header & Desktop Header) */}
+      <header className="relative z-20 w-full max-w-6xl mx-auto px-4 sm:px-8 pt-[max(0.875rem,env(safe-area-inset-top))] pb-3 sm:py-5 flex items-center justify-between">
+        <Link to="/login" className="flex items-center gap-2.5 focus:outline-none">
+          <div className="w-10 h-10 rounded-2xl bg-white dark:bg-[#171f2e] p-1 border border-slate-200/90 dark:border-white/[0.1] shadow-[0_8px_18px_-6px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_10px_22px_-6px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(255,255,255,0.1)] flex items-center justify-center">
+            <img
+              src="/logo-icon.svg"
+              alt="Mugdho"
+              className="w-full h-full rounded-xl"
+            />
+          </div>
+          <div className="leading-tight">
+            <span className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white block">
+              Mugdho
+            </span>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+              ISP Automation Cloud
+            </span>
           </div>
         </Link>
 
-        {/* Top Actions: Customer Portal Link */}
-        <div className="flex items-center gap-3">
-          <Link
-            to="/customer/login"
-            className="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-xl bg-slate-900/80 hover:bg-slate-800/90 border border-slate-800 hover:border-slate-700 text-xs sm:text-sm font-medium text-slate-200 transition-all shadow-sm"
+        {/* Right Controls: 3D Dark/Light Switch + Help */}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            role="switch"
+            aria-checked={isDark}
+            aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+            className="relative inline-flex items-center h-9 w-[66px] p-1 rounded-full bg-slate-200/80 dark:bg-[#161e2b] border border-slate-300/80 dark:border-white/[0.1] shadow-[inset_0_2px_4px_rgba(15,23,42,0.1)] dark:shadow-[inset_0_2px_5px_rgba(0,0,0,0.6)] transition-colors focus:outline-none"
           >
-            <Globe className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyan-400" />
-            <span>Customer Portal</span>
-          </Link>
-        </div>
-      </header>
+            <span className="sr-only">Toggle theme</span>
+            <span className="flex-1 flex items-center justify-center text-amber-500 z-10">
+              <Sun className="w-3.5 h-3.5" strokeWidth={2} />
+            </span>
+            <span className="flex-1 flex items-center justify-center text-sky-400 z-10">
+              <Moon className="w-3.5 h-3.5" strokeWidth={2} />
+            </span>
+            <motion.span
+              initial={false}
+              animate={{ x: isDark ? 28 : 0 }}
+              transition={{ duration: 0.2, ease: EASE_OUT }}
+              className="absolute top-1 left-1 w-7 h-7 rounded-full bg-white dark:bg-[#243044] border border-slate-200/80 dark:border-white/[0.12] shadow-[0_2px_6px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_3px_8px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.14)]"
+            />
+          </button>
 
-      {/* Main Content Area */}
-      <main className="relative z-10 flex-1 flex items-center justify-center px-4 sm:px-6 lg:px-8 py-6 sm:py-10">
-        <div className="w-full max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 xl:gap-16 items-center">
-          
-          {/* Left Column (Desktop Showcase) */}
-          <div className="hidden lg:flex lg:col-span-6 xl:col-span-7 flex-col justify-center space-y-8 pr-4">
-            {/* Tagline Pill */}
-            <motion.div
-              initial={{ opacity: 0, y: -10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.4 }}
-              className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-semibold uppercase tracking-wider self-start"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
-              Next Gen ISP Solution
-            </motion.div>
-
-            {/* Headline */}
-            <motion.div
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.45, delay: 0.05 }}
-              className="space-y-4"
-            >
-              <h1 className="text-4xl xl:text-5xl font-black tracking-tight text-white leading-[1.15]">
-                Manage customers, routers & billing in{' '}
-                <span className="bg-clip-text text-transparent bg-gradient-to-r from-emerald-400 via-teal-300 to-cyan-400">
-                  one platform.
-                </span>
-              </h1>
-              <p className="text-base xl:text-lg text-slate-400 max-w-xl leading-relaxed">
-                MikroTik RouterOS management, OLT monitoring, automated bKash/Nagad billing, and multi-tenant ISP operations.
-              </p>
-            </motion.div>
-
-            {/* Feature Capabilities Grid (Replacing mock telemetry card) */}
-            <motion.div
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5, delay: 0.1 }}
-              className="grid grid-cols-1 sm:grid-cols-2 gap-4"
-            >
-              {[
-                {
-                  icon: Router,
-                  color: 'from-emerald-500/20 to-teal-500/10 text-emerald-400 border-emerald-500/30',
-                  title: 'MikroTik RouterOS 7.x',
-                  desc: 'Auto PPPoE secret sync, speed limit queues, and instant expire lock.',
-                },
-                {
-                  icon: Receipt,
-                  color: 'from-cyan-500/20 to-blue-500/10 text-cyan-400 border-cyan-500/30',
-                  title: 'Automated Billing & MFS',
-                  desc: 'Monthly invoice cycles, SMS reminders & bKash / Nagad online auto-recharge.',
-                },
-                {
-                  icon: Network,
-                  color: 'from-indigo-500/20 to-purple-500/10 text-indigo-400 border-indigo-500/30',
-                  title: 'EPON & GPON OLT Sync',
-                  desc: 'Real-time PON optical metrics, ONU auto-discovery, and power alarms.',
-                },
-                {
-                  icon: Users,
-                  color: 'from-amber-500/20 to-orange-500/10 text-amber-400 border-amber-500/30',
-                  title: 'Resellers & Multi-Tenant',
-                  desc: 'Complete sub-reseller commissions, isolated tenant spaces & custom RBAC.',
-                },
-              ].map((feat, i) => (
-                <div
-                  key={i}
-                  className="p-4 rounded-2xl bg-slate-900/60 backdrop-blur-xl border border-slate-800/80 hover:border-slate-700 transition-all flex flex-col justify-between"
-                >
-                  <div className={`w-10 h-10 rounded-xl bg-gradient-to-tr ${feat.color} border flex items-center justify-center mb-3`}>
-                    <feat.icon className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-bold text-white mb-1">{feat.title}</h3>
-                    <p className="text-xs text-slate-400 leading-relaxed">{feat.desc}</p>
-                  </div>
-                </div>
-              ))}
-            </motion.div>
-
-            {/* Platform Badges */}
-            <div className="flex flex-wrap items-center gap-2.5 pt-1 text-xs text-slate-400">
-              <span className="px-3 py-1.5 rounded-full bg-slate-900/70 border border-slate-800 text-slate-300 font-medium flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" /> Enterprise Multi-Tenant
-              </span>
-              <span className="px-3 py-1.5 rounded-full bg-slate-900/70 border border-slate-800 text-slate-300 font-medium flex items-center gap-1.5">
-                <Zap className="w-3.5 h-3.5 text-cyan-400" /> High Availability
-              </span>
-              <span className="px-3 py-1.5 rounded-full bg-slate-900/70 border border-slate-800 text-slate-300 font-medium flex items-center gap-1.5">
-                <Globe className="w-3.5 h-3.5 text-indigo-400" /> 24/7 Automation
-              </span>
-            </div>
-          </div>
-
-          {/* Right Column (Mobile-First Login Container) */}
-          <div className="w-full lg:col-span-6 xl:col-span-5 max-w-md mx-auto">
-            <motion.div
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.4 }}
-              className="w-full rounded-3xl bg-slate-900/80 backdrop-blur-2xl border border-slate-800/90 shadow-2xl shadow-black/80 p-6 sm:p-8 relative overflow-hidden"
-            >
-              {/* Glowing Top Accent Border */}
-              <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-emerald-500 via-teal-400 to-cyan-500" />
-
-              {!showTenants ? (
-                <>
-                  {/* Card Header */}
-                  <div className="mb-6">
-                    <div className="flex items-center justify-between">
-                      <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-slate-800/80 border border-slate-700/60 text-slate-300 text-xs font-semibold">
-                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>Staff & Administrator</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setShowHelpModal(true)}
-                        className="text-slate-400 hover:text-slate-200 transition-colors p-1"
-                        title="Login Help"
-                      >
-                        <HelpCircle className="w-4 h-4" />
-                      </button>
-                    </div>
-
-                    <h2 className="text-2xl sm:text-3xl font-bold text-white mt-3 tracking-tight">
-                      Sign in
-                    </h2>
-                    <p className="text-sm text-slate-400 mt-1">
-                      Enter your credentials to access your ISP dashboard.
-                    </p>
-                  </div>
-
-
-                  {/* Error Notification Alert */}
-                  <AnimatePresence>
-                    {error && (
-                      <motion.div
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: 'auto' }}
-                        exit={{ opacity: 0, height: 0 }}
-                        className="mb-5 overflow-hidden"
-                      >
-                        <div className="p-3.5 rounded-2xl bg-red-950/50 border border-red-800/60 text-red-300 text-xs sm:text-sm flex items-start gap-2.5">
-                          <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-                          <div className="flex-1 font-medium">{error}</div>
-                          <button
-                            type="button"
-                            onClick={() => setError(null)}
-                            className="text-red-400 hover:text-red-200 shrink-0"
-                          >
-                            <X className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-
-                  {/* Selected Tenant Active Banner */}
-                  {selectedTenant && (
-                    <div className="mb-5 p-3 rounded-2xl bg-emerald-950/40 border border-emerald-800/60 flex items-center justify-between">
-                      <div className="flex items-center gap-2.5 overflow-hidden">
-                        <div className="w-7 h-7 rounded-lg bg-emerald-500/20 text-emerald-400 font-bold flex items-center justify-center text-xs shrink-0">
-                          {selectedTenant.tenantName.charAt(0).toUpperCase()}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold text-white truncate">
-                            Tenant: {selectedTenant.tenantName}
-                          </p>
-                          <p className="text-[10px] text-emerald-400 font-mono truncate">
-                            ID #{selectedTenant.tenantCode}
-                          </p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedTenant(null);
-                          setEmail('');
-                        }}
-                        className="text-xs text-slate-400 hover:text-white px-2 py-1 rounded-lg hover:bg-slate-800 transition-colors"
-                      >
-                        Reset
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Login Form */}
-                  <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-4.5">
-                    {/* Email / Username Input */}
-                    <div>
-                      <label
-                        htmlFor="email"
-                        className="block text-xs sm:text-sm font-semibold text-slate-300 mb-1.5"
-                      >
-                        Email / Username / Mobile
-                      </label>
-                      <div className="relative">
-                        <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                          <Mail className="w-4 h-4" />
-                        </div>
-                        <input
-                          id="email"
-                          type="text"
-                          autoComplete="username"
-                          required
-                          value={email}
-                          onChange={(e) => setEmail(e.target.value)}
-                          placeholder="Enter your email or username"
-                          disabled={isLoading}
-                          className="w-full h-12 pl-10 pr-10 rounded-2xl bg-slate-950/80 border border-slate-800 text-slate-100 placeholder-slate-500 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/60 focus:border-emerald-500 transition-all"
-                        />
-                        {email && (
-                          <button
-                            type="button"
-                            onClick={() => setEmail('')}
-                            className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-500 hover:text-slate-300"
-                          >
-                            <X className="w-4 h-4" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Password Input */}
-                    <div>
-                      <label
-                        htmlFor="password"
-                        className="block text-xs sm:text-sm font-semibold text-slate-300 mb-1.5"
-                      >
-                        Password
-                      </label>
-                      <div className="relative">
-                        <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                          <Lock className="w-4 h-4" />
-                        </div>
-                        <input
-                          id="password"
-                          type={showPassword ? 'text' : 'password'}
-                          autoComplete="current-password"
-                          required
-                          value={password}
-                          onChange={(e) => setPassword(e.target.value)}
-                          placeholder="••••••••••••"
-                          disabled={isLoading}
-                          className="w-full h-12 pl-10 pr-11 rounded-2xl bg-slate-950/80 border border-slate-800 text-slate-100 placeholder-slate-500 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/60 focus:border-emerald-500 transition-all font-mono"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowPassword(!showPassword)}
-                          className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 hover:text-slate-200 focus:outline-none"
-                          tabIndex={-1}
-                          title={showPassword ? 'Hide password' : 'Show password'}
-                        >
-                          {showPassword ? (
-                            <EyeOff className="w-4 h-4" />
-                          ) : (
-                            <Eye className="w-4 h-4" />
-                          )}
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Remember Me & Help Trigger */}
-                    <div className="flex items-center justify-between pt-1">
-                      <label className="flex items-center gap-2 cursor-pointer select-none">
-                        <input
-                          type="checkbox"
-                          checked={rememberMe}
-                          onChange={(e) => setRememberMe(e.target.checked)}
-                          className="w-4 h-4 rounded border-slate-700 bg-slate-950 text-emerald-500 focus:ring-emerald-500 focus:ring-offset-slate-900"
-                        />
-                        <span className="text-xs text-slate-400 hover:text-slate-300 font-medium">
-                          Remember this device
-                        </span>
-                      </label>
-
-                      <button
-                        type="button"
-                        onClick={() => setShowHelpModal(true)}
-                        className="text-xs text-emerald-400 hover:text-emerald-300 font-semibold"
-                      >
-                        Need help?
-                      </button>
-                    </div>
-
-                    {/* Submit Button */}
-                    <button
-                      type="submit"
-                      disabled={isLoading}
-                      className="w-full h-12 rounded-2xl bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600 hover:from-emerald-400 hover:to-teal-400 text-white font-bold text-base shadow-lg shadow-emerald-500/25 active:scale-[0.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 mt-2"
-                    >
-                      {isLoading ? (
-                        <>
-                          <svg className="animate-spin h-5 w-5 text-white" viewBox="0 0 24 24" fill="none">
-                            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                          </svg>
-                          <span>Authenticating...</span>
-                        </>
-                      ) : (
-                        <>
-                          <span>Sign In to Dashboard</span>
-                          <ArrowRight className="w-4 h-4" />
-                        </>
-                      )}
-                    </button>
-                  </form>
-
-                  {/* Multi-Tenant Switcher Trigger (if tenants loaded) */}
-                  {tenants.length > 0 && (
-                    <div className="mt-5 pt-4 border-t border-slate-800/80 text-center">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowTenants(true);
-                          setError(null);
-                        }}
-                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-emerald-400 transition-colors"
-                      >
-                        <Building2 className="w-3.5 h-3.5" />
-                        <span>Sign in to specific Tenant / ISP ({tenants.length}) →</span>
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Customer Portal Callout Box */}
-                  <div className="mt-6 pt-5 border-t border-slate-800/80">
-                    <Link
-                      to="/customer/login"
-                      className="group p-3 rounded-2xl bg-slate-950/60 hover:bg-slate-950 border border-slate-800/80 hover:border-cyan-500/40 flex items-center justify-between transition-all"
-                    >
-                      <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400">
-                          <Globe className="w-4 h-4 group-hover:scale-110 transition-transform" />
-                        </div>
-                        <div className="text-left">
-                          <p className="text-xs font-bold text-white group-hover:text-cyan-300 transition-colors">
-                            Broadband Customer?
-                          </p>
-                          <p className="text-[11px] text-slate-400">
-                            Pay bills, check validity & view usage
-                          </p>
-                        </div>
-                      </div>
-                      <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-cyan-400 group-hover:translate-x-0.5 transition-all" />
-                    </Link>
-                  </div>
-                </>
-              ) : (
-                /* Multi-Tenant Selection Mode */
-                <motion.div
-                  initial={{ opacity: 0, x: 20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  className="space-y-4"
-                >
-                  <div className="flex items-center justify-between pb-2 border-b border-slate-800">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowTenants(false);
-                        setError(null);
-                      }}
-                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-white transition-colors"
-                    >
-                      <X className="w-4 h-4" />
-                      <span>Back to Login</span>
-                    </button>
-                    <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                      {tenants.length} Tenants Available
-                    </span>
-                  </div>
-
-                  <div>
-                    <h3 className="text-xl font-bold text-white">Select Organization</h3>
-                    <p className="text-xs text-slate-400 mt-0.5">
-                      Choose an ISP tenant to authenticate as SaaS or Tenant Admin
-                    </p>
-                  </div>
-
-                  {/* Tenant Search Bar */}
-                  <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-500">
-                      <Search className="w-4 h-4" />
-                    </div>
-                    <input
-                      type="text"
-                      value={tenantSearch}
-                      onChange={(e) => setTenantSearch(e.target.value)}
-                      placeholder="Search by ISP name or code..."
-                      className="w-full h-10 pl-9 pr-3 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                    />
-                  </div>
-
-                  {/* Tenants List */}
-                  <div className="max-h-[300px] overflow-y-auto space-y-2 pr-1 custom-scrollbar">
-                    {isLoadingTenants ? (
-                      <div className="py-8 text-center">
-                        <svg className="animate-spin h-6 w-6 text-emerald-500 mx-auto" viewBox="0 0 24 24" fill="none">
-                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                        </svg>
-                        <p className="text-xs text-slate-400 mt-2">Loading tenants...</p>
-                      </div>
-                    ) : filteredTenants.length === 0 ? (
-                      <div className="py-8 text-center text-xs text-slate-500">
-                        No tenants match your search.
-                      </div>
-                    ) : (
-                      filteredTenants.map((t) => (
-                        <button
-                          key={t.tenantId}
-                          type="button"
-                          onClick={() => handleTenantLogin(t)}
-                          className="w-full p-3 rounded-2xl bg-slate-950/70 hover:bg-slate-950 border border-slate-800 hover:border-emerald-500/50 text-left transition-all flex items-center justify-between group"
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-500/20 to-teal-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 font-bold text-sm shrink-0">
-                              {t.tenantName.charAt(0).toUpperCase()}
-                            </div>
-                            <div className="min-w-0">
-                              <h4 className="text-xs font-bold text-white group-hover:text-emerald-300 transition-colors truncate">
-                                {t.tenantName}
-                              </h4>
-                              <p className="text-[11px] text-slate-400 font-mono truncate">
-                                ID #{t.tenantCode} · {t.businessEmail}
-                              </p>
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <span
-                              className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                                t.status === 'active'
-                                  ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                                  : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
-                              }`}
-                            >
-                              {t.status}
-                            </span>
-                            <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-emerald-400 transition-colors" />
-                          </div>
-                        </button>
-                      ))
-                    )}
-                  </div>
-                </motion.div>
-              )}
-            </motion.div>
-
-            {/* Mobile Footer Meta */}
-            <div className="mt-6 text-center text-xs text-slate-500 flex items-center justify-center gap-3">
-              <span className="flex items-center gap-1">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" /> 256-bit SSL Protected
-              </span>
-              <span>·</span>
-              <span>Multi-Tenant RBAC</span>
-            </div>
-          </div>
-        </div>
-      </main>
-
-      {/* Desktop & Mobile Bottom Footer */}
-      <footer className="relative z-20 w-full max-w-7xl mx-auto px-4 sm:px-8 py-4 sm:py-6 text-xs text-slate-500 flex flex-col sm:flex-row items-center justify-between gap-2 border-t border-slate-900">
-        <div>
-          © 2026 <span className="text-slate-300 font-semibold">Mugdho</span> Technologies. All rights reserved.
-        </div>
-        <div className="flex items-center gap-4 text-[11px]">
-          <span className="text-slate-400">RouterOS v7.x Ready</span>
-          <span>·</span>
-          <span className="text-slate-400">EPON/GPON Sync</span>
-          <span>·</span>
           <button
             type="button"
             onClick={() => setShowHelpModal(true)}
-            className="text-emerald-400 hover:underline"
+            aria-label="Access guide"
+            className="w-9 h-9 rounded-full bg-white dark:bg-[#161e2b] border border-slate-200/90 dark:border-white/[0.1] text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white shadow-[0_3px_10px_-3px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_4px_12px_-3px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.08)] flex items-center justify-center transition-colors"
           >
-            System Help
+            <HelpCircle className="w-4 h-4" strokeWidth={1.75} />
+          </button>
+        </div>
+      </header>
+
+      {/* Main Content: Native App Stack on Mobile, Centered 3D Stage on Desktop */}
+      <main className="relative z-10 flex-1 flex flex-col justify-end sm:justify-center sm:items-center sm:px-6 sm:py-6">
+        {/* Mobile Hero Badge Stage (Sitting cleanly above the bottom app sheet) */}
+        <div className="sm:hidden px-5 pt-2 pb-5 flex flex-col items-center text-center">
+          <div className="w-16 h-16 rounded-[20px] bg-white dark:bg-[#171f2e] p-2 border border-slate-200/90 dark:border-white/[0.1] shadow-[0_16px_30px_-10px_rgba(15,23,42,0.22),0_4px_10px_-2px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-[0_20px_36px_-10px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.12)] mb-3.5">
+            <img
+              src="/logo-icon.svg"
+              alt="Mugdho"
+              className="w-full h-full rounded-xl"
+            />
+          </div>
+          <h1 className="text-[22px] font-semibold tracking-tight text-slate-900 dark:text-white">
+            Sign in to Mugdho
+          </h1>
+          <p className="text-[13px] text-slate-500 dark:text-slate-400 mt-1">
+            Staff, Reseller &amp; ISP Administrator
+          </p>
+        </div>
+
+        {/* 3D Layered Container */}
+        <div className="w-full sm:max-w-[430px] relative">
+          {/* Desktop 3D Backplate Layer (adds crisp physical depth behind main card) */}
+          <div
+            aria-hidden="true"
+            className="hidden sm:block absolute -inset-x-3 top-3 -bottom-3 rounded-[30px] bg-slate-200/70 dark:bg-[#0f1520] border border-slate-300/60 dark:border-white/[0.04] shadow-[0_24px_48px_-16px_rgba(15,23,42,0.16)] dark:shadow-[0_28px_60px_-14px_rgba(0,0,0,0.75)]"
+          />
+
+          {/* Main 3D Card / Mobile App Bottom Sheet */}
+          <motion.div
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.3, ease: EASE_OUT }}
+            className="relative w-full bg-white dark:bg-[#141a24] rounded-t-[30px] sm:rounded-[26px] border-t sm:border border-slate-200/90 dark:border-white/[0.09] shadow-[0_-12px_36px_-10px_rgba(15,23,42,0.12)] sm:shadow-[0_24px_54px_-14px_rgba(15,23,42,0.18),0_4px_14px_-2px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-[0_-14px_40px_-10px_rgba(0,0,0,0.65)] sm:dark:shadow-[0_28px_64px_-16px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,255,255,0.09)] px-5 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-7"
+          >
+            {/* Mobile Sheet Handle */}
+            <div className="sm:hidden flex justify-center mb-4">
+              <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-white/[0.16]" />
+            </div>
+
+            {/* Tactile 3D Segmented App Tab Switcher (Staff vs Customer App View) */}
+            {!showTenants && (
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-slate-100 dark:bg-[#0d121a] border border-slate-200/80 dark:border-white/[0.06] shadow-[inset_0_2px_4px_rgba(15,23,42,0.06)] dark:shadow-[inset_0_2px_5px_rgba(0,0,0,0.45)] mb-6">
+                <div className="h-9 rounded-xl bg-white dark:bg-[#1c2432] border border-slate-200/80 dark:border-white/[0.09] shadow-[0_2px_6px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_3px_8px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.1)] flex items-center justify-center gap-1.5 text-[13px] font-semibold text-slate-900 dark:text-white">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                  <span>ISP / Staff</span>
+                </div>
+                <Link
+                  to="/customer/login"
+                  className="h-9 rounded-xl flex items-center justify-center gap-1.5 text-[13px] font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
+                >
+                  <Globe className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  <span>Customer Portal</span>
+                </Link>
+              </div>
+            )}
+
+            {!showTenants ? (
+              <>
+                {/* Desktop Title (Mobile already shows app header above sheet) */}
+                <div className="hidden sm:flex items-center gap-3.5 mb-6">
+                  <div className="w-12 h-12 rounded-2xl bg-slate-50 dark:bg-[#1a2230] p-1.5 border border-slate-200/90 dark:border-white/[0.1] shadow-[0_8px_18px_-6px_rgba(15,23,42,0.16),inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-[0_10px_22px_-6px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.12)] shrink-0">
+                    <img
+                      src="/logo-icon.svg"
+                      alt="Mugdho"
+                      className="w-full h-full rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-white leading-tight">
+                      Sign in
+                    </h1>
+                    <p className="text-[13px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      Access your ISP dashboard
+                    </p>
+                  </div>
+                </div>
+
+                {/* Error Notification */}
+                <AnimatePresence>
+                  {error && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -6 }}
+                      transition={{ duration: 0.18, ease: EASE_OUT }}
+                      className="mb-4 p-3 rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-500/30 text-red-700 dark:text-red-300 text-[13px] flex items-start gap-2.5"
+                    >
+                      <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" strokeWidth={1.75} />
+                      <div className="flex-1 leading-snug font-medium">{error}</div>
+                      <button
+                        type="button"
+                        onClick={() => setError(null)}
+                        aria-label="Dismiss error"
+                        className="text-red-400 hover:text-red-600 dark:hover:text-red-200 shrink-0"
+                      >
+                        <X className="w-4 h-4" strokeWidth={1.75} />
+                      </button>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                {/* Selected Tenant Pill */}
+                {selectedTenant && (
+                  <div className="mb-4 p-3 rounded-2xl bg-slate-50 dark:bg-[#1a2230] border border-slate-200 dark:border-white/[0.08] flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-semibold flex items-center justify-center text-xs shrink-0">
+                        {selectedTenant.tenantName.charAt(0).toUpperCase()}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[13px] font-semibold text-slate-900 dark:text-white truncate">
+                          {selectedTenant.tenantName}
+                        </p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums truncate">
+                          #{selectedTenant.tenantCode}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedTenant(null);
+                        setEmail('');
+                      }}
+                      className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white px-2.5 py-1 rounded-lg hover:bg-slate-200/60 dark:hover:bg-white/[0.06] transition-colors"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                )}
+
+                {/* Form */}
+                <form onSubmit={handleSubmit} className="space-y-4">
+                  {/* Email / Username */}
+                  <div>
+                    <label
+                      htmlFor="email"
+                      className="block text-[13px] font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                    >
+                      Email, username, or mobile
+                    </label>
+                    <div className="relative">
+                      <div className="absolute inset-y-0 left-0 w-11 flex items-center justify-center pointer-events-none text-slate-400 dark:text-slate-500">
+                        <Mail className="w-[18px] h-[18px]" strokeWidth={1.6} />
+                      </div>
+                      <input
+                        id="email"
+                        type="text"
+                        autoComplete="username"
+                        required
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="name@isp.com or username"
+                        disabled={isLoading}
+                        className="w-full h-12 pl-11 pr-11 rounded-2xl bg-[#f4f7fb] dark:bg-[#0d121a] border border-slate-200/90 dark:border-white/[0.08] shadow-[inset_0_2px_4px_rgba(15,23,42,0.05)] dark:shadow-[inset_0_2px_5px_rgba(0,0,0,0.45)] text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 text-base sm:text-sm focus:outline-none focus:bg-white dark:focus:bg-[#111722] focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15 transition-colors disabled:opacity-60"
+                      />
+                      {email && (
+                        <button
+                          type="button"
+                          onClick={() => setEmail('')}
+                          aria-label="Clear email"
+                          className="absolute inset-y-0 right-0 w-11 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
+                        >
+                          <X className="w-4 h-4" strokeWidth={1.75} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Password */}
+                  <div>
+                    <label
+                      htmlFor="password"
+                      className="block text-[13px] font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                    >
+                      Password
+                    </label>
+                    <div className="relative">
+                      <div className="absolute inset-y-0 left-0 w-11 flex items-center justify-center pointer-events-none text-slate-400 dark:text-slate-500">
+                        <Lock className="w-[18px] h-[18px]" strokeWidth={1.6} />
+                      </div>
+                      <input
+                        id="password"
+                        type={showPassword ? 'text' : 'password'}
+                        autoComplete="current-password"
+                        required
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Enter password"
+                        disabled={isLoading}
+                        className="w-full h-12 pl-11 pr-12 rounded-2xl bg-[#f4f7fb] dark:bg-[#0d121a] border border-slate-200/90 dark:border-white/[0.08] shadow-[inset_0_2px_4px_rgba(15,23,42,0.05)] dark:shadow-[inset_0_2px_5px_rgba(0,0,0,0.45)] text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 text-base sm:text-sm focus:outline-none focus:bg-white dark:focus:bg-[#111722] focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15 transition-colors disabled:opacity-60"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="absolute inset-y-0 right-0 w-12 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 focus:outline-none transition-colors"
+                        tabIndex={-1}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      >
+                        {showPassword ? (
+                          <EyeOff className="w-[18px] h-[18px]" strokeWidth={1.6} />
+                        ) : (
+                          <Eye className="w-[18px] h-[18px]" strokeWidth={1.6} />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Remember Me & Help */}
+                  <div className="flex items-center justify-between pt-0.5">
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={rememberMe}
+                      onClick={() => setRememberMe((prev) => !prev)}
+                      className="inline-flex items-center gap-2.5 py-1 text-left focus:outline-none group"
+                    >
+                      <span
+                        className={`w-5 h-5 rounded-md border flex items-center justify-center transition-colors ${
+                          rememberMe
+                            ? 'bg-emerald-600 dark:bg-emerald-500 border-emerald-600 dark:border-emerald-500 text-white dark:text-slate-950 shadow-[0_2px_0_#047857]'
+                            : 'bg-[#f4f7fb] dark:bg-[#0d121a] border-slate-300 dark:border-white/[0.15] shadow-[inset_0_1px_2px_rgba(15,23,42,0.08)]'
+                        }`}
+                      >
+                        {rememberMe && <Check className="w-3.5 h-3.5" strokeWidth={2.5} />}
+                      </span>
+                      <span className="text-[13px] font-medium text-slate-600 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-slate-200 transition-colors">
+                        Remember email
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowHelpModal(true)}
+                      className="text-[13px] font-medium text-emerald-600 dark:text-emerald-400 hover:underline py-1"
+                    >
+                      Need help?
+                    </button>
+                  </div>
+
+                  {/* Tactile 3D Push Button */}
+                  <button
+                    type="submit"
+                    disabled={isLoading}
+                    className="w-full h-12 rounded-2xl bg-emerald-600 hover:bg-emerald-500 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 font-semibold text-[15px] shadow-[0_4px_0_#047857,0_10px_22px_-6px_rgba(5,150,105,0.45),inset_0_1px_0_rgba(255,255,255,0.3)] dark:shadow-[0_4px_0_#059669,0_12px_24px_-6px_rgba(16,185,129,0.4),inset_0_1px_0_rgba(255,255,255,0.35)] active:translate-y-[2px] active:shadow-[0_2px_0_#047857,0_4px_10px_-4px_rgba(5,150,105,0.35)] dark:active:shadow-[0_2px_0_#059669,0_4px_12px_-4px_rgba(16,185,129,0.3)] transition-[transform,background-color,box-shadow,opacity] duration-150 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 mt-2"
+                  >
+                    {isLoading ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2.2} />
+                        <span>Signing in</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Sign in</span>
+                        <ArrowRight className="w-4 h-4" strokeWidth={2.2} />
+                      </>
+                    )}
+                  </button>
+                </form>
+
+                {/* Optional Multi-Tenant Selector */}
+                {tenants.length > 0 && (
+                  <div className="mt-4 pt-4 border-t border-slate-200/80 dark:border-white/[0.08]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowTenants(true);
+                        setError(null);
+                      }}
+                      className="w-full h-11 px-3.5 rounded-2xl bg-[#f4f7fb] dark:bg-[#1a2230] border border-slate-200/90 dark:border-white/[0.08] text-[13px] font-medium text-slate-700 dark:text-slate-200 flex items-center justify-between transition-colors"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Building2 className="w-4 h-4 text-slate-400" strokeWidth={1.6} />
+                        <span>Select ISP tenant</span>
+                      </span>
+                      <span className="text-xs font-mono text-slate-400 tabular-nums">
+                        {tenants.length}
+                      </span>
+                    </button>
+                  </div>
+                )}
+
+                {/* Quiet Security Footer Strip */}
+                <div className="mt-6 pt-4 border-t border-slate-100 dark:border-white/[0.06] flex items-center justify-between text-xs text-slate-400 dark:text-slate-500">
+                  <span className="inline-flex items-center gap-1.5">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" strokeWidth={1.75} />
+                    <span>Encrypted session</span>
+                  </span>
+                  <span>Mugdho Cloud</span>
+                </div>
+              </>
+            ) : (
+              /* Multi-Tenant Selector */
+              <motion.div
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.2, ease: EASE_OUT }}
+                className="space-y-4"
+              >
+                <div className="flex items-center justify-between pb-3 border-b border-slate-200/80 dark:border-white/[0.08]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowTenants(false);
+                      setError(null);
+                    }}
+                    className="inline-flex items-center gap-1.5 h-9 px-2 -ml-2 rounded-xl text-[13px] font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
+                  >
+                    <ChevronLeft className="w-4 h-4" strokeWidth={1.75} />
+                    <span>Back</span>
+                  </button>
+                  <span className="text-xs font-mono text-slate-400 tabular-nums">
+                    {tenants.length} tenants
+                  </span>
+                </div>
+
+                <div>
+                  <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
+                    Select organization
+                  </h3>
+                  <p className="text-[13px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Choose an ISP tenant workspace
+                  </p>
+                </div>
+
+                <div className="relative">
+                  <div className="absolute inset-y-0 left-0 w-10 flex items-center justify-center pointer-events-none text-slate-400">
+                    <Search className="w-4 h-4" strokeWidth={1.6} />
+                  </div>
+                  <input
+                    type="text"
+                    value={tenantSearch}
+                    onChange={(e) => setTenantSearch(e.target.value)}
+                    placeholder="Search by name or code"
+                    className="w-full h-11 pl-10 pr-3 rounded-2xl bg-[#f4f7fb] dark:bg-[#0d121a] border border-slate-200 dark:border-white/[0.08] text-base sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+
+                <div className="max-h-[280px] overflow-y-auto space-y-2 pr-1">
+                  {filteredTenants.length === 0 ? (
+                    <div className="py-8 text-center text-[13px] text-slate-400">
+                      No tenants match your search
+                    </div>
+                  ) : (
+                    filteredTenants.map((t) => (
+                      <button
+                        key={t.tenantId}
+                        type="button"
+                        onClick={() => handleTenantLogin(t)}
+                        className="w-full p-3 rounded-2xl bg-[#f4f7fb] dark:bg-[#1a2230] hover:bg-slate-100 dark:hover:bg-[#222c3d] border border-slate-200/80 dark:border-white/[0.08] text-left transition-colors flex items-center justify-between gap-3"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center font-semibold text-sm shrink-0">
+                            {t.tenantName.charAt(0).toUpperCase()}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[13px] font-semibold text-slate-900 dark:text-white truncate">
+                              {t.tenantName}
+                            </div>
+                            <div className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums truncate">
+                              #{t.tenantCode} · {t.businessEmail}
+                            </div>
+                          </div>
+                        </div>
+                        <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" strokeWidth={1.75} />
+                      </button>
+                    ))
+                  )}
+                </div>
+              </motion.div>
+            )}
+          </motion.div>
+        </div>
+      </main>
+
+      {/* Desktop Minimal Footer */}
+      <footer className="hidden sm:flex relative z-10 w-full max-w-6xl mx-auto px-8 py-5 text-xs text-slate-400 dark:text-slate-500 items-center justify-between">
+        <span>© 2026 Mugdho Technologies</span>
+        <div className="flex items-center gap-4">
+          <Link to="/customer/login" className="hover:text-slate-700 dark:hover:text-slate-300 transition-colors">
+            Customer Portal
+          </Link>
+          <button
+            type="button"
+            onClick={() => setShowHelpModal(true)}
+            className="hover:text-slate-700 dark:hover:text-slate-300 transition-colors"
+          >
+            Access guide
           </button>
         </div>
       </footer>
 
-      {/* Login Help & Support Modal */}
+      {/* Access Guide: Bottom Sheet on Mobile, 3D Dialog on Desktop */}
       <AnimatePresence>
         {showHelpModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18, ease: EASE_OUT }}
+            onClick={() => setShowHelpModal(false)}
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-slate-950/55 dark:bg-black/70 backdrop-blur-[2px]"
+          >
             <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl relative"
+              initial={{ opacity: 0, y: 24 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 24 }}
+              transition={{ duration: 0.24, ease: EASE_OUT }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full sm:max-w-md bg-white dark:bg-[#141a24] border-t sm:border border-slate-200 dark:border-white/[0.09] rounded-t-[28px] sm:rounded-[24px] shadow-[0_24px_60px_-14px_rgba(0,0,0,0.4)] px-5 pt-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-6"
             >
-              <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-                <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
-                    <HelpCircle className="w-4 h-4" />
-                  </div>
-                  <h3 className="font-bold text-white text-base">Mugdho Access Guide</h3>
+              <div className="sm:hidden flex justify-center mb-3">
+                <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-white/[0.16]" />
+              </div>
+
+              <div className="flex items-center justify-between pb-3.5 border-b border-slate-200/80 dark:border-white/[0.08]">
+                <div className="flex items-center gap-2.5">
+                  <HelpCircle className="w-[18px] h-[18px] text-emerald-600 dark:text-emerald-400" strokeWidth={1.75} />
+                  <h3 className="text-[15px] font-semibold text-slate-900 dark:text-white">
+                    Access guide
+                  </h3>
                 </div>
                 <button
                   type="button"
                   onClick={() => setShowHelpModal(false)}
-                  className="text-slate-400 hover:text-white p-1 rounded-lg"
+                  aria-label="Close access guide"
+                  className="w-8 h-8 rounded-full hover:bg-slate-100 dark:hover:bg-white/[0.06] text-slate-400 hover:text-slate-700 dark:hover:text-white flex items-center justify-center transition-colors"
                 >
-                  <X className="w-5 h-5" />
+                  <X className="w-4 h-4" strokeWidth={1.75} />
                 </button>
               </div>
 
-              <div className="py-4 space-y-4 text-xs text-slate-300">
-                <div className="space-y-2">
-                  <h4 className="font-semibold text-white">Forgot Password or Blocked?</h4>
-                  <p className="text-slate-400 leading-relaxed">
-                    If your account is locked or you forgot your password, please contact your system administrator to restore access or reset your password.
+              <div className="py-5 space-y-4 text-[13px] text-slate-600 dark:text-slate-300">
+                <div className="space-y-1">
+                  <h4 className="font-semibold text-slate-900 dark:text-white">
+                    Forgot password or account locked
+                  </h4>
+                  <p className="leading-relaxed text-slate-500 dark:text-slate-400">
+                    Staff, reseller, and operator credentials are managed by your ISP administrator. Contact your administrator to reset your password or restore access.
                   </p>
                 </div>
 
-                <div className="p-3 rounded-2xl bg-cyan-950/30 border border-cyan-800/40 text-cyan-300">
-                  <strong>Looking for your broadband bill?</strong> Use the{' '}
-                  <Link to="/customer/login" className="underline font-bold text-white">
-                    Customer Portal
-                  </Link>{' '}
-                  with your Customer ID or registered mobile number.
+                <div className="p-3.5 rounded-2xl bg-[#f4f7fb] dark:bg-[#0d121a] border border-slate-200/90 dark:border-white/[0.08] flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-slate-900 dark:text-white">
+                      Broadband subscriber
+                    </div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Sign in with your Customer ID or mobile
+                    </div>
+                  </div>
+                  <Link
+                    to="/customer/login"
+                    onClick={() => setShowHelpModal(false)}
+                    className="h-9 px-3.5 rounded-xl bg-white dark:bg-[#1a2230] border border-slate-200 dark:border-white/[0.1] shadow-sm text-xs font-semibold text-slate-800 dark:text-white hover:bg-slate-50 dark:hover:bg-[#222c3d] inline-flex items-center shrink-0 transition-colors"
+                  >
+                    Open
+                  </Link>
                 </div>
               </div>
 
-              <div className="pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowHelpModal(false)}
-                  className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold text-xs transition-colors"
-                >
-                  Got It
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setShowHelpModal(false)}
+                className="w-full h-11 rounded-2xl bg-slate-900 dark:bg-white/[0.08] hover:bg-slate-800 dark:hover:bg-white/[0.12] text-white text-[13px] font-semibold transition-colors"
+              >
+                Done
+              </button>
             </motion.div>
-          </div>
+          </motion.div>
         )}
       </AnimatePresence>
     </div>
