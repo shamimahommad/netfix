@@ -224,10 +224,14 @@ class SmsService {
                     'userName' => $apiUsername,
                     'apiKey' => $apiKey,
                 ], true);
-                if ($res['http_code'] === 200 && (string)($res['data']['statusCode'] ?? '') === '200' && isset($res['data']['responseResult']) && is_numeric($res['data']['responseResult'])) {
-                    $bal = (float)$res['data']['responseResult'];
-                    $db->prepare("UPDATE sms_gateway_settings SET balance = :b WHERE id = :id")->execute(['b' => $bal, 'id' => $settings['id']]);
-                    return ['balance' => $bal, 'provider' => $provider];
+                if ($res['http_code'] === 200 && (string)($res['data']['statusCode'] ?? '') === '200') {
+                    $balRaw = $res['data']['data'][0]['balance']
+                        ?? ($res['data']['data']['balance'] ?? ($res['data']['responseResult'] ?? null));
+                    if ($balRaw !== null && is_numeric((string)$balRaw)) {
+                        $bal = (float)$balRaw;
+                        $db->prepare("UPDATE sms_gateway_settings SET balance = :b WHERE id = :id")->execute(['b' => $bal, 'id' => $settings['id']]);
+                        return ['balance' => $bal, 'provider' => $provider];
+                    }
                 }
             } else if ($provider === 'bulksmsbd') {
                 $res = self::httpGet("http://bulksmsbd.net/api/getBalanceApi?api_key=" . urlencode($apiKey));
