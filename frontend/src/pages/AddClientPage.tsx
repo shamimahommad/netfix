@@ -29,6 +29,7 @@ import {
   Layers,
 } from 'lucide-react';
 import { useFeatureAvailability } from '@/hooks/useTenantSettings';
+import { usePermissions } from '@/hooks/usePermissions';
 import { useToastContext } from '@/contexts/ToastContext';
 import { useAuthStore } from '@/stores/authStore';
 import { customersService } from '@/services/customers.service';
@@ -70,6 +71,7 @@ export default function AddClientPage() {
   const navigate = useNavigate();
   const toast = useToastContext();
   const { user } = useAuthStore();
+  const { canCreateCustomer, pppoeStaticIp } = usePermissions();
   const { isHotspotEnabled, isMapEnabled, isResellerEnabled } = useFeatureAvailability();
   const availableProtocols = useMemo(
     () => (isHotspotEnabled ? PROTOCOLS : PROTOCOLS.filter((p) => p.value !== 'hotspot')),
@@ -456,6 +458,25 @@ export default function AddClientPage() {
       setIsSaving(false);
     }
   };
+
+  if (!canCreateCustomer) {
+    return (
+      <div className="w-full min-w-0 space-y-6">
+        <PageHeader
+          icon={<UserPlus className="w-5 h-5 text-blue-600 dark:text-blue-400" />}
+          title="Add New Customer"
+          subtitle="Step-by-step customer onboarding, network provisioning, and billing activation"
+        />
+        <div className="bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800 rounded-2xl p-6 shadow-sm flex items-start gap-3 text-rose-700 dark:text-rose-300">
+          <Lock className="w-5 h-5 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-bold text-base">Access Denied</p>
+            <p className="text-sm mt-0.5">You do not have permission to create new customers.</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="w-full min-w-0 space-y-6">
@@ -1245,8 +1266,13 @@ export default function AddClientPage() {
                   type="text"
                   value={form.remoteAddress || ''}
                   onChange={(e) => setForm((p) => ({ ...p, remoteAddress: e.target.value }))}
-                  placeholder="e.g. 192.168.10.50"
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm font-mono focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none"
+                  disabled={!pppoeStaticIp}
+                  placeholder={pppoeStaticIp ? 'e.g. 192.168.10.50' : 'Static IP permission required'}
+                  className={`w-full px-3.5 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-sm font-mono focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none ${
+                    pppoeStaticIp
+                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100'
+                      : 'bg-slate-100/70 dark:bg-slate-800/50 text-slate-500 cursor-not-allowed'
+                  }`}
                 />
               </div>
             </div>
@@ -1318,7 +1344,7 @@ export default function AddClientPage() {
                     ) : (
                       ownerOptions.map((r) => (
                         <option key={r.userId} value={r.userId}>
-                          {r.name} ({r.role})
+                          {r.name}
                         </option>
                       ))
                     )}

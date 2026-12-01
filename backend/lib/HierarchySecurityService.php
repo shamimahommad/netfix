@@ -422,6 +422,25 @@ class HierarchySecurityService {
     }
 
     /**
+     * Default permission set for newly created resellers (aligned with baseline reseller profile)
+     */
+    public const DEFAULT_RESELLER_PERMISSIONS = [
+        'can_view_invoice',
+        'can_recharge',
+        'can_create_customer',
+        'can_edit_customer',
+        'can_change_package',
+        'can_change_zone',
+        'pppoe_manage',
+        'pppoe_create',
+        'pppoe_disconnect',
+        'pppoe_bind_mac',
+        'can_manage_sub_tier',
+        'can_assign_package',
+        'can_manage_permissions',
+    ];
+
+    /**
      * Check if user has specific granular action permission
      */
     public static function hasPermission(int $userId, string $permissionCode): bool {
@@ -436,6 +455,10 @@ class HierarchySecurityService {
                 return false;
             }
             return true;
+        }
+
+        if ($permissionCode === 'can_debit_balance') {
+            return false;
         }
 
         $db = Database::getConnection();
@@ -454,28 +477,11 @@ class HierarchySecurityService {
 
         // Default role permissions if not explicitly stored
         $role = strtolower($user['role'] ?? '');
-        $defaults = [
-            self::ROLE_RESELLER => [
-                'can_create_customer', 'can_edit_customer', 'can_view_invoice', 
-                'can_recharge', 'can_manage_sub_tier', 'can_assign_package', 'can_transfer_balance',
-                'can_export_data', 'can_send_sms', 'pppoe_manage', 'pppoe_disconnect', 'pppoe_bind_mac',
-            ],
-            self::ROLE_SUB_RESELLER => [
-                'can_create_customer', 'can_edit_customer', 'can_view_invoice', 
-                'can_recharge', 'can_manage_sub_tier', 'can_assign_package', 'can_transfer_balance',
-                'can_export_data', 'can_send_sms', 'pppoe_manage', 'pppoe_disconnect', 'pppoe_bind_mac',
-            ],
-            self::ROLE_DEALER => [
-                'can_create_customer', 'can_edit_customer', 'can_view_invoice', 
-                'can_recharge', 'can_manage_sub_tier', 'can_assign_package', 'can_transfer_balance',
-                'can_export_data', 'can_send_sms', 'pppoe_manage', 'pppoe_disconnect', 'pppoe_bind_mac',
-            ],
-            self::ROLE_AGENT => [
-                'can_create_customer', 'can_view_invoice', 'can_recharge', 'can_send_sms',
-            ],
-        ];
+        if (in_array($role, [self::ROLE_RESELLER, self::ROLE_SUB_RESELLER, self::ROLE_DEALER, self::ROLE_AGENT], true)) {
+            return in_array($permissionCode, self::DEFAULT_RESELLER_PERMISSIONS, true);
+        }
 
-        return in_array($permissionCode, $defaults[$role] ?? [], true);
+        return false;
     }
 
     /**

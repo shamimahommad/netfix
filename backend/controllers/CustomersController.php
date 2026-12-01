@@ -270,8 +270,7 @@ class CustomersController {
             $rechargedBy = null;
             if ($collectorName || !empty($row['last_collector_username'])) {
                 $label = $collectorName ?: $row['last_collector_username'];
-                $role = !empty($row['last_collector_role']) ? " ({$row['last_collector_role']})" : '';
-                $rechargedBy = "Recharged by: {$label}{$role}";
+                $rechargedBy = "Recharged by: {$label}";
             } elseif (!empty($row['tx_method'])) {
                 $rechargedBy = "Paid via " . ucfirst($row['tx_method']);
             }
@@ -608,6 +607,27 @@ class CustomersController {
             $detailAccountStatus = 'active';
         }
 
+        $resolvedAreaName = $metadata['area_name'] ?? null;
+        if (empty($resolvedAreaName) && !empty($metadata['service_area_id'])) {
+            try {
+                $stArea = $db->prepare("SELECT name FROM service_areas WHERE service_area_id = :aid LIMIT 1");
+                $stArea->execute(['aid' => (int)$metadata['service_area_id']]);
+                $resolvedAreaName = $stArea->fetchColumn() ?: null;
+            } catch (\Throwable $ignored) {}
+        }
+
+        $resolvedSubAreaName = $metadata['sub_area_name'] ?? null;
+        if (empty($resolvedSubAreaName) && !empty($metadata['sub_area_id'])) {
+            try {
+                $stSub = $db->prepare("SELECT name FROM sub_areas WHERE sub_area_id = :sid LIMIT 1");
+                $stSub->execute(['sid' => (int)$metadata['sub_area_id']]);
+                $resolvedSubAreaName = $stSub->fetchColumn() ?: null;
+            } catch (\Throwable $ignored) {}
+        }
+
+        $resolvedDistrict = $customer['city'] ?: ($metadata['district'] ?? null);
+        $resolvedThana = $customer['state_province'] ?: ($metadata['thana'] ?? null);
+
         Response::json([
             'success' => true,
             'data' => [
@@ -622,11 +642,14 @@ class CustomersController {
                     'phone' => $customer['phone'],
                     'alternatePhone' => $customer['alternate_phone'],
                     'nationalId' => $customer['national_id'],
+                    'dob' => $metadata['dob'] ?? null,
                     'taxIdentifier' => $customer['tax_identifier'],
                     'billingAddress' => $customer['billing_address'],
                     'installationAddress' => $customer['installation_address'],
-                    'city' => $customer['city'],
-                    'stateProvince' => $customer['state_province'],
+                    'city' => $resolvedDistrict,
+                    'district' => $resolvedDistrict,
+                    'stateProvince' => $resolvedThana,
+                    'thana' => $resolvedThana,
                     'postalCode' => $customer['postal_code'],
                     'countryCode' => $customer['country_code'] ?: 'BD',
                     'latitude' => $customer['latitude'] ? (float)$customer['latitude'] : null,
@@ -644,8 +667,8 @@ class CustomersController {
                     'resellerId' => $isResellerCustomer ? $connectedById : null,
                     'resellerName' => $isResellerCustomer ? $connectedByName : null,
                     'isResellerCustomer' => $isResellerCustomer,
-                    'area' => $metadata['area_name'] ?? null,
-                    'subArea' => $metadata['sub_area_name'] ?? null,
+                    'area' => $resolvedAreaName,
+                    'subArea' => $resolvedSubAreaName,
                     'createdAt' => $customer['created_at'],
                     'updatedAt' => $customer['updated_at'],
                 ],
@@ -775,6 +798,10 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
 
     public static function create(): void {
         $user = AuthMiddleware::requireAuth();
+        if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
+            Response::error('Forbidden', 403);
+        }
+        HierarchySecurityService::requirePermission((int)$user['user_id'], 'can_create_customer');
         $tenantId = AuthMiddleware::getTenantId();
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
 
@@ -872,6 +899,10 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
 
     public static function onboard(): void {
         $user = AuthMiddleware::requireAuth();
+        if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
+            Response::error('Forbidden', 403);
+        }
+        HierarchySecurityService::requirePermission((int)$user['user_id'], 'can_create_customer');
         $tenantId = AuthMiddleware::getTenantId();
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
 
@@ -1002,8 +1033,8 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
             $ownerPath = $ownerUser['hierarchy_path'] ?? "/{$ownerId}/";
 
             $stmt = $db->prepare("INSERT INTO customers 
-                (tenant_id, customer_code, customer_type, full_name, email, phone, installation_address, status, billing_status, connection_date, owner_id, owner_role, owner_role_level, owner_path, metadata, created_by)
-                VALUES (:tid, :code, :type, :name, :email, :phone, :addr, 'active', 'Expired', CURDATE(), :oid, :orole, :olevel, :opath, :meta, :created_by)");
+                (tenant_id, customer_code, customer_type, full_name, email, phone, national_id, installation_address, city, state_province, latitude, longitude, status, billing_status, connection_date, owner_id, owner_role, owner_role_level, owner_path, metadata, created_by)
+                VALUES (:tid, :code, :type, :name, :email, :phone, :nid, :addr, :city, :thana, :lat, :lng, 'active', 'Expired', CURDATE(), :oid, :orole, :olevel, :opath, :meta, :created_by)");
             $stmt->execute([
                 'tid' => $tenantId,
                 'code' => $customerCode,
@@ -1011,7 +1042,12 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
                 'name' => $fullName,
                 'email' => $data['email'] ?? null,
                 'phone' => $phone,
+                'nid' => !empty($data['nidNo']) ? trim((string)$data['nidNo']) : null,
                 'addr' => $address,
+                'city' => !empty($data['district']) ? trim((string)$data['district']) : null,
+                'thana' => !empty($data['thana']) ? trim((string)$data['thana']) : null,
+                'lat' => isset($data['latitude']) && $data['latitude'] !== '' ? (float)$data['latitude'] : null,
+                'lng' => isset($data['longitude']) && $data['longitude'] !== '' ? (float)$data['longitude'] : null,
                 'oid' => $ownerId,
                 'orole' => $user['role'] ?? 'admin',
                 'olevel' => $user['role_level'] ?? 100,
@@ -1019,7 +1055,12 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
                 'meta' => json_encode([
                     'service_area_id' => $data['areaId'] ?? null,
                     'sub_area_id' => $data['subAreaId'] ?? null,
-                ]),
+                    'area_name' => $data['area'] ?? null,
+                    'sub_area_name' => $data['subArea'] ?? null,
+                    'district' => $data['district'] ?? null,
+                    'thana' => $data['thana'] ?? null,
+                    'dob' => $data['dob'] ?? null,
+                ], JSON_UNESCAPED_UNICODE),
                 'created_by' => $user['user_id'],
             ]);
             $customerId = $db->lastInsertId();
@@ -1061,13 +1102,14 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
             $leaseToken = trim($data['leaseToken'] ?? $data['lease_token'] ?? $data['session_token'] ?? '');
             CustomerIdReservationService::markUsed($db, $customerCode, $leaseToken ?: null);
 
-            // Auto-provision PPPoE secret on MikroTik Router:
-            // Places new Expired customer into Expired/Suspended Pool if active, else creates secret as disabled=yes
+            // Auto-provision PPPoE secret on MikroTik Router only if caller has pppoe_create permission
             $provisionRes = ['success' => false, 'message' => ''];
-            try {
-                $provisionRes = MikrotikSyncService::provisionCustomerSecret($db, (int)$customerId, (int)$tenantId);
-            } catch (\Throwable $mkErr) {
-                error_log("MikroTik auto-provision notice on customer creation: " . $mkErr->getMessage());
+            if (HierarchySecurityService::hasPermission((int)$user['user_id'], 'pppoe_create')) {
+                try {
+                    $provisionRes = MikrotikSyncService::provisionCustomerSecret($db, (int)$customerId, (int)$tenantId);
+                } catch (\Throwable $mkErr) {
+                    error_log("MikroTik auto-provision notice on customer creation: " . $mkErr->getMessage());
+                }
             }
 
             try {
@@ -1136,6 +1178,34 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
         HierarchySecurityService::canViewCustomer((int)$user['user_id'], (int)$customer['customer_id'], (int)$customer['tenant_id']);
         $realCid = (int)$customer['customer_id'];
         $customerTenantId = (int)$customer['tenant_id'];
+        $callerUid = (int)$user['user_id'];
+
+        $curNetStmt = $db->prepare("SELECT mac_address, remote_address FROM customer_network_accounts WHERE customer_id = :cid LIMIT 1");
+        $curNetStmt->execute(['cid' => $realCid]);
+        $curNet = $curNetStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+
+        $curSvcStmt = $db->prepare("SELECT access_profile_id, expires_at FROM customer_services WHERE customer_id = :cid LIMIT 1");
+        $curSvcStmt->execute(['cid' => $realCid]);
+        $curSvc = $curSvcStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+
+        $hasGeneralEdit = isset($data['fullName']) || isset($data['full_name'])
+            || isset($data['phone']) || isset($data['mobileNumber'])
+            || isset($data['alternatePhone']) || isset($data['alternate_phone'])
+            || array_key_exists('email', $data)
+            || array_key_exists('nationalId', $data) || array_key_exists('national_id', $data)
+            || array_key_exists('taxIdentifier', $data) || array_key_exists('tax_identifier', $data)
+            || isset($data['status'])
+            || isset($data['installationAddress']) || isset($data['address']) || isset($data['installation_address'])
+            || isset($data['billingAddress']) || isset($data['billing_address'])
+            || isset($data['postalCode']) || isset($data['postal_code'])
+            || isset($data['connectionDate']) || isset($data['connection_date'])
+            || array_key_exists('internalNotes', $data) || array_key_exists('internal_notes', $data)
+            || (isset($data['password']) && strlen(trim((string)$data['password'])) > 0)
+            || !empty($data['billingCycle']) || !empty($data['billing_cycle'])
+            || isset($data['dob']);
+        if ($hasGeneralEdit) {
+            HierarchySecurityService::requirePermission($callerUid, 'can_edit_customer');
+        }
 
         $fields = [];
         $params = ['cid' => $realCid];
@@ -1168,10 +1238,7 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
             $fields[] = "status = :status";
             $params['status'] = $data['status'];
         }
-        if (isset($data['billingStatus']) || isset($data['billing_status'])) {
-            $fields[] = "billing_status = :bstatus";
-            $params['bstatus'] = $data['billingStatus'] ?? $data['billing_status'];
-        }
+        // Billing status is controlled exclusively via Recharge/Renew, Invoice, and Cutoff actions
         if (isset($data['installationAddress']) || isset($data['address']) || isset($data['installation_address'])) {
             $fields[] = "installation_address = :addr";
             $params['addr'] = trim($data['installationAddress'] ?? $data['address'] ?? $data['installation_address']);
@@ -1206,8 +1273,17 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
         if (isset($data['metadata']) && is_array($data['metadata'])) {
             $meta = array_merge($meta, $data['metadata']);
         }
-        if (isset($data['area']) || isset($data['subArea']) || isset($data['zoneId']) || isset($data['service_area_id'])) {
-            HierarchySecurityService::requirePermission((int)$user['user_id'], 'can_change_zone');
+        $zoneChanged = false;
+        if (isset($data['area']) && trim((string)$data['area']) !== (string)($meta['area_name'] ?? '')) $zoneChanged = true;
+        if (isset($data['subArea']) && trim((string)$data['subArea']) !== (string)($meta['sub_area_name'] ?? '')) $zoneChanged = true;
+        if (isset($data['district']) && trim((string)$data['district']) !== (string)($customer['city'] ?? $meta['district'] ?? '')) $zoneChanged = true;
+        if (isset($data['thana']) && trim((string)$data['thana']) !== (string)($customer['state_province'] ?? $meta['thana'] ?? '')) $zoneChanged = true;
+        if (isset($data['zoneId']) && (string)$data['zoneId'] !== (string)($meta['zone_id'] ?? '')) $zoneChanged = true;
+        if (isset($data['service_area_id']) && (string)$data['service_area_id'] !== (string)($meta['service_area_id'] ?? '')) $zoneChanged = true;
+        if (isset($data['metadata']['area']) && (string)$data['metadata']['area'] !== (string)($meta['area_name'] ?? '')) $zoneChanged = true;
+        if (isset($data['metadata']['subArea']) && (string)$data['metadata']['subArea'] !== (string)($meta['sub_area_name'] ?? '')) $zoneChanged = true;
+        if ($zoneChanged) {
+            HierarchySecurityService::requirePermission($callerUid, 'can_change_zone');
         }
         if (isset($data['area'])) $meta['area_name'] = $data['area'];
         if (isset($data['subArea'])) $meta['sub_area_name'] = $data['subArea'];
@@ -1283,6 +1359,9 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
 
         if (isset($data['macAddress']) || isset($data['mac_address'])) {
             $newMac = trim($data['macAddress'] ?? $data['mac_address']);
+            if ($newMac !== (string)($curNet['mac_address'] ?? '')) {
+                HierarchySecurityService::requirePermission($callerUid, 'pppoe_bind_mac');
+            }
             $netFields[] = "mac_address = :mac";
             $netParams['mac'] = $newMac ?: null;
 
@@ -1298,8 +1377,10 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
         }
 
         if (isset($data['ipAddress']) || isset($data['ip_address']) || isset($data['remote_address'])) {
-            HierarchySecurityService::requirePermission((int)$user['user_id'], 'pppoe_static_ip');
             $newIp = trim($data['ipAddress'] ?? $data['ip_address'] ?? $data['remote_address']);
+            if ($newIp !== (string)($curNet['remote_address'] ?? '')) {
+                HierarchySecurityService::requirePermission($callerUid, 'pppoe_static_ip');
+            }
             $netFields[] = "remote_address = :rip";
             $netParams['rip'] = $newIp ?: null;
         }
@@ -1312,8 +1393,8 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
 
         // 3. Handle Package / Access Profile update if passed
         $newPlanId = $data['planId'] ?? $data['plan_id'] ?? $data['access_profile_id'] ?? null;
-        if (!empty($newPlanId)) {
-            HierarchySecurityService::requirePermission((int)$user['user_id'], 'can_change_package');
+        if (!empty($newPlanId) && (string)$newPlanId !== (string)($curSvc['access_profile_id'] ?? '')) {
+            HierarchySecurityService::requirePermission($callerUid, 'can_change_package');
             $stmtPlan = $db->prepare("UPDATE customer_services SET access_profile_id = :pid WHERE customer_id = :cid");
             $stmtPlan->execute(['pid' => $newPlanId, 'cid' => $realCid]);
         }
@@ -2036,10 +2117,11 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
 
     public static function macStatus(string $id): void {
         $user = AuthMiddleware::requireAuth();
+        HierarchySecurityService::requirePermission((int)$user['user_id'], 'pppoe_manage');
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
-        $realCid = self::getRealCustomerId($db, $id, $tenantId, ($user['role'] ?? '') === 'saas_admin');
+        $realCid = self::getRealCustomerId($db, $id, $tenantId, ($user['role'] ?? '') === 'saas_admin', (int)$user['user_id']);
         if (!$realCid) {
             Response::error('Customer not found', 404);
             return;
@@ -2056,16 +2138,16 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
 
     public static function syncSession(string $id): void {
         $user = AuthMiddleware::requireAuth();
+        $allowProvision = !empty($_GET['provision']);
+        HierarchySecurityService::requirePermission((int)$user['user_id'], $allowProvision ? 'pppoe_create' : 'pppoe_manage');
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
-        $realCid = self::getRealCustomerId($db, $id, $tenantId, ($user['role'] ?? '') === 'saas_admin');
+        $realCid = self::getRealCustomerId($db, $id, $tenantId, ($user['role'] ?? '') === 'saas_admin', (int)$user['user_id']);
         if (!$realCid) {
             Response::error('Customer not found', 404);
             return;
         }
-
-        $allowProvision = !empty($_GET['provision']);
 
         require_once __DIR__ . '/../lib/MikrotikSyncService.php';
         $res = MikrotikSyncService::syncCustomer($db, $realCid, $tenantId, $allowProvision);
@@ -2075,10 +2157,11 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
 
     public static function provisionSecret(string $id): void {
         $user = AuthMiddleware::requireAuth();
+        HierarchySecurityService::requirePermission((int)$user['user_id'], 'pppoe_create');
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
-        $realCid = self::getRealCustomerId($db, $id, $tenantId, ($user['role'] ?? '') === 'saas_admin');
+        $realCid = self::getRealCustomerId($db, $id, $tenantId, ($user['role'] ?? '') === 'saas_admin', (int)$user['user_id']);
         if (!$realCid) {
             Response::error('Customer not found', 404);
             return;
@@ -2092,10 +2175,11 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
 
     public static function disconnectSession(string $id): void {
         $user = AuthMiddleware::requireAuth();
+        HierarchySecurityService::requirePermission((int)$user['user_id'], 'pppoe_disconnect');
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
-        $realCid = self::getRealCustomerId($db, $id, $tenantId, ($user['role'] ?? '') === 'saas_admin');
+        $realCid = self::getRealCustomerId($db, $id, $tenantId, ($user['role'] ?? '') === 'saas_admin', (int)$user['user_id']);
         if (!$realCid) {
             Response::error('Customer not found', 404);
             return;
@@ -2124,10 +2208,11 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
 
     public static function toggleSuspend(string $id): void {
         $user = AuthMiddleware::requireAuth();
+        HierarchySecurityService::requirePermission((int)$user['user_id'], 'can_edit_customer');
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
-        $realCid = self::getRealCustomerId($db, $id, $tenantId, ($user['role'] ?? '') === 'saas_admin');
+        $realCid = self::getRealCustomerId($db, $id, $tenantId, ($user['role'] ?? '') === 'saas_admin', (int)$user['user_id']);
         if (!$realCid) {
             Response::error('Customer not found', 404);
             return;
@@ -2156,10 +2241,11 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
 
     public static function bindMac(string $id): void {
         $user = AuthMiddleware::requireAuth();
+        HierarchySecurityService::requirePermission((int)$user['user_id'], 'pppoe_bind_mac');
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
-        $realCid = self::getRealCustomerId($db, $id, $tenantId, ($user['role'] ?? '') === 'saas_admin');
+        $realCid = self::getRealCustomerId($db, $id, $tenantId, ($user['role'] ?? '') === 'saas_admin', (int)$user['user_id']);
         if (!$realCid) {
             Response::error('Customer not found', 404);
             return;
@@ -2643,7 +2729,8 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
     }
 
     public static function syncOnlineSessions(): void {
-        AuthMiddleware::requireAuth();
+        $user = AuthMiddleware::requireAuth();
+        HierarchySecurityService::requirePermission((int)$user['user_id'], 'pppoe_manage');
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 

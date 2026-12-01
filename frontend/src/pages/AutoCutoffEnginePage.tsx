@@ -51,7 +51,7 @@ export const AutoCutoffEnginePage: React.FC = () => {
       const res = await billingCronService.getStatus();
       setData(res);
     } catch (err: any) {
-      toast.error('Failed to load auto-cutoff status');
+      toast.error('Failed to load expiry control status');
     } finally {
       setIsLoading(false);
     }
@@ -68,14 +68,14 @@ export const AutoCutoffEnginePage: React.FC = () => {
     try {
       const res = await billingCronService.runCutoff();
       if (res.success) {
-        toast.success(res.message || 'Cutoff routine finished');
+        toast.success(res.message || 'Expiry control routine finished');
         setLastManualResult(res.data);
         fetchStatus();
       } else {
-        toast.error(res.message || 'Cutoff routine completed with errors');
+        toast.error(res.message || 'Expiry control routine completed with errors');
       }
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || err?.message || 'Failed to trigger cutoff');
+      toast.error(err?.response?.data?.message || err?.message || 'Failed to trigger expiry control');
     } finally {
       setIsRunningCutoff(false);
     }
@@ -123,7 +123,7 @@ export const AutoCutoffEnginePage: React.FC = () => {
             <div>
               <div className="flex items-center gap-2.5 flex-wrap">
                 <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-                  Auto-Cutoff Management
+                  Expiry Control
                 </h1>
                 {data?.settings?.autoCutoffEnabled ? (
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60">
@@ -133,12 +133,12 @@ export const AutoCutoffEnginePage: React.FC = () => {
                 ) : (
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-800/60">
                     <span className="w-2 h-2 rounded-full bg-amber-500"></span>
-                    Auto-Cutoff Disabled
+                    Expiry Control Disabled
                   </span>
                 )}
               </div>
               <p className="mt-1 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-                Automated customer expiry management, MikroTik session cutoff & grace period control
+                Automated customer expiry enforcement, MikroTik pool switching & grace period control
               </p>
             </div>
           </div>
@@ -174,12 +174,12 @@ export const AutoCutoffEnginePage: React.FC = () => {
               {isRunningCutoff ? (
                 <>
                   <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  Running Cutoff...
+                  Running Expiry Check...
                 </>
               ) : (
                 <>
                   <Play className="w-4 h-4 fill-white" />
-                  Run Auto-Cutoff Now
+                  Run Expiry Control Now
                 </>
               )}
             </button>
@@ -233,7 +233,7 @@ export const AutoCutoffEnginePage: React.FC = () => {
         <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm transition-all hover:border-rose-300 dark:hover:border-rose-700">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-              Ready for Cutoff
+              Ready for Expiry Action
             </span>
             <div className="w-9 h-9 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 border border-rose-100 dark:border-rose-900/40 flex items-center justify-center">
               <AlertTriangle className="w-4 h-4" />
@@ -280,7 +280,7 @@ export const AutoCutoffEnginePage: React.FC = () => {
               </div>
               <div>
                 <h3 className="text-base font-bold text-emerald-900 dark:text-emerald-200">
-                  Manual Cutoff Completed in {lastManualResult.durationMs}ms
+                  Manual Expiry Control Completed in {lastManualResult.durationMs}ms
                 </h3>
                 <p className="text-xs text-emerald-700 dark:text-emerald-300">
                   Processed {lastManualResult.expiredProcessed} expired customer(s) — {lastManualResult.mikrotikDisabled} MikroTik secrets disabled / dropped.
@@ -352,7 +352,7 @@ export const AutoCutoffEnginePage: React.FC = () => {
             <div className="p-3 rounded-xl bg-blue-50/70 dark:bg-blue-950/40 border border-blue-100 dark:border-blue-900/50">
               <p className="text-blue-600 dark:text-blue-400 font-semibold flex items-center gap-1.5">
                 <Clock className="w-3.5 h-3.5" />
-                Daily Cutoff Time
+                Daily Check Time
               </p>
               <p className="text-sm font-extrabold text-blue-950 dark:text-blue-100 mt-1">
                 {formatCutoffTime(data?.settings?.cutoffTime)}
@@ -360,7 +360,7 @@ export const AutoCutoffEnginePage: React.FC = () => {
             </div>
 
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60">
-              <p className="text-slate-400 dark:text-slate-500 font-medium">Cutoff Mode</p>
+              <p className="text-slate-400 dark:text-slate-500 font-medium">Control Mode</p>
               <p className="text-sm font-bold text-slate-800 dark:text-slate-200 mt-1 capitalize">
                 {data?.settings?.autoCutoffEnabled ? 'Automated' : 'Disabled'}
               </p>
@@ -383,7 +383,7 @@ export const AutoCutoffEnginePage: React.FC = () => {
             </div>
 
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60 col-span-2 sm:col-span-1">
-              <p className="text-slate-400 dark:text-slate-500 font-medium">Cutoff SMS Alert</p>
+              <p className="text-slate-400 dark:text-slate-500 font-medium">Expiry SMS Alert</p>
               <p className="text-sm font-bold text-slate-800 dark:text-slate-200 mt-1">
                 {data?.settings?.sendCutoffSms ? 'Enabled' : 'Disabled'}
               </p>
@@ -397,7 +397,7 @@ export const AutoCutoffEnginePage: React.FC = () => {
             <div className="flex items-center gap-2.5">
               <History className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
               <h2 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
-                Last Cutoff Execution
+                Last Expiry Execution
               </h2>
             </div>
             {data?.lastRun && (
@@ -437,7 +437,7 @@ export const AutoCutoffEnginePage: React.FC = () => {
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60">
                 <p className="text-slate-400 dark:text-slate-500 font-medium">MikroTik Actions</p>
                 <p className="text-sm font-bold text-slate-800 dark:text-slate-200 mt-1">
-                  {data.lastRun.mikrotikDisabled} cutoffs
+                  {data.lastRun.mikrotikDisabled} enforced
                 </p>
               </div>
 
@@ -447,7 +447,7 @@ export const AutoCutoffEnginePage: React.FC = () => {
             </div>
           ) : (
             <div className="p-6 text-center text-slate-400 dark:text-slate-500 text-xs">
-              No previous runs recorded yet. Click "Run Auto-Cutoff Now" to start the first run.
+              No previous runs recorded yet. Click "Run Expiry Control Now" to start the first run.
             </div>
           )}
         </div>

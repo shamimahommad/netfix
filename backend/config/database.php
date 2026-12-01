@@ -234,12 +234,6 @@ class Database {
                 KEY `idx_olt_cron_started` (`started_at`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
 
-            // Ensure can_debit_balance permission exists in permissions table if table exists
-            try {
-                $pdo->exec("INSERT IGNORE INTO `permissions` (`permission_code`, `permission_name`, `module`, `description`) 
-                    VALUES ('can_debit_balance', 'Debit Downline Balance', 'reseller', 'Permission to manually debit balance from downline resellers and agents')");
-            } catch (Throwable $ignored) {}
-
             // Ensure transactions support UNMATCHED_PAYMENT
             try {
                 $pdo->exec("ALTER TABLE `transactions` MODIFY COLUMN `transaction_type` VARCHAR(50) NOT NULL DEFAULT 'GATEWAY_PAYMENT'");

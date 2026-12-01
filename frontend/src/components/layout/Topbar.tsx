@@ -31,7 +31,7 @@ const getPageTitle = (pathname: string): string => {
     'dashboard/customers/suspended': 'Suspended Customers',
     'dashboard/customers/expiring-soon': 'Expiring Soon Customers',
     'dashboard/customers': 'Customers',
-    'dashboard/billing/auto-cutoff': 'Auto-Cutoff Management',
+    'dashboard/billing/auto-cutoff': 'Expiry Control',
     'dashboard/billing/all': 'Billing - All Accounts',
     'dashboard/billing/active': 'Active Accounts',
     'dashboard/billing/suspended': 'Suspended Accounts',
@@ -74,7 +74,7 @@ const getPageTitle = (pathname: string): string => {
     'dashboard/report/server-wise-customers': 'Server Wise Customers',
     'dashboard/report': 'Reports & Analytics',
     'dashboard/settings/company-profile': 'Company Profile & Settings',
-    'dashboard/settings/auto-cutoff': 'Auto-Cutoff Management',
+    'dashboard/settings/auto-cutoff': 'Expiry Control',
     'dashboard/settings/company-setup': 'Company Setup',
     'dashboard/settings/import': 'Data Import & Migration',
     'dashboard/settings': 'System Settings',
@@ -119,30 +119,9 @@ const getPageTitle = (pathname: string): string => {
     .join(' ');
 };
 
-/** Map role_code to display label for navbar */
-const getRoleDisplayLabel = (roleCode: string | undefined): string => {
-  if (!roleCode) return 'User';
-  const labels: Record<string, string> = {
-    admin: 'Admin',
-    isp_admin: 'ISP Admin',
-    manager: 'Manager',
-    reseller: 'Reseller',
-    sub_reseller: 'Sub Reseller',
-    agent: 'Agent',
-  };
-  return labels[roleCode] ?? roleCode.charAt(0).toUpperCase() + roleCode.slice(1).replace(/_/g, ' ');
-};
-
-/** "Back to X" label for avatar menu when impersonating (based on who we return to) */
-const getBackToAdminLabel = (roleCode: string | undefined): string => {
-  if (!roleCode) return 'Back to Admin';
-  const r = roleCode.toLowerCase();
-  if (r === 'saas_admin') return 'Back to Admin';
-  if (r === 'admin' || r === 'isp_admin' || r === 'manager') return 'Back to Tenant Admin';
-  if (r === 'reseller') return 'Back to Reseller';
-  if (r === 'sub_reseller') return 'Back to Sub Reseller';
-  if (r === 'dealer') return 'Back to Dealer';
-  return 'Back to Admin';
+/** Return label for avatar menu when impersonating */
+const getBackToAdminLabel = (_roleCode: string | undefined): string => {
+  return 'Back to Previous Account';
 };
 
 export default function Topbar({ onMenuClick, userType }: TopbarProps) {
@@ -451,7 +430,7 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
       {impersonated && (
         <div className="sticky top-0 z-40 flex items-center justify-between gap-3 px-4 py-2 bg-amber-500 text-amber-950 shadow-md">
           <span className="text-sm font-medium truncate">
-            Impersonating: {authUser ? `${authUser.first_name} ${authUser.last_name}`.trim() || authUser.email || (authUser as any).username : '—'} ({getRoleDisplayLabel(authUser?.role_code)})
+            Impersonating: {authUser ? `${authUser.first_name} ${authUser.last_name}`.trim() || authUser.email || (authUser as any).username : '—'}
           </span>
           <button
             type="button"
@@ -737,11 +716,6 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
             {userType !== 'saas' && canSendSms && isSmsEnabled && (
               <span className="hidden sm:inline-flex items-center px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full text-xs sm:text-sm font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700" title="SMS credit balance">
                 SMS: {smsBalance != null ? smsBalance.toLocaleString('en-BD') : '—'}
-              </span>
-            )}
-            {userType === 'saas' && (
-              <span className="hidden sm:inline-flex items-center px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full text-xs font-semibold bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                SaaS Super Admin
               </span>
             )}
             {(userType === 'isp' || userType === 'tenant') && !hideDashboardBalance && (

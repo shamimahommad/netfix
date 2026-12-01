@@ -271,7 +271,7 @@ export default function ReconciliationReportPage() {
             <option value="">All Descendants & Self</option>
             {downlines.map((dl) => (
               <option key={dl.userId} value={dl.userId}>
-                {dl.username} ({dl.role})
+                {dl.username}
               </option>
             ))}
           </select>

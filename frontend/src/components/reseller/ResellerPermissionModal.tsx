@@ -10,7 +10,8 @@ import {
   Eye,
   Sliders,
   Settings,
-  RefreshCw,
+  Search,
+  Save,
   Check,
 } from 'lucide-react';
 import {
@@ -171,101 +172,66 @@ export const ResellerPermissionModal: React.FC<ResellerPermissionModalProps> = (
 
   const totalGranted = grantedIds.size;
   const totalCount = permissions.length;
+  const grantedPercent = totalCount > 0 ? Math.round((totalGranted / totalCount) * 100) : 0;
 
   return (
     <div
-      className="fixed inset-0 z-[210] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200"
+      className="fixed inset-0 z-[210] flex items-center justify-center p-3 sm:p-5 bg-black/50 animate-in fade-in duration-150"
       onClick={() => !saving && onClose()}
     >
       <div
-        className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-4xl max-h-[92vh] overflow-hidden flex flex-col border border-slate-200 dark:border-slate-800"
+        className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-5xl max-h-[92vh] overflow-hidden flex flex-col border border-slate-200 dark:border-slate-800"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="shrink-0 bg-gradient-to-r from-slate-50 via-indigo-50/30 to-slate-50 dark:from-slate-900 dark:via-slate-800 dark:to-slate-900 px-6 py-4 border-b border-slate-200 dark:border-slate-800">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400 flex items-center justify-center font-bold text-lg shadow-sm">
-                <Shield className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-lg font-bold text-slate-900 dark:text-white">
-                    Permission Management
-                  </h3>
-                  <span className="px-2 py-0.5 text-xs font-semibold rounded-md bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 uppercase tracking-wider">
-                    {user.role}
-                  </span>
-                </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Configure feature and operational access for{' '}
-                  <strong className="text-slate-700 dark:text-slate-200">
-                    {user.name}
-                  </strong>{' '}
-                  (@{user.username})
-                </p>
-              </div>
+        {/* Header — Unified Blue/Indigo SaaS Theme */}
+        <div className="shrink-0 bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 dark:from-blue-700 dark:via-indigo-700 dark:to-blue-800 px-5 sm:px-6 py-4 text-white flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-white/15 flex items-center justify-center text-white shrink-0">
+              <Shield className="w-5 h-5" />
             </div>
+            <div className="min-w-0">
+              <h3 className="text-base sm:text-lg font-bold leading-tight">
+                Permission Management
+              </h3>
+              <p className="text-xs text-blue-100/90 mt-0.5 truncate">
+                Configure feature &amp; operational access for <strong className="font-semibold text-white">{user.name}</strong> (@{user.username})
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/15 text-white border border-white/20">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />
+              {totalGranted} / {totalCount} ({grantedPercent}%)
+            </span>
             <button
               type="button"
               onClick={onClose}
               disabled={saving}
-              className="p-2 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors disabled:opacity-50"
+              aria-label="Close"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4" />
             </button>
-          </div>
-
-          {/* Quick Stats & Controls Bar */}
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-200/60 dark:border-slate-800/80">
-            <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/50">
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                {totalGranted} of {totalCount} Granted
-              </span>
-              <span className="text-xs text-slate-400">
-                ({Math.round(totalCount > 0 ? (totalGranted / totalCount) * 100 : 0)}% access)
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => handleToggleAllVisible(true)}
-                disabled={loading || saving}
-                className="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
-              >
-                Enable Visible
-              </button>
-              <button
-                type="button"
-                onClick={() => handleToggleAllVisible(false)}
-                disabled={loading || saving}
-                className="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
-              >
-                Disable Visible
-              </button>
-            </div>
           </div>
         </div>
 
-        {/* Category Navigation & Search */}
-        <div className="shrink-0 px-6 py-3 bg-slate-50/50 dark:bg-slate-900/50 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-          {/* Category Tabs */}
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+        {/* Category Tabs & Quick Toolbar */}
+        <div className="shrink-0 px-5 sm:px-6 py-3 bg-slate-50/80 dark:bg-slate-900/80 border-b border-slate-200 dark:border-slate-800 space-y-2.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => setSelectedCategory('all')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
                 selectedCategory === 'all'
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-blue-600 text-white shadow-sm'
                   : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60 border border-slate-200 dark:border-slate-700'
               }`}
             >
               All ({permissions.length})
             </button>
             {categories.map((cat) => {
-              const meta = CATEGORY_META[cat] || {
+              const catMeta = CATEGORY_META[cat] || {
                 label: cat.toUpperCase(),
                 icon: <Lock className="w-3.5 h-3.5" />,
               };
@@ -280,16 +246,16 @@ export const ResellerPermissionModal: React.FC<ResellerPermissionModalProps> = (
                   key={cat}
                   type="button"
                   onClick={() => setSelectedCategory(cat)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
                     isSelected
-                      ? 'bg-indigo-600 text-white shadow-sm'
+                      ? 'bg-blue-600 text-white shadow-sm'
                       : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60 border border-slate-200 dark:border-slate-700'
                   }`}
                 >
-                  {meta.icon}
-                  <span>{meta.label}</span>
+                  {catMeta.icon}
+                  <span>{catMeta.label}</span>
                   <span
-                    className={`ml-1 px-1.5 py-0.2 rounded-full text-[10px] ${
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
                       isSelected
                         ? 'bg-white/20 text-white'
                         : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400'
@@ -302,23 +268,46 @@ export const ResellerPermissionModal: React.FC<ResellerPermissionModalProps> = (
             })}
           </div>
 
-          {/* Search Box */}
-          <div className="w-full sm:w-56">
-            <input
-              type="text"
-              placeholder="Filter permissions..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
-            />
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="relative flex-1 min-w-[200px] max-w-xs">
+              <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                <Search className="w-3.5 h-3.5" />
+              </span>
+              <input
+                type="text"
+                placeholder="Search permissions..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+              />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleToggleAllVisible(true)}
+                disabled={loading || saving || filteredPermissions.length === 0}
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition-colors disabled:opacity-50"
+              >
+                Enable Visible
+              </button>
+              <button
+                type="button"
+                onClick={() => handleToggleAllVisible(false)}
+                disabled={loading || saving || filteredPermissions.length === 0}
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700/60 transition-colors disabled:opacity-50"
+              >
+                Disable Visible
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* Content Body */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-4">
+        {/* Permissions Grid */}
+        <div className="flex-1 overflow-y-auto p-5 sm:p-6 min-h-0">
           {loading ? (
             <div className="py-16 flex flex-col items-center justify-center text-slate-400">
-              <RefreshCw className="w-8 h-8 animate-spin text-indigo-500 mb-3" />
+              <div className="w-8 h-8 rounded-full border-2 border-slate-200 border-t-blue-600 animate-spin mb-3" />
               <p className="text-sm font-medium">Loading permissions configuration...</p>
             </div>
           ) : filteredPermissions.length === 0 ? (
@@ -327,54 +316,50 @@ export const ResellerPermissionModal: React.FC<ResellerPermissionModalProps> = (
               <p className="text-sm font-medium">No matching permissions found</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
               {filteredPermissions.map((p) => {
                 const isGranted = grantedIds.has(p.permission_id);
-                const meta = CATEGORY_META[p.category] || {
-                  label: p.category,
-                  color: 'border-slate-200 dark:border-slate-800',
-                };
+                const catLabel = CATEGORY_META[p.category]?.label || p.category;
 
                 return (
-                  <div
+                  <button
                     key={p.permission_id}
+                    type="button"
                     onClick={() => handleToggle(p.permission_id)}
-                    className={`group relative p-3.5 rounded-xl border transition-all cursor-pointer select-none flex items-start gap-3 ${
+                    className={`group relative p-3 rounded-xl border text-left transition-all flex items-start gap-2.5 ${
                       isGranted
-                        ? 'bg-indigo-50/90 dark:bg-indigo-950/60 border-indigo-400 dark:border-indigo-500/70 shadow-sm'
-                        : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700/60'
+                        ? 'bg-blue-50/70 dark:bg-blue-950/35 border-blue-400/80 dark:border-blue-500/70 shadow-sm'
+                        : 'bg-white dark:bg-slate-900 border-slate-200/90 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50/70 dark:hover:bg-slate-800/50'
                     }`}
                   >
-                    {/* Modern Checkbox / Toggle button */}
-                    <div className="pt-0.5">
-                      <div
-                        className={`w-5 h-5 rounded-md flex items-center justify-center transition-all ${
-                          isGranted
-                            ? 'bg-indigo-600 text-white shadow-sm'
-                            : 'border-2 border-slate-300 dark:border-slate-600 group-hover:border-slate-400 dark:group-hover:border-slate-500 bg-transparent'
-                        }`}
-                      >
-                        {isGranted && <Check className="w-3.5 h-3.5 stroke-[3]" />}
-                      </div>
-                    </div>
+                    <span
+                      className={`mt-0.5 w-5 h-5 rounded-md flex items-center justify-center shrink-0 transition-all ${
+                        isGranted
+                          ? 'bg-blue-600 text-white shadow-sm'
+                          : 'border-2 border-slate-300 dark:border-slate-600 group-hover:border-blue-400 bg-white dark:bg-slate-950'
+                      }`}
+                    >
+                      {isGranted && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                    </span>
 
-                    {/* Details */}
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
                           {p.name}
                         </span>
-                        <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
-                          {p.permission_code}
-                        </span>
+                        {selectedCategory === 'all' && (
+                          <span className="shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+                            {catLabel}
+                          </span>
+                        )}
                       </div>
                       {p.description && (
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 line-clamp-2 leading-relaxed">
                           {p.description}
                         </p>
                       )}
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -382,16 +367,24 @@ export const ResellerPermissionModal: React.FC<ResellerPermissionModalProps> = (
         </div>
 
         {/* Footer */}
-        <div className="shrink-0 px-6 py-4 bg-slate-50 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
-          <div className="text-xs text-slate-500 dark:text-slate-400">
-            Changes will take effect immediately upon saving.
+        <div className="shrink-0 px-5 sm:px-6 py-3.5 bg-slate-50/80 dark:bg-slate-900/80 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+            <div className="w-24 h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden hidden sm:block">
+              <div
+                className="h-full bg-blue-600 transition-all duration-300"
+                style={{ width: `${grantedPercent}%` }}
+              />
+            </div>
+            <span>
+              <strong className="text-slate-700 dark:text-slate-200">{totalGranted}</strong> of {totalCount} permissions active
+            </span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             <button
               type="button"
               onClick={onClose}
               disabled={saving}
-              className="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 transition-colors"
+              className="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors disabled:opacity-50"
             >
               Cancel
             </button>
@@ -399,15 +392,18 @@ export const ResellerPermissionModal: React.FC<ResellerPermissionModalProps> = (
               type="button"
               onClick={handleSave}
               disabled={loading || saving}
-              className="px-5 py-2 rounded-xl text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 shadow-md hover:shadow-indigo-500/20 disabled:opacity-50 disabled:cursor-not-allowed transition-all inline-flex items-center gap-2"
+              className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-sm transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {saving ? (
                 <>
-                  <RefreshCw className="w-4 h-4 animate-spin" />
-                  Saving...
+                  <div className="w-4 h-4 rounded-full border-2 border-white/40 border-t-white animate-spin" />
+                  <span>Saving...</span>
                 </>
               ) : (
-                'Save Permissions'
+                <>
+                  <Save className="w-4 h-4" />
+                  <span>Save Permissions</span>
+                </>
               )}
             </button>
           </div>

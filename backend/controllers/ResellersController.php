@@ -325,6 +325,28 @@ class ResellersController {
             ON DUPLICATE KEY UPDATE updated_at = NOW()")
             ->execute(['tid' => $tenantId ?: 1, 'uid' => $userId, 'bal' => $openingBalance]);
 
+        // Seed explicit default permissions matching baseline reseller template
+        // (and bounded by parent's permissions when created by a non-admin reseller)
+        try {
+            $permRows = $db->query("SELECT permission_id, permission_code FROM permissions WHERE permission_code != 'can_debit_balance'")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            if (!empty($permRows)) {
+                $insPermStmt = $db->prepare("INSERT INTO user_permissions (user_id, permission_id, granted, created_at) VALUES (:uid, :pid, :granted, NOW())");
+                $callerUid = (int)$currentUser['user_id'];
+                foreach ($permRows as $pRow) {
+                    $pCode = (string)$pRow['permission_code'];
+                    $isDefaultGranted = in_array($pCode, HierarchySecurityService::DEFAULT_RESELLER_PERMISSIONS, true);
+                    if ($isDefaultGranted && !$isLevel0) {
+                        $isDefaultGranted = HierarchySecurityService::hasPermission($callerUid, $pCode);
+                    }
+                    $insPermStmt->execute([
+                        'uid' => $userId,
+                        'pid' => (int)$pRow['permission_id'],
+                        'granted' => $isDefaultGranted ? 1 : 0,
+                    ]);
+                }
+            }
+        } catch (Throwable $permErr) {}
+
         // If opening balance, record in ledger and transactions
         if ($openingBalance > 0) {
             $stmtLedger = $db->prepare("INSERT INTO reseller_ledger (tenant_id, user_id, credit, reference_type, notes, created_by)
@@ -872,8 +894,17 @@ class ResellersController {
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
 
         $operation = strtolower(trim($data['operation'] ?? 'credit'));
-        $requiredPerm = ($operation === 'debit') ? 'can_debit_balance' : 'can_transfer_balance';
-        HierarchySecurityService::requirePermission((int)$currentUser['user_id'], $requiredPerm);
+        $callerId = (int)$currentUser['user_id'];
+        $isAdmin = HierarchySecurityService::isIspAdmin($currentUser);
+
+        if ($operation === 'debit') {
+            if (!$isAdmin) {
+                Response::error('Permission denied: Only administrators can debit reseller balance.', 403);
+                return;
+            }
+        } else {
+            HierarchySecurityService::requirePermission($callerId, 'can_transfer_balance');
+        }
 
         $userId = (int)$resellerId;
         $amount = (float)($data['amount'] ?? 0);
@@ -884,9 +915,6 @@ class ResellersController {
             return;
         }
 
-        $callerId = (int)$currentUser['user_id'];
-        $isAdmin = HierarchySecurityService::isIspAdmin($currentUser);
-
         // Security: Downward hierarchy security check
         if (!HierarchySecurityService::canAccessUser($callerId, $userId)) {
             Response::error('Access denied: You cannot modify balance for this reseller.', 403);
@@ -895,13 +923,6 @@ class ResellersController {
 
         try {
             if ($operation === 'debit') {
-                // Admin or authorized reseller with 'can_debit_balance' permission can perform debit
-                $canDebit = $isAdmin || HierarchySecurityService::hasPermission($callerId, 'can_debit_balance');
-                if (!$canDebit) {
-                    Response::error('Permission denied: You do not have permission to debit reseller balance.', 403);
-                    return;
-                }
-
                 $result = WalletLedgerService::debit(
                     $callerId,
                     $userId,
@@ -1287,6 +1308,7 @@ class ResellersController {
                    CASE WHEN up.granted = 1 THEN 1 ELSE 0 END as granted
             FROM permissions p
             LEFT JOIN user_permissions up ON up.permission_id = p.permission_id AND up.user_id = :uid
+            WHERE p.permission_code != 'can_debit_balance'
             ORDER BY p.category ASC, p.permission_id ASC
         ");
         $permStmt->execute(['uid' => $targetUserId]);
@@ -1346,7 +1368,7 @@ class ResellersController {
             $db->beginTransaction();
 
             // Fetch all permission IDs from system
-            $allPermIds = $db->query("SELECT permission_id FROM permissions")->fetchAll(PDO::FETCH_COLUMN) ?: [];
+            $allPermIds = $db->query("SELECT permission_id FROM permissions WHERE permission_code != 'can_debit_balance'")->fetchAll(PDO::FETCH_COLUMN) ?: [];
 
             $delStmt = $db->prepare("DELETE FROM user_permissions WHERE user_id = :uid");
             $delStmt->execute(['uid' => $targetUserId]);

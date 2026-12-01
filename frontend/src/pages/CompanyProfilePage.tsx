@@ -19,27 +19,11 @@ import {
   CreditCard,
 } from 'lucide-react';
 import PageHeader from '@/components/common/PageHeader';
-import { StatusBadge } from '@/components/common';
 import { useToastContext } from '@/contexts/ToastContext';
 import { companyService } from '@/services/company.service';
 import { CompanyProfile } from '@/types/company.types';
 import { useAuthStore } from '@/stores/authStore';
 import { authService, MeResponse } from '@/services/auth.service';
-
-const getRoleLabel = (roleCode: string | undefined): string => {
-  if (!roleCode) return 'User';
-  const r = roleCode.toLowerCase();
-  const labels: Record<string, string> = {
-    saas_admin: 'SaaS Admin',
-    admin: 'Admin',
-    isp_admin: 'ISP Admin',
-    manager: 'Manager',
-    reseller: 'Reseller',
-    sub_reseller: 'Sub Reseller',
-    agent: 'Agent',
-  };
-  return labels[r] ?? roleCode.replace(/_/g, ' ');
-};
 
 const getUserTypeLabel = (userType: string | undefined): string => {
   if (!userType) return '—';
@@ -231,7 +215,6 @@ export default function CompanyProfilePage() {
 
   const currentDisplayLogo = filePreview || companyProfile?.logo_url;
   const fullName = [user?.first_name, user?.last_name].filter(Boolean).join(' ') || companyName || 'Admin';
-  const roleLabel = getRoleLabel(user?.role_code);
   const userTypeLabel = getUserTypeLabel(user?.user_type);
 
   return (
@@ -316,7 +299,6 @@ export default function CompanyProfilePage() {
                   <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100 truncate">
                     {companyName}
                   </h2>
-                  <StatusBadge role={user?.role_code || 'isp_admin'} />
                 </div>
                 <div className="mt-1 flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400 flex-wrap">
                   <span>Code: <strong className="text-slate-700 dark:text-slate-300 font-semibold">{companyProfile?.tenant_code || '1002'}</strong></span>
@@ -555,7 +537,7 @@ export default function CompanyProfilePage() {
                 <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-xs text-slate-600 dark:text-slate-300">
                   <div className="flex items-center gap-2">
                     <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                    <span>Role: <strong className="text-slate-900 dark:text-slate-100 font-bold">{roleLabel}</strong></span>
+                    <span>Account: <strong className="text-slate-900 dark:text-slate-100 font-bold">{fullName}</strong></span>
                   </div>
                   <div>
                     Username: <strong className="text-slate-900 dark:text-slate-100 font-semibold">{me?.username || user?.email || 'admin'}</strong>

@@ -22,6 +22,15 @@ import {
   X,
   CheckCircle2,
   RotateCw,
+  LogIn,
+  UserX,
+  Play,
+  FileText,
+  MapPin,
+  Monitor,
+  Pencil,
+  KeyRound,
+  Trash2,
 } from 'lucide-react';
 import { PageHeader } from '@/components/common';
 import {
@@ -303,7 +312,7 @@ export default function ResellerPage() {
   const permissions = usePermissions();
   const isAdmin = user?.role_code === 'admin' || user?.role_code === 'isp_admin';
   const isCompanyAdmin = isAdmin || ['saas_admin', 'tenant_admin', 'manager'].includes(user?.role_code || '');
-  const canShowDebit = isCompanyAdmin || permissions.canDebitBalance;
+  const canShowDebit = isCompanyAdmin;
   const allowedAddRoles = getAllowedAddRoles(user?.role_code);
   const canShowAddUser = permissions.canManageSubTier && allowedAddRoles.length > 0;
 
@@ -980,242 +989,342 @@ export default function ResellerPage() {
           )}
         </div>
 
-      {/* User Action Panel modal — elegant sky/teal theme */}
-      {userPanelUser && (
-        <div
-          className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/40 backdrop-blur-md"
-          onClick={() => !submitting && setUserPanelUser(null)}
-        >
+      {/* User Action Panel modal — Clean SaaS card grid, zero blur */}
+      {userPanelUser && (() => {
+        const targetIsAdmin = ['admin', 'isp_admin', 'saas_admin'].includes(userPanelUser.role?.toLowerCase() || '');
+        const isRootAdmin = userPanelUser.role === 'admin' || userPanelUser.role === 'isp_admin';
+        const isDeleteDisabled = impersonated || isRootAdmin;
+        const deleteTitle = isRootAdmin
+          ? 'Admin account cannot be deleted'
+          : impersonated
+          ? 'Disabled during impersonation'
+          : undefined;
+        const userHandle =
+          userPanelUser.email && !String(userPanelUser.email).endsWith('@reseller.local')
+            ? userPanelUser.email
+            : (userPanelUser.username ? `@${userPanelUser.username}` : '—');
+        const initials = userPanelUser.name
+          .split(/\s+/)
+          .filter(Boolean)
+          .map((n) => n[0])
+          .join('')
+          .slice(0, 2)
+          .toUpperCase() || 'U';
+
+        return (
           <div
-            className="bg-white dark:bg-slate-800/95 rounded-2xl shadow-2xl w-full max-w-md max-h-[90vh] overflow-hidden flex flex-col border border-white/20 dark:border-slate-600/50"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/50 animate-in fade-in duration-150"
+            onClick={() => !submitting && setUserPanelUser(null)}
           >
-            {/* Header — soft sky gradient */}
-            <div className="shrink-0 bg-gradient-to-br from-sky-50 to-teal-50/80 dark:from-sky-950/50 dark:to-teal-950/40 p-4 border-b border-sky-100/80 dark:border-slate-700/80">
-              <div className="flex items-center gap-3">
-                <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-sky-400 to-teal-500 flex items-center justify-center text-white text-lg font-bold shadow-lg shadow-sky-500/30">
-                  {userPanelUser.name.split(/\s+/).map((n) => n[0]).join('').slice(0, 2).toUpperCase()}
+            <div
+              className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col border border-slate-200 dark:border-slate-800"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header */}
+              <div className="bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 dark:from-blue-700 dark:via-indigo-700 dark:to-blue-800 px-5 py-4 text-white flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-11 h-11 rounded-xl bg-white/15 flex items-center justify-center text-white text-base font-bold shrink-0">
+                    {initials}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="font-bold text-base leading-tight truncate">{userPanelUser.name}</h3>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                          userPanelUser.status === 'active'
+                            ? 'bg-emerald-400/20 text-emerald-100 border border-emerald-300/30'
+                            : 'bg-amber-400/20 text-amber-100 border border-amber-300/30'
+                        }`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            userPanelUser.status === 'active' ? 'bg-emerald-300' : 'bg-amber-300'
+                          }`}
+                        />
+                        {userPanelUser.status === 'active' ? 'Active' : userPanelUser.status === 'inactive' ? 'Inactive' : 'Suspended'}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-3 text-xs text-blue-100/90 mt-1 truncate">
+                      <span className="truncate">{userHandle}</span>
+                      {userPanelUser.phone && (
+                        <>
+                          <span className="text-blue-200/50">•</span>
+                          <span className="font-mono shrink-0">{userPanelUser.phone}</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
                 </div>
-                <div className="min-w-0 flex-1">
-                  <div className="font-bold text-slate-800 dark:text-white text-lg truncate">{userPanelUser.name}</div>
-                  <span
-                    className={`inline-block mt-1.5 px-3 py-1 rounded-full text-xs font-semibold ${
-                      ROLE_BADGE_CLASS[userPanelUser.role] || 'bg-slate-200 text-slate-700 dark:bg-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    {RESELLER_ROLE_LABELS[userPanelUser.role] || userPanelUser.role}
-                  </span>
-                </div>
-              </div>
-              <div className="mt-3 flex flex-wrap gap-1.5">
-                <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold ${
-                  (userPanelUser.balance ?? 0) < 0
-                    ? 'bg-red-100/90 dark:bg-red-900/40 text-red-700 dark:text-red-300'
-                    : 'bg-teal-100/90 dark:bg-teal-900/40 text-teal-700 dark:text-teal-300'
-                }`}>
-                  <span className={`w-1.5 h-1.5 rounded-full ${(userPanelUser.balance ?? 0) < 0 ? 'bg-red-500' : 'bg-teal-500'}`} /> Balance {formatCurrency(userPanelUser.balance)}
-                </span>
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-100/90 dark:bg-sky-900/40 text-sky-700 dark:text-sky-300 text-xs font-bold">
-                  Limit {userPanelUser.credit_limit != null ? formatCurrency(userPanelUser.credit_limit) : '৳0'}
-                </span>
-                <span className="inline-flex items-center px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-700/60 text-slate-600 dark:text-slate-400 text-xs">
-                  {userPanelUser.phone || '—'}
-                </span>
-                <span className="inline-flex items-center px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-700/60 text-slate-600 dark:text-slate-400 text-xs truncate max-w-[180px]">
-                  {userPanelUser.email && !String(userPanelUser.email).endsWith('@reseller.local')
-                  ? userPanelUser.email
-                  : (userPanelUser.username || '—')}
-                </span>
-              </div>
-            </div>
-            {/* Actions — unified elegant rows, accent left border */}
-            <div className="p-2.5 overflow-y-auto flex-1 min-h-0 space-y-1 bg-slate-50/30 dark:bg-slate-900/30">
-              {permissions.canTransferBalance && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setAddBalanceUserId(userPanelUser.userId);
-                    setAddBalanceAmount('');
-                    setRechargeAction('credit');
-                    setRechargeMethod('cash');
-                    setRechargeTransactionId('');
-                    setRechargeRemarks('');
-                    setRechargeSendSms(false);
-                    setUserPanelUser(null);
-                  }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2.5 text-left text-sm font-medium rounded-xl bg-white dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:bg-sky-50 dark:hover:bg-sky-900/20 border-l-4 border-teal-400 dark:border-teal-500 shadow-sm hover:shadow transition-all"
+                  onClick={() => setUserPanelUser(null)}
+                  className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors shrink-0"
+                  aria-label="Close"
                 >
-                  <span className="flex items-center justify-center w-8 h-8 rounded-lg bg-teal-100 dark:bg-teal-900/50 text-teal-600 dark:text-teal-400"><RechargeIcon /></span>
-                  Recharge
+                  <X className="w-4 h-4" />
                 </button>
-              )}
-              {canImpersonateMap[userPanelUser.userId] && (
-                <button
-                  type="button"
-                  onClick={() => { setImpersonateConfirmTarget(userPanelUser); setUserPanelUser(null); }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2.5 text-left text-sm font-medium rounded-xl bg-white dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:bg-sky-50 dark:hover:bg-sky-900/20 border-l-4 border-sky-400 dark:border-sky-500 shadow-sm hover:shadow transition-all"
-                >
-                  <span className="flex items-center justify-center w-8 h-8 rounded-lg bg-sky-100 dark:bg-sky-900/50 text-sky-600 dark:text-sky-400"><LoginAsIcon /></span>
-                  Login as user
-                </button>
-              )}
-              {(() => {
-                const isAdmin = userPanelUser.role === 'admin' || userPanelUser.role === 'isp_admin';
-                return (
+              </div>
+
+              {/* Financial Strip */}
+              <div className="px-5 pt-4 grid grid-cols-2 gap-2.5">
+                <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Wallet Balance</div>
+                    <div
+                      className={`text-sm font-bold font-mono mt-0.5 ${
+                        (userPanelUser.balance ?? 0) < 0
+                          ? 'text-rose-600 dark:text-rose-400'
+                          : 'text-emerald-600 dark:text-emerald-400'
+                      }`}
+                    >
+                      {formatCurrency(userPanelUser.balance)}
+                    </div>
+                  </div>
+                  <div className="w-8 h-8 rounded-lg bg-emerald-100/80 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                    <Wallet className="w-4 h-4" />
+                  </div>
+                </div>
+                <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Credit Limit</div>
+                    <div className="text-sm font-bold font-mono text-slate-800 dark:text-slate-100 mt-0.5">
+                      {userPanelUser.credit_limit != null ? formatCurrency(userPanelUser.credit_limit) : '৳0'}
+                    </div>
+                  </div>
+                  <div className="w-8 h-8 rounded-lg bg-blue-100/80 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                    <CreditCard className="w-4 h-4" />
+                  </div>
+                </div>
+              </div>
+
+              {/* Action Grid — fits cleanly without vertical scrolling */}
+              <div className="p-5 space-y-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {permissions.canTransferBalance && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAddBalanceUserId(userPanelUser.userId);
+                        setAddBalanceAmount('');
+                        setRechargeAction('credit');
+                        setRechargeMethod('cash');
+                        setRechargeTransactionId('');
+                        setRechargeRemarks('');
+                        setRechargeSendSms(false);
+                        setUserPanelUser(null);
+                      }}
+                      className="group flex items-center gap-3 p-2.5 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-emerald-300 dark:hover:border-emerald-700 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30 text-left transition-all"
+                    >
+                      <span className="w-9 h-9 rounded-lg bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                        <Wallet className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-800 dark:text-slate-100">Recharge</div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">Transfer or adjust balance</div>
+                      </div>
+                    </button>
+                  )}
+
+                  {canImpersonateMap[userPanelUser.userId] && (
+                    <button
+                      type="button"
+                      onClick={() => { setImpersonateConfirmTarget(userPanelUser); setUserPanelUser(null); }}
+                      className="group flex items-center gap-3 p-2.5 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-blue-300 dark:hover:border-blue-700 hover:bg-blue-50/50 dark:hover:bg-blue-950/30 text-left transition-all"
+                    >
+                      <span className="w-9 h-9 rounded-lg bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                        <LogIn className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-800 dark:text-slate-100">Login as User</div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">Switch to panel session</div>
+                      </div>
+                    </button>
+                  )}
+
+                  {permissions.canManagePermissions && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPermissionModalUser(userPanelUser);
+                        setUserPanelUser(null);
+                      }}
+                      disabled={targetIsAdmin}
+                      title={targetIsAdmin ? 'Root admin permissions cannot be altered' : undefined}
+                      className="group flex items-center gap-3 p-2.5 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-indigo-300 dark:hover:border-indigo-700 hover:bg-indigo-50/50 dark:hover:bg-indigo-950/30 text-left transition-all disabled:opacity-45 disabled:cursor-not-allowed"
+                    >
+                      <span className="w-9 h-9 rounded-lg bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                        <Shield className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-800 dark:text-slate-100">Edit Permission</div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          {targetIsAdmin ? 'Protected account' : 'Feature & access control'}
+                        </div>
+                      </div>
+                    </button>
+                  )}
+
+                  {permissions.canAssignPackage && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigate(`/dashboard/reseller/plan-permission/${userPanelUser.userId}`);
+                        setUserPanelUser(null);
+                      }}
+                      className="group flex items-center gap-3 p-2.5 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-blue-300 dark:hover:border-blue-700 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-left transition-all"
+                    >
+                      <span className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0">
+                        <FileText className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-800 dark:text-slate-100">Plan Permission</div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">Package & tariff margins</div>
+                      </div>
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => {
-                      if (isAdmin) return;
+                      setEditId(userPanelUser.userId);
+                      setEditForm({
+                        name: userPanelUser.name,
+                        username: userPanelUser.username,
+                        phone: userPanelUser.phone ?? undefined,
+                        serverId: userPanelUser.serverId ?? undefined,
+                        role: userPanelUser.role as ResellerRole,
+                        status: userPanelUser.status as 'active' | 'suspended',
+                        credit_limit: userPanelUser.credit_limit ?? undefined,
+                      });
+                      setUserPanelUser(null);
+                    }}
+                    disabled={impersonated}
+                    title={impersonated ? 'Disabled during impersonation' : undefined}
+                    className="group flex items-center gap-3 p-2.5 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-teal-300 dark:hover:border-teal-700 hover:bg-teal-50/40 dark:hover:bg-teal-950/30 text-left transition-all disabled:opacity-45 disabled:cursor-not-allowed"
+                  >
+                    <span className="w-9 h-9 rounded-lg bg-teal-100 dark:bg-teal-900/40 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
+                      <Pencil className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-800 dark:text-slate-100">Edit Information</div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">Profile, POP & limit</div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetPasswordUser(userPanelUser);
+                      setResetNewPassword('');
+                      setShowResetPassword(false);
+                      setUserPanelUser(null);
+                    }}
+                    disabled={impersonated}
+                    title={impersonated ? 'Disabled during impersonation' : undefined}
+                    className="group flex items-center gap-3 p-2.5 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-amber-300 dark:hover:border-amber-700 hover:bg-amber-50/40 dark:hover:bg-amber-950/30 text-left transition-all disabled:opacity-45 disabled:cursor-not-allowed"
+                  >
+                    <span className="w-9 h-9 rounded-lg bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                      <KeyRound className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-800 dark:text-slate-100">Reset Password</div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">Set new login credential</div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isRootAdmin) return;
                       handleStatus(userPanelUser.userId, userPanelUser.status);
                       setUserPanelUser(null);
                     }}
-                    disabled={isAdmin}
-                    title={isAdmin ? 'Admin account status cannot be modified' : undefined}
-                    className="w-full flex items-center gap-2.5 px-3 py-2.5 text-left text-sm font-medium rounded-xl bg-white dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:bg-amber-50 dark:hover:bg-amber-900/20 border-l-4 border-amber-400 dark:border-amber-500 shadow-sm hover:shadow transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                    disabled={isRootAdmin}
+                    title={isRootAdmin ? 'Admin account status cannot be modified' : undefined}
+                    className="group flex items-center gap-3 p-2.5 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-amber-300 dark:hover:border-amber-700 hover:bg-amber-50/40 dark:hover:bg-amber-950/30 text-left transition-all disabled:opacity-45 disabled:cursor-not-allowed"
                   >
-                    <span className="flex items-center justify-center w-8 h-8 rounded-lg bg-amber-100 dark:bg-amber-900/50 text-amber-600 dark:text-amber-400">
-                      {userPanelUser.status === 'active' ? <UserMinusIcon /> : <PlayIcon />}
+                    <span className="w-9 h-9 rounded-lg bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                      {userPanelUser.status === 'active' ? <UserX className="w-4 h-4" /> : <Play className="w-4 h-4" />}
                     </span>
-                    <span>{userPanelUser.status === 'active' ? 'Suspend' : 'Restore'}</span>
-                    {isAdmin && (
-                      <span className="ml-auto text-[11px] font-normal text-slate-400 dark:text-slate-500">
-                        (Protected)
-                      </span>
-                    )}
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                        {userPanelUser.status === 'active' ? 'Suspend Account' : 'Restore Account'}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        {isRootAdmin ? 'Protected account' : userPanelUser.status === 'active' ? 'Disable panel access' : 'Re-enable panel access'}
+                      </div>
+                    </div>
                   </button>
-                );
-              })()}
-              {permissions.canManagePermissions && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPermissionModalUser(userPanelUser);
-                    setUserPanelUser(null);
-                  }}
-                  disabled={['admin', 'isp_admin', 'saas_admin'].includes(userPanelUser.role?.toLowerCase() || '')}
-                  title={['admin', 'isp_admin', 'saas_admin'].includes(userPanelUser.role?.toLowerCase() || '') ? 'Root admin permissions cannot be altered' : undefined}
-                  className="w-full flex items-center gap-2.5 px-3 py-2.5 text-left text-sm font-medium rounded-xl bg-white dark:bg-slate-800/80 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 border-l-4 border-indigo-400 dark:border-indigo-500 shadow-sm hover:shadow transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  <span className="flex items-center justify-center w-8 h-8 rounded-lg bg-indigo-100 dark:bg-indigo-900/50 text-indigo-600 dark:text-indigo-400">
-                    <LockIcon />
-                  </span>
-                  <span>Edit Permission</span>
-                  {['admin', 'isp_admin', 'saas_admin'].includes(userPanelUser.role?.toLowerCase() || '') && (
-                    <span className="ml-auto text-[11px] font-normal text-slate-400 dark:text-slate-500">
-                      (Protected)
-                    </span>
-                  )}
-                </button>
-              )}
-              {permissions.canAssignPackage && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigate(`/dashboard/reseller/plan-permission/${userPanelUser.userId}`);
-                    setUserPanelUser(null);
-                  }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2.5 text-left text-sm font-medium rounded-xl bg-white dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/50 border-l-4 border-slate-300 dark:border-slate-600 shadow-sm hover:shadow transition-all"
-                >
-                  <span className="flex items-center justify-center w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-700/50 text-slate-500 dark:text-slate-400"><DocumentIcon /></span>
-                  Plan Permission
-                </button>
-              )}
-              <button type="button" onClick={() => toast.info('Zone Permission – coming soon')}
-                className="w-full flex items-center gap-2.5 px-3 py-2.5 text-left text-sm font-medium rounded-xl bg-white dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/50 border-l-4 border-slate-300 dark:border-slate-600 shadow-sm hover:shadow transition-all">
-                <span className="flex items-center justify-center w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-700/50 text-slate-500 dark:text-slate-400"><MapPinIcon /></span>
-                Zone Permission
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  navigate(`/dashboard/reseller/login-log/${userPanelUser.userId}`);
-                  setUserPanelUser(null);
-                }}
-                className="w-full flex items-center gap-2.5 px-3 py-2.5 text-left text-sm font-medium rounded-xl bg-white dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/50 border-l-4 border-slate-300 dark:border-slate-600 shadow-sm hover:shadow transition-all"
-              >
-                <span className="flex items-center justify-center w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-700/50 text-slate-500 dark:text-slate-400"><MonitorIcon /></span>
-                Login Log
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setEditId(userPanelUser.userId);
-                  setEditForm({
-                    name: userPanelUser.name,
-                    username: userPanelUser.username,
-                    phone: userPanelUser.phone ?? undefined,
-                    serverId: userPanelUser.serverId ?? undefined,
-                    role: userPanelUser.role as ResellerRole,
-                    status: userPanelUser.status as 'active' | 'suspended',
-                    credit_limit: userPanelUser.credit_limit ?? undefined,
-                  });
-                  setUserPanelUser(null);
-                }}
-                disabled={impersonated}
-                title={impersonated ? 'Disabled during impersonation' : undefined}
-                className="w-full flex items-center gap-2.5 px-3 py-2.5 text-left text-sm font-medium rounded-xl bg-white dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:bg-teal-50 dark:hover:bg-teal-900/20 border-l-4 border-teal-400 dark:border-teal-500 shadow-sm hover:shadow transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <span className="flex items-center justify-center w-8 h-8 rounded-lg bg-teal-100 dark:bg-teal-900/50 text-teal-600 dark:text-teal-400"><PencilIcon /></span>
-                Edit Information
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setResetPasswordUser(userPanelUser);
-                  setResetNewPassword('');
-                  setShowResetPassword(false);
-                  setUserPanelUser(null);
-                }}
-                disabled={impersonated}
-                title={impersonated ? 'Disabled during impersonation' : undefined}
-                className="w-full flex items-center gap-2.5 px-3 py-2.5 text-left text-sm font-medium rounded-xl bg-white dark:bg-slate-800/80 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-900/20 border-l-4 border-amber-400 dark:border-amber-500 shadow-sm hover:shadow transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <span className="flex items-center justify-center w-8 h-8 rounded-lg bg-amber-100 dark:bg-amber-900/50 text-amber-600 dark:text-amber-400"><Lock className="w-4 h-4" /></span>
-                Reset Password
-              </button>
-              {(() => {
-                const isAdmin = userPanelUser.role === 'admin' || userPanelUser.role === 'isp_admin';
-                const isDeleteDisabled = impersonated || isAdmin;
-                const deleteTitle = isAdmin
-                  ? 'Admin account cannot be deleted'
-                  : impersonated
-                  ? 'Disabled during impersonation'
-                  : undefined;
-                return (
+
                   <button
                     type="button"
                     onClick={() => {
-                      if (isAdmin) return;
+                      navigate(`/dashboard/reseller/login-log/${userPanelUser.userId}`);
+                      setUserPanelUser(null);
+                    }}
+                    className="group flex items-center gap-3 p-2.5 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-left transition-all"
+                  >
+                    <span className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0">
+                      <Monitor className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-800 dark:text-slate-100">Login Log</div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">Session & IP history</div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => toast.info('Zone Permission – coming soon')}
+                    className="group flex items-center gap-3 p-2.5 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-left transition-all"
+                  >
+                    <span className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0">
+                      <MapPin className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-800 dark:text-slate-100">Zone Permission</div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">Area restriction access</div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isRootAdmin) return;
                       handleDelete(userPanelUser.userId);
                       setUserPanelUser(null);
                     }}
                     disabled={isDeleteDisabled}
                     title={deleteTitle}
-                    className="w-full flex items-center gap-2.5 px-3 py-2.5 text-left text-sm font-medium rounded-xl bg-white dark:bg-slate-800/80 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-900/20 border-l-4 border-rose-400 dark:border-rose-500 shadow-sm hover:shadow transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="group flex items-center gap-3 p-2.5 rounded-xl border border-rose-200/80 dark:border-rose-900/50 bg-rose-50/40 dark:bg-rose-950/20 hover:border-rose-300 dark:hover:border-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-left transition-all disabled:opacity-45 disabled:cursor-not-allowed"
                   >
-                    <span className="flex items-center justify-center w-8 h-8 rounded-lg bg-rose-100 dark:bg-rose-900/50 text-rose-600 dark:text-rose-400"><TrashIcon /></span>
-                    <span>Delete</span>
-                    {isAdmin && (
-                      <span className="ml-auto text-[11px] font-normal text-slate-400 dark:text-slate-500">
-                        (Protected)
-                      </span>
-                    )}
+                    <span className="w-9 h-9 rounded-lg bg-rose-100 dark:bg-rose-900/40 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                      <Trash2 className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-rose-700 dark:text-rose-300">Delete Account</div>
+                      <div className="text-[11px] text-rose-500/80 dark:text-rose-400/80 truncate">
+                        {isRootAdmin ? 'Protected account' : 'Permanently remove'}
+                      </div>
+                    </div>
                   </button>
-                );
-              })()}
-            </div>
-            <div className="p-3 border-t border-slate-200 dark:border-slate-700 shrink-0">
-              <button
-                type="button"
-                onClick={() => setUserPanelUser(null)}
-                className="w-full py-2.5 rounded-xl font-semibold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 transition-colors"
-              >
-                Close
-              </button>
+                </div>
+              </div>
+
+              {/* Footer */}
+              <div className="px-5 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/80 flex items-center justify-end">
+                <button
+                  type="button"
+                  onClick={() => setUserPanelUser(null)}
+                  className="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors"
+                >
+                  Close
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Reseller Permission Modal */}
       {permissionModalUser && (
@@ -1235,7 +1344,7 @@ export default function ResellerPage() {
         const currentBalance = target?.balance ?? 0;
         return (
           <div
-            className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/40 backdrop-blur-md"
+            className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/50"
             onClick={() => !submitting && closeRechargeModal()}
           >
             <div
@@ -1266,7 +1375,7 @@ export default function ResellerPage() {
                     Balance {formatCurrency(currentBalance)}
                   </span>
                 </div>
-                {/* Choose Action — soft pill toggle for Admin / authorized reseller with can_debit_balance, or Transfer Notice */}
+                {/* Choose Action — soft pill toggle for Admin, or Transfer Notice */}
                 {canShowDebit ? (
                   <div>
                     <div className="text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Choose Action</div>
@@ -1405,13 +1514,13 @@ export default function ResellerPage() {
 
       {/* Impersonation confirmation modal */}
       {impersonateConfirmTarget && (
-        <div className="fixed inset-0 z-[300] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+        <div className="fixed inset-0 z-[300] flex items-center justify-center p-4 bg-black/50">
           <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl max-w-sm w-full p-6 border border-amber-200 dark:border-amber-800">
             <p className="text-slate-700 dark:text-slate-200 font-medium mb-2">
               Login as this user?
             </p>
             <p className="text-sm text-slate-600 dark:text-slate-400 mb-4">
-              You will temporarily switch account. Your session will act as <strong>{impersonateConfirmTarget.name}</strong> ({impersonateConfirmTarget.role}) until you exit impersonation.
+              You will temporarily switch account. Your session will act as <strong>{impersonateConfirmTarget.name}</strong> until you exit impersonation.
             </p>
             <div className="flex gap-3 justify-end">
               <button
@@ -1447,12 +1556,10 @@ export default function ResellerPage() {
       {/* Redesigned Add Reseller / User Modal */}
       {addOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
-          onClick={() => !submitting && setAddOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/50 animate-in fade-in duration-200"
         >
           <div
             className="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl shadow-2xl max-w-2xl w-full max-h-[92vh] overflow-hidden flex flex-col border border-slate-200 dark:border-slate-800 ring-1 ring-slate-900/5 dark:ring-white/10"
-            onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header */}
             <div className="flex items-center justify-between px-5 sm:px-6 py-4 bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 dark:from-blue-700 dark:via-indigo-700 dark:to-blue-800 text-white shrink-0 shadow-sm">
@@ -1782,7 +1889,7 @@ export default function ResellerPage() {
       {/* Edit Modal — same sky/teal design as Action & Recharge modals */}
       {editId && (
         <div
-          className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/40 backdrop-blur-md"
+          className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/50"
           onClick={() => !submitting && (setEditId(null), setEditForm({}))}
         >
           <div
@@ -1942,7 +2049,7 @@ export default function ResellerPage() {
       {/* Dedicated Reset Password Modal */}
       {resetPasswordUser && (
         <div
-          className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/40 backdrop-blur-md"
+          className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/50"
           onClick={() => !isResettingPassword && setResetPasswordUser(null)}
         >
           <div

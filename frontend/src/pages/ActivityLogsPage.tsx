@@ -45,9 +45,6 @@ const isHiddenPlatformRole = (role?: string | null) => {
   return r === 'saas_admin' || r === 'super_admin' || r === 'superadmin' || r === 'saasadmin';
 };
 
-const formatActivityUserRole = (role?: string | null) =>
-  isHiddenPlatformRole(role) ? 'Mugdho' : role || 'staff';
-
 const formatActivityUserName = (u?: { name?: string | null; username?: string | null; role?: string | null }) =>
   isHiddenPlatformRole(u?.role) ? 'Mugdho' : u?.name || u?.username || 'System';
 
@@ -288,7 +285,7 @@ export default function ActivityLogsPage() {
         <tr>
           <td style="border:1px solid #ddd;padding:6px;font-size:11px;">${i + 1}</td>
           <td style="border:1px solid #ddd;padding:6px;font-size:11px;">${escapeHtml(l.createdAt)}</td>
-          <td style="border:1px solid #ddd;padding:6px;font-size:11px;">${escapeHtml(formatActivityUserName(l.user))} (${escapeHtml(formatActivityUserRole(l.user?.role))})</td>
+          <td style="border:1px solid #ddd;padding:6px;font-size:11px;">${escapeHtml(formatActivityUserName(l.user))}</td>
           <td style="border:1px solid #ddd;padding:6px;font-size:11px;">${escapeHtml(l.logType)}</td>
           <td style="border:1px solid #ddd;padding:6px;font-size:11px;">${escapeHtml(l.action)}</td>
           <td style="border:1px solid #ddd;padding:6px;font-size:11px;">${escapeHtml(l.description)}</td>
@@ -341,14 +338,13 @@ export default function ActivityLogsPage() {
     }
 
     // CSV / Excel
-    const headers = ['ID', 'Timestamp', 'User', 'Role', 'Log Type', 'Action', 'Module', 'Target ID', 'Description', 'IP Address', 'Browser', 'Platform'];
+    const headers = ['ID', 'Timestamp', 'User', 'Log Type', 'Action', 'Module', 'Target ID', 'Description', 'IP Address', 'Browser', 'Platform'];
     const csvRows = [
       headers.join(','),
       ...logs.map((l) => [
         l.id,
         `"${l.createdAt}"`,
         `"${formatActivityUserName(l.user)}"`,
-        `"${formatActivityUserRole(l.user.role)}"`,
         `"${l.logType}"`,
         `"${l.action}"`,
         `"${l.module || ''}"`,
@@ -625,7 +621,7 @@ export default function ActivityLogsPage() {
               <option value="">All Users / Staff</option>
               {filterOptions?.users.map((u) => (
                 <option key={u.userId} value={u.userId}>
-                  {formatActivityUserName(u)} ({formatActivityUserRole(u.role)})
+                  {formatActivityUserName(u)}
                 </option>
               ))}
             </select>
@@ -799,9 +795,6 @@ export default function ActivityLogsPage() {
                             <div className="font-semibold text-slate-900 dark:text-slate-100 truncate max-w-[130px]">
                               {formatActivityUserName(log.user)}
                             </div>
-                            <span className="inline-block text-[10px] uppercase font-bold tracking-wider text-slate-400 dark:text-slate-500">
-                              {formatActivityUserRole(log.user.role)}
-                            </span>
                           </div>
                         </div>
                       </td>
@@ -995,7 +988,7 @@ export default function ActivityLogsPage() {
                     Performed By
                   </span>
                   <div className="mt-0.5 font-semibold text-slate-900 dark:text-slate-100">
-                    {formatActivityUserName(selectedLogForDetail.user)} ({formatActivityUserRole(selectedLogForDetail.user.role)})
+                    {formatActivityUserName(selectedLogForDetail.user)}
                   </div>
                 </div>
 

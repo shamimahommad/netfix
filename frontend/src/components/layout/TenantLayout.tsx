@@ -248,7 +248,7 @@ export default function TenantLayout() {
         icon: <SettingsIcon />,
         submenu: [
           { label: 'Company Profile', path: '/dashboard/settings/company-profile' },
-          { label: 'Auto-Cutoff', path: '/dashboard/settings/auto-cutoff' },
+          { label: 'Expiry Control', path: '/dashboard/settings/auto-cutoff' },
           { label: 'Import', path: '/dashboard/settings/import' },
         ],
       });

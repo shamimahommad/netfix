@@ -454,7 +454,7 @@ export const SaaSSettingsPage: React.FC = () => {
               </div>
               <div>
                 <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  Subscriber Auto-Cutoff Engine
+                  Subscriber Expiry Control Engine
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   Automated expiry enforcement, MikroTik session drops, and grace period rules
@@ -464,7 +464,7 @@ export const SaaSSettingsPage: React.FC = () => {
 
             <div className="mt-4 p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/60 dark:border-slate-700/60 text-xs text-slate-600 dark:text-slate-300 space-y-2">
               <div className="flex items-center justify-between">
-                <span>Automated Cutoff Routine:</span>
+                <span>Automated Expiry Routine:</span>
                 <span className="font-semibold text-emerald-600 dark:text-emerald-400">Active (Hourly Worker)</span>
               </div>
               <div className="flex items-center justify-between">
@@ -479,7 +479,7 @@ export const SaaSSettingsPage: React.FC = () => {
               to="/dashboard/settings/auto-cutoff"
               className="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-750 text-slate-800 dark:text-slate-200 rounded-xl text-sm font-semibold transition"
             >
-              <span>Manage Auto-Cutoff Settings</span>
+              <span>Manage Expiry Control Settings</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
           </div>

@@ -338,6 +338,7 @@ export default function CustomerDetailPage() {
     canCollectPayment,
     canViewInvoice,
     canSendSms,
+    pppoeCreate,
     pppoeDisconnect,
     pppoeBindMac,
     hideCustomerPassword,
@@ -1170,6 +1171,10 @@ export default function CustomerDetailPage() {
 
   const handleProvisionToRouter = async () => {
     if (!id || !customerData) return;
+    if (!pppoeCreate) {
+      toast.error('Permission denied: You do not have permission to create PPPoE secrets');
+      return;
+    }
     setIsProvisioning(true);
     try {
       const response = await customersService.provisionToMikrotik(id);
@@ -1850,7 +1855,7 @@ export default function CustomerDetailPage() {
             </div>
             {!isSyncing && syncResult && (
               <div className="px-5 py-3 border-t border-sky-200/60 dark:border-slate-600 bg-sky-50/50 dark:bg-slate-900/30 rounded-b-2xl flex justify-between items-center gap-2">
-                {syncResult.secretExists === false ? (
+                {syncResult.secretExists === false && pppoeCreate ? (
                   <button
                     type="button"
                     onClick={handleProvisionToRouter}
@@ -2534,7 +2539,7 @@ export default function CustomerDetailPage() {
                     <option value="">Select received by / collector...</option>
                     {receivedByOptions.map((opt) => (
                       <option key={opt.userId} value={opt.userId}>
-                        {opt.fullName} ({opt.roleCode.replace(/_/g, ' ')})
+                        {opt.fullName}
                       </option>
                     ))}
                   </select>

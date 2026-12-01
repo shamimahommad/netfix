@@ -98,6 +98,5 @@ INSERT IGNORE INTO `permissions` (`permission_code`, `name`, `category`, `descri
 ('can_recharge', 'Recharge Customer', 'billing', 'Permission to recharge/renew customer subscriptions'),
 ('can_manage_sub_tier', 'Manage Sub-Tier', 'reseller', 'Permission to create and manage downline resellers, dealers, agents'),
 ('can_assign_package', 'Assign Packages', 'packages', 'Permission to set package commissions and sell prices for downlines'),
-('can_transfer_balance', 'Transfer Balance', 'reseller', 'Permission to transfer wallet balance to downlines'),
-('can_debit_balance', 'Debit Downline Balance', 'reseller', 'Permission to manually debit balance from downline resellers and agents');
+('can_transfer_balance', 'Transfer Balance', 'reseller', 'Permission to transfer wallet balance to downlines');
 

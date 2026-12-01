@@ -453,16 +453,18 @@ export default function CustomersPage() {
     }
   };
 
-  const BULK_RENEW_OPTIONS = [
-    { value: 'full_month', label: 'Full Month' },
-    { value: '20', label: '20 Days' },
-    { value: '15', label: '15 Days' },
-    { value: '10', label: '10 Days' },
-    { value: '7', label: '7 Days' },
-    { value: '5', label: '5 Days' },
-    { value: '3', label: '3 Days' },
-    { value: '1', label: '1 Day' },
-  ];
+  const BULK_RENEW_OPTIONS = permissions.canPartialRenew
+    ? [
+        { value: 'full_month', label: 'Full Month' },
+        { value: '20', label: '20 Days' },
+        { value: '15', label: '15 Days' },
+        { value: '10', label: '10 Days' },
+        { value: '7', label: '7 Days' },
+        { value: '5', label: '5 Days' },
+        { value: '3', label: '3 Days' },
+        { value: '1', label: '1 Day' },
+      ]
+    : [{ value: 'full_month', label: 'Full Month' }];
   const moreMenuButtonRef = useRef<HTMLButtonElement>(null);
   const actionButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
 
@@ -1134,24 +1136,25 @@ export default function CustomersPage() {
   };
 
   const moreMenuItems = [
-    'Suspend / Restore',
+    ...(permissions.canEditCustomer ? ['Suspend / Restore'] : []),
     ...(isIspAdminOrManager && isResellerEnabled ? ['Transfer to Reseller'] : []),
-    'Change Area',
-    'Change Customer Type',
-    'Change Billing Type',
+    ...(permissions.canChangeZone ? ['Change Area'] : []),
+    ...(permissions.canEditCustomer ? ['Change Customer Type', 'Change Billing Type'] : []),
     ...(isAdmin ? ['Change Server'] : []),
-    'Change Package',
-    'Advance Renew',
-    'Change Expiry Date',
-    'BTRC Report',
-    'Export',
-    'Left Customer',
-    'Delete Customer',
+    ...(permissions.canChangePackage ? ['Change Package'] : []),
+    ...(permissions.canRecharge ? ['Advance Renew'] : []),
+    ...(permissions.canExtendDate ? ['Change Expiry Date'] : []),
+    ...(permissions.canExportData ? ['BTRC Report', 'Export'] : []),
+    ...(permissions.canDeleteCustomer ? ['Left Customer', 'Delete Customer'] : []),
     ...(isSaasAdmin ? ['Delete All Customers'] : []),
   ];
 
   const handleMoreMenuAction = async (action: string) => {
     if (action === 'Export') {
+      if (!permissions.canExportData) {
+        toast.error('Permission denied: You do not have permission to export data');
+        return;
+      }
       setShowExportSubmenu(true);
       return;
     }
@@ -1520,6 +1523,10 @@ export default function CustomersPage() {
   };
 
   const handleExportOption = async (option: 'Copy' | 'Excel' | 'CSV' | 'PDF' | 'Print') => {
+    if (!permissions.canExportData) {
+      toast.error('Permission denied: You do not have permission to export data');
+      return;
+    }
     if (selectedCustomers.size === 0) {
       toast.error('Please select customers first');
       return;
@@ -1653,7 +1660,7 @@ export default function CustomersPage() {
         }
         actions={
           <div className="flex items-center gap-2">
-            {type === 'online' && (
+            {type === 'online' && permissions.pppoeManage && (
               <button
                 onClick={handleSyncOnlineSessions}
                 disabled={isSyncingSessions}
@@ -2175,7 +2182,6 @@ export default function CustomersPage() {
                               {(() => {
                                 const isDirect = customer.is_direct ?? customer.isDirect ?? (user && customer.owner_id && String(customer.owner_id) === String((user as any).user_id || (user as any).id));
                                 const ownerName = customer.owner_name || customer.ownerName;
-                                const ownerRole = customer.owner_role || customer.ownerRole;
 
                                 if (isDirect) {
                                   return (
@@ -2185,13 +2191,12 @@ export default function CustomersPage() {
                                   );
                                 }
                                 if (ownerName) {
-                                  const formattedRole = (ownerRole || 'Downline').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
                                   return (
                                     <span 
                                       className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-purple-50 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300 border border-purple-200/80 dark:border-purple-800/80 truncate max-w-[150px]"
-                                      title={`Downline: ${ownerName} (${formattedRole})`}
+                                      title={ownerName}
                                     >
-                                      <span className="truncate">{ownerName} ({formattedRole})</span>
+                                      <span className="truncate">{ownerName}</span>
                                     </span>
                                   );
                                 }
@@ -2286,7 +2291,6 @@ export default function CustomersPage() {
                               {(() => {
                                 const isDirect = customer.is_direct ?? customer.isDirect ?? (user && customer.owner_id && String(customer.owner_id) === String((user as any).user_id || (user as any).id));
                                 const ownerName = customer.owner_name || customer.ownerName;
-                                const ownerRole = customer.owner_role || customer.ownerRole;
 
                                 if (isDirect) {
                                   return (
@@ -2296,13 +2300,12 @@ export default function CustomersPage() {
                                   );
                                 }
                                 if (ownerName) {
-                                  const formattedRole = (ownerRole || 'Downline').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
                                   return (
                                     <span 
                                       className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-purple-50 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300 border border-purple-200/80 dark:border-purple-800/80 truncate max-w-[150px]"
-                                      title={`Downline: ${ownerName} (${formattedRole})`}
+                                      title={ownerName}
                                     >
-                                      <span className="truncate">{ownerName} ({formattedRole})</span>
+                                      <span className="truncate">{ownerName}</span>
                                     </span>
                                   );
                                 }
@@ -3209,6 +3212,7 @@ export default function CustomersPage() {
               }}
             >
               {/* 1. Recharge Balance */}
+              {permissions.canCollectPayment && (
               <button
                 onClick={(e) => {
                   e.stopPropagation();
@@ -3225,8 +3229,10 @@ export default function CustomersPage() {
                 </svg>
                 <span className="font-normal">Recharge Balance</span>
               </button>
+              )}
 
               {/* 2. Renew */}
+              {permissions.canRecharge && (
               <button
                 onClick={(e) => {
                   e.stopPropagation();
@@ -3241,8 +3247,10 @@ export default function CustomersPage() {
                 </svg>
                 <span className="font-normal">Renew</span>
               </button>
+              )}
 
               {/* 3. Show Password */}
+              {!permissions.hideCustomerPassword && (
               <button
                 onClick={(e) => {
                   e.stopPropagation();
@@ -3257,6 +3265,7 @@ export default function CustomersPage() {
                 </svg>
                 <span className="font-normal">Show Password</span>
               </button>
+              )}
 
               {/* 4. Send Info */}
               {permissions.canSendSms && isSmsEnabled && (
@@ -3287,6 +3296,7 @@ export default function CustomersPage() {
               )}
 
               {/* 5. Edit */}
+              {permissions.canEditCustomer && (
               <button
                 onClick={(e) => {
                   e.stopPropagation();
@@ -3301,6 +3311,7 @@ export default function CustomersPage() {
                 </svg>
                 <span className="font-normal">Edit</span>
               </button>
+              )}
 
               {/* 6. Copy Payment Link */}
               <button

@@ -376,7 +376,7 @@ export default function FinancialLedgerPage() {
               <option value="all">All Accounts (Combined)</option>
               {downlines.map((dl) => (
                 <option key={dl.userId} value={dl.userId}>
-                  {dl.username} ({dl.role})
+                  {dl.username}
                 </option>
               ))}
             </select>

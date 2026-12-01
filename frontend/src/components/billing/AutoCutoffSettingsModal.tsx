@@ -45,7 +45,7 @@ export const AutoCutoffSettingsModal: React.FC<AutoCutoffSettingsModalProps> = (
     try {
       const res = await billingCronService.saveSettings(formData);
       if (res.success) {
-        toast.success(res.message || 'Auto-cutoff settings saved successfully');
+        toast.success(res.message || 'Expiry control settings saved successfully');
         onSaved(res.data);
         onClose();
       } else {
@@ -69,10 +69,10 @@ export const AutoCutoffSettingsModal: React.FC<AutoCutoffSettingsModalProps> = (
             </div>
             <div>
               <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-                Auto-Cutoff Settings
+                Expiry Control Settings
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Configure customer expiry cutoff schedule, MikroTik policy, and grace buffer
+                Configure customer expiry check schedule, MikroTik policy, and grace buffer
               </p>
             </div>
           </div>
@@ -91,10 +91,10 @@ export const AutoCutoffSettingsModal: React.FC<AutoCutoffSettingsModalProps> = (
             <div className="space-y-0.5 pr-4">
               <label className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
                 <ShieldAlert className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                Enable Auto-Cutoff System
+                Enable Expiry Control System
               </label>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Automatically disconnect expired customers on their expiry date at the scheduled cutoff time
+                Automatically enforce expiry rules on expired customers on their expiry date at the scheduled time
               </p>
             </div>
             <label className="relative inline-flex items-center cursor-pointer">
@@ -113,7 +113,7 @@ export const AutoCutoffSettingsModal: React.FC<AutoCutoffSettingsModalProps> = (
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
                 <Clock className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                Daily Cutoff Time
+                Daily Expiry Check Time
               </label>
               <span className="text-xs font-mono font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/40 px-2.5 py-0.5 rounded-lg border border-blue-200 dark:border-blue-800">
                 {formatTimeDisplay(formData.cutoffTime || '10:00')}
@@ -252,7 +252,7 @@ export const AutoCutoffSettingsModal: React.FC<AutoCutoffSettingsModalProps> = (
             <div className="space-y-0.5 pr-4">
               <label className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
                 <Bell className="w-4 h-4 text-amber-500" />
-                Send Auto-Cutoff SMS Alert
+                Send Expiry SMS Alert
               </label>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Sends an automated SMS to the customer when their line is disconnected due to expiry

@@ -344,7 +344,7 @@ export default function ImportPage() {
       }
 
       if (resRes.status === 'fulfilled' && resRes.value.data) {
-        setResellers(resRes.value.data);
+        setResellers(resRes.value.data.filter((r) => !isAdminRoleCode(r.role)));
       }
 
       if (recRes.status === 'fulfilled' && Array.isArray(recRes.value)) {
@@ -1029,7 +1029,7 @@ export default function ImportPage() {
                   <option value="admin">{companyTargetLabel}</option>
                   {resellers.map((r) => (
                     <option key={r.userId} value={r.userId}>
-                      {r.name} ({r.role})
+                      {r.name}
                     </option>
                   ))}
                 </select>
@@ -1114,7 +1114,7 @@ export default function ImportPage() {
                   ) : (
                     selectableTopupOptions.map((opt) => (
                       <option key={opt.userId} value={opt.userId}>
-                        {opt.fullName} ({opt.roleCode.replace(/_/g, ' ')})
+                        {opt.fullName}
                         {String(opt.userId) === String(user?.user_id) ? ' — Logged User' : ''}
                       </option>
                     ))
@@ -1504,7 +1504,7 @@ export default function ImportPage() {
                     <option value="admin">{companyTargetLabel}</option>
                     {resellers.map((r) => (
                       <option key={r.userId} value={r.userId}>
-                        {r.name} ({r.role})
+                        {r.name}
                       </option>
                     ))}
                   </select>
@@ -1529,7 +1529,7 @@ export default function ImportPage() {
                     ) : (
                       selectableTopupOptions.map((opt) => (
                         <option key={opt.userId} value={opt.userId}>
-                          {opt.fullName} ({opt.roleCode.replace(/_/g, ' ')})
+                          {opt.fullName}
                           {String(opt.userId) === String(user?.user_id) ? ' — Logged User' : ''}
                         </option>
                       ))
