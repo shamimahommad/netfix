@@ -42,13 +42,13 @@ api.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
     const authUser = useAuthStore.getState().user;
     const isSaas = authUser?.user_type === 'saas' || authUser?.role_code === 'saas_admin';
-    const isPublicTopup = (config.url || '').includes('public/topup');
+    const isPublicEndpoint = (config.url || '').includes('public/topup') || (config.url || '').includes('public/saas');
 
     // SaaS Super Admin: allow context switching via tenantStore or explicit params
     if (isSaas) {
       const explicitTenantId = config.params?.tenant_id;
       const tenantId = explicitTenantId !== undefined ? explicitTenantId : useTenantStore.getState().getTenantId();
-      if (tenantId && !isPublicTopup) {
+      if (tenantId && !isPublicEndpoint) {
         config.params = { ...(config.params || {}), tenant_id: tenantId };
         if (config.headers) {
           config.headers['X-Tenant-Id'] = tenantId;
@@ -60,7 +60,7 @@ api.interceptors.request.use(
         config.headers['X-Tenant-Id'] = authUser.tenant_id;
       }
       // Never allow an unintended query param override for tenant users
-      if (config.params && config.params.tenant_id && !isPublicTopup) {
+      if (config.params && config.params.tenant_id && !isPublicEndpoint) {
         delete config.params.tenant_id;
       }
     }

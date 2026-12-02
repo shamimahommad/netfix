@@ -175,14 +175,14 @@ export default function FeatureShowcase3D() {
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
                 <div className="lg:col-span-5 space-y-4">
                   <h3 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-white">
-                    Real-time MikroTik syslog &amp; 6-brand OLT sync
+                    Real-time MikroTik telemetry &amp; 6-brand OLT sync
                   </h3>
                   <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                    Ingest RouterOS connect/disconnect events over UDP Syslog while polling PON optical power cleanly.
+                    Track RouterOS session events in real time while monitoring PON optical power cleanly.
                   </p>
                   <ul className="space-y-2.5 text-[13px] text-slate-700 dark:text-slate-300">
                     {[
-                      '1-Click RouterOS v6 & v7 syslog setup with VPN/LAN support',
+                      'Fast RouterOS v6 & v7 onboarding with private tunnel support',
                       'VSOL, BDCOM, Focuscom, BTPON, Atop & C-Data OLT telemetry',
                       'VIP exemption & Free customer never-expire safeguards',
                     ].map((point) => (
@@ -197,8 +197,8 @@ export default function FeatureShowcase3D() {
                 <div className="lg:col-span-7 space-y-3">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     {[
-                      { label: 'PPPoE Sync', value: 'Real-Time', sub: 'UDP 514 + Redis' },
-                      { label: 'Log Retention', value: '365 Days', sub: 'VictoriaLogs' },
+                      { label: 'PPPoE Sync', value: 'Real-Time', sub: 'Instant Event Stream' },
+                      { label: 'Log Retention', value: '365 Days', sub: 'Compressed Archive' },
                       { label: 'VIP Accounts', value: 'Protected', sub: 'Grace or Exempt' },
                     ].map((card) => (
                       <div
@@ -222,14 +222,14 @@ export default function FeatureShowcase3D() {
                         <Radio className="w-3.5 h-3.5 text-emerald-500" />
                         <span>Live Diagnostics</span>
                       </span>
-                      <span className="font-mono">0ms DB lock</span>
+                      <span className="font-mono">Zero-lag stream</span>
                     </div>
                     <div className="flex items-center justify-between gap-2 text-slate-700 dark:text-slate-300">
-                      <span>user_2041 PPPoE authenticated · PON3</span>
+                      <span>pppoe-demo-02 connected · PON3</span>
                       <span className="font-mono font-medium text-emerald-600 dark:text-emerald-400">-17.9 dBm</span>
                     </div>
                     <div className="flex items-center justify-between gap-2 text-slate-700 dark:text-slate-300">
-                      <span>VIP #1088 past due date · kept active</span>
+                      <span>VIP Policy · Protected past due date</span>
                       <span className="font-mono font-medium text-amber-600 dark:text-amber-400">Exempt</span>
                     </div>
                   </div>
@@ -299,7 +299,7 @@ export default function FeatureShowcase3D() {
                   <div className="p-3.5 rounded-2xl bg-[#f4f7fb] dark:bg-[#0d121a] border border-slate-200/80 dark:border-white/[0.07] flex items-center gap-2.5 text-xs font-mono text-slate-600 dark:text-slate-300">
                     <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
                     <span className="truncate">
-                      SMS: &quot;Expires 05 Dec. Pay online: https://pay.mugdho.net/?q=100142&quot;
+                      SMS: &quot;Expires 05 Dec. Pay online: https://pay.mugdho.net&quot;
                     </span>
                   </div>
                 </div>

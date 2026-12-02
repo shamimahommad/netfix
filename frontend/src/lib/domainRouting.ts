@@ -48,29 +48,31 @@ export function getPortalSurface(): PortalSurface {
 export function getRootDomain(): string {
   if (typeof window === 'undefined') return 'mugdho.net';
   const host = window.location.hostname.toLowerCase().trim();
-  if (!host || LOCAL_HOST_PATTERNS.some((re) => re.test(host))) {
+  if (!host || !/^[a-z0-9.-]+$/i.test(host) || LOCAL_HOST_PATTERNS.some((re) => re.test(host))) {
     return '';
   }
   return host.replace(/^(www|app|pay|portal)\./i, '');
 }
 
+function getSafeProtocol(): string {
+  if (typeof window === 'undefined') return 'https:';
+  return window.location.protocol === 'http:' ? 'http:' : 'https:';
+}
+
 export function getAppPortalUrl(path = '/login'): string {
   const root = getRootDomain();
   if (!root) return path;
-  const proto = window.location.protocol || 'https:';
-  return `${proto}//app.${root}${path.startsWith('/') ? path : `/${path}`}`;
+  return `${getSafeProtocol()}//app.${root}${path.startsWith('/') ? path : `/${path}`}`;
 }
 
 export function getPayPortalUrl(path = '/'): string {
   const root = getRootDomain();
   if (!root) return path === '/' ? '/topup' : path;
-  const proto = window.location.protocol || 'https:';
-  return `${proto}//pay.${root}${path.startsWith('/') ? path : `/${path}`}`;
+  return `${getSafeProtocol()}//pay.${root}${path.startsWith('/') ? path : `/${path}`}`;
 }
 
 export function getLandingUrl(path = '/'): string {
   const root = getRootDomain();
   if (!root) return '/landing';
-  const proto = window.location.protocol || 'https:';
-  return `${proto}//${root}${path.startsWith('/') ? path : `/${path}`}`;
+  return `${getSafeProtocol()}//${root}${path.startsWith('/') ? path : `/${path}`}`;
 }

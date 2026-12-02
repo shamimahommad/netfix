@@ -615,55 +615,73 @@ class CustomerPortalController {
 
     /**
      * GET /customer/live-traffic
-     * Realtime line speed monitor for customer portal
+     * Realtime line speed monitor for customer portal (reads live bps from MikroTik)
      */
     public static function liveTraffic(): void {
         $customerId = self::getCustomerId();
         $db = Database::getConnection();
 
-        $stmt = $db->prepare("SELECT na.*, nd.device_name as router_device_name 
-            FROM customer_network_accounts na 
-            LEFT JOIN network_devices nd ON nd.network_device_id = na.network_device_id 
-            WHERE na.customer_id = :cid LIMIT 1");
+        $stmt = $db->prepare("SELECT na.*, c.tenant_id AS customer_tenant_id, c.customer_code, nd.device_name AS router_device_name
+            FROM customers c
+            LEFT JOIN customer_network_accounts na ON na.customer_id = c.customer_id
+            LEFT JOIN network_devices nd ON nd.network_device_id = na.network_device_id
+            WHERE c.customer_id = :cid
+            ORDER BY na.is_online DESC, na.network_account_id DESC
+            LIMIT 1");
         $stmt->execute(['cid' => $customerId]);
         $net = $stmt->fetch();
 
-        if (!$net || empty($net['is_online'])) {
+        if (!$net) {
             Response::json([
                 'success' => true,
                 'data' => [
-                    'timestamp' => date('Y-m-d H:i:s'),
+                    'timestamp' => date('c'),
                     'download_bps' => 0,
                     'upload_bps' => 0,
-                    'download_bytes' => (int)($net['download_bytes'] ?? 0),
-                    'upload_bytes' => (int)($net['upload_bytes'] ?? 0),
+                    'download_bytes' => 0,
+                    'upload_bytes' => 0,
                     'status' => 'offline',
-                    'username' => $net['username'] ?? '',
-                    'router_name' => $net['router_device_name'] ?? 'PPPoE Router',
+                    'username' => '',
+                    'router_name' => 'PPPoE Router',
                 ],
             ]);
             return;
         }
 
-        // Generate smooth realistic live bps telemetry based on active byte count or simulated activity
-        $activeDown = (int)($net['download_bytes'] ?? 1048576);
-        $activeUp = (int)($net['upload_bytes'] ?? 524288);
+        $tenantId = !empty($net['tenant_id']) ? (int)$net['tenant_id'] : (int)($net['customer_tenant_id'] ?? 0);
+        $username = trim((string)($net['username'] ?? $net['customer_code'] ?? ''));
+        $serverId = !empty($net['network_device_id']) ? (string)$net['network_device_id'] : '';
+        $activeDown = (int)($net['download_bytes'] ?? 0);
+        $activeUp = (int)($net['upload_bytes'] ?? 0);
 
-        // Calculate pseudo dynamic rate with variance
-        $baseDownBps = 1500000 + (abs(crc32($net['username'] . time()) % 5000000));
-        $baseUpBps = 400000 + (abs(crc32(time() . $net['username']) % 1500000));
+        if ($tenantId > 0 && $username !== '') {
+            require_once __DIR__ . '/NetworkController.php';
+            try {
+                $live = NetworkController::measureLiveTraffic($db, $tenantId, $username, $serverId);
+                if (!empty($live['ok']) && !empty($live['data'])) {
+                    $payload = $live['data'];
+                    $payload['download_bytes'] = $activeDown;
+                    $payload['upload_bytes'] = $activeUp;
+                    Response::json([
+                        'success' => true,
+                        'data' => $payload,
+                    ]);
+                    return;
+                }
+            } catch (\Throwable $ignored) {}
+        }
 
         Response::json([
             'success' => true,
             'data' => [
-                'timestamp' => date('Y-m-d H:i:s'),
-                'download_bps' => $baseDownBps,
-                'upload_bps' => $baseUpBps,
+                'timestamp' => date('c'),
+                'download_bps' => 0,
+                'upload_bps' => 0,
                 'download_bytes' => $activeDown,
                 'upload_bytes' => $activeUp,
-                'status' => 'online',
-                'username' => $net['username'],
-                'router_name' => $net['router_device_name'] ?? 'Core Router',
+                'status' => !empty($net['is_online']) ? 'online' : 'offline',
+                'username' => $username,
+                'router_name' => $net['router_device_name'] ?? 'PPPoE Router',
             ],
         ]);
     }

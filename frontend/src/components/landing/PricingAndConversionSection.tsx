@@ -1,21 +1,25 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowRight, Check, ChevronDown, CreditCard } from 'lucide-react';
 import { getAppPortalUrl, getPayPortalUrl } from '@/lib/domainRouting';
+import { PublicSaaSPackage, saasBillingService } from '@/services/saas-billing.service';
 
 interface PricingTier {
+  id?: number;
   name: string;
   capacity: string;
   price: string;
+  cycleLabel?: string;
   popular?: boolean;
   highlights: string[];
 }
 
-const PRICING_TIERS: PricingTier[] = [
+const DEFAULT_PRICING_TIERS: PricingTier[] = [
   {
     name: 'Micro Starter',
     capacity: 'Up to 150 Users · 1 Router / OLT',
     price: '499',
+    cycleLabel: 'month',
     highlights: [
       'MikroTik Auto-Cutoff & Reconnect',
       '3d / 1d SMS + Personal Pay Link',
@@ -26,8 +30,9 @@ const PRICING_TIERS: PricingTier[] = [
     name: 'Starter ISP',
     capacity: 'Up to 350 Users · 2 Routers / OLTs',
     price: '899',
+    cycleLabel: 'month',
     highlights: [
-      'Real-Time PPPoE Syslog Logs',
+      'Real-Time PPPoE Session Logs',
       'bKash / Nagad Auto-Renew Gateway',
       'VIP & Free Cutoff Safeguards',
     ],
@@ -36,17 +41,19 @@ const PRICING_TIERS: PricingTier[] = [
     name: 'Growth ISP',
     capacity: 'Up to 700 Users · 4 Routers / OLTs',
     price: '1,499',
+    cycleLabel: 'month',
     popular: true,
     highlights: [
       'Multi-Tier Reseller Margin Engine',
       'FTTH Fiber Mapping & OLT Sync',
-      '365-Day VictoriaLogs Archive',
+      '365-Day Cloud Log Archive',
     ],
   },
   {
     name: 'Business Pro',
     capacity: 'Up to 1,500 Users · Unlimited Infra',
     price: '2,499',
+    cycleLabel: 'month',
     highlights: [
       'Unlimited MikroTik & 6-Brand OLTs',
       'Financial Ledger & Reconciliation',
@@ -57,8 +64,9 @@ const PRICING_TIERS: PricingTier[] = [
     name: 'Scale ISP',
     capacity: 'Up to 3,000 Users · Unlimited Infra',
     price: '3,999',
+    cycleLabel: 'month',
     highlights: [
-      'High-Volume Redis + VictoriaLogs',
+      'High-Volume Speed & Log Engine',
       'Custom Payment & SMS Gateways',
       'Dedicated Migration Support',
     ],
@@ -67,6 +75,7 @@ const PRICING_TIERS: PricingTier[] = [
     name: 'Enterprise Cloud',
     capacity: '3,001 – 6,000+ Users · Dedicated Pool',
     price: '6,499',
+    cycleLabel: 'month',
     highlights: [
       'Dedicated Worker Pool Allocation',
       'BTRC Reports & Full REST API',
@@ -75,6 +84,23 @@ const PRICING_TIERS: PricingTier[] = [
   },
 ];
 
+function mapPackageToTier(pkg: PublicSaaSPackage): PricingTier {
+  const numericPrice = Number(pkg.price || 0);
+  const formattedPrice = Number.isInteger(numericPrice)
+    ? numericPrice.toLocaleString('en-US')
+    : numericPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  return {
+    id: pkg.id,
+    name: pkg.name,
+    capacity: pkg.capacity,
+    price: formattedPrice,
+    cycleLabel: pkg.billingCycle === 'yearly' ? 'year' : 'month',
+    popular: pkg.isPopular,
+    highlights: pkg.highlights || [],
+  };
+}
+
 const FAQS = [
   {
     q: 'Is there any installation or onboarding fee?',
@@ -82,11 +108,11 @@ const FAQS = [
   },
   {
     q: 'Can MikroTik routers connect over private LAN or VPN IPs?',
-    a: 'Yes. Platform settings let you bind a private collector IP so routers push syslog and accept API commands across private VPN tunnels.',
+    a: 'Yes. Routers can connect securely over private LAN or encrypted tunnel networks without exposing management ports publicly.',
   },
   {
     q: 'How does automated bill reminder payment work?',
-    a: '3 days and 1 day before expiry, Mugdho sends an SMS with a direct pay.mugdho.net/?q=... link. Once paid, PPPoE access restores immediately.',
+    a: '3 days and 1 day before expiry, Mugdho sends an SMS with a direct Subscriber Pay Portal link. Once paid, PPPoE access restores immediately.',
   },
   {
     q: 'How are VIP or complimentary customers protected from cutoffs?',
@@ -96,6 +122,39 @@ const FAQS = [
 
 export default function PricingAndConversionSection() {
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
+  const [pricingTiers, setPricingTiers] = useState<PricingTier[]>(DEFAULT_PRICING_TIERS);
+
+  useEffect(() => {
+    let active = true;
+
+    const loadLivePackages = async () => {
+      try {
+        const livePackages = await saasBillingService.getPublicPackages();
+        if (active && Array.isArray(livePackages)) {
+          setPricingTiers(livePackages.map(mapPackageToTier));
+        }
+      } catch {
+        // Keep fallback pricing tiers if API is temporarily unreachable
+      }
+    };
+
+    loadLivePackages();
+
+    const handleFocusRefresh = () => {
+      if (document.visibilityState === 'visible') {
+        loadLivePackages();
+      }
+    };
+
+    window.addEventListener('focus', handleFocusRefresh);
+    document.addEventListener('visibilitychange', handleFocusRefresh);
+
+    return () => {
+      active = false;
+      window.removeEventListener('focus', handleFocusRefresh);
+      document.removeEventListener('visibilitychange', handleFocusRefresh);
+    };
+  }, []);
 
   const appLoginUrl = getAppPortalUrl('/login');
   const payPortalUrl = getPayPortalUrl('/');
@@ -112,14 +171,14 @@ export default function PricingAndConversionSection() {
             Predictable monthly plans with ৳0 setup
           </h2>
           <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-            OLT telemetry, 1-year syslog archive, and automated SMS reminders included across plans.
+            OLT telemetry, 1-year session log archive, and automated SMS reminders included across plans.
           </p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
-          {PRICING_TIERS.map((tier) => (
+          {pricingTiers.map((tier) => (
             <div
-              key={tier.name}
+              key={tier.id ?? tier.name}
               className={`rounded-[24px] p-6 flex flex-col justify-between space-y-6 border transition-colors ${
                 tier.popular
                   ? 'bg-white dark:bg-[#141a24] border-emerald-500/70 dark:border-emerald-400/50 shadow-[0_20px_46px_-14px_rgba(16,185,129,0.2),inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-[0_24px_54px_-14px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,255,255,0.1)]'
@@ -141,7 +200,7 @@ export default function PricingAndConversionSection() {
                     <span className="text-3xl font-semibold text-slate-900 dark:text-white font-mono tabular-nums">
                       ৳{tier.price}
                     </span>
-                    <span className="text-xs text-slate-500 dark:text-slate-400">/ month</span>
+                    <span className="text-xs text-slate-500 dark:text-slate-400">/ {tier.cycleLabel || 'month'}</span>
                   </div>
                   <div className="mt-2 px-3 py-1.5 rounded-xl bg-[#f4f7fb] dark:bg-[#1a2230] border border-slate-200/70 dark:border-white/[0.06] text-xs font-medium text-slate-700 dark:text-slate-300 w-fit">
                     {tier.capacity}

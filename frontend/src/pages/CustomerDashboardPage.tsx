@@ -71,6 +71,11 @@ export default function CustomerDashboardPage() {
   const [error, setError] = useState<string | null>(null);
   const [copiedMac, setCopiedMac] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
+  const [liveTraffic, setLiveTraffic] = useState<{
+    download_bps: number;
+    upload_bps: number;
+    status?: 'online' | 'offline';
+  } | null>(null);
 
   const { sortConfig: paySort, handleSort: handlePaySort, sortedRows: sortedPayments } = useTableSort(payments);
   const { sortConfig: ticketSort, handleSort: handleTicketSort, sortedRows: sortedTickets } = useTableSort(tickets);
@@ -110,6 +115,16 @@ export default function CustomerDashboardPage() {
     loadDashboard();
     loadPayments();
     loadTickets();
+
+    const fetchLive = () => {
+      customerPortalService
+        .getLiveTraffic()
+        .then((res) => setLiveTraffic(res.data))
+        .catch(() => {});
+    };
+    fetchLive();
+    const timer = setInterval(fetchLive, 3000);
+    return () => clearInterval(timer);
   }, []);
 
   useEffect(() => {
@@ -195,6 +210,7 @@ export default function CustomerDashboardPage() {
         copyText={copyText}
         copiedMac={copiedMac}
         copiedId={copiedId}
+        liveTraffic={liveTraffic}
       />
     );
   }
@@ -369,7 +385,7 @@ export default function CustomerDashboardPage() {
                 {router?.macAddress && router.macAddress !== '—' && (
                   <button
                     type="button"
-                    onClick={() => copyText(router.macAddress, 'mac')}
+                    onClick={() => copyText(router.macAddress || '', 'mac')}
                     className="p-0.5 rounded hover:bg-slate-200/60 dark:hover:bg-slate-700 transition-colors"
                     title="Copy MAC"
                   >

@@ -1,4 +1,3 @@
-import { motion } from 'framer-motion';
 import {
   Activity,
   Download,
@@ -8,7 +7,6 @@ import {
   ChevronLeft,
   ChevronRight,
   BarChart3,
-  Layers,
 } from 'lucide-react';
 import {
   CustomerDashboardData,
@@ -16,7 +14,6 @@ import {
   CustomerSessionSummary,
 } from '@/services/customer-portal.service';
 import { TableRowSkeleton, SessionDateRangeFilter } from '@/components/customer-portal';
-import { useCustomerPortalProfile } from '@/contexts/CustomerPortalContext';
 import { SortableTableHeader } from '@/components/common';
 import { useTableSort } from '@/hooks/useTableSort';
 
@@ -86,6 +83,9 @@ function formatDate(s: string | null | undefined): string {
   }
 }
 
+const STUDIO_CARD =
+  'bg-white dark:bg-[#141a24] rounded-[24px] border border-slate-200/90 dark:border-white/[0.09] shadow-[0_14px_34px_-14px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-[0_18px_44px_-16px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.08)]';
+
 export function CraftedCustomerReport({
   dashboard,
   sessions,
@@ -103,7 +103,6 @@ export function CraftedCustomerReport({
   onEndDateChange,
   onApplyCustom,
 }: CraftedCustomerReportProps) {
-  const { setDesignMode } = useCustomerPortalProfile();
   const username = dashboard?.network?.username ?? '—';
   const { sortConfig, handleSort, sortedRows: sortedSessions } = useTableSort(sessions);
   const monthlyUsage = dashboard?.monthlyUsage;
@@ -114,112 +113,99 @@ export function CraftedCustomerReport({
 
   return (
     <div className="space-y-5 animate-in fade-in duration-200">
-      {/* ────────────────── HEADER ────────────────── */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 p-5 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-xs mb-1">
-            <span className="font-mono text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Connection Monitor
-            </span>
-            <span className="text-slate-300 dark:text-slate-700">·</span>
-            <button
-              type="button"
-              onClick={() => setDesignMode('classic')}
-              className="inline-flex items-center gap-1 text-[11px] text-blue-600 dark:text-blue-400 hover:underline font-medium"
-            >
-              <Layers className="w-3 h-3" />
-              Switch to Classic UI
-            </button>
+      {/* Header */}
+      <div className="relative">
+        <div
+          aria-hidden="true"
+          className="hidden sm:block absolute -inset-x-2 top-2 -bottom-2 rounded-[28px] bg-slate-200/70 dark:bg-[#0f1520] border border-slate-300/60 dark:border-white/[0.04]"
+        />
+        <div className={`relative ${STUDIO_CARD} p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4`}>
+          <div>
+            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
+              <Activity className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+              Bandwidth &amp; Session Report
+            </h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-mono">
+              PPPoE Account: <span className="text-slate-800 dark:text-slate-200 font-semibold">{username}</span>
+            </p>
           </div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <Activity className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-            Bandwidth & Session Report
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-mono">
-            PPPoE Account: <span className="text-slate-800 dark:text-slate-200 font-semibold">{username}</span>
-          </p>
-        </div>
 
-        {/* Polling Indicator */}
-        <div className="flex items-center gap-2 self-start sm:self-center px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-[11px] font-mono text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-          <span>Polling 2.5s via MikroTik</span>
+          <div className="inline-flex items-center gap-2 self-start sm:self-center px-3 py-1.5 rounded-full bg-[#f4f7fb] dark:bg-[#1a2230] text-xs font-mono text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-white/[0.08]">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+            <span>Live 2.5s telemetry</span>
+          </div>
         </div>
       </div>
 
-      {/* ────────────────── LIVE BANDWIDTH TELEMETRY ────────────────── */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
-        {/* Download Speed */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 p-3.5 sm:p-5">
+      {/* Telemetry Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className={`${STUDIO_CARD} p-4 sm:p-5`}>
           <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-mono uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5 font-semibold">
-              <Download className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+              <Download className="w-3.5 h-3.5 text-sky-500" />
               Live Download
             </span>
-            <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
+            <span className="w-1.5 h-1.5 rounded-full bg-sky-500" />
           </div>
-          <p className="text-xl sm:text-2xl font-mono font-bold tabular-nums text-slate-900 dark:text-slate-100">
+          <p className="text-xl sm:text-2xl font-mono font-semibold tabular-nums text-slate-900 dark:text-white">
             {formatSpeed(liveTraffic?.download_bps ?? 0)}
           </p>
-          <p className="text-[10px] sm:text-[11px] text-slate-400 font-mono mt-1 truncate">Realtime downstream</p>
+          <p className="text-[11px] text-slate-400 mt-1 truncate">Realtime downstream</p>
         </div>
 
-        {/* Upload Speed */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 p-3.5 sm:p-5">
+        <div className={`${STUDIO_CARD} p-4 sm:p-5`}>
           <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-mono uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5 font-semibold">
-              <Upload className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+              <Upload className="w-3.5 h-3.5 text-emerald-500" />
               Live Upload
             </span>
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
           </div>
-          <p className="text-xl sm:text-2xl font-mono font-bold tabular-nums text-slate-900 dark:text-slate-100">
+          <p className="text-xl sm:text-2xl font-mono font-semibold tabular-nums text-slate-900 dark:text-white">
             {formatSpeed(liveTraffic?.upload_bps ?? 0)}
           </p>
-          <p className="text-[10px] sm:text-[11px] text-slate-400 font-mono mt-1 truncate">Realtime upstream</p>
+          <p className="text-[11px] text-slate-400 mt-1 truncate">Realtime upstream</p>
         </div>
 
-        {/* Session Status & Gateway */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 p-3.5 sm:p-5">
+        <div className={`${STUDIO_CARD} p-4 sm:p-5`}>
           <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-mono uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5 font-semibold">
-              <Router className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-              Session Status
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+              <Router className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              Session
             </span>
             <span
-              className={`text-[10px] font-mono uppercase px-2 py-0.5 rounded font-semibold ${
+              className={`text-[11px] font-medium px-2 py-0.5 rounded-full border ${
                 isOnline
-                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
-                  : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                  ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400 border-emerald-500/25'
+                  : 'bg-[#f4f7fb] text-slate-500 dark:bg-[#1a2230] dark:text-slate-400 border-slate-200 dark:border-white/[0.08]'
               }`}
             >
               {isOnline ? 'Active' : 'Offline'}
             </span>
           </div>
-          <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+          <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
             {liveTraffic?.router_name || 'MikroTik Gateway'}
           </p>
-          <p className="text-[10px] sm:text-[11px] text-slate-400 font-mono mt-1 truncate">Core router link</p>
+          <p className="text-[11px] text-slate-400 mt-1 truncate">Core router link</p>
         </div>
 
-        {/* Monthly Total Volume */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 p-3.5 sm:p-5">
+        <div className={`${STUDIO_CARD} p-4 sm:p-5`}>
           <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-mono uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5 font-semibold">
-              <BarChart3 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+              <BarChart3 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
               Month Total
             </span>
           </div>
-          <p className="text-xl sm:text-2xl font-mono font-bold tabular-nums text-slate-900 dark:text-slate-100">
+          <p className="text-xl sm:text-2xl font-mono font-semibold tabular-nums text-slate-900 dark:text-white">
             {formatTraffic(totalMonthBytes)}
           </p>
-          <p className="text-[10px] sm:text-[11px] text-slate-400 font-mono mt-1 truncate">
-            Down: {formatTraffic(download)} · Up: {formatTraffic(upload)}
+          <p className="text-[11px] text-slate-400 font-mono mt-1 truncate tabular-nums">
+            ↓ {formatTraffic(download)} · ↑ {formatTraffic(upload)}
           </p>
         </div>
       </div>
 
-      {/* ────────────────── DATE RANGE FILTER & RANGE AGGREGATES ────────────────── */}
+      {/* Date Range Filter */}
       <SessionDateRangeFilter
         preset={preset}
         onSelectPreset={onSelectPreset}
@@ -232,22 +218,22 @@ export function CraftedCustomerReport({
         loading={sessionLoading}
       />
 
-      {/* ────────────────── SESSION DISCONNECTION & UPTIME LOG ────────────────── */}
-      <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 p-5">
+      {/* Session Disconnection & Uptime Log */}
+      <section className={`${STUDIO_CARD} p-5`}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
           <div>
-            <h2 className="text-xs font-mono uppercase tracking-wider font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-              PPPoE Connection & Disconnect Log
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+              <Clock className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+              Connection &amp; Disconnect Log
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Historical timeline of active sessions, session durations, and disconnect triggers
+              Active sessions, durations, and disconnect reasons
             </p>
           </div>
 
           {summary && (
-            <div className="flex items-center gap-2 text-xs font-mono text-slate-500 dark:text-slate-400">
-              <span>Total Sessions: <strong className="text-slate-800 dark:text-slate-200">{summary.totalSessions ?? sessions.length}</strong></span>
+            <div className="flex items-center gap-2 text-xs font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+              <span>Sessions: <strong className="text-slate-800 dark:text-slate-200">{summary.totalSessions ?? sessions.length}</strong></span>
               {summary.totalDisconnects != null && (
                 <>
                   <span>·</span>
@@ -259,7 +245,7 @@ export function CraftedCustomerReport({
         </div>
 
         {sessionLoading ? (
-          <div className="overflow-x-auto rounded-lg border border-slate-100 dark:border-slate-800">
+          <div className="overflow-x-auto rounded-2xl border border-slate-200/80 dark:border-white/[0.07]">
             <table className="w-full text-left text-xs">
               <tbody>
                 {[1, 2, 3, 4, 5].map((i) => (
@@ -269,13 +255,13 @@ export function CraftedCustomerReport({
             </table>
           </div>
         ) : sessions.length === 0 ? (
-          <div className="p-8 text-center text-slate-400 text-xs font-mono">
+          <div className="p-8 rounded-2xl bg-[#f4f7fb] dark:bg-[#0d121a] border border-slate-200/70 dark:border-white/[0.06] text-center text-slate-500 dark:text-slate-400 text-xs">
             No session logs found for this customer account.
           </div>
         ) : (
           <>
-            {/* MOBILE VIEW (< sm): Clean native session telemetry cards */}
-            <div className="sm:hidden divide-y divide-slate-100 dark:divide-slate-800">
+            {/* Mobile View */}
+            <div className="sm:hidden divide-y divide-slate-200/70 dark:divide-white/[0.06] rounded-2xl border border-slate-200/80 dark:border-white/[0.07] overflow-hidden">
               {sessions.map((s, idx) => {
                 const connDate = s.connection_date || s.connectedAt;
                 const discDate = s.disconnection_date || s.disconnectedAt;
@@ -284,71 +270,64 @@ export function CraftedCustomerReport({
                 const downBytes = s.download ?? s.downloadBytes ?? 0;
                 const upBytes = s.upload ?? s.uploadBytes ?? 0;
                 const ip = s.assigned_ip || s.framedIp || '—';
-                const reason = s.disconnect_reason || s.terminateCause || (isActive ? 'Active Session (Online Now)' : 'Session Terminated');
+                const reason = s.disconnect_reason || s.terminateCause || (isActive ? 'Online Now' : 'Session Ended');
 
                 return (
-                  <div key={s.session_id || s.id || idx} className="p-3.5 space-y-2">
+                  <div key={s.session_id || s.id || idx} className="p-3.5 space-y-2 bg-[#f4f7fb]/40 dark:bg-[#0d121a]/40">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-xs font-bold text-slate-800 dark:text-slate-200">
+                      <span className="text-xs font-semibold">
                         {isActive ? (
-                          <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-bold">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                            Active Connection
+                          <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                            Active Session
                           </span>
                         ) : (
-                          <span className="text-slate-500">Ended Session</span>
+                          <span className="text-slate-500 dark:text-slate-400">Ended Session</span>
                         )}
                       </span>
-                      <span className="inline-flex px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700 truncate max-w-[160px]">
+                      <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-mono bg-white dark:bg-[#1a2230] text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-white/[0.08] truncate max-w-[160px]">
                         {reason}
                       </span>
                     </div>
 
                     <div className="flex items-center justify-between text-xs">
-                      <span className="text-slate-400 flex items-center gap-1">
-                        <Clock className="w-3 h-3 text-slate-400" />
-                        Duration:
-                      </span>
-                      <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
-                        {duration}
-                      </span>
+                      <span className="text-slate-400">Duration</span>
+                      <span className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums">{duration}</span>
                     </div>
 
-                    <div className="flex items-center justify-between text-xs font-mono">
-                      <span className="text-slate-400 font-sans">Data (Down / Up):</span>
-                      <span className="font-semibold text-slate-700 dark:text-slate-300">
-                        <span className="text-blue-600 dark:text-blue-400">↓ {formatTraffic(downBytes)}</span>
+                    <div className="flex items-center justify-between text-xs font-mono tabular-nums">
+                      <span className="text-slate-400 font-sans">Data</span>
+                      <span>
+                        <span className="text-sky-600 dark:text-sky-400">↓ {formatTraffic(downBytes)}</span>
                         <span className="text-slate-400 mx-1">/</span>
                         <span className="text-emerald-600 dark:text-emerald-400">↑ {formatTraffic(upBytes)}</span>
                       </span>
                     </div>
 
-                    <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1 border-t border-slate-50 dark:border-slate-800/60 font-mono">
+                    <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1 border-t border-slate-200/60 dark:border-white/[0.05] font-mono">
                       <span>IP: {ip}</span>
-                      <span className="font-sans text-[10px] text-slate-500">
-                        {formatDate(connDate)}
-                      </span>
+                      <span className="font-sans">{formatDate(connDate)}</span>
                     </div>
                   </div>
                 );
               })}
             </div>
 
-            {/* DESKTOP VIEW (>= sm): Structured wide table */}
-            <div className="hidden sm:block overflow-x-auto customer-portal-scrollbar rounded-lg border border-slate-100 dark:border-slate-800">
+            {/* Desktop Table */}
+            <div className="hidden sm:block overflow-x-auto customer-portal-scrollbar rounded-2xl border border-slate-200/80 dark:border-white/[0.07]">
               <table className="w-full text-left text-xs font-mono min-w-[560px] whitespace-nowrap">
-                <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-500 uppercase text-[10px] tracking-wider border-b border-slate-100 dark:border-slate-800">
+                <thead className="bg-[#f4f7fb] dark:bg-[#0d121a] text-slate-500 dark:text-slate-400 text-[11px] border-b border-slate-200/80 dark:border-white/[0.07]">
                   <tr>
-                    <th className="px-2.5 py-2 text-center w-8">SL</th>
-                    <SortableTableHeader label="Connected At" sortKey="connection_date" currentSort={sortConfig} onSort={handleSort} className="px-3.5 py-2" />
-                    <SortableTableHeader label="Disconnected At" sortKey="disconnection_date" currentSort={sortConfig} onSort={handleSort} className="px-3.5 py-2" />
-                    <SortableTableHeader label="Duration" sortKey="session_time" currentSort={sortConfig} onSort={handleSort} className="px-3.5 py-2" />
-                    <SortableTableHeader label="Data (Down/Up)" sortKey="download" currentSort={sortConfig} onSort={handleSort} className="px-3.5 py-2" />
-                    <SortableTableHeader label="Assigned IP" sortKey="assigned_ip" currentSort={sortConfig} onSort={handleSort} className="px-3.5 py-2" />
-                    <SortableTableHeader label="Termination Cause" sortKey="disconnect_reason" currentSort={sortConfig} onSort={handleSort} align="right" className="px-3.5 py-2" />
+                    <th className="px-2.5 py-2.5 text-center w-8">#</th>
+                    <SortableTableHeader label="Connected At" sortKey="connection_date" currentSort={sortConfig} onSort={handleSort} className="px-3.5 py-2.5" />
+                    <SortableTableHeader label="Disconnected At" sortKey="disconnection_date" currentSort={sortConfig} onSort={handleSort} className="px-3.5 py-2.5" />
+                    <SortableTableHeader label="Duration" sortKey="session_time" currentSort={sortConfig} onSort={handleSort} className="px-3.5 py-2.5" />
+                    <SortableTableHeader label="Data (Down/Up)" sortKey="download" currentSort={sortConfig} onSort={handleSort} className="px-3.5 py-2.5" />
+                    <SortableTableHeader label="IP" sortKey="assigned_ip" currentSort={sortConfig} onSort={handleSort} className="px-3.5 py-2.5" />
+                    <SortableTableHeader label="Cause" sortKey="disconnect_reason" currentSort={sortConfig} onSort={handleSort} align="right" className="px-3.5 py-2.5" />
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                <tbody className="divide-y divide-slate-200/70 dark:divide-white/[0.06]">
                   {sortedSessions.map((s, idx) => {
                     const connDate = s.connection_date || s.connectedAt;
                     const discDate = s.disconnection_date || s.disconnectedAt;
@@ -357,30 +336,26 @@ export function CraftedCustomerReport({
                     const downBytes = s.download ?? s.downloadBytes ?? 0;
                     const upBytes = s.upload ?? s.uploadBytes ?? 0;
                     const ip = s.assigned_ip || s.framedIp || '—';
-                    const reason = s.disconnect_reason || s.terminateCause || (isActive ? 'Active Session (Online Now)' : 'Session Terminated');
+                    const reason = s.disconnect_reason || s.terminateCause || (isActive ? 'Online Now' : 'Session Ended');
 
                     return (
-                      <tr key={s.session_id || s.id || idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
-                        <td className="px-2.5 py-2.5 text-center text-slate-400">
-                          {(page - 1) * 15 + idx + 1}
-                        </td>
+                      <tr key={s.session_id || s.id || idx} className="hover:bg-[#f4f7fb]/60 dark:hover:bg-[#1a2230]/50 transition-colors">
+                        <td className="px-2.5 py-2.5 text-center text-slate-400">{(page - 1) * 15 + idx + 1}</td>
                         <td className="px-3.5 py-2.5 text-slate-700 dark:text-slate-300 font-sans">{formatDate(connDate)}</td>
                         <td className="px-3.5 py-2.5 text-slate-500 font-sans">
                           {discDate ? formatDate(discDate) : (
-                            <span className="inline-flex px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
-                              Current Active
+                            <span className="inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/12 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25">
+                              Active
                             </span>
                           )}
                         </td>
-                        <td className="px-3.5 py-2.5 font-semibold text-slate-800 dark:text-slate-200">
-                          {duration}
-                        </td>
-                        <td className="px-3.5 py-2.5 text-slate-600 dark:text-slate-400">
+                        <td className="px-3.5 py-2.5 font-semibold text-slate-800 dark:text-slate-200 tabular-nums">{duration}</td>
+                        <td className="px-3.5 py-2.5 text-slate-600 dark:text-slate-400 tabular-nums">
                           {formatTraffic(downBytes)} / {formatTraffic(upBytes)}
                         </td>
                         <td className="px-3.5 py-2.5 text-slate-700 dark:text-slate-300">{ip}</td>
                         <td className="px-3.5 py-2.5 text-right font-sans">
-                          <span className="inline-flex px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                          <span className="inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#f4f7fb] text-slate-700 dark:bg-[#1a2230] dark:text-slate-300 border border-slate-200/80 dark:border-white/[0.08]">
                             {reason}
                           </span>
                         </td>
@@ -393,16 +368,15 @@ export function CraftedCustomerReport({
           </>
         )}
 
-        {/* Pagination */}
         {totalPages > 1 && (
-          <div className="flex items-center justify-between pt-4 mt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
-            <span className="text-slate-400 font-mono">Page {page} of {totalPages}</span>
+          <div className="flex items-center justify-between pt-4 mt-3 border-t border-slate-200/70 dark:border-white/[0.06] text-xs">
+            <span className="text-slate-400 font-mono tabular-nums">Page {page} of {totalPages}</span>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 disabled={page <= 1}
                 onClick={() => onPageChange(page - 1)}
-                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                className="p-2 rounded-xl bg-[#f4f7fb] dark:bg-[#1a2230] border border-slate-200/80 dark:border-white/[0.08] disabled:opacity-40 hover:bg-slate-200/70 dark:hover:bg-[#222c3d] transition-colors cursor-pointer"
                 title="Previous page"
               >
                 <ChevronLeft className="w-4 h-4" />
@@ -411,7 +385,7 @@ export function CraftedCustomerReport({
                 type="button"
                 disabled={page >= totalPages}
                 onClick={() => onPageChange(page + 1)}
-                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                className="p-2 rounded-xl bg-[#f4f7fb] dark:bg-[#1a2230] border border-slate-200/80 dark:border-white/[0.08] disabled:opacity-40 hover:bg-slate-200/70 dark:hover:bg-[#222c3d] transition-colors cursor-pointer"
                 title="Next page"
               >
                 <ChevronRight className="w-4 h-4" />

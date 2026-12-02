@@ -28,20 +28,32 @@ export interface SaaSTenantSummary {
   trialEndsAt: string | null;
 }
 
+export interface PublicSaaSPackage {
+  id: number;
+  name: string;
+  capacity: string;
+  highlights: string[];
+  price: number;
+  billingCycle: 'monthly' | 'yearly';
+  isPopular: boolean;
+}
+
 export interface SaaSPackage {
   id: number;
   code: string;
   name: string;
   tagline: string;
+  highlights: string[];
   price: number;
   billingCycle: 'monthly' | 'yearly';
   limits: SaaSPackageLimits;
   permissions: SaaSPackagePermissions;
   isPopular: boolean;
+  showOnLanding: boolean;
   status: 'active' | 'inactive';
+  createdAt: string;
   assignedTenantsCount: number;
   assignedTenants: SaaSTenantSummary[];
-  createdAt: string;
 }
 
 export interface SaaSPackagesResponse {
@@ -118,8 +130,17 @@ export interface SaaSPlatformBillingOverview {
 }
 
 export const saasBillingService = {
+  async getPublicPackages(): Promise<PublicSaaSPackage[]> {
+    const response = await api.get<{ success: boolean; data: PublicSaaSPackage[] }>('/public/saas/packages', {
+      params: { _t: Date.now() },
+    });
+    return response.data?.data || [];
+  },
+
   async getPackages(): Promise<SaaSPackagesResponse> {
-    const response = await api.get<SaaSPackagesResponse>('/saas/packages');
+    const response = await api.get<SaaSPackagesResponse>('/saas/packages', {
+      params: { _t: Date.now() },
+    });
     return response.data;
   },
 
@@ -127,11 +148,14 @@ export const saasBillingService = {
     name: string;
     code?: string;
     tagline?: string;
+    highlights?: string[];
     price: number;
     billingCycle?: 'monthly' | 'yearly';
     limits: SaaSPackageLimits;
     permissions: SaaSPackagePermissions;
     isPopular?: boolean;
+    showOnLanding?: boolean;
+    status?: 'active' | 'inactive';
   }): Promise<{ success: boolean; message: string; id: number }> {
     const response = await api.post<{ success: boolean; message: string; id: number }>('/saas/packages', payload);
     return response.data;
@@ -142,11 +166,14 @@ export const saasBillingService = {
     payload: {
       name: string;
       tagline?: string;
+      highlights?: string[];
       price: number;
       billingCycle?: 'monthly' | 'yearly';
       limits: SaaSPackageLimits;
       permissions: SaaSPackagePermissions;
       isPopular?: boolean;
+      showOnLanding?: boolean;
+      status?: 'active' | 'inactive';
     }
   ): Promise<{ success: boolean; message: string }> {
     const response = await api.put<{ success: boolean; message: string }>(`/saas/packages/${id}`, payload);

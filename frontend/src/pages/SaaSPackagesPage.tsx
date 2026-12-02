@@ -7,21 +7,20 @@ import {
   XCircle,
   Building2,
   Users,
-  Server,
-  Radio,
   Sliders,
   Sparkles,
   MapPin,
-  Activity,
   MessageSquare,
   Globe,
   Share2,
   Edit2,
+  Trash2,
   ArrowRight,
-  ShieldCheck,
   AlertCircle,
   Check,
   Layers,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import {
   saasBillingService,
@@ -56,15 +55,19 @@ export default function SaaSPackagesPage() {
     name: string;
     code: string;
     tagline: string;
+    highlightsText: string;
     price: number;
     billingCycle: 'monthly' | 'yearly';
     limits: SaaSPackageLimits;
     permissions: SaaSPackagePermissions;
     isPopular: boolean;
+    showOnLanding: boolean;
+    status: 'active' | 'inactive';
   }>({
     name: '',
     code: '',
     tagline: '',
+    highlightsText: '',
     price: 3500,
     billingCycle: 'monthly',
     limits: {
@@ -81,6 +84,8 @@ export default function SaaSPackagesPage() {
       resellerEnabled: true,
     },
     isPopular: false,
+    showOnLanding: true,
+    status: 'active',
   });
   const [isSavingPackage, setIsSavingPackage] = useState(false);
 
@@ -117,6 +122,7 @@ export default function SaaSPackagesPage() {
       name: '',
       code: '',
       tagline: '',
+      highlightsText: '',
       price: 3500,
       billingCycle: 'monthly',
       limits: {
@@ -133,6 +139,8 @@ export default function SaaSPackagesPage() {
         resellerEnabled: true,
       },
       isPopular: false,
+      showOnLanding: true,
+      status: 'active',
     });
     setIsEditModalOpen(true);
   };
@@ -144,11 +152,14 @@ export default function SaaSPackagesPage() {
       name: pkg.name,
       code: pkg.code,
       tagline: pkg.tagline || '',
+      highlightsText: (pkg.highlights || []).join('\n'),
       price: pkg.price,
       billingCycle: pkg.billingCycle,
       limits: { ...pkg.limits },
       permissions: { ...pkg.permissions },
       isPopular: pkg.isPopular,
+      showOnLanding: pkg.showOnLanding !== false,
+      status: pkg.status || 'active',
     });
     setIsEditModalOpen(true);
   };
@@ -161,13 +172,32 @@ export default function SaaSPackagesPage() {
       return;
     }
 
+    const parsedHighlights = packageFormData.highlightsText
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+
+    const payload = {
+      name: packageFormData.name.trim(),
+      code: packageFormData.code,
+      tagline: packageFormData.tagline.trim(),
+      highlights: parsedHighlights,
+      price: packageFormData.price,
+      billingCycle: packageFormData.billingCycle,
+      limits: packageFormData.limits,
+      permissions: packageFormData.permissions,
+      isPopular: packageFormData.isPopular,
+      showOnLanding: packageFormData.showOnLanding,
+      status: packageFormData.status,
+    };
+
     setIsSavingPackage(true);
     try {
       if (editingPackageId) {
-        await saasBillingService.updatePackage(editingPackageId, packageFormData);
-        toast.success('Package updated successfully');
+        await saasBillingService.updatePackage(editingPackageId, payload);
+        toast.success('Package updated successfully — Landing Page synced live');
       } else {
-        await saasBillingService.createPackage(packageFormData);
+        await saasBillingService.createPackage(payload);
         toast.success('New SaaS Package created successfully');
       }
       setIsEditModalOpen(false);
@@ -176,6 +206,24 @@ export default function SaaSPackagesPage() {
       toast.error(err.response?.data?.message || 'Operation failed');
     } finally {
       setIsSavingPackage(false);
+    }
+  };
+
+  // Delete Package
+  const handleDeletePackage = async (pkg: SaaSPackage) => {
+    if (pkg.assignedTenantsCount > 0) {
+      toast.error(`Cannot delete "${pkg.name}" while ${pkg.assignedTenantsCount} ISP(s) are assigned.`);
+      return;
+    }
+    if (!window.confirm(`Delete SaaS package "${pkg.name}"? This will also remove it from the Landing Page.`)) {
+      return;
+    }
+    try {
+      await saasBillingService.deletePackage(pkg.id);
+      toast.success(`Package "${pkg.name}" removed`);
+      loadPackages();
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Failed to delete package');
     }
   };
 
@@ -362,26 +410,65 @@ export default function SaaSPackagesPage() {
                   <div>
                     {/* Header */}
                     <div className="border-b border-slate-100 dark:border-slate-800 pb-3 mb-4">
-                      <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center justify-between">
-                        <span>{pkg.name}</span>
-                        <button
-                          onClick={() => handleOpenEditModal(pkg)}
-                          className="p-1 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                          title="Edit Package"
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </button>
+                      <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center justify-between gap-2">
+                        <span className="truncate">{pkg.name}</span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditModal(pkg)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                            title="Edit Package"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeletePackage(pkg)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                            title="Delete Package"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </h3>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 min-h-[32px] line-clamp-2">
                         {pkg.tagline || 'Standard ISP subscription package'}
                       </p>
 
-                      {/* Price */}
-                      <div className="mt-3 flex items-baseline gap-1">
-                        <span className="text-2xl font-black text-slate-900 dark:text-slate-100">
-                          ৳{pkg.price.toLocaleString()}
+                      {/* Price & Landing Visibility */}
+                      <div className="mt-3 flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-baseline gap-1">
+                          <span className="text-2xl font-black text-slate-900 dark:text-slate-100">
+                            ৳{pkg.price.toLocaleString()}
+                          </span>
+                          <span className="text-xs font-medium text-slate-400">/{pkg.billingCycle}</span>
+                        </div>
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                            pkg.status === 'active' && pkg.showOnLanding
+                              ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+                          }`}
+                          title={
+                            pkg.status !== 'active'
+                              ? 'Inactive package (hidden from Landing Page)'
+                              : pkg.showOnLanding
+                              ? 'Synced live on Landing Page'
+                              : 'Hidden from Landing Page'
+                          }
+                        >
+                          {pkg.status === 'active' && pkg.showOnLanding ? (
+                            <>
+                              <Eye className="w-2.5 h-2.5" />
+                              Landing
+                            </>
+                          ) : (
+                            <>
+                              <EyeOff className="w-2.5 h-2.5" />
+                              {pkg.status === 'inactive' ? 'Inactive' : 'Hidden'}
+                            </>
+                          )}
                         </span>
-                        <span className="text-xs font-medium text-slate-400">/{pkg.billingCycle}</span>
                       </div>
                     </div>
 
@@ -397,11 +484,15 @@ export default function SaaSPackagesPage() {
                         </div>
                         <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/60 dark:border-slate-800">
                           <span className="text-[10px] text-slate-400 block font-medium">Routers</span>
-                          <span className="font-bold text-slate-900 dark:text-slate-100">{pkg.limits.maxRouters} BRAS</span>
+                          <span className="font-bold text-slate-900 dark:text-slate-100">
+                            {pkg.limits.maxRouters >= 99 ? 'Unlimited' : `${pkg.limits.maxRouters} BRAS`}
+                          </span>
                         </div>
                         <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/60 dark:border-slate-800">
                           <span className="text-[10px] text-slate-400 block font-medium">OLT Nodes</span>
-                          <span className="font-bold text-slate-900 dark:text-slate-100">{pkg.limits.maxOlts} OLTs</span>
+                          <span className="font-bold text-slate-900 dark:text-slate-100">
+                            {pkg.limits.maxOlts >= 99 ? 'Unlimited' : `${pkg.limits.maxOlts} OLTs`}
+                          </span>
                         </div>
                         <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/60 dark:border-slate-800">
                           <span className="text-[10px] text-slate-400 block font-medium">Staff Users</span>
@@ -409,6 +500,21 @@ export default function SaaSPackagesPage() {
                         </div>
                       </div>
                     </div>
+
+                    {/* Landing Page Highlights (if configured) */}
+                    {pkg.highlights && pkg.highlights.length > 0 && (
+                      <div className="space-y-1.5 mb-4">
+                        <p className="text-[10px] uppercase font-bold tracking-wider text-slate-400">Landing Highlights</p>
+                        <ul className="space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
+                          {pkg.highlights.map((item, idx) => (
+                            <li key={idx} className="flex items-start gap-1.5">
+                              <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
+                              <span>{item}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
 
                     {/* Feature Permissions Checklist */}
                     <div className="space-y-2 mb-4">
@@ -712,7 +818,7 @@ export default function SaaSPackagesPage() {
             </div>
 
             <form onSubmit={handleSavePackage} className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                     Package Name *
@@ -722,8 +828,8 @@ export default function SaaSPackagesPage() {
                     required
                     value={packageFormData.name}
                     onChange={(e) => setPackageFormData({ ...packageFormData, name: e.target.value })}
-                    placeholder="e.g. Standard Growth Plan"
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs font-medium"
+                    placeholder="e.g. Growth ISP"
+                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs font-medium text-slate-900 dark:text-slate-100"
                   />
                 </div>
                 <div>
@@ -735,22 +841,56 @@ export default function SaaSPackagesPage() {
                     required
                     value={packageFormData.price}
                     onChange={(e) => setPackageFormData({ ...packageFormData, price: Number(e.target.value) || 0 })}
-                    placeholder="e.g. 3500"
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs font-medium"
+                    placeholder="e.g. 1499"
+                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs font-medium text-slate-900 dark:text-slate-100"
                   />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Billing Cycle
+                  </label>
+                  <select
+                    value={packageFormData.billingCycle}
+                    onChange={(e) =>
+                      setPackageFormData({
+                        ...packageFormData,
+                        billingCycle: e.target.value as 'monthly' | 'yearly',
+                      })
+                    }
+                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs font-medium text-slate-900 dark:text-slate-100"
+                  >
+                    <option value="monthly">Monthly</option>
+                    <option value="yearly">Yearly</option>
+                  </select>
                 </div>
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Tagline / Description
+                  Capacity Subtitle / Tagline
                 </label>
                 <input
                   type="text"
                   value={packageFormData.tagline}
                   onChange={(e) => setPackageFormData({ ...packageFormData, tagline: e.target.value })}
-                  placeholder="e.g. Best for growing ISPs with multiple POPs"
-                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs font-medium"
+                  placeholder="e.g. Up to 700 Users · 4 Routers / OLTs"
+                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs font-medium text-slate-900 dark:text-slate-100"
+                />
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Displayed directly inside the Landing Page plan badge and card header.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Landing Page Highlights (One bullet per line)
+                </label>
+                <textarea
+                  rows={3}
+                  value={packageFormData.highlightsText}
+                  onChange={(e) => setPackageFormData({ ...packageFormData, highlightsText: e.target.value })}
+                  placeholder={'MikroTik Auto-Cutoff & Reconnect\n3d / 1d SMS + Personal Pay Link\n৳0 Setup & Migration Fee'}
+                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs font-medium text-slate-900 dark:text-slate-100 resize-y"
                 />
               </div>
 
@@ -849,6 +989,44 @@ export default function SaaSPackagesPage() {
                       <span>{perm.label}</span>
                     </label>
                   ))}
+                </div>
+              </div>
+
+              {/* Landing Page & Status Controls */}
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                <label className="block text-xs font-bold text-slate-900 dark:text-slate-100 mb-1.5">
+                  Landing Page & Visibility Options
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={packageFormData.isPopular}
+                      onChange={(e) => setPackageFormData({ ...packageFormData, isPopular: e.target.checked })}
+                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    />
+                    <span>Popular Badge</span>
+                  </label>
+                  <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={packageFormData.showOnLanding}
+                      onChange={(e) => setPackageFormData({ ...packageFormData, showOnLanding: e.target.checked })}
+                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    />
+                    <span>Show on Landing</span>
+                  </label>
+                  <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={packageFormData.status === 'active'}
+                      onChange={(e) =>
+                        setPackageFormData({ ...packageFormData, status: e.target.checked ? 'active' : 'inactive' })
+                      }
+                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    />
+                    <span>Active Plan</span>
+                  </label>
                 </div>
               </div>
 

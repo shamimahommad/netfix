@@ -1,7 +1,7 @@
 import React from 'react';
 import { CustomerDetailResponse } from '@/types/customer.types';
 import { isLifetimeExpiry } from '@/lib/formatExpiry';
-import { LayoutGrid, Sparkles, ChevronUp, ChevronDown, Server, MessageSquare, PhoneCall, ClipboardList, Activity, CreditCard as LucideCreditCard } from 'lucide-react';
+import { LayoutGrid, Sparkles, ChevronUp, ChevronDown, Server, MessageSquare, PhoneCall, ClipboardList, Activity, CreditCard as LucideCreditCard, Wifi, Copy, Check } from 'lucide-react';
 
 export interface CustomerViewProps {
   id: string;
@@ -259,12 +259,14 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
     canChangePackage,
     canDeleteCustomer,
     canViewInvoice,
-    canSendSms,
-    pppoeDisconnect,
-    pppoeBindMac,
   } = props;
 
   const { customer, billing, network, onu } = customerData;
+  const rxPower = onu?.rxPower;
+  const isOptimalPower = rxPower != null && rxPower >= -24;
+  const isFairPower = rxPower != null && rxPower >= -27 && rxPower < -24;
+  const isCriticalPower = rxPower != null && rxPower < -27;
+  const effectiveRouterMac = onu?.routerMac || network.macAddress || network.activeMacAddress;
 
   const [isLogsDropdownOpen, setIsLogsDropdownOpen] = React.useState(false);
   const logsDropdownRef = React.useRef<HTMLDivElement>(null);
@@ -869,133 +871,126 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
           </div>
         </div>
 
-        {/* BOTTOM: ONU & Optical Link Information */}
-        <div className="rounded-xl sm:rounded-2xl bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm border border-sky-200/60 dark:border-slate-600/80 shadow-xl shadow-sky-500/5 p-3 sm:p-5 transition-all duration-300 hover:shadow-lg hover:shadow-sky-500/10">
-          <div className="flex items-center justify-between mb-3 sm:mb-4">
-            <h2 className="text-base sm:text-lg font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-              <span className="p-1.5 rounded-lg bg-sky-100 dark:bg-sky-900/40">
-                <WifiIcon className="w-5 h-5 text-sky-600 dark:text-teal-400" />
+        {/* BOTTOM: Optical Fiber & ONU Hardware (Matches Modern View OLT Card) */}
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/95 dark:border-slate-800 rounded-2xl p-4 sm:p-6 shadow-[0_12px_30px_-12px_rgba(15,23,42,0.14),0_2px_8px_-2px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[0_16px_36px_-14px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.05)] space-y-4">
+          <div className="border-b border-slate-200/80 dark:border-slate-800 pb-3 flex items-center justify-between flex-wrap gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200/80 dark:border-blue-800/60 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                <Wifi className="w-4 h-4" />
               </span>
-              <span>ONU & Optical Link Details</span>
-            </h2>
+              <div>
+                <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+                  Optical Fiber &amp; ONU Hardware
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  OLT PON port, ONU MAC, VLAN &amp; optical power
+                </p>
+              </div>
+            </div>
             {onu?.olt && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
-                <ServerIcon className="w-3.5 h-3.5" />
-                {onu.olt}
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                <Server className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                OLT: {onu.olt}
               </span>
             )}
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5">
-            <InfoRow label="OLT Device" value={onu?.olt || '—'} />
-            <InfoRow label="PON Port" value={onu?.ponId || '—'} />
-            <InfoRow 
-              label="VLAN ID" 
-              value={
-                onu?.vlan && onu.vlan !== '—' ? (
-                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 font-mono text-xs font-semibold border border-blue-200 dark:border-blue-800">
-                    <span className="w-1.5 h-1.5 rounded-full bg-blue-500 inline-block" />
-                    VLAN {onu.vlan}
-                  </span>
-                ) : '—'
-              } 
-            />
-            <InfoRow 
-              label="ONU MAC" 
-              value={
-                onu?.onuMac ? (
-                  <div className="flex flex-col gap-0.5">
-                    <div className="flex items-center gap-1.5 font-mono">
-                      <span>{onu.onuMac}</span>
-                      <button
-                        type="button"
-                        onClick={() => onCopy(onu.onuMac!)}
-                        className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-0.5 rounded transition-colors"
-                        title="Copy ONU MAC"
-                      >
-                        {copiedMac === onu.onuMac ? (
-                          <CheckIcon className="w-3.5 h-3.5 text-emerald-500" />
-                        ) : (
-                          <CopyIcon className="w-3.5 h-3.5" />
-                        )}
-                      </button>
-                    </div>
-                    {onu.onuVendor && onu.onuVendor !== 'Unknown' && (
-                      <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">
-                        {onu.onuVendor}
-                      </span>
-                    )}
-                  </div>
-                ) : '—'
-              } 
-            />
-            <InfoRow 
-              label="Router MAC" 
-              value={
-                (onu?.routerMac || network.macAddress || network.activeMacAddress) ? (
-                  <div className="flex flex-col gap-0.5">
-                    <div className="flex items-center gap-1.5 font-mono font-semibold text-slate-800 dark:text-slate-200">
-                      <span>{onu?.routerMac || network.macAddress || network.activeMacAddress}</span>
-                      <button
-                        type="button"
-                        onClick={() => onCopy((onu?.routerMac || network.macAddress || network.activeMacAddress)!)}
-                        className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-0.5 rounded transition-colors"
-                        title="Copy Router MAC"
-                      >
-                        {copiedMac === (onu?.routerMac || network.macAddress || network.activeMacAddress) ? (
-                          <CheckIcon className="w-3.5 h-3.5 text-emerald-500" />
-                        ) : (
-                          <CopyIcon className="w-3.5 h-3.5" />
-                        )}
-                      </button>
-                    </div>
-                    {network.deviceVendor && network.deviceVendor !== '—' && network.deviceVendor !== 'Unknown' && (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-medium text-indigo-600 dark:text-indigo-400">
-                        <span className="w-1 h-1 rounded-full bg-indigo-500 inline-block" />
-                        {network.deviceVendor}
-                      </span>
-                    )}
-                  </div>
-                ) : '—'
-              } 
-            />
-            <InfoRow 
-              label="Rx Power" 
-              value={
-                onu?.rxPower != null ? (
-                  <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs border font-medium ${
-                    onu.rxPower >= -24
-                      ? 'bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800/60'
-                      : onu.rxPower >= -27
-                      ? 'bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800/60'
-                      : 'bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-800/60'
-                  }`}>
-                    <span className="font-bold">{onu.power}</span>
-                    <span className="text-[10px] opacity-80">
-                      ({onu.rxPower >= -24 ? 'Optimal' : onu.rxPower >= -27 ? 'Fair' : 'Critical Low'})
-                    </span>
-                  </span>
-                ) : (
-                  onu?.power || '—'
-                )
-              } 
-            />
-            <InfoRow 
-              label="Link Status" 
-              value={
-                onu?.status ? (
-                  <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                    onu.status.toLowerCase() === 'online'
-                      ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60'
-                      : 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800/60'
-                  }`}>
-                    <span className={`w-1.5 h-1.5 rounded-full ${onu.status.toLowerCase() === 'online' ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`} />
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+            <div className="p-3 sm:p-3.5 rounded-xl border border-slate-200/95 dark:border-slate-800 bg-[#f1f5f9]/90 dark:bg-slate-950/60 shadow-[inset_0_1px_2px_rgba(15,23,42,0.05)] dark:shadow-none space-y-1 min-w-0">
+              <span className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400">OLT Device</span>
+              <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100 truncate">{onu?.olt || '—'}</p>
+            </div>
+
+            <div className="p-3 sm:p-3.5 rounded-xl border border-slate-200/95 dark:border-slate-800 bg-[#f1f5f9]/90 dark:bg-slate-950/60 shadow-[inset_0_1px_2px_rgba(15,23,42,0.05)] dark:shadow-none space-y-1 min-w-0">
+              <span className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400">PON Port</span>
+              <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100 truncate font-mono">{onu?.ponId || '—'}</p>
+            </div>
+
+            <div className="p-3 sm:p-3.5 rounded-xl border border-slate-200/95 dark:border-slate-800 bg-[#f1f5f9]/90 dark:bg-slate-950/60 shadow-[inset_0_1px_2px_rgba(15,23,42,0.05)] dark:shadow-none space-y-1 min-w-0">
+              <span className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400">VLAN ID</span>
+              <p className="text-xs sm:text-sm font-bold text-blue-600 dark:text-blue-400 truncate font-mono">
+                {onu?.vlan && onu.vlan !== '—' ? `VLAN ${onu.vlan}` : '—'}
+              </p>
+            </div>
+
+            <div className="p-3 sm:p-3.5 rounded-xl border border-slate-200/95 dark:border-slate-800 bg-[#f1f5f9]/90 dark:bg-slate-950/60 shadow-[inset_0_1px_2px_rgba(15,23,42,0.05)] dark:shadow-none space-y-1 min-w-0">
+              <span className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400">Optical Rx</span>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span
+                  className={`text-xs sm:text-sm font-bold font-mono tabular-nums ${
+                    isOptimalPower
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : isFairPower
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : isCriticalPower
+                          ? 'text-rose-600 dark:text-rose-400'
+                          : 'text-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  {onu?.power || (onu?.rxPower != null ? `${onu.rxPower} dBm` : '—')}
+                </span>
+                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  {isOptimalPower ? 'Good' : isFairPower ? 'Fair' : isCriticalPower ? 'Low' : ''}
+                </span>
+              </div>
+            </div>
+
+            <div className="p-3 sm:p-3.5 rounded-xl border border-slate-200/95 dark:border-slate-800 bg-[#f1f5f9]/90 dark:bg-slate-950/60 shadow-[inset_0_1px_2px_rgba(15,23,42,0.05)] dark:shadow-none space-y-1 min-w-0">
+              <span className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400">ONU MAC</span>
+              <div className="flex items-center gap-1 font-mono text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                <span className="truncate">{onu?.onuMac || '—'}</span>
+                {onu?.onuMac && (
+                  <button
+                    type="button"
+                    onClick={() => onCopy(onu.onuMac!)}
+                    className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 shrink-0"
+                  >
+                    {copiedMac === onu.onuMac ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+                  </button>
+                )}
+              </div>
+              {onu?.onuVendor && onu.onuVendor !== 'Unknown' && (
+                <p className="text-[11px] text-slate-400 truncate">{onu.onuVendor}</p>
+              )}
+            </div>
+
+            <div className="p-3 sm:p-3.5 rounded-xl border border-slate-200/95 dark:border-slate-800 bg-[#f1f5f9]/90 dark:bg-slate-950/60 shadow-[inset_0_1px_2px_rgba(15,23,42,0.05)] dark:shadow-none space-y-1 min-w-0">
+              <span className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400">Router MAC</span>
+              <div className="flex items-center gap-1 font-mono text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                <span className="truncate">{effectiveRouterMac || '—'}</span>
+                {effectiveRouterMac && (
+                  <button
+                    type="button"
+                    onClick={() => onCopy(effectiveRouterMac)}
+                    className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 shrink-0"
+                  >
+                    {copiedMac === effectiveRouterMac ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+                  </button>
+                )}
+              </div>
+              {network.deviceVendor && network.deviceVendor !== '—' && network.deviceVendor !== 'Unknown' && (
+                <p className="text-[11px] text-slate-400 truncate">{network.deviceVendor}</p>
+              )}
+            </div>
+
+            <div className="p-3 sm:p-3.5 rounded-xl border border-slate-200/95 dark:border-slate-800 bg-[#f1f5f9]/90 dark:bg-slate-950/60 shadow-[inset_0_1px_2px_rgba(15,23,42,0.05)] dark:shadow-none space-y-1 min-w-0">
+              <span className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400">Link Status</span>
+              <p className="text-xs sm:text-sm font-bold truncate">
+                {onu?.status ? (
+                  <span className={onu.status.toLowerCase() === 'online' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}>
                     {onu.status.toUpperCase()}
                   </span>
-                ) : '—'
-              } 
-            />
-            <InfoRow label="Optical Link" value={onu?.distance || (onu?.status ? onu.status.charAt(0).toUpperCase() + onu.status.slice(1) : '—')} />
-            <InfoRow label="Last Synced" value={onu?.lastUpdate ? formatDateTime(onu.lastUpdate) : '—'} />
+                ) : '—'}
+              </p>
+              {onu?.distance && <p className="text-[11px] text-slate-400 font-mono truncate">{onu.distance}</p>}
+            </div>
+
+            <div className="p-3 sm:p-3.5 rounded-xl border border-slate-200/95 dark:border-slate-800 bg-[#f1f5f9]/90 dark:bg-slate-950/60 shadow-[inset_0_1px_2px_rgba(15,23,42,0.05)] dark:shadow-none space-y-1 min-w-0">
+              <span className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400">Last Synced</span>
+              <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 font-mono truncate">
+                {onu?.lastUpdate ? formatDateTime(onu.lastUpdate) : '—'}
+              </p>
+            </div>
           </div>
         </div>
       </div>

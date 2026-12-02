@@ -1577,6 +1577,32 @@ class NetworkController {
         $serverName = trim((string)($_GET['serverName'] ?? ''));
         $username = trim((string)($_GET['username'] ?? ''));
         $interfaceName = trim((string)($_GET['interfaceName'] ?? ''));
+        $effectiveTenantId = ($user['role'] !== 'saas_admin' || $tenantId !== null) ? $tenantId : null;
+
+        $res = self::measureLiveTraffic($db, $effectiveTenantId, $username, $serverId, $serverName, $interfaceName);
+        if (!$res['ok']) {
+            Response::error($res['message'] ?? 'Unable to read live traffic', $res['status'] ?? 503);
+            return;
+        }
+
+        Response::json([
+            'success' => true,
+            'data' => $res['data'],
+        ]);
+    }
+
+    /**
+     * Measure live interface/queue/session throughput directly from MikroTik for a tenant user.
+     * Shared by NetworkController::liveTraffic() and CustomerPortalController::liveTraffic().
+     */
+    public static function measureLiveTraffic(
+        PDO $db,
+        ?int $effectiveTenantId,
+        string $username,
+        string $serverId = '',
+        string $serverName = '',
+        string $interfaceName = ''
+    ): array {
 
         $cacheDir = __DIR__ . '/../cache';
         if (!is_dir($cacheDir)) {
@@ -1595,8 +1621,6 @@ class NetworkController {
             $row = $stmt->fetch(PDO::FETCH_ASSOC);
             return $row ?: null;
         };
-
-        $effectiveTenantId = ($user['role'] !== 'saas_admin' || $tenantId !== null) ? $tenantId : null;
 
         // 1. Check cached active router override for this user if previously resolved
         $router = null;
@@ -1644,15 +1668,21 @@ class NetworkController {
         }
 
         if (!$router) {
-            Response::error('MikroTik router not found or not configured', 404);
-            return;
+            return [
+                'ok' => false,
+                'status' => 404,
+                'message' => 'MikroTik router not found or not configured',
+            ];
         }
 
         require_once __DIR__ . '/../lib/MikrotikSyncService.php';
         $api = MikrotikSyncService::connect($router, 3, true);
         if (!$api) {
-            Response::error("Could not connect to MikroTik router {$router['device_name']} at {$router['management_ip']}:{$router['management_port']}", 503);
-            return;
+            return [
+                'ok' => false,
+                'status' => 503,
+                'message' => "Could not connect to MikroTik router {$router['device_name']} at {$router['management_ip']}:{$router['management_port']}",
+            ];
         }
 
         $findActiveSession = function ($client, string $targetUser): ?array {
@@ -1861,8 +1891,8 @@ class NetworkController {
         $isOnline = ($sessionInfo !== null) || $hasRateReading || $isIfaceRunning;
 
         if (!$isOnline) {
-            Response::json([
-                'success' => true,
+            return [
+                'ok' => true,
                 'data' => [
                     'timestamp' => date('c'),
                     'download_bps' => 0,
@@ -1878,14 +1908,13 @@ class NetworkController {
                     'status' => 'offline',
                     'session' => null,
                 ],
-            ]);
-            return;
+            ];
         }
 
         $row = $mon[0] ?? [];
 
-        Response::json([
-            'success' => true,
+        return [
+            'ok' => true,
             'data' => [
                 'timestamp' => date('c'),
                 'download_bps' => $clientDownloadBps,
@@ -1906,7 +1935,7 @@ class NetworkController {
                 'uptime' => $sessionInfo['uptime'] ?? null,
                 'session' => $sessionInfo,
             ],
-        ]);
+        ];
     }
 
     public static function activeSessions(?string $serverIdParam = null): void {

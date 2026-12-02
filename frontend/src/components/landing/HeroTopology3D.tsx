@@ -26,11 +26,11 @@ const NODE_TELEMETRY: Record<TopologyNodeId, NodeTelemetry> = {
     title: 'Core Router (CCR)',
     metricLabel: 'Live PPPoE Sessions',
     metricValue: '2,418',
-    statusText: 'UDP 514 Syslog active',
+    statusText: 'Live telemetry active',
     rows: [
-      { label: 'user_1042 connected', value: '180 ms', tone: 'emerald' },
+      { label: 'pppoe-demo-01 online', value: '180 ms', tone: 'emerald' },
       { label: 'VIP customer policy', value: 'Protected', tone: 'amber' },
-      { label: 'VictoriaLogs archive', value: '365 days', tone: 'sky' },
+      { label: 'Session history archive', value: '365 days', tone: 'sky' },
     ],
   },
   olt: {

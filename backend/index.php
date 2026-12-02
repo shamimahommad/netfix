@@ -149,6 +149,9 @@ if ($method === 'GET' && ($uri === '/dashboard/saas' || $uri === '/saas/dashboar
 // ---------------------------------------------------------------------
 // SAAS PACKAGES & PLATFORM SUBSCRIPTION BILLING
 // ---------------------------------------------------------------------
+if ($method === 'GET' && ($uri === '/public/saas/packages' || $uri === '/public/packages')) {
+    SaaSPackagesController::publicList();
+}
 if ($method === 'GET' && ($uri === '/saas/packages' || $uri === '/packages/saas')) {
     SaaSPackagesController::list();
 }

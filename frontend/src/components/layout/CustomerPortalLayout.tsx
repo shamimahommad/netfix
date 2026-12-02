@@ -1,4 +1,4 @@
-import { Outlet, NavLink, useLocation } from 'react-router-dom';
+import { Outlet, NavLink } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   LayoutDashboard,
@@ -15,12 +15,7 @@ import {
   ChevronDown,
   Wifi,
   WifiOff,
-  Sparkles,
   UserCog,
-  // Future-ready icons (uncomment when adding features):
-  // Film,
-  // Tv,
-  // Radio,
 } from 'lucide-react';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useAuthStore } from '@/stores/authStore';
@@ -30,20 +25,16 @@ import { customerPortalService } from '@/services/customer-portal.service';
 import { DesignModeSwitcher, CustomerProfileModal } from '@/components/customer-portal';
 import { useState, useEffect, useRef } from 'react';
 
-/* ─────────────────────────── NAV CONFIG ─────────────────────────── */
-// Easy to extend: just add entries here for Movie Server, Live TV etc.
+const EASE_OUT: [number, number, number, number] = [0.22, 1, 0.36, 1];
+
 const navItems = [
   { path: '/customer/dashboard', label: 'Home', icon: LayoutDashboard },
   { path: '/customer/pay-bill', label: 'Pay Bill', icon: CreditCard },
   { path: '/customer/payment-history', label: 'History', icon: FileText },
   { path: '/customer/ticket', label: 'Ticket', icon: Ticket },
   { path: '/customer/report', label: 'Report', icon: BarChart3 },
-  // ── Future sections (just uncomment when backend is ready) ──
-  // { path: '/customer/movies', label: 'Movies', icon: Film },
-  // { path: '/customer/live-tv', label: 'Live TV', icon: Tv },
 ];
 
-/* ─────────────────────── PROFILE DROPDOWN ─────────────────────── */
 function ProfileDropdown({
   profile,
   user,
@@ -72,174 +63,155 @@ function ProfileDropdown({
 
   return (
     <div ref={ref} className="relative">
-      <motion.button
-        whileTap={{ scale: 0.97 }}
+      <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-2.5 pl-1.5 pr-3 py-1.5 rounded-2xl hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-all duration-200 group"
+        className="flex items-center gap-2 pl-1.5 pr-2.5 h-9 rounded-full bg-white dark:bg-[#161e2b] border border-slate-200/90 dark:border-white/[0.1] shadow-[0_3px_10px_-3px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_4px_12px_-3px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.08)] hover:border-slate-300 dark:hover:border-white/[0.18] transition-colors cursor-pointer"
       >
-        {/* Avatar */}
-        <div className="relative w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-md shadow-blue-500/20 ring-2 ring-white/80 dark:ring-slate-800/80">
-          <User className="w-4.5 h-4.5 text-white" />
+        <div className="relative w-6 h-6 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+          <User className="w-3.5 h-3.5" strokeWidth={2} />
           <span
-            className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white dark:border-slate-900 ${
-              profile?.onlineStatus ? 'bg-emerald-500 status-dot-online' : 'bg-slate-400'
+            className={`absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full border border-white dark:border-[#161e2b] ${
+              profile?.onlineStatus ? 'bg-emerald-500' : 'bg-slate-400'
             }`}
           />
         </div>
-        <div className="hidden sm:block text-left min-w-0">
-          <p className="text-sm font-semibold text-slate-800 dark:text-slate-200 truncate max-w-[120px]">
-            {profile?.fullName || user?.first_name || 'Customer'}
-          </p>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[120px]">
-            {profile?.customerCode || '—'}
-          </p>
-        </div>
+        <span className="hidden sm:block text-xs font-semibold text-slate-800 dark:text-slate-200 truncate max-w-[110px]">
+          {profile?.fullName || user?.first_name || 'Customer'}
+        </span>
         <ChevronDown
-          className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
+          className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
         />
-      </motion.button>
+      </button>
 
       <AnimatePresence>
         {open && (
           <>
-            {/* Mobile overlay backdrop */}
             <div
-              className="sm:hidden fixed inset-0 bg-black/40 z-[90] backdrop-blur-[2px]"
+              className="sm:hidden fixed inset-0 bg-slate-950/50 dark:bg-black/65 z-[90] backdrop-blur-[2px]"
               onClick={() => setOpen(false)}
             />
             <motion.div
-              initial={{ opacity: 0, y: 8, scale: 0.96 }}
+              initial={{ opacity: 0, y: 8, scale: 0.97 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 8, scale: 0.96 }}
-              transition={{ duration: 0.15 }}
-              className="fixed inset-x-3 top-16 sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 w-auto sm:w-80 max-w-none sm:max-w-[340px] rounded-2xl !bg-white dark:!bg-slate-900 border border-slate-200 dark:border-slate-800 ring-1 ring-slate-900/10 dark:ring-white/10 shadow-2xl shadow-slate-900/40 dark:shadow-black/90 z-[100] overflow-hidden text-slate-800 dark:text-slate-200"
+              exit={{ opacity: 0, y: 8, scale: 0.97 }}
+              transition={{ duration: 0.16, ease: EASE_OUT }}
+              className="fixed inset-x-3 top-16 sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 w-auto sm:w-80 rounded-[24px] bg-white dark:bg-[#141a24] border border-slate-200/90 dark:border-white/[0.09] shadow-[0_24px_54px_-14px_rgba(15,23,42,0.22),inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-[0_28px_64px_-16px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.09)] z-[100] overflow-hidden text-slate-800 dark:text-slate-200"
             >
-            {/* Profile info section */}
-            <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-3">
-                <div className="relative w-11 h-11 rounded-2xl bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 flex items-center justify-center border border-blue-200/60 dark:border-blue-800/60 shrink-0">
-                  <User className="w-5 h-5" />
-                  <span
-                    className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white dark:border-slate-900 ${
-                      profile?.onlineStatus ? 'bg-emerald-500 status-dot-online' : 'bg-slate-400'
-                    }`}
-                  />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="font-bold text-slate-900 dark:text-slate-100 truncate text-sm">
-                    {profile?.fullName || user?.first_name || 'Customer'}
-                  </p>
-                  <span
-                    className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
-                      profile?.onlineStatus
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-slate-400'
-                    }`}
-                  >
-                    {profile?.onlineStatus ? (
-                      <Wifi className="w-3 h-3" />
-                    ) : (
-                      <WifiOff className="w-3 h-3" />
-                    )}
-                    {profile?.onlineStatus ? 'Online' : 'Offline'}
-                  </span>
-                </div>
-              </div>
-
-              <div className="mt-3.5 space-y-2 text-xs">
-                {(user?.email || profile?.email) && (
-                  <p className="text-slate-500 dark:text-slate-400 truncate font-mono">
-                    {user.email || profile.email}
-                  </p>
-                )}
-                <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 font-sans">
-                  <span className="text-slate-400">Username</span>
-                  <span className="font-semibold text-slate-800 dark:text-slate-200 font-mono truncate">
-                    {profile?.customerCode || '—'}
-                  </span>
-                  <span className="text-slate-400">Mobile</span>
-                  <span className="font-semibold text-slate-800 dark:text-slate-200 font-mono truncate">
-                    {profile?.phone || '—'}
-                  </span>
-                  <span className="text-slate-400">Address</span>
-                  <span className="font-medium text-slate-700 dark:text-slate-300 truncate" title={profile?.address || 'Not specified'}>
-                    {profile?.address || 'Not specified'}
-                  </span>
-                  <span className="text-slate-400">ID</span>
-                  <span className="flex items-center gap-1.5">
-                    <span className="font-semibold text-slate-800 dark:text-slate-200 font-mono truncate">
-                      {profile?.customerCode || '—'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onCopy(profile?.customerCode || '')}
-                      className="p-0.5 rounded text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
-                      title="Copy ID"
+              <div className="p-4 sm:p-5 border-b border-slate-200/70 dark:border-white/[0.07]">
+                <div className="flex items-center gap-3">
+                  <div className="relative w-11 h-11 rounded-2xl bg-[#f4f7fb] dark:bg-[#1a2230] text-emerald-600 dark:text-emerald-400 flex items-center justify-center border border-slate-200/90 dark:border-white/[0.08] shrink-0">
+                    <User className="w-5 h-5" />
+                    <span
+                      className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white dark:border-[#141a24] ${
+                        profile?.onlineStatus ? 'bg-emerald-500' : 'bg-slate-400'
+                      }`}
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold text-slate-900 dark:text-white truncate text-sm">
+                      {profile?.fullName || user?.first_name || 'Customer'}
+                    </p>
+                    <span
+                      className={`inline-flex items-center gap-1.5 text-xs font-medium ${
+                        profile?.onlineStatus
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-slate-400'
+                      }`}
                     >
-                      {copied ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-500" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-                  </span>
+                      {profile?.onlineStatus ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
+                      {profile?.onlineStatus ? 'Online' : 'Offline'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="mt-3.5 space-y-2 text-xs">
+                  {(user?.email || profile?.email) && (
+                    <p className="text-slate-500 dark:text-slate-400 truncate font-mono">
+                      {user.email || profile.email}
+                    </p>
+                  )}
+                  <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
+                    <span className="text-slate-400">ID</span>
+                    <span className="flex items-center gap-1.5">
+                      <span className="font-semibold text-slate-800 dark:text-slate-200 font-mono truncate">
+                        {profile?.customerCode || '—'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onCopy(profile?.customerCode || '')}
+                        className="p-0.5 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
+                        title="Copy ID"
+                      >
+                        {copied ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-500" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </span>
+                    <span className="text-slate-400">Mobile</span>
+                    <span className="font-semibold text-slate-800 dark:text-slate-200 font-mono truncate">
+                      {profile?.phone || '—'}
+                    </span>
+                    <span className="text-slate-400">Address</span>
+                    <span
+                      className="font-medium text-slate-700 dark:text-slate-300 truncate"
+                      title={profile?.address || 'Not specified'}
+                    >
+                      {profile?.address || 'Not specified'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="mt-4 pt-3 border-t border-slate-200/70 dark:border-white/[0.06]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(false);
+                      onOpenEditProfile();
+                    }}
+                    className="flex items-center justify-center gap-2 w-full h-10 px-3 rounded-xl bg-[#f4f7fb] dark:bg-[#1a2230] hover:bg-slate-200/70 dark:hover:bg-[#222c3d] text-slate-800 dark:text-slate-200 font-semibold text-xs border border-slate-200/80 dark:border-white/[0.08] transition-colors cursor-pointer"
+                  >
+                    <UserCog className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    <span>Edit Profile</span>
+                  </button>
                 </div>
               </div>
 
-              {/* Quick Profile Edit CTA */}
-              <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800">
+              <div className="px-4 py-2.5 border-b border-slate-200/70 dark:border-white/[0.06] bg-[#f4f7fb]/60 dark:bg-[#0d121a]/60 flex items-center justify-between">
+                <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">View Mode</span>
+                <DesignModeSwitcher variant="segmented" />
+              </div>
+
+              <div className="p-2">
                 <button
                   type="button"
                   onClick={() => {
                     setOpen(false);
-                    onOpenEditProfile();
+                    onLogout();
                   }}
-                  className="flex items-center justify-center gap-2 w-full py-2 px-3 rounded-xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 dark:hover:bg-blue-900/40 text-blue-700 dark:text-blue-300 font-semibold text-xs border border-blue-200/60 dark:border-blue-800/60 transition-all active:scale-[0.98]"
+                  className="flex items-center gap-2.5 w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
                 >
-                  <UserCog className="w-4 h-4" />
-                  <span>Edit Profile</span>
+                  <LogOut className="w-4 h-4" />
+                  <span>Sign Out</span>
                 </button>
               </div>
-            </div>
-
-            {/* Design switcher */}
-            <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 flex items-center justify-between">
-              <span className="text-xs text-slate-600 dark:text-slate-400 font-medium">Design View</span>
-              <DesignModeSwitcher variant="segmented" />
-            </div>
-
-            {/* Logout */}
-            <div className="p-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  onLogout();
-                }}
-                className="flex items-center gap-2.5 w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
-              >
-                <LogOut className="w-4 h-4" />
-                <span>Sign Out</span>
-              </button>
-            </div>
-          </motion.div>
-        </>
-      )}
+            </motion.div>
+          </>
+        )}
       </AnimatePresence>
     </div>
   );
 }
 
-/* ─────────────────────── MAIN LAYOUT ─────────────────────── */
 export default function CustomerPortalLayout() {
-  const location = useLocation();
   const { theme, toggleTheme } = useTheme();
+  const isDark = theme === 'dark';
   const { user, logout } = useAuthStore();
-  const { profile, setProfile, designMode } = useCustomerPortalProfile();
+  const { profile, setProfile } = useCustomerPortalProfile();
   const [copied, setCopied] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
-  const isCrafted = designMode === 'crafted';
 
   useEffect(() => {
     customerPortalService
@@ -274,65 +246,41 @@ export default function CustomerPortalLayout() {
     setTimeout(() => setCopied(false), 1500);
   };
 
-  // Current page title for mobile header
-  const currentPage = navItems.find((item) => location.pathname.startsWith(item.path));
-
   return (
-    <div className="min-h-0 flex-1 flex flex-col bg-slate-50 dark:bg-slate-900 transition-colors duration-300 customer-portal-app">
-      {/* ═══════════ TOP NAVBAR (always visible) ═══════════ */}
-      <header
-        className={`sticky top-0 z-30 w-full transition-colors ${
-          isCrafted
-            ? 'bg-white/95 dark:bg-slate-950/95 border-b border-slate-200/90 dark:border-slate-800 backdrop-blur-md shadow-[0_1px_2px_rgba(0,0,0,0.03)]'
-            : 'glass-card border-b border-slate-200/80 dark:border-slate-700/80 shadow-sm shadow-slate-200/30 dark:shadow-black/10'
-        }`}
-      >
+    <div className="min-h-0 flex-1 flex flex-col bg-[#eef2f7] dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 relative transition-colors duration-200 customer-portal-app">
+      {/* Subtle 3D Studio Backdrop matching LoginPage */}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden z-0">
+        <div className="absolute inset-x-0 top-0 h-[420px] bg-[radial-gradient(ellipse_70%_55%_at_50%_0%,rgba(255,255,255,0.92),transparent)] dark:bg-[radial-gradient(ellipse_70%_55%_at_50%_0%,rgba(30,41,59,0.5),transparent)]" />
+        <div className="absolute -inset-6 opacity-50 dark:opacity-35 bg-[radial-gradient(rgba(15,23,42,0.12)_1px,transparent_1px)] dark:bg-[radial-gradient(rgba(255,255,255,0.11)_1px,transparent_1px)] [background-size:26px_26px] [mask-image:radial-gradient(ellipse_75%_65%_at_50%_40%,#000_25%,transparent_85%)]" />
+        <div className="absolute -top-28 -left-24 w-[28rem] sm:w-[36rem] h-[28rem] sm:h-[36rem] rounded-full bg-emerald-400/18 dark:bg-emerald-500/10 blur-[100px]" />
+        <div className="absolute -bottom-32 -right-24 w-[26rem] sm:w-[34rem] h-[26rem] sm:h-[34rem] rounded-full bg-sky-400/18 dark:bg-cyan-500/10 blur-[110px]" />
+      </div>
+
+      {/* Top Navigation Bar */}
+      <header className="sticky top-0 z-30 w-full bg-[#eef2f7]/85 dark:bg-[#0b0f17]/85 backdrop-blur-md border-b border-slate-200/80 dark:border-white/[0.07] transition-colors">
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
-          <div className="flex items-center justify-between h-16 gap-2">
-            {/* Left: Brand (Dynamic ISP Company Logo or Name) */}
+          <div className="flex items-center justify-between h-16 gap-3">
+            {/* Brand Tile */}
             <div className="flex items-center gap-2.5 shrink-0 min-w-0">
-              {profile?.company?.logoUrl ? (
-                <div className="flex items-center gap-2 shrink-0">
-                  <img
-                    src={profile.company.logoUrl}
-                    alt={profile.company.name || 'Company Logo'}
-                    className="h-8 sm:h-9 max-h-9 w-auto max-w-[120px] sm:max-w-[160px] object-contain rounded-lg shrink-0"
-                  />
-                  <span className={`hidden md:inline-flex items-center shrink-0 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full whitespace-nowrap ${
-                    isCrafted
-                      ? 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono'
-                      : 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20'
-                  }`}>
-                    Self-Care
-                  </span>
-                </div>
-              ) : (
-                <div className="flex items-center gap-2 shrink-0 min-w-0">
-                  <div className={`flex-shrink-0 w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                    isCrafted
-                      ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 shadow-sm'
-                      : 'bg-gradient-to-br from-blue-500 to-indigo-600 text-white shadow-lg shadow-blue-500/25'
-                  }`}>
-                    <Sparkles className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0 min-w-0">
-                    <span className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100 tracking-tight truncate max-w-[120px] sm:max-w-[180px] md:max-w-[220px] whitespace-nowrap">
-                      {profile?.company?.name || 'Customer Portal'}
-                    </span>
-                    <span className={`hidden md:inline-flex items-center shrink-0 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full whitespace-nowrap ${
-                      isCrafted
-                        ? 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono'
-                        : 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20'
-                    }`}>
-                      Self-Care
-                    </span>
-                  </div>
-                </div>
-              )}
+              <div className="w-9 h-9 rounded-2xl bg-white dark:bg-[#171f2e] p-1 border border-slate-200/90 dark:border-white/[0.1] shadow-[0_6px_14px_-5px_rgba(15,23,42,0.16),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_8px_18px_-5px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(255,255,255,0.1)] flex items-center justify-center shrink-0">
+                <img
+                  src={profile?.company?.logoUrl || '/logo-icon.svg'}
+                  alt={profile?.company?.name || 'Mugdho'}
+                  className="w-full h-full rounded-xl object-contain"
+                />
+              </div>
+              <div className="leading-tight min-w-0">
+                <span className="text-sm sm:text-base font-semibold tracking-tight text-slate-900 dark:text-white block truncate max-w-[140px] sm:max-w-[200px]">
+                  {profile?.company?.name || 'Mugdho'}
+                </span>
+                <span className="hidden sm:block text-[11px] text-slate-500 dark:text-slate-400">
+                  Customer Self-Care
+                </span>
+              </div>
             </div>
 
-            {/* Center: Desktop nav tabs */}
-            <nav className="hidden lg:flex items-center gap-1 shrink-0">
+            {/* Center Segmented Nav Tabs */}
+            <nav className="hidden lg:flex items-center gap-1 p-1 rounded-2xl bg-slate-200/75 dark:bg-[#161e2b] border border-slate-300/70 dark:border-white/[0.08] shadow-[inset_0_2px_4px_rgba(15,23,42,0.06)] dark:shadow-[inset_0_2px_5px_rgba(0,0,0,0.5)]">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 return (
@@ -340,28 +288,22 @@ export default function CustomerPortalLayout() {
                     key={item.path}
                     to={item.path}
                     className={({ isActive }) =>
-                      `group relative flex items-center gap-1.5 sm:gap-2 px-3 sm:px-3.5 py-2 rounded-xl text-sm font-medium shrink-0 whitespace-nowrap transition-all duration-150 ${
+                      `flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-[13px] font-semibold whitespace-nowrap transition-all duration-150 ${
                         isActive
-                          ? isCrafted
-                            ? 'text-slate-900 dark:text-slate-100 bg-slate-100 dark:bg-slate-800/80 font-semibold'
-                            : 'text-blue-700 dark:text-blue-300 bg-blue-500/10 dark:bg-blue-500/15'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800/50'
+                          ? 'bg-white dark:bg-[#243044] text-slate-900 dark:text-white border border-slate-200/80 dark:border-white/[0.12] shadow-sm'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                       }`
                     }
                   >
                     {({ isActive }) => (
                       <>
-                        <Icon className={`w-4 h-4 shrink-0 ${isActive ? (isCrafted ? 'text-blue-600 dark:text-blue-400' : 'text-blue-600 dark:text-blue-400') : ''}`} />
-                        <span className="whitespace-nowrap">{item.label}</span>
-                        {isActive && (
-                          <motion.span
-                            layoutId="topnav-active-pill"
-                            className={`absolute -bottom-[13px] left-1/2 -translate-x-1/2 h-0.5 rounded-full ${
-                              isCrafted ? 'w-6 bg-blue-600 dark:bg-blue-400' : 'w-8 bg-blue-500'
-                            }`}
-                            transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-                          />
-                        )}
+                        <Icon
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            isActive ? 'text-emerald-600 dark:text-emerald-400' : ''
+                          }`}
+                          strokeWidth={1.9}
+                        />
+                        <span>{item.label}</span>
                       </>
                     )}
                   </NavLink>
@@ -369,46 +311,49 @@ export default function CustomerPortalLayout() {
               })}
             </nav>
 
-            {/* Spacer to push actions to the right on all viewports */}
             <div className="lg:hidden flex-1 min-w-[8px]" />
 
-            {/* Right: Actions */}
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-              {/* Design Mode Switcher (Desktop Header) */}
-              <div className="hidden sm:flex items-center mr-0.5 shrink-0">
-                <DesignModeSwitcher variant="segmented" />
-              </div>
-
-              {/* Connection status pill */}
+            {/* Right Controls */}
+            <div className="flex items-center gap-2 shrink-0">
               <span
-                className={`hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                className={`hidden md:inline-flex items-center gap-1.5 px-3 h-9 rounded-full text-xs font-medium border ${
                   profile?.onlineStatus
-                    ? isCrafted
-                      ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/60 font-mono'
-                      : 'bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-700/40'
-                    : 'bg-slate-100 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400 border border-slate-200/60 dark:border-slate-700/40'
+                    ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/25'
+                    : 'bg-white dark:bg-[#161e2b] text-slate-500 dark:text-slate-400 border-slate-200/90 dark:border-white/[0.1]'
                 }`}
               >
                 <span
                   className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                    profile?.onlineStatus ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
+                    profile?.onlineStatus ? 'bg-emerald-500' : 'bg-slate-400'
                   }`}
                 />
-                <span className="whitespace-nowrap">{profile?.onlineStatus ? 'Online' : 'Offline'}</span>
+                <span>{profile?.onlineStatus ? 'Online' : 'Offline'}</span>
               </span>
 
-              {/* Theme toggle */}
-              <motion.button
-                whileTap={{ scale: 0.92 }}
+              {/* Signature LoginPage 3D Sun / Moon Pill Toggle */}
+              <button
                 type="button"
                 onClick={toggleTheme}
-                className="p-2 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-amber-500 dark:hover:text-amber-400 shrink-0 transition-all duration-200"
-                aria-label="Toggle theme"
+                role="switch"
+                aria-checked={isDark}
+                aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+                className="relative inline-flex items-center h-9 w-[66px] p-1 rounded-full bg-slate-200/80 dark:bg-[#161e2b] border border-slate-300/80 dark:border-white/[0.1] shadow-[inset_0_2px_4px_rgba(15,23,42,0.1)] dark:shadow-[inset_0_2px_5px_rgba(0,0,0,0.6)] transition-colors focus:outline-none cursor-pointer"
               >
-                {theme === 'dark' ? <Sun className="w-[18px] h-[18px]" /> : <Moon className="w-[18px] h-[18px]" />}
-              </motion.button>
+                <span className="sr-only">Toggle theme</span>
+                <span className="flex-1 flex items-center justify-center text-amber-500 z-10">
+                  <Sun className="w-3.5 h-3.5" strokeWidth={2} />
+                </span>
+                <span className="flex-1 flex items-center justify-center text-sky-400 z-10">
+                  <Moon className="w-3.5 h-3.5" strokeWidth={2} />
+                </span>
+                <motion.span
+                  initial={false}
+                  animate={{ x: isDark ? 28 : 0 }}
+                  transition={{ duration: 0.2, ease: EASE_OUT }}
+                  className="absolute top-1 left-1 w-7 h-7 rounded-full bg-white dark:bg-[#243044] border border-slate-200/80 dark:border-white/[0.12] shadow-[0_2px_6px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_3px_8px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.14)]"
+                />
+              </button>
 
-              {/* Profile dropdown */}
               <ProfileDropdown
                 profile={profile}
                 user={user}
@@ -422,81 +367,55 @@ export default function CustomerPortalLayout() {
         </div>
       </header>
 
-      {/* ═══════════ MAIN CONTENT ═══════════ */}
-      <main
-        className={`flex-1 min-w-0 overflow-auto customer-portal-scrollbar flex flex-col transition-colors ${
-          isCrafted
-            ? 'bg-slate-50 dark:bg-slate-950'
-            : 'bg-gradient-to-br from-slate-50 via-slate-50/95 to-blue-50/20 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900/95'
-        }`}
-      >
-        <div className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 pb-28 lg:pb-6">
+      {/* Main Content */}
+      <main className="relative z-10 flex-1 min-w-0 overflow-auto customer-portal-scrollbar flex flex-col">
+        <div className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 pb-28 lg:pb-8">
           <Outlet />
         </div>
 
-        {/* Footer (desktop only — mobile has bottom nav covering it) */}
-        <footer
-          className={`hidden lg:block w-full px-4 lg:px-6 py-2.5 mt-auto shrink-0 transition-colors ${
-            isCrafted
-              ? 'border-t border-slate-200/90 dark:border-slate-800 bg-white/70 dark:bg-slate-950/70'
-              : 'border-t border-slate-200/60 dark:border-slate-800/40 bg-transparent'
-          }`}
-        >
-          <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+        {/* Desktop Minimal Footer */}
+        <footer className="hidden lg:block w-full px-6 py-3 mt-auto shrink-0 border-t border-slate-200/70 dark:border-white/[0.06] text-xs text-slate-500 dark:text-slate-400">
+          <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <span className="font-bold text-slate-900 dark:text-slate-200">
-                {profile?.company?.name || 'Customer Self-Care'}
+              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                {profile?.company?.name || 'Mugdho Self-Care'}
               </span>
-              <span>© {new Date().getFullYear()} All rights reserved.</span>
+              <span>© {new Date().getFullYear()}</span>
               {profile?.company?.supportPhone && (
                 <>
                   <span className="text-slate-300 dark:text-slate-700">·</span>
                   <span>
-                    Support: <a href={`tel:${profile.company.supportPhone}`} className="text-blue-600 dark:text-blue-400 hover:underline">{profile.company.supportPhone}</a>
+                    Support:{' '}
+                    <a
+                      href={`tel:${profile.company.supportPhone}`}
+                      className="text-emerald-600 dark:text-emerald-400 hover:underline font-medium"
+                    >
+                      {profile.company.supportPhone}
+                    </a>
                   </span>
                 </>
               )}
             </div>
-            <div className="flex items-center gap-3">
-              <div className="flex items-center gap-1.5 text-[11px] font-mono">
-                <span className="text-slate-400">UI:</span>
-                <span className="font-semibold text-slate-700 dark:text-slate-300">
-                  {isCrafted ? 'Crafted (Unslop)' : 'Classic'}
-                </span>
-              </div>
-              <span className="text-slate-300 dark:text-slate-700">·</span>
+            <span
+              className={`inline-flex items-center gap-1.5 font-medium ${
+                profile?.onlineStatus ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'
+              }`}
+            >
               <span
-                className={`inline-flex items-center gap-1.5 font-medium ${
-                  profile?.onlineStatus
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : 'text-slate-400'
+                className={`w-1.5 h-1.5 rounded-full ${
+                  profile?.onlineStatus ? 'bg-emerald-500' : 'bg-slate-400'
                 }`}
-              >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${
-                    profile?.onlineStatus ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
-                  }`}
-                />
-                {profile?.onlineStatus ? 'Connected' : 'Disconnected'}
-              </span>
-            </div>
+              />
+              {profile?.onlineStatus ? 'Connected' : 'Disconnected'}
+            </span>
           </div>
         </footer>
       </main>
 
-      {/* ═══════════ MOBILE BOTTOM TAB BAR ═══════════ */}
+      {/* Mobile Bottom Tab Bar */}
       <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-30">
-        {/* Gradient fade above the bar */}
-        <div className="h-6 bg-gradient-to-t from-white/90 dark:from-slate-900/90 to-transparent pointer-events-none" />
-
-        <div
-          className={`transition-colors ${
-            isCrafted
-              ? 'bg-white/95 dark:bg-slate-950/95 border-t border-slate-200/90 dark:border-slate-800 backdrop-blur-md shadow-[0_-2px_10px_rgba(0,0,0,0.04)]'
-              : 'glass-card border-t border-slate-200/80 dark:border-slate-700/80 shadow-[0_-4px_20px_-6px_rgba(0,0,0,0.08)] dark:shadow-[0_-4px_20px_-6px_rgba(0,0,0,0.3)]'
-          }`}
-        >
-          <div className="flex items-center justify-around px-1 sm:px-2 py-1 safe-area-pb">
+        <div className="bg-white/95 dark:bg-[#141a24]/95 border-t border-slate-200/90 dark:border-white/[0.09] backdrop-blur-md shadow-[0_-10px_28px_-8px_rgba(15,23,42,0.12)] dark:shadow-[0_-12px_32px_-8px_rgba(0,0,0,0.65)]">
+          <div className="flex items-center justify-around px-1 sm:px-2 py-1.5 safe-area-pb">
             {navItems.map((item) => {
               const Icon = item.icon;
               return (
@@ -504,26 +423,26 @@ export default function CustomerPortalLayout() {
                   key={item.path}
                   to={item.path}
                   className={({ isActive }) =>
-                    `relative flex flex-col items-center gap-0.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-2xl transition-all duration-200 shrink-0 ${
+                    `relative flex flex-col items-center gap-1 px-2.5 py-1.5 rounded-2xl transition-colors shrink-0 ${
                       isActive
-                        ? 'text-blue-600 dark:text-blue-400'
-                        : 'text-slate-400 dark:text-slate-500 active:text-slate-600'
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-slate-400 dark:text-slate-500'
                     }`
                   }
                 >
                   {({ isActive }) => (
                     <>
                       <span className="relative">
-                        <Icon className={`w-5 h-5 transition-transform duration-200 ${isActive ? 'scale-110' : ''}`} />
+                        <Icon className="w-5 h-5" strokeWidth={isActive ? 2.1 : 1.7} />
                         {isActive && (
                           <motion.span
                             layoutId="bottomnav-dot"
-                            className="absolute -top-1.5 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-blue-500"
+                            className="absolute -top-1.5 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-emerald-500"
                             transition={{ type: 'spring', stiffness: 400, damping: 30 }}
                           />
                         )}
                       </span>
-                      <span className={`text-[10px] font-medium leading-none whitespace-nowrap ${isActive ? 'font-semibold' : ''}`}>
+                      <span className={`text-[10px] leading-none whitespace-nowrap ${isActive ? 'font-semibold' : 'font-medium'}`}>
                         {item.label}
                       </span>
                     </>
@@ -535,7 +454,6 @@ export default function CustomerPortalLayout() {
         </div>
       </nav>
 
-      {/* Customer Profile Edit Modal */}
       <CustomerProfileModal
         isOpen={isProfileModalOpen}
         onClose={() => setIsProfileModalOpen(false)}

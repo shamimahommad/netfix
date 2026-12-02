@@ -15,13 +15,13 @@ import {
 const COMPARISON_ROWS = [
   {
     feature: 'MikroTik Session Tracking',
-    legacy: 'Slow 5–15m polling; heavy DB writes',
-    mugdho: 'Real-time UDP Syslog + Redis + 5m/30m sync',
+    legacy: 'Slow 5–15m polling; heavy server load',
+    mugdho: 'Real-time event streaming & instant state sync',
   },
   {
     feature: 'Log Archive & Search',
     legacy: 'Purged every 7–30 days to prevent crashes',
-    mugdho: '365-day VictoriaLogs compressed retention',
+    mugdho: '365-day high-compression cloud log retention',
   },
   {
     feature: 'OLT & ONU Monitoring',
@@ -41,11 +41,11 @@ const COMPARISON_ROWS = [
 ];
 
 const ARCHITECTURE_FLOW = [
-  { icon: Router, title: 'MikroTik & OLTs', meta: 'API + UDP 514' },
-  { icon: Terminal, title: 'Syslog Collector', meta: 'Always-On' },
-  { icon: Database, title: 'Redis Hot Cache', meta: '0ms Dashboard' },
-  { icon: Server, title: 'VictoriaLogs', meta: '365d Archive' },
-  { icon: ShieldCheck, title: 'Cron Workers', meta: 'Cutoff & SMS' },
+  { icon: Router, title: 'MikroTik & OLTs', meta: 'Router & PON Link' },
+  { icon: Terminal, title: 'Event Collector', meta: 'Always-On' },
+  { icon: Database, title: 'Fast State Cache', meta: 'Sub-ms Dashboard' },
+  { icon: Server, title: 'Archive Engine', meta: '365d Retention' },
+  { icon: ShieldCheck, title: 'Smart Automation', meta: 'Cutoff & SMS' },
 ];
 
 export default function ComparisonArchitectureSection() {
@@ -61,7 +61,7 @@ export default function ComparisonArchitectureSection() {
             Cleaner architecture than legacy ISP panels
           </h2>
           <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-            Built with isolated log streaming and multi-tenant data boundaries instead of bloated billing tables.
+            Built with isolated event streaming and strict multi-tenant workspace separation.
           </p>
         </div>
 
@@ -133,8 +133,8 @@ export default function ComparisonArchitectureSection() {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
           {[
             { value: '6 Vendors', label: 'OLT Support', sub: 'VSOL, BDCOM, C-Data+' },
-            { value: '365 Days', label: 'Log Retention', sub: 'VictoriaLogs + Redis' },
-            { value: '5 Crons', label: 'Auto Workers', sub: 'Sync, Cutoff, SMS, OLT' },
+            { value: '365 Days', label: 'Log Retention', sub: 'Compressed Cloud Archive' },
+            { value: '24/7 Auto', label: 'Smart Automation', sub: 'Sync, Cutoff, SMS & OLT' },
             { value: '৳0', label: 'Setup Fee', sub: 'Free data migration' },
           ].map((stat) => (
             <div
@@ -167,7 +167,7 @@ export default function ComparisonArchitectureSection() {
                   <span>Event-Driven Telemetry &amp; Isolated Surfaces</span>
                 </h3>
                 <p className="text-xs sm:text-[13px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  High-throughput log ingestion separates network churn from your billing database
+                  High-throughput event processing isolates network churn from core billing workflows
                 </p>
               </div>
               <span className="px-3 py-1 rounded-full text-xs font-mono font-medium bg-[#f4f7fb] dark:bg-[#1a2230] text-emerald-600 dark:text-emerald-400 border border-slate-200/80 dark:border-white/[0.08] w-fit">
