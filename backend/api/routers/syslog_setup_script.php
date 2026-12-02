@@ -182,13 +182,13 @@ $cliScript = <<<ROUTEROS
 
 # 1. Create or update Remote Syslog Action pointing to Mugdho
 /system logging action
-add name=mugdho_syslog target=remote remote={$serverHost} remote-port={$syslogPort} src-address=0.0.0.0 bsd-syslog=yes
+add name=mugdhosyslog target=remote remote={$serverHost} remote-port={$syslogPort} src-address=0.0.0.0 bsd-syslog=yes
 
 # 2. Forward PPPoE Connection, Disconnection, and Auth Logs with Tenant Identifier
 /system logging
-add topics=pppoe,account action=mugdho_syslog prefix="[{$syslogToken}]:"
-add topics=pppoe,info action=mugdho_syslog prefix="[{$syslogToken}]:"
-add topics=pppoe,error action=mugdho_syslog prefix="[{$syslogToken}]:"
+add topics=pppoe,account action=mugdhosyslog prefix="[{$syslogToken}]:"
+add topics=pppoe,info action=mugdhosyslog prefix="[{$syslogToken}]:"
+add topics=pppoe,error action=mugdhosyslog prefix="[{$syslogToken}]:"
 
 # Verification: View active logs
 /log print where topics~"pppoe"
@@ -231,8 +231,10 @@ if ($method === 'POST') {
     }
 
     try {
-        // Step 1: Check if /system/logging/action with name 'mugdho_syslog' exists
-        $existingActions = $api->comm('/system/logging/action/print', ['?name' => 'mugdho_syslog']);
+        $actionName = 'mugdhosyslog';
+
+        // Step 1: Check if /system/logging/action with name 'mugdhosyslog' exists
+        $existingActions = $api->comm('/system/logging/action/print', ['?name' => $actionName]);
         if (!empty($existingActions) && isset($existingActions[0]['.id'])) {
             $actionId = $existingActions[0]['.id'];
             $api->comm('/system/logging/action/set', [
@@ -245,7 +247,7 @@ if ($method === 'POST') {
             ]);
         } else {
             $api->comm('/system/logging/action/add', [
-                '=name' => 'mugdho_syslog',
+                '=name' => $actionName,
                 '=target' => 'remote',
                 '=remote' => $serverHost,
                 '=remote-port' => (string)$syslogPort,
@@ -253,10 +255,11 @@ if ($method === 'POST') {
                 '=bsd-syslog' => 'yes',
             ]);
         }
+        $actionTrapError = property_exists($api, 'lastError') ? trim((string)$api->lastError) : '';
 
         // Step 2: Configure logging rules for pppoe,account, pppoe,info, and pppoe,error
         $targetTopics = ['pppoe,account', 'pppoe,info', 'pppoe,error'];
-        $existingRules = $api->comm('/system/logging/print', ['?action' => 'mugdho_syslog']);
+        $existingRules = $api->comm('/system/logging/print', ['?action' => $actionName]);
         if (!is_array($existingRules)) {
             $existingRules = [];
         }
@@ -270,13 +273,14 @@ if ($method === 'POST') {
             }
         }
 
+        $ruleTrapErrors = [];
         foreach ($targetTopics as $topic) {
             if (isset($rulesByTopics[$topic])) {
                 // Update prefix
                 $ruleId = $rulesByTopics[$topic]['.id'];
                 $api->comm('/system/logging/set', [
                     '=.id' => $ruleId,
-                    '=action' => 'mugdho_syslog',
+                    '=action' => $actionName,
                     '=prefix' => "[{$syslogToken}]:",
                     '=disabled' => 'no',
                 ]);
@@ -284,18 +288,22 @@ if ($method === 'POST') {
                 // Add new rule
                 $api->comm('/system/logging/add', [
                     '=topics' => $topic,
-                    '=action' => 'mugdho_syslog',
+                    '=action' => $actionName,
                     '=prefix' => "[{$syslogToken}]:",
                     '=disabled' => 'no',
                 ]);
             }
+            $rErr = property_exists($api, 'lastError') ? trim((string)$api->lastError) : '';
+            if ($rErr !== '') {
+                $ruleTrapErrors[] = "{$topic}: {$rErr}";
+            }
         }
 
-        // Step 3: Verify action & rules were actually accepted by RouterOS (RouterosAPI drops !trap frames)
-        $verifiedActions = $api->comm('/system/logging/action/print', ['?name' => 'mugdho_syslog']);
+        // Step 3: Verify action & rules were actually accepted by RouterOS
+        $verifiedActions = $api->comm('/system/logging/action/print', ['?name' => $actionName]);
         $verifiedAction = (is_array($verifiedActions) && !empty($verifiedActions)) ? $verifiedActions[0] : null;
 
-        $verifiedRules = $api->comm('/system/logging/print', ['?action' => 'mugdho_syslog']);
+        $verifiedRules = $api->comm('/system/logging/print', ['?action' => $actionName]);
         $verifiedTopics = [];
         if (is_array($verifiedRules)) {
             foreach ($verifiedRules as $vr) {
@@ -313,11 +321,12 @@ if ($method === 'POST') {
 
         if (!$verifiedAction || !$remoteMatched || !empty($missingTopics)) {
             http_response_code(422);
+            $trapDetail = $actionTrapError ?: implode('; ', $ruleTrapErrors);
             $reason = !$verifiedAction
-                ? "RouterOS did not create remote action 'mugdho_syslog' (check API user write permissions)."
+                ? ("RouterOS did not create remote action '{$actionName}'" . ($trapDetail ? ": {$trapDetail}" : " (check API user permissions)."))
                 : (!$remoteMatched
-                    ? "RouterOS rejected remote target '{$serverHost}:{$syslogPort}'."
-                    : "RouterOS created the action but rejected logging rules: " . implode('; ', $missingTopics));
+                    ? ("RouterOS rejected remote target '{$serverHost}:{$syslogPort}'" . ($trapDetail ? ": {$trapDetail}" : '.'))
+                    : ("RouterOS created '{$actionName}' but failed rules [" . implode(', ', $missingTopics) . "]" . ($trapDetail ? ": {$trapDetail}" : '.')));
             echo json_encode([
                 'success' => false,
                 'message' => $reason,

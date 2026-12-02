@@ -23,6 +23,7 @@ class RouterosAPI {
     public $socket;
     public $error_no;
     public $error_str;
+    public $lastError = '';
 
     /**
      * Connect to RouterOS device
@@ -187,6 +188,7 @@ class RouterosAPI {
      * High level query executor
      */
     public function comm($com, $arr = []) {
+        $this->lastError = '';
         $count = count($arr);
         $this->write($com, !$count);
         $i = 0;
@@ -284,7 +286,22 @@ class RouterosAPI {
     private function parseResponse(array $sentences) {
         $parsed = [];
         foreach ($sentences as $sentence) {
-            if (!empty($sentence) && $sentence[0] === '!re') {
+            if (empty($sentence)) {
+                continue;
+            }
+            if ($sentence[0] === '!trap' || $sentence[0] === '!fatal') {
+                for ($i = 1; $i < count($sentence); $i++) {
+                    $item = $sentence[$i];
+                    if (strpos($item, '=message=') === 0) {
+                        $this->lastError = substr($item, 9);
+                    }
+                }
+                if ($this->lastError === '') {
+                    $this->lastError = $sentence[0];
+                }
+                continue;
+            }
+            if ($sentence[0] === '!re') {
                 $row = [];
                 for ($i = 1; $i < count($sentence); $i++) {
                     $item = $sentence[$i];
