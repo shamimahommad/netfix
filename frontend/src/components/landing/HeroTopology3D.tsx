@@ -6,7 +6,6 @@ import {
   Radio,
   Router,
   ShieldCheck,
-  Terminal,
   Zap,
 } from 'lucide-react';
 
@@ -14,54 +13,56 @@ type TopologyNodeId = 'router' | 'olt' | 'billing';
 
 interface NodeTelemetry {
   id: TopologyNodeId;
-  label: string;
-  sublabel: string;
+  title: string;
   metricLabel: string;
   metricValue: string;
   statusText: string;
-  logLines: Array<{ tag: string; tagClass: string; text: string }>;
+  rows: Array<{ label: string; value: string; tone: 'emerald' | 'sky' | 'amber' }>;
 }
 
 const NODE_TELEMETRY: Record<TopologyNodeId, NodeTelemetry> = {
   router: {
     id: 'router',
-    label: 'Core Router (CCR)',
-    sublabel: 'PPPoE & UDP Syslog',
-    metricLabel: 'Active Sessions',
+    title: 'Core Router (CCR)',
+    metricLabel: 'Live PPPoE Sessions',
     metricValue: '2,418',
-    statusText: 'Syslog UDP 514 streaming',
-    logLines: [
-      { tag: '[CONNECT]', tagClass: 'text-emerald-400', text: 'user_1042 · 10.20.4.18 · 180ms sync' },
-      { tag: '[VIP RULE]', tagClass: 'text-amber-400', text: 'cust_089 exempt from cutoff policy' },
-      { tag: '[ARCHIVE]', tagClass: 'text-sky-400', text: 'VictoriaLogs · 365d compressed' },
+    statusText: 'UDP 514 Syslog active',
+    rows: [
+      { label: 'user_1042 connected', value: '180 ms', tone: 'emerald' },
+      { label: 'VIP customer policy', value: 'Protected', tone: 'amber' },
+      { label: 'VictoriaLogs archive', value: '365 days', tone: 'sky' },
     ],
   },
   olt: {
     id: 'olt',
-    label: 'OLT Telemetry',
-    sublabel: '6 Hardware Vendors',
-    metricLabel: 'Optical Rx Avg',
+    title: 'OLT Telemetry',
+    metricLabel: 'Average Optical Rx',
     metricValue: '-18.4 dBm',
-    statusText: 'PON 1–8 health nominal',
-    logLines: [
-      { tag: '[ONU SYNC]', tagClass: 'text-emerald-400', text: 'VSOL EPON-04 · 61/64 ONUs online' },
-      { tag: '[LASER RX]', tagClass: 'text-sky-400', text: 'PON3 ONU#12 · -19.2 dBm (Healthy)' },
-      { tag: '[ALERT]', tagClass: 'text-amber-400', text: 'PON2 ONU#09 · -28.4 dBm fiber bend' },
+    statusText: '6 OLT vendors supported',
+    rows: [
+      { label: 'VSOL EPON PON-04', value: '61 / 64 ONUs', tone: 'emerald' },
+      { label: 'PON3 ONU #12 signal', value: '-19.2 dBm', tone: 'sky' },
+      { label: 'PON2 ONU #09 warning', value: '-28.4 dBm', tone: 'amber' },
     ],
   },
   billing: {
     id: 'billing',
-    label: 'Billing & Resellers',
-    sublabel: 'Auto Settlement',
-    metricLabel: 'Auto-Renew Time',
+    title: 'Billing & Resellers',
+    metricLabel: 'Auto-Reconnect Time',
     metricValue: '140 ms',
-    statusText: 'bKash / Nagad webhook ready',
-    logLines: [
-      { tag: '[SMS 3D]', tagClass: 'text-sky-400', text: 'Sent link → pay.mugdho.net/?q=1042' },
-      { tag: '[PAID]', tagClass: 'text-emerald-400', text: '+৳1,000 bKash → PPPoE unsuspended' },
-      { tag: '[MARGIN]', tagClass: 'text-indigo-400', text: 'Reseller #14 credited +৳150 margin' },
+    statusText: 'bKash & Nagad webhooks ready',
+    rows: [
+      { label: '3d & 1d reminder SMS', value: 'pay.mugdho.net', tone: 'sky' },
+      { label: 'Invoice #8492 settled', value: '+৳1,000', tone: 'emerald' },
+      { label: 'Reseller #14 margin', value: '+৳150', tone: 'amber' },
     ],
   },
+};
+
+const TONE_DOT: Record<'emerald' | 'sky' | 'amber', string> = {
+  emerald: 'bg-emerald-500',
+  sky: 'bg-sky-500',
+  amber: 'bg-amber-500',
 };
 
 export default function HeroTopology3D() {
@@ -74,8 +75,8 @@ export default function HeroTopology3D() {
   const springX = useSpring(rawX, { stiffness: 120, damping: 18, mass: 0.6 });
   const springY = useSpring(rawY, { stiffness: 120, damping: 18, mass: 0.6 });
 
-  const rotateY = useTransform(springX, [-0.5, 0.5], [-9, 9]);
-  const rotateX = useTransform(springY, [-0.5, 0.5], [8, -8]);
+  const rotateY = useTransform(springX, [-0.5, 0.5], [-7, 7]);
+  const rotateX = useTransform(springY, [-0.5, 0.5], [6, -6]);
 
   const handleMouseMove = (e: MouseEvent<HTMLDivElement>) => {
     if (shouldReduceMotion || !containerRef.current) return;
@@ -91,22 +92,16 @@ export default function HeroTopology3D() {
     rawY.set(0);
   };
 
-  const activeTelemetry = NODE_TELEMETRY[selectedNode];
+  const active = NODE_TELEMETRY[selectedNode];
 
   return (
     <div
       ref={containerRef}
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
-      className="relative w-full py-4 sm:py-6 select-none"
+      className="relative w-full py-2 sm:py-4 select-none"
       style={{ perspective: '1200px' }}
     >
-      {/* Subtle Ambient Backdrop Glow behind 3D stage */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-4 rounded-3xl bg-gradient-to-tr from-blue-500/15 via-emerald-500/10 to-sky-400/15 blur-2xl"
-      />
-
       <motion.div
         style={
           shouldReduceMotion
@@ -119,123 +114,103 @@ export default function HeroTopology3D() {
         }
         className="relative will-change-transform"
       >
-        {/* Depth Layer 1: 3D Backplate Glass Card */}
+        {/* Exact LoginPage 3D Backplate Layer */}
         <div
           aria-hidden="true"
-          className="hidden sm:block absolute -inset-x-2 top-3 -bottom-3 rounded-3xl bg-slate-200/70 dark:bg-slate-900/70 border border-slate-300/70 dark:border-slate-700/60"
-          style={{ transform: 'translateZ(-24px)' }}
+          className="hidden sm:block absolute -inset-x-3 top-3 -bottom-3 rounded-[30px] bg-slate-200/70 dark:bg-[#0f1520] border border-slate-300/60 dark:border-white/[0.04] shadow-[0_24px_48px_-16px_rgba(15,23,42,0.16)] dark:shadow-[0_28px_60px_-14px_rgba(0,0,0,0.75)]"
+          style={shouldReduceMotion ? undefined : { transform: 'translateZ(-18px)' }}
         />
 
-        {/* Depth Layer 2: Primary Dark Telemetry Stage */}
-        <div className="relative rounded-2xl bg-slate-950 text-slate-100 border border-slate-800/90 shadow-2xl overflow-hidden">
-          {/* Top Console Bar */}
-          <div className="px-4 py-3 border-b border-slate-800/90 bg-slate-900/80 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-xs font-mono text-slate-300">
-              <span className="flex h-2 w-2 rounded-full bg-emerald-400" />
-              <span>mugdho-control-plane</span>
+        {/* Primary Physical Card adapting cleanly to Light & Dark Studio */}
+        <div className="relative rounded-[26px] bg-white dark:bg-[#141a24] border border-slate-200/90 dark:border-white/[0.09] shadow-[0_24px_54px_-14px_rgba(15,23,42,0.16),0_4px_14px_-2px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-[0_28px_64px_-16px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,255,255,0.09)] overflow-hidden">
+          {/* Card Header */}
+          <div className="px-5 py-3.5 border-b border-slate-200/80 dark:border-white/[0.07] bg-[#f8fafc] dark:bg-[#171f2e] flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300">
+              <span className="w-2 h-2 rounded-full bg-emerald-500" />
+              <span>Control Plane</span>
             </div>
-            <div className="flex items-center gap-2 text-[11px] font-mono text-slate-400 tabular-nums">
-              <Activity className="w-3.5 h-3.5 text-emerald-400" />
-              <span>99.98% Sync Health</span>
+            <div className="inline-flex items-center gap-1.5 text-xs font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+              <Activity className="w-3.5 h-3.5 text-emerald-500" />
+              <span>99.98% uptime</span>
             </div>
           </div>
 
-          <div className="p-4 sm:p-5 space-y-4">
-            {/* Interactive SVG Optical Topology Diagram */}
-            <div className="relative rounded-xl bg-slate-900/90 border border-slate-800 p-3.5">
-              <div className="flex items-center justify-between text-[11px] text-slate-400 mb-3">
-                <span className="font-medium">Interactive Network &amp; Billing Mesh (Click a node)</span>
-                <span className="font-mono text-emerald-400">Live Flow</span>
-              </div>
-
-              {/* Connected 3-Node Row */}
-              <div className="relative grid grid-cols-3 gap-2.5 sm:gap-3 items-stretch">
-                {(
-                  [
-                    { id: 'router' as const, icon: Router, title: 'MikroTik', accent: 'blue' },
-                    { id: 'olt' as const, icon: Radio, title: 'OLT / ONU', accent: 'emerald' },
-                    { id: 'billing' as const, icon: CreditCard, title: 'Pay & Ledger', accent: 'indigo' },
-                  ] as const
-                ).map((node) => {
-                  const Icon = node.icon;
-                  const isActive = selectedNode === node.id;
-                  return (
-                    <button
-                      key={node.id}
-                      type="button"
-                      onClick={() => setSelectedNode(node.id)}
-                      className={`relative z-10 p-2.5 sm:p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                        isActive
-                          ? 'bg-slate-800/95 border-blue-500/80 shadow-lg shadow-blue-500/10'
-                          : 'bg-slate-950/70 border-slate-800 hover:border-slate-700'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1 mb-1.5">
-                        <div
-                          className={`w-7 h-7 rounded-lg flex items-center justify-center ${
-                            isActive
-                              ? 'bg-blue-500/20 text-blue-400'
-                              : 'bg-slate-800 text-slate-400'
-                          }`}
-                        >
-                          <Icon className="w-3.5 h-3.5" />
-                        </div>
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full ${
-                            isActive ? 'bg-emerald-400' : 'bg-slate-600'
-                          }`}
-                        />
-                      </div>
-                      <div className="text-xs font-semibold text-white truncate">{node.title}</div>
-                      <div className="text-[10px] text-slate-400 truncate mt-0.5">
-                        {NODE_TELEMETRY[node.id].metricValue}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Animated Pulse Connector Line */}
-              <div className="mt-3 relative h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                {!shouldReduceMotion && (
-                  <motion.div
-                    animate={{ x: ['-30%', '130%'] }}
-                    transition={{ duration: 2.2, repeat: Infinity, ease: 'linear' }}
-                    className="absolute inset-y-0 w-1/3 rounded-full bg-gradient-to-r from-transparent via-emerald-400 to-blue-500"
-                  />
-                )}
-              </div>
+          <div className="p-5 space-y-4">
+            {/* Clean 3-Node Switcher */}
+            <div className="grid grid-cols-3 gap-2.5">
+              {(
+                [
+                  { id: 'router' as const, icon: Router, label: 'MikroTik' },
+                  { id: 'olt' as const, icon: Radio, label: 'OLT / ONU' },
+                  { id: 'billing' as const, icon: CreditCard, label: 'Billing' },
+                ] as const
+              ).map((node) => {
+                const Icon = node.icon;
+                const isActive = selectedNode === node.id;
+                return (
+                  <button
+                    key={node.id}
+                    type="button"
+                    onClick={() => setSelectedNode(node.id)}
+                    className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
+                      isActive
+                        ? 'bg-emerald-50/70 dark:bg-emerald-500/10 border-emerald-500/50 dark:border-emerald-400/40 shadow-sm'
+                        : 'bg-[#f4f7fb] dark:bg-[#1a2230] border-slate-200/80 dark:border-white/[0.06] hover:border-slate-300 dark:hover:border-white/[0.12]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-2">
+                      <Icon
+                        className={`w-4 h-4 ${
+                          isActive
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-slate-400 dark:text-slate-500'
+                        }`}
+                        strokeWidth={1.8}
+                      />
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          isActive ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'
+                        }`}
+                      />
+                    </div>
+                    <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                      {node.label}
+                    </div>
+                    <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums mt-0.5 truncate">
+                      {NODE_TELEMETRY[node.id].metricValue}
+                    </div>
+                  </button>
+                );
+              })}
             </div>
 
-            {/* Selected Node Live Telemetry Card */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-stretch">
-              <div className="sm:col-span-5 p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 flex flex-col justify-between">
+            {/* Active Node Metric + Calm Status Rows */}
+            <div className="rounded-2xl bg-[#f4f7fb] dark:bg-[#0d121a] border border-slate-200/90 dark:border-white/[0.07] p-4 space-y-4">
+              <div className="flex items-end justify-between gap-4 pb-3 border-b border-slate-200/80 dark:border-white/[0.06]">
                 <div>
-                  <div className="text-[11px] font-medium text-slate-400">
-                    {activeTelemetry.metricLabel}
+                  <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    {active.metricLabel}
                   </div>
-                  <div className="text-2xl font-bold font-mono text-white mt-1 tabular-nums">
-                    {activeTelemetry.metricValue}
+                  <div className="text-2xl sm:text-3xl font-semibold font-mono text-slate-900 dark:text-white tabular-nums mt-0.5">
+                    {active.metricValue}
                   </div>
                 </div>
-                <div className="mt-3 pt-2.5 border-t border-slate-800 text-[11px] text-emerald-400 flex items-center gap-1.5">
-                  <Zap className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{activeTelemetry.statusText}</span>
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-[#161e2b] border border-slate-200/80 dark:border-white/[0.08] text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                  <Zap className="w-3 h-3 shrink-0" />
+                  <span>{active.statusText}</span>
                 </div>
               </div>
 
-              <div className="sm:col-span-7 p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 font-mono text-[11px] space-y-1.5">
-                <div className="flex items-center justify-between text-slate-400 pb-1.5 border-b border-slate-800">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Terminal className="w-3 h-3 text-blue-400" />
-                    <span>{activeTelemetry.label}</span>
-                  </span>
-                  <span className="text-[10px] text-slate-500">{activeTelemetry.sublabel}</span>
-                </div>
-                {activeTelemetry.logLines.map((line) => (
-                  <div key={line.text} className="truncate text-slate-300">
-                    <span className={`${line.tagClass} mr-1.5`}>{line.tag}</span>
-                    <span>{line.text}</span>
+              <div className="space-y-2.5">
+                {active.rows.map((row) => (
+                  <div key={row.label} className="flex items-center justify-between text-xs gap-3">
+                    <span className="inline-flex items-center gap-2 text-slate-600 dark:text-slate-300 truncate">
+                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${TONE_DOT[row.tone]}`} />
+                      <span className="truncate">{row.label}</span>
+                    </span>
+                    <span className="font-mono font-medium text-slate-900 dark:text-slate-100 tabular-nums shrink-0">
+                      {row.value}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -243,22 +218,22 @@ export default function HeroTopology3D() {
           </div>
         </div>
 
-        {/* Depth Layer 3: Floating Elevated 3D Pill (Desktop / Tablet) */}
+        {/* Floating Elevated 3D Status Pill */}
         <motion.div
-          animate={shouldReduceMotion ? undefined : { y: [-3, 3] }}
+          animate={shouldReduceMotion ? undefined : { y: [-2, 3] }}
           transition={{ duration: 3.4, repeat: Infinity, repeatType: 'reverse', ease: 'easeInOut' }}
-          style={shouldReduceMotion ? undefined : { transform: 'translateZ(36px)' }}
-          className="hidden sm:flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200 dark:border-slate-700 shadow-lg absolute -bottom-4 right-5 text-xs"
+          style={shouldReduceMotion ? undefined : { transform: 'translateZ(26px)' }}
+          className="hidden sm:flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-white dark:bg-[#171f2e] border border-slate-200/90 dark:border-white/[0.1] shadow-[0_12px_28px_-8px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-[0_14px_30px_-8px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.1)] absolute -bottom-4 right-5 text-xs"
         >
-          <div className="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-            <ShieldCheck className="w-4 h-4" />
+          <div className="w-7 h-7 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+            <ShieldCheck className="w-4 h-4" strokeWidth={1.8} />
           </div>
           <div>
             <div className="font-semibold text-slate-900 dark:text-white leading-tight">
               Instant Auto-Reconnect
             </div>
             <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-              3d SMS → pay.mugdho.net → Active
+              SMS link → bKash Pay → Active
             </div>
           </div>
         </motion.div>
