@@ -333,7 +333,7 @@ class PlatformSettingsController {
                     'schedule' => '*/10 * * * *',
                     'scheduleLabel' => 'Every 10 minutes',
                     'command' => 'php backend/cron/expire_worker.php',
-                    'description' => 'Checks expired subscribers across ISPs and disables MikroTik secrets or switches suspended profiles.',
+                    'description' => 'Enforces per-ISP auto-cutoff (with VIP/Free protection rules) and dispatches 3-day & 1-day pre-expiry SMS reminders.',
                     'status' => $resolveCronStatus('expire_worker.php'),
                     'lastRunAt' => $lastBilling['started_at'] ?? null,
                     'lastRunStatus' => $lastBilling['status'] ?? null,

@@ -325,6 +325,9 @@ if ($method === 'GET' && $uri === '/billing/cutoff/status') {
 if ($method === 'POST' && $uri === '/billing/cutoff/run') {
     BillingCronController::run();
 }
+if ($method === 'POST' && $uri === '/billing/reminders/run') {
+    BillingCronController::runReminders();
+}
 if ($method === 'POST' && $uri === '/billing/cutoff/settings') {
     BillingCronController::saveSettings();
 }

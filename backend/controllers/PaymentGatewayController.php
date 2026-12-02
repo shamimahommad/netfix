@@ -27,14 +27,27 @@ class PaymentGatewayController {
         $allowedOriginsRaw = getenv('CORS_ALLOWED_ORIGINS') ?: ($_ENV['CORS_ALLOWED_ORIGINS'] ?? '');
         $frontendEnv = getenv('FRONTEND_URL') ?: ($_ENV['FRONTEND_URL'] ?? '');
 
+        $reqHost = trim((string)($_SERVER['HTTP_X_FORWARDED_HOST'] ?? $_SERVER['HTTP_HOST'] ?? ''));
+        $reqProto = (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']))
+            ? strtolower(trim(explode(',', (string)$_SERVER['HTTP_X_FORWARDED_PROTO'])[0]))
+            : ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http');
+        $reqBaseUrl = ($reqHost !== '') ? "{$reqProto}://{$reqHost}" : '';
+
         $allowed = [];
-        foreach (array_merge([$frontendEnv], explode(',', $allowedOriginsRaw)) as $item) {
-            $item = trim($item);
+        foreach (array_merge([$reqBaseUrl, $frontendEnv], explode(',', $allowedOriginsRaw)) as $item) {
+            $item = trim((string)$item);
             if ($item === '') continue;
             $parsed = parse_url($item);
             if (!empty($parsed['scheme']) && !empty($parsed['host'])) {
                 $port = !empty($parsed['port']) ? (':' . $parsed['port']) : '';
-                $allowed[] = strtolower($parsed['scheme']) . '://' . strtolower($parsed['host']) . $port;
+                $host = strtolower($parsed['host']);
+                $allowed[] = strtolower($parsed['scheme']) . '://' . $host . $port;
+                if (!in_array($host, ['localhost', '127.0.0.1'], true) && !filter_var($host, FILTER_VALIDATE_IP)) {
+                    $rootHost = preg_replace('/^(www|app|pay|portal)\./i', '', $host);
+                    foreach ([$rootHost, "www.{$rootHost}", "app.{$rootHost}", "pay.{$rootHost}"] as $subHost) {
+                        $allowed[] = strtolower($parsed['scheme']) . "://{$subHost}{$port}";
+                    }
+                }
             }
         }
         $allowed = array_values(array_unique($allowed));

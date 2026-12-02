@@ -1,15 +1,68 @@
 <?php
 /**
- * Mugdho ISP SaaS - Auto-Cutoff & Billing Cron Engine Service
- * Handles automated subscriber expiry cutoff, MikroTik session drops,
- * grace period enforcement, SMS reminders, and run telemetry.
+ * Mugdho ISP SaaS - Auto-Cutoff, VIP/Free Policy & Pre-Expiry Reminder Engine
+ * Handles automated subscriber expiry cutoff, VIP grace/exemption, Free category protection,
+ * pre-expiry SMS reminders with 1-click Public Topup links, and run telemetry.
  */
 
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/ActivityLogger.php';
 require_once __DIR__ . '/MikrotikService.php';
+require_once __DIR__ . '/SmsService.php';
 
 class BillingCronService {
+
+    public const DEFAULT_REMINDER_TEMPLATE = 'Dear {{name}}, your {{package}} internet bill of BDT {{amount}} expires on {{expiry_date}} ({{days_left}} day left). Pay now: {{payment_link}}';
+
+    /**
+     * Normalize comma-separated reminder days (e.g. "3,1")
+     */
+    private static function normalizeReminderDays(?string $raw): string {
+        $parts = preg_split('/[\s,;]+/', trim((string)$raw)) ?: [];
+        $days = [];
+        foreach ($parts as $p) {
+            if (ctype_digit($p)) {
+                $val = (int)$p;
+                if ($val >= 1 && $val <= 30) {
+                    $days[$val] = $val;
+                }
+            }
+        }
+        if (empty($days)) {
+            return '3,1';
+        }
+        rsort($days, SORT_NUMERIC);
+        return implode(',', $days);
+    }
+
+    /**
+     * Build direct 1-click Public Topup payment URL automatically from active host or FRONTEND_URL root domain.
+     */
+    public static function buildPublicPaymentUrl(int $tenantId, string $customerCode): string {
+        $reqHost = trim((string)($_SERVER['HTTP_X_FORWARDED_HOST'] ?? $_SERVER['HTTP_HOST'] ?? ''));
+        $reqHostClean = preg_replace('/:[0-9]+$/', '', strtolower($reqHost));
+        $isLocalReq = ($reqHostClean === '' || $reqHostClean === 'localhost' || $reqHostClean === '127.0.0.1' || filter_var($reqHostClean, FILTER_VALIDATE_IP));
+
+        if (!$isLocalReq) {
+            $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+            $rootHost = preg_replace('/^(www|app|pay|portal)\./i', '', $reqHostClean);
+            return "{$scheme}://pay.{$rootHost}/?q=" . rawurlencode($customerCode) . '&tenant_id=' . $tenantId;
+        }
+
+        $fallback = trim((string)(getenv('FRONTEND_URL') ?: ($_ENV['FRONTEND_URL'] ?? '')));
+        $parsed = $fallback !== '' ? parse_url(strtolower($fallback)) : [];
+        $fbHost = (string)($parsed['host'] ?? '');
+        if ($fbHost !== '' && !in_array($fbHost, ['localhost', '127.0.0.1'], true) && !filter_var($fbHost, FILTER_VALIDATE_IP)) {
+            $scheme = strtolower((string)($parsed['scheme'] ?? 'https'));
+            $port = !empty($parsed['port']) ? (':' . $parsed['port']) : '';
+            $rootHost = preg_replace('/^(www|app|pay|portal)\./i', '', $fbHost);
+            return "{$scheme}://pay.{$rootHost}{$port}/?q=" . rawurlencode($customerCode) . '&tenant_id=' . $tenantId;
+        }
+        if ($fallback !== '') {
+            return rtrim($fallback, '/') . '/topup?q=' . rawurlencode($customerCode) . '&tenant_id=' . $tenantId;
+        }
+        return 'https://pay.mugdho.net/?q=' . rawurlencode($customerCode) . '&tenant_id=' . $tenantId;
+    }
 
     /**
      * Get settings for a tenant with sensible defaults
@@ -20,15 +73,22 @@ class BillingCronService {
         $stmt->execute(['tid' => $tenantId]);
         $rows = $stmt->fetchAll(PDO::FETCH_KEY_PAIR) ?: [];
 
+        $template = trim((string)($rows['reminder_template'] ?? ''));
+
         return [
-            'autoCutoffEnabled'  => ($rows['auto_cutoff_enabled'] ?? '1') === '1',
-            'gracePeriodDays'    => (int)($rows['grace_period_days'] ?? 0),
-            'cutoffTime'         => $rows['cutoff_time'] ?? '10:00',
-            'cutoffAction'       => $rows['cutoff_action'] ?? 'disable_secret', // 'disable_secret' or 'suspended_profile'
+            'autoCutoffEnabled'    => ($rows['auto_cutoff_enabled'] ?? '1') === '1',
+            'gracePeriodDays'      => (int)($rows['grace_period_days'] ?? 0),
+            'cutoffTime'           => $rows['cutoff_time'] ?? '10:00',
+            'cutoffAction'         => $rows['cutoff_action'] ?? 'disable_secret', // 'disable_secret' or 'suspended_profile'
             'suspendedProfileName' => $rows['suspended_profile_name'] ?? 'SUSPENDED',
-            'sendCutoffSms'      => ($rows['send_cutoff_sms'] ?? '0') === '1',
-            'autoInvoiceEnabled' => ($rows['auto_invoice_enabled'] ?? '1') === '1',
-            'invoiceDueDays'     => (int)($rows['invoice_due_days'] ?? 5),
+            'sendCutoffSms'        => ($rows['send_cutoff_sms'] ?? '0') === '1',
+            'autoInvoiceEnabled'   => ($rows['auto_invoice_enabled'] ?? '1') === '1',
+            'invoiceDueDays'       => (int)($rows['invoice_due_days'] ?? 5),
+            'vipExemptFromCutoff'  => ($rows['vip_exempt_from_cutoff'] ?? '1') === '1',
+            'vipExtraGraceDays'    => max(0, min(60, (int)($rows['vip_extra_grace_days'] ?? 7))),
+            'autoReminderEnabled'  => ($rows['auto_reminder_enabled'] ?? '1') === '1',
+            'reminderDaysBefore'   => self::normalizeReminderDays($rows['reminder_days_before'] ?? '3,1'),
+            'reminderTemplate'     => $template !== '' ? $template : self::DEFAULT_REMINDER_TEMPLATE,
         ];
     }
 
@@ -47,6 +107,11 @@ class BillingCronService {
             'send_cutoff_sms'        => isset($settings['sendCutoffSms']) ? ($settings['sendCutoffSms'] ? '1' : '0') : null,
             'auto_invoice_enabled'   => isset($settings['autoInvoiceEnabled']) ? ($settings['autoInvoiceEnabled'] ? '1' : '0') : null,
             'invoice_due_days'       => isset($settings['invoiceDueDays']) ? (string)max(1, (int)$settings['invoiceDueDays']) : null,
+            'vip_exempt_from_cutoff' => isset($settings['vipExemptFromCutoff']) ? ($settings['vipExemptFromCutoff'] ? '1' : '0') : null,
+            'vip_extra_grace_days'   => isset($settings['vipExtraGraceDays']) ? (string)max(0, min(60, (int)$settings['vipExtraGraceDays'])) : null,
+            'auto_reminder_enabled'  => isset($settings['autoReminderEnabled']) ? ($settings['autoReminderEnabled'] ? '1' : '0') : null,
+            'reminder_days_before'   => isset($settings['reminderDaysBefore']) ? self::normalizeReminderDays((string)$settings['reminderDaysBefore']) : null,
+            'reminder_template'      => isset($settings['reminderTemplate']) ? trim((string)$settings['reminderTemplate']) : null,
         ];
 
         $stmt = $db->prepare("INSERT INTO tenant_settings (tenant_id, setting_key, setting_value) 
@@ -62,7 +127,180 @@ class BillingCronService {
     }
 
     /**
-     * Run Auto-Cutoff Routine
+     * Dispatch Pre-Expiry SMS Reminders (e.g. 3 days & 1 day before expiry) with direct Topup link.
+     * Idempotent per tenant/customer/milestone/expiry_date via billing_reminder_logs.
+     */
+    public static function runPreExpiryReminders(?int $tenantId = null, bool $forceManual = false): array {
+        $startTime = microtime(true);
+        $db = Database::getConnection();
+
+        $tenants = [];
+        if ($tenantId !== null && $tenantId > 0) {
+            $tenants[] = $tenantId;
+        } else {
+            $tenants = $db->query("SELECT tenant_id FROM tenants WHERE status = 'active' ORDER BY tenant_id ASC")
+                          ->fetchAll(PDO::FETCH_COLUMN) ?: [1];
+        }
+
+        $totalSent = 0;
+        $totalFailed = 0;
+        $totalSkipped = 0;
+        $dispatched = [];
+
+        require_once __DIR__ . '/../controllers/TenantsController.php';
+
+        foreach ($tenants as $tid) {
+            $tid = (int)$tid;
+            $settings = self::getSettings($tid);
+            if (!$forceManual && !$settings['autoReminderEnabled']) {
+                continue;
+            }
+            if (!TenantsController::isFeatureEnabled($db, $tid, 'sms_enabled', true)) {
+                continue;
+            }
+
+            $daysCsv = self::normalizeReminderDays($settings['reminderDaysBefore'] ?? '3,1');
+            $dayNums = array_map('intval', explode(',', $daysCsv));
+            $placeholders = implode(',', $dayNums); // Safe: integers 1..30 only
+
+            $sql = "
+                SELECT
+                    c.customer_id,
+                    c.customer_code,
+                    c.full_name,
+                    c.phone,
+                    c.tenant_id,
+                    COALESCE(c.customer_category, 'prepaid') AS customer_category,
+                    cs.expires_at,
+                    DATE(cs.expires_at) AS expiry_date_only,
+                    DATEDIFF(DATE(cs.expires_at), CURDATE()) AS days_left,
+                    COALESCE(ap.profile_name, 'Broadband') AS package_name,
+                    COALESCE(ap.price, 0) AS package_price,
+                    na.username AS pppoe_username,
+                    t.tenant_name
+                FROM customer_services cs
+                JOIN customers c ON c.customer_id = cs.customer_id
+                LEFT JOIN access_profiles ap ON ap.access_profile_id = cs.access_profile_id
+                LEFT JOIN customer_network_accounts na ON na.customer_id = c.customer_id
+                LEFT JOIN tenants t ON t.tenant_id = c.tenant_id
+                LEFT JOIN billing_reminder_logs brl
+                    ON brl.tenant_id = c.tenant_id
+                   AND brl.customer_id = c.customer_id
+                   AND brl.milestone_days = DATEDIFF(DATE(cs.expires_at), CURDATE())
+                   AND brl.target_expiry_date = DATE(cs.expires_at)
+                   AND brl.channel = 'sms'
+                WHERE c.tenant_id = :tid
+                  AND c.status = 'active'
+                  AND COALESCE(c.customer_category, 'prepaid') != 'free'
+                  AND cs.status = 'active'
+                  AND cs.expires_at IS NOT NULL
+                  AND DATEDIFF(DATE(cs.expires_at), CURDATE()) IN ({$placeholders})
+                  AND brl.id IS NULL
+                ORDER BY cs.expires_at ASC
+                LIMIT 500
+            ";
+
+            $stmt = $db->prepare($sql);
+            $stmt->execute(['tid' => $tid]);
+            $candidates = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+            if (empty($candidates)) {
+                continue;
+            }
+
+            $template = trim((string)($settings['reminderTemplate'] ?? self::DEFAULT_REMINDER_TEMPLATE));
+            if ($template === '') {
+                $template = self::DEFAULT_REMINDER_TEMPLATE;
+            }
+
+            $logStmt = $db->prepare("
+                INSERT IGNORE INTO billing_reminder_logs
+                (tenant_id, customer_id, milestone_days, target_expiry_date, channel, recipient, payment_url, message, status, error_message, sent_at)
+                VALUES (:tid, :cid, :mdays, :tdate, 'sms', :recip, :purl, :msg, :st, :err, NOW())
+            ");
+
+            foreach ($candidates as $cand) {
+                $cid = (int)$cand['customer_id'];
+                $code = $cand['customer_code'] ?: (string)$cid;
+                $phone = trim((string)($cand['phone'] ?? ''));
+                $daysLeft = (int)$cand['days_left'];
+                $expiryDateOnly = (string)$cand['expiry_date_only'];
+                $paymentUrl = self::buildPublicPaymentUrl($tid, $code);
+
+                if ($phone === '') {
+                    $totalSkipped++;
+                    continue;
+                }
+
+                // Compute payable amount (pending due if exists, else package price)
+                $dueStmt = $db->prepare("SELECT COALESCE(SUM(balance_due), 0) FROM invoices WHERE customer_id = :cid AND status IN ('pending', 'partially_paid')");
+                $dueStmt->execute(['cid' => $cid]);
+                $dueAmt = (float)$dueStmt->fetchColumn();
+                $billAmt = $dueAmt > 0 ? $dueAmt : (float)$cand['package_price'];
+
+                $replacements = [
+                    '{{name}}' => (string)($cand['full_name'] ?: 'Customer'),
+                    '{{customer_id}}' => $code,
+                    '{{username}}' => (string)($cand['pppoe_username'] ?: $code),
+                    '{{package}}' => (string)$cand['package_name'],
+                    '{{amount}}' => number_format($billAmt, 0, '.', ''),
+                    '{{expiry_date}}' => date('d M Y', strtotime($cand['expires_at'])),
+                    '{{days_left}}' => (string)$daysLeft,
+                    '{{payment_link}}' => $paymentUrl,
+                    '{{isp_name}}' => (string)($cand['tenant_name'] ?: 'ISP'),
+                ];
+                $message = strtr($template, $replacements);
+                if (!str_contains($message, $paymentUrl)) {
+                    $message .= ' Pay: ' . $paymentUrl;
+                }
+
+                $smsRes = SmsService::sendSingle($db, $tid, $phone, $message, 'billing_reminder');
+                $ok = !empty($smsRes['success']);
+
+                $logStmt->execute([
+                    'tid' => $tid,
+                    'cid' => $cid,
+                    'mdays' => $daysLeft,
+                    'tdate' => $expiryDateOnly,
+                    'recip' => $phone,
+                    'purl' => $paymentUrl,
+                    'msg' => $message,
+                    'st' => $ok ? 'sent' : 'failed',
+                    'err' => $ok ? null : substr((string)($smsRes['error'] ?? 'SMS failed'), 0, 250),
+                ]);
+
+                if ($ok) {
+                    $totalSent++;
+                } else {
+                    $totalFailed++;
+                }
+
+                $dispatched[] = [
+                    'customerId' => $cid,
+                    'customerCode' => $code,
+                    'name' => $cand['full_name'],
+                    'phone' => $phone,
+                    'daysLeft' => $daysLeft,
+                    'expiryDate' => $expiryDateOnly,
+                    'paymentUrl' => $paymentUrl,
+                    'status' => $ok ? 'sent' : 'failed',
+                ];
+            }
+        }
+
+        return [
+            'success' => true,
+            'sentCount' => $totalSent,
+            'failedCount' => $totalFailed,
+            'skippedCount' => $totalSkipped,
+            'durationMs' => (int)round((microtime(true) - $startTime) * 1000),
+            'dispatched' => array_slice($dispatched, 0, 50),
+            'timestamp' => date('c'),
+        ];
+    }
+
+    /**
+     * Run Auto-Cutoff & Pre-Expiry Reminder Routine
      */
     public static function runAutoCutoff(?int $tenantId = null, string $triggerType = 'scheduled'): array {
         $startTime = microtime(true);
@@ -80,10 +318,19 @@ class BillingCronService {
         $processedCount = 0;
         $mikrotikDisabledCount = 0;
         $errorCount = 0;
+        $remindersSent = 0;
         $affectedSubscribers = [];
 
         try {
-            // 2. Fetch list of tenants to process
+            // 2. Dispatch Pre-Expiry Reminders first so customers get 3-day & 1-day alerts on every cycle
+            try {
+                $remRes = self::runPreExpiryReminders($tenantId, false);
+                $remindersSent = (int)($remRes['sentCount'] ?? 0);
+            } catch (\Throwable $remEx) {
+                error_log('Pre-Expiry Reminder Notice: ' . $remEx->getMessage());
+            }
+
+            // 3. Fetch list of tenants to process for Auto-Cutoff
             $tenants = [];
             if ($tenantId !== null && $tenantId > 0) {
                 $tenants[] = $tenantId;
@@ -95,7 +342,8 @@ class BillingCronService {
             $mikrotik = new MikrotikService();
 
             foreach ($tenants as $tid) {
-                $settings = self::getSettings((int)$tid);
+                $tid = (int)$tid;
+                $settings = self::getSettings($tid);
 
                 // If scheduled and auto-cutoff is turned off by tenant, skip
                 if ($triggerType === 'scheduled' && !$settings['autoCutoffEnabled']) {
@@ -103,6 +351,8 @@ class BillingCronService {
                 }
 
                 $graceDays = (int)$settings['gracePeriodDays'];
+                $vipExempt = !empty($settings['vipExemptFromCutoff']);
+                $vipTotalGrace = $graceDays + (int)($settings['vipExtraGraceDays'] ?? 7);
                 $cutoffAction = $settings['cutoffAction'];
                 $suspProfile = $settings['suspendedProfileName'];
                 $cutoffTime = $settings['cutoffTime'] ?? '10:00';
@@ -110,7 +360,16 @@ class BillingCronService {
                     $cutoffTime .= ':00';
                 }
 
-                // 3. Find expired customers for this tenant based on daily cutoff time & grace period
+                // 4. Find expired customers respecting Free exemption + VIP exemption/extra-grace policy
+                $categoryFilter = "AND COALESCE(c.customer_category, 'prepaid') != 'free'";
+                if ($vipExempt) {
+                    $categoryFilter .= " AND COALESCE(c.customer_category, 'prepaid') != 'vip'";
+                }
+
+                $graceExpr = $vipExempt
+                    ? "DATE_ADD(DATE(cs.expires_at), INTERVAL :grace DAY)"
+                    : "DATE_ADD(DATE(cs.expires_at), INTERVAL (CASE WHEN COALESCE(c.customer_category, 'prepaid') = 'vip' THEN :vip_grace ELSE :grace END) DAY)";
+
                 $query = "
                     SELECT 
                         c.customer_id,
@@ -118,6 +377,7 @@ class BillingCronService {
                         c.full_name,
                         c.phone,
                         c.tenant_id,
+                        COALESCE(c.customer_category, 'prepaid') AS customer_category,
                         cs.customer_service_id,
                         cs.expires_at,
                         cs.access_profile_id,
@@ -135,13 +395,19 @@ class BillingCronService {
                     WHERE c.tenant_id = :tid
                       AND (cs.status = 'active' OR c.status = 'active')
                       AND COALESCE(c.billing_status, '') != 'Expired'
+                      {$categoryFilter}
                       AND cs.expires_at IS NOT NULL
-                      AND TIMESTAMP(DATE_ADD(DATE(cs.expires_at), INTERVAL :grace DAY), :cutoff_time) <= NOW()
+                      AND TIMESTAMP({$graceExpr}, :cutoff_time) <= NOW()
                     ORDER BY nd.network_device_id ASC
                 ";
 
+                $execParams = ['tid' => $tid, 'grace' => $graceDays, 'cutoff_time' => $cutoffTime];
+                if (!$vipExempt) {
+                    $execParams['vip_grace'] = $vipTotalGrace;
+                }
+
                 $stmtCust = $db->prepare($query);
-                $stmtCust->execute(['tid' => $tid, 'grace' => $graceDays, 'cutoff_time' => $cutoffTime]);
+                $stmtCust->execute($execParams);
                 $expiredSubscribers = $stmtCust->fetchAll(PDO::FETCH_ASSOC);
 
                 if (empty($expiredSubscribers)) {
@@ -185,11 +451,9 @@ class BillingCronService {
                         if ($routerConnected && !empty($uname)) {
                             try {
                                 if ($cutoffAction === 'suspended_profile') {
-                                    // Change profile to suspended and drop session on open socket
                                     $changed = $mikrotik->setSecretProfileOnOpenSocket($uname, $suspProfile);
                                     $routerActionStatus = $changed ? 'profile_suspended' : 'not_found';
                                 } else {
-                                    // Default: disable secret & drop session on open socket
                                     $disabled = $mikrotik->disableSecretOnOpenSocket($uname);
                                     $routerActionStatus = $disabled ? 'secret_disabled' : 'not_found';
                                 }
@@ -204,11 +468,20 @@ class BillingCronService {
                         self::markCustomerExpiredInDb($db, $cid, $csid);
                         $processedCount++;
 
-                        // 3. Log Audit Activity
+                        // 3. Send Cutoff SMS Alert (with instant Public Topup link) if enabled
+                        if (!empty($settings['sendCutoffSms']) && !empty($u['phone'])) {
+                            try {
+                                $payLink = self::buildPublicPaymentUrl($tid, $code);
+                                $cutoffMsg = "Dear {$u['full_name']}, your internet connection ({$code}) has been disconnected due to expiry. Pay now to reconnect instantly: {$payLink}";
+                                SmsService::sendSingle($db, $tid, (string)$u['phone'], $cutoffMsg, 'expiry_cutoff');
+                            } catch (\Throwable $smsEx) {}
+                        }
+
+                        // 4. Log Audit Activity
                         try {
                             ActivityLogger::log([
                                 'tenant_id' => $tid,
-                                'user_id' => null, // Automated system cron
+                                'user_id' => null,
                                 'log_type' => 'client_task',
                                 'action' => 'auto_cutoff',
                                 'module' => 'billing',
@@ -218,6 +491,7 @@ class BillingCronService {
                                 'metadata' => [
                                     'customer_id' => $cid,
                                     'customer_code' => $code,
+                                    'customer_category' => $u['customer_category'] ?? 'prepaid',
                                     'expires_at' => $u['expires_at'],
                                     'router_action' => $routerActionStatus,
                                     'run_id' => $runId,
@@ -245,7 +519,6 @@ class BillingCronService {
 
             $durationMs = (int)round((microtime(true) - $startTime) * 1000);
 
-            // 4. Update run record to completed
             $updateRun = $db->prepare("UPDATE billing_cron_runs SET 
                 status = 'completed',
                 expired_processed = :exp,
@@ -272,6 +545,7 @@ class BillingCronService {
                 'status' => 'completed',
                 'expiredProcessed' => $processedCount,
                 'mikrotikDisabled' => $mikrotikDisabledCount,
+                'remindersSent' => $remindersSent,
                 'errorCount' => $errorCount,
                 'durationMs' => $durationMs,
                 'affectedSubscribers' => $affectedSubscribers,
@@ -308,10 +582,10 @@ class BillingCronService {
                    ->execute(['sid' => $customerServiceId]);
             }
 
-            $db->prepare("UPDATE customer_network_accounts SET status = 'disabled', is_online = 0, uptime_seconds = 0, updated_at = NOW() WHERE customer_id = :cid")
+            $db->prepare("UPDATE customers SET status = 'active' WHERE customer_id = :cid AND status = 'pending_activation'")
                ->execute(['cid' => $customerId]);
 
-            $db->prepare("INSERT INTO client_task_logs (tenant_id, customer_id, action, description, status, created_by, created_at)
+            $db->prepare("INSERT IGNORE INTO activity_logs (tenant_id, customer_id, action, description, status, sync_status, created_at)
                 SELECT tenant_id, :cid, 'AUTO_EXPIRE', 'Customer subscription expired by auto-cutoff engine', 'completed', 1, NOW()
                 FROM customers WHERE customer_id = :cid2 LIMIT 1")
                ->execute(['cid' => $customerId, 'cid2' => $customerId]);
@@ -326,7 +600,6 @@ class BillingCronService {
     public static function getStatus(?int $tenantId = null): array {
         $db = Database::getConnection();
 
-        // 1. Last Run
         $lastRunStmt = $db->prepare("SELECT * FROM billing_cron_runs 
             WHERE (:tid IS NULL OR tenant_id = :tid OR tenant_id IS NULL) 
             ORDER BY id DESC LIMIT 1");
@@ -337,27 +610,50 @@ class BillingCronService {
             $lastRun['details'] = json_decode($lastRun['details'], true);
         }
 
-        // 2. Settings & Cutoff Timing
         $settings = $tenantId ? self::getSettings($tenantId) : self::getSettings(1);
         $graceDays = (int)($settings['gracePeriodDays'] ?? 0);
+        $vipExempt = !empty($settings['vipExemptFromCutoff']);
+        $vipTotalGrace = $graceDays + (int)($settings['vipExtraGraceDays'] ?? 7);
         $cutoffTime = $settings['cutoffTime'] ?? '10:00';
         if (strlen($cutoffTime) === 5) {
             $cutoffTime .= ':00';
         }
-        $cutoffExpr = "TIMESTAMP(DATE_ADD(DATE(cs.expires_at), INTERVAL {$graceDays} DAY), '{$cutoffTime}')";
+        $cutoffExpr = $vipExempt
+            ? "TIMESTAMP(DATE_ADD(DATE(cs.expires_at), INTERVAL {$graceDays} DAY), '{$cutoffTime}')"
+            : "TIMESTAMP(DATE_ADD(DATE(cs.expires_at), INTERVAL (CASE WHEN COALESCE(c.customer_category, 'prepaid') = 'vip' THEN {$vipTotalGrace} ELSE {$graceDays} END) DAY), '{$cutoffTime}')";
 
-        // 3. Metrics & Subscribers at risk
         $whereTid = $tenantId !== null && $tenantId > 0 ? "AND c.tenant_id = {$tenantId}" : "";
+        $catFilter = "AND COALESCE(c.customer_category, 'prepaid') != 'free'";
+        if ($vipExempt) {
+            $catFilter .= " AND COALESCE(c.customer_category, 'prepaid') != 'vip'";
+        }
 
         $activeCount = (int)$db->query("SELECT COUNT(*) FROM customer_services cs JOIN customers c ON c.customer_id = cs.customer_id WHERE (cs.status = 'active' OR c.status = 'active') {$whereTid}")->fetchColumn();
 
-        $expiringIn3Days = (int)$db->query("SELECT COUNT(*) FROM customer_services cs JOIN customers c ON c.customer_id = cs.customer_id WHERE (cs.status = 'active' OR c.status = 'active') AND cs.expires_at IS NOT NULL AND {$cutoffExpr} > NOW() AND {$cutoffExpr} <= DATE_ADD(NOW(), INTERVAL 3 DAY) {$whereTid}")->fetchColumn();
+        $expiringIn3Days = (int)$db->query("SELECT COUNT(*) FROM customer_services cs JOIN customers c ON c.customer_id = cs.customer_id WHERE (cs.status = 'active' OR c.status = 'active') AND COALESCE(c.customer_category, 'prepaid') != 'free' AND cs.expires_at IS NOT NULL AND {$cutoffExpr} > NOW() AND {$cutoffExpr} <= DATE_ADD(NOW(), INTERVAL 3 DAY) {$whereTid}")->fetchColumn();
 
-        $expiredReadyForCutoff = (int)$db->query("SELECT COUNT(*) FROM customer_services cs JOIN customers c ON c.customer_id = cs.customer_id WHERE (cs.status = 'active' OR c.status = 'active') AND cs.expires_at IS NOT NULL AND {$cutoffExpr} <= NOW() {$whereTid}")->fetchColumn();
+        $expiredReadyForCutoff = (int)$db->query("SELECT COUNT(*) FROM customer_services cs JOIN customers c ON c.customer_id = cs.customer_id WHERE (cs.status = 'active' OR c.status = 'active') {$catFilter} AND cs.expires_at IS NOT NULL AND {$cutoffExpr} <= NOW() {$whereTid}")->fetchColumn();
 
         $suspendedCount = (int)$db->query("SELECT COUNT(*) FROM customer_services cs JOIN customers c ON c.customer_id = cs.customer_id WHERE (cs.status = 'suspended' OR c.status = 'inactive') {$whereTid}")->fetchColumn();
 
-        // 4. Recent Runs History (last 10)
+        $vipCount = (int)$db->query("SELECT COUNT(*) FROM customers c WHERE c.customer_category = 'vip' AND c.status NOT IN ('cancelled', 'terminated') {$whereTid}")->fetchColumn();
+        $freeCount = (int)$db->query("SELECT COUNT(*) FROM customers c WHERE c.customer_category = 'free' AND c.status NOT IN ('cancelled', 'terminated') {$whereTid}")->fetchColumn();
+
+        $remindersSentToday = 0;
+        $recentReminders = [];
+        try {
+            $remindersSentToday = (int)$db->query("SELECT COUNT(*) FROM billing_reminder_logs brl WHERE DATE(brl.sent_at) = CURDATE() AND brl.status = 'sent' " . ($tenantId !== null && $tenantId > 0 ? "AND brl.tenant_id = {$tenantId}" : ""))->fetchColumn();
+            $remStmt = $db->prepare("
+                SELECT brl.id, brl.customer_id, c.customer_code, c.full_name, brl.milestone_days, brl.target_expiry_date, brl.channel, brl.recipient, brl.payment_url, brl.status, brl.sent_at
+                FROM billing_reminder_logs brl
+                LEFT JOIN customers c ON c.customer_id = brl.customer_id
+                WHERE (:tid IS NULL OR brl.tenant_id = :tid)
+                ORDER BY brl.id DESC LIMIT 15
+            ");
+            $remStmt->execute(['tid' => $tenantId]);
+            $recentReminders = $remStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        } catch (\Throwable $ignored) {}
+
         $historyStmt = $db->prepare("SELECT id, tenant_id, trigger_type, status, expired_processed, mikrotik_disabled, error_count, duration_ms, started_at, completed_at 
             FROM billing_cron_runs 
             WHERE (:tid IS NULL OR tenant_id = :tid OR tenant_id IS NULL) 
@@ -374,6 +670,9 @@ class BillingCronService {
                 'expiringIn3Days' => $expiringIn3Days,
                 'expiredReadyForCutoff' => $expiredReadyForCutoff,
                 'totalSuspended' => $suspendedCount,
+                'vipCount' => $vipCount,
+                'freeCount' => $freeCount,
+                'remindersSentToday' => $remindersSentToday,
             ],
             'lastRun' => $lastRun ? [
                 'id' => (int)$lastRun['id'],
@@ -387,6 +686,7 @@ class BillingCronService {
                 'completedAt' => $lastRun['completed_at'],
             ] : null,
             'history' => $history,
+            'recentReminders' => $recentReminders,
         ];
     }
 }

@@ -1679,6 +1679,7 @@ class MikrotikSyncService {
                 c.state_province,
                 c.status as customer_status, 
                 c.billing_status,
+                c.customer_category,
                 c.metadata,
                 na.network_account_id,
                 na.username, 
@@ -1765,11 +1766,14 @@ class MikrotikSyncService {
             $rawPaidProf = trim((string)($c['profile_name'] ?: 'default'));
             $paidProfile = $profileSet[strtolower($rawPaidProf)] ?? null;
 
-            $custStatus = strtolower((string)($c['customer_status'] ?? 'active'));
-            $svcStatus  = strtolower((string)($c['service_status'] ?? 'active'));
+            $custMeta    = json_decode((string)($c['metadata'] ?? '{}'), true) ?: [];
+            $custCat     = strtolower(trim((string)($c['customer_category'] ?? ($custMeta['clientCategory'] ?? 'prepaid'))));
+            $custStatus  = strtolower((string)($c['customer_status'] ?? 'active'));
+            $svcStatus   = strtolower((string)($c['service_status'] ?? 'active'));
             $isLeft      = in_array($custStatus, ['cancelled', 'terminated'], true) || $svcStatus === 'cancelled';
             $isSuspended = ($custStatus === 'suspended' || $svcStatus === 'suspended');
-            $isExpired   = (
+            $isFreeCat   = ($custCat === 'free');
+            $isExpired   = !$isFreeCat && (
                 strcasecmp((string)($c['billing_status'] ?? ''), 'Expired') === 0 ||
                 (!empty($c['expires_at']) && strtotime($c['expires_at']) < time())
             );
@@ -1878,6 +1882,7 @@ class MikrotikSyncService {
                 c.state_province,
                 c.status as customer_status, 
                 c.billing_status,
+                c.customer_category,
                 c.metadata,
                 c.tenant_id,
                 na.username, 
@@ -1930,11 +1935,14 @@ class MikrotikSyncService {
             $rawProf = trim($c['profile_name'] ?: 'default');
             $paidProfile = isset($profileSet[strtolower($rawProf)]) ? $profileSet[strtolower($rawProf)] : 'default';
 
-            $custStatus = strtolower((string)($c['customer_status'] ?? 'active'));
-            $svcStatus  = strtolower((string)($c['service_status'] ?? 'active'));
+            $custMeta    = json_decode((string)($c['metadata'] ?? '{}'), true) ?: [];
+            $custCat     = strtolower(trim((string)($c['customer_category'] ?? ($custMeta['clientCategory'] ?? 'prepaid'))));
+            $custStatus  = strtolower((string)($c['customer_status'] ?? 'active'));
+            $svcStatus   = strtolower((string)($c['service_status'] ?? 'active'));
             $isLeft      = in_array($custStatus, ['cancelled', 'terminated'], true) || $svcStatus === 'cancelled';
             $isSuspended = ($custStatus === 'suspended' || $svcStatus === 'suspended');
-            $isExpired   = (
+            $isFreeCat   = ($custCat === 'free');
+            $isExpired   = !$isFreeCat && (
                 strcasecmp((string)($c['billing_status'] ?? ''), 'Expired') === 0 ||
                 (!empty($c['expires_at']) && strtotime($c['expires_at']) < time())
             );

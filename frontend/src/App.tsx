@@ -81,6 +81,8 @@ import CustomerPortalLayout from './components/layout/CustomerPortalLayout';
 import Footer from './components/layout/Footer';
 import { CustomerPortalProvider } from './contexts/CustomerPortalContext';
 import ErrorPage from './pages/ErrorPage';
+import LandingPage from './pages/LandingPage';
+import { getPortalSurface } from './lib/domainRouting';
 
 /** Error page that reads status/message from location state (e.g. navigate('/error', { state: { status: 403 } })). */
 function ErrorPageFromLocation() {
@@ -96,11 +98,18 @@ function ErrorPageFromLocation() {
 }
 
 function AppContent() {
+  const surface = getPortalSurface();
+
   // Global protection: Prevent restoring protected views from bfcache or browser Back button after logout
   useEffect(() => {
     const checkAuthOnNavigation = () => {
+      if (surface === 'landing') return;
       const hasSession = typeof window !== 'undefined' ? !!localStorage.getItem('auth_user') : false;
       const path = window.location.pathname;
+      if (surface === 'pay' && (path.startsWith('/dashboard') || path.startsWith('/saas'))) {
+        window.location.replace('/');
+        return;
+      }
       const isProtected =
         path.startsWith('/dashboard') ||
         path.startsWith('/saas') ||
@@ -113,7 +122,7 @@ function AppContent() {
       }
     };
 
-    const handlePageShow = (event: PageTransitionEvent) => {
+    const handlePageShow = (_event: PageTransitionEvent) => {
       // Handles page restore from bfcache (Back-Forward Cache)
       checkAuthOnNavigation();
     };
@@ -125,7 +134,7 @@ function AppContent() {
       window.removeEventListener('pageshow', handlePageShow);
       window.removeEventListener('popstate', checkAuthOnNavigation);
     };
-  }, []);
+  }, [surface]);
 
   function RedirectCustomerInvoices() {
     const { id } = useParams<{ id: string }>();
@@ -142,58 +151,84 @@ function AppContent() {
     return <Navigate to={`/dashboard/customers/edit/${id}`} replace />;
   }
 
+  const customerRoutes = (
+    <>
+      <Route
+        path="/customer/login"
+        element={
+          <PublicRoute>
+            <CustomerLoginPage />
+          </PublicRoute>
+        }
+      />
+      <Route path="/customer/payment-callback" element={<CustomerPaymentCallbackPage />} />
+      <Route path="/payments/simulator" element={<MockGatewayCheckoutPage />} />
+      <Route path="/topup" element={<PublicTopupPage />} />
+      <Route path="/public/topup" element={<PublicTopupPage />} />
+
+      {/* Customer portal: layout with sidebar + nested pages */}
+      <Route
+        path="/customer"
+        element={
+          <RouteGuard allow={['customer']}>
+            <CustomerPortalProvider>
+              <CustomerPortalLayout />
+            </CustomerPortalProvider>
+          </RouteGuard>
+        }
+      >
+        <Route index element={<Navigate to="/customer/dashboard" replace />} />
+        <Route path="dashboard" element={<CustomerDashboardPage />} />
+        <Route path="pay-bill" element={<CustomerPayBillPage />} />
+        <Route path="payment-history" element={<CustomerPaymentHistoryPage />} />
+        <Route path="ticket" element={<CustomerTicketPage />} />
+        <Route path="report" element={<CustomerReportPage />} />
+      </Route>
+    </>
+  );
+
   return (
     <BrowserRouter>
       <div className="h-screen flex flex-col overflow-hidden">
         <main className="flex-1 flex flex-col min-h-0 overflow-auto">
-          <Routes>
-            {/* Public routes */}
-            <Route
-              path="/login"
-              element={
-                <PublicRoute>
-                  <LoginPage />
-                </PublicRoute>
-              }
-            />
-            <Route
-              path="/customer/login"
-              element={
-                <PublicRoute>
-                  <CustomerLoginPage />
-                </PublicRoute>
-              }
-            />
-            <Route path="/customer/payment-callback" element={<CustomerPaymentCallbackPage />} />
-            <Route path="/payments/simulator" element={<MockGatewayCheckoutPage />} />
-            <Route path="/topup" element={<PublicTopupPage />} />
-            <Route path="/public/topup" element={<PublicTopupPage />} />
-            <Route path="/customers/view/:id/invoices" element={<RedirectCustomerInvoices />} />
-            <Route path="/customers/view/:id" element={<RedirectCustomerView />} />
-            <Route path="/customers/edit/:id" element={<RedirectCustomerEdit />} />
-            <Route path="/customers" element={<Navigate to="/dashboard/customers/all" replace />} />
-            <Route path="/" element={<Navigate to="/login" replace />} />
+          {surface === 'landing' ? (
+            <Routes>
+              <Route path="/" element={<LandingPage />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          ) : surface === 'pay' ? (
+            <Routes>
+              <Route path="/" element={<PublicTopupPage />} />
+              {customerRoutes}
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          ) : (
+            <Routes>
+              {/* App / Local Public & Auth routes */}
+              <Route path="/landing" element={<LandingPage />} />
+              <Route
+                path="/login"
+                element={
+                  <PublicRoute>
+                    <LoginPage />
+                  </PublicRoute>
+                }
+              />
+              {surface === 'local' ? (
+                customerRoutes
+              ) : (
+                <>
+                  <Route path="/customer/payment-callback" element={<CustomerPaymentCallbackPage />} />
+                  <Route path="/payments/simulator" element={<MockGatewayCheckoutPage />} />
+                </>
+              )}
+              <Route path="/customers/view/:id/invoices" element={<RedirectCustomerInvoices />} />
+              <Route path="/customers/view/:id" element={<RedirectCustomerView />} />
+              <Route path="/customers/edit/:id" element={<RedirectCustomerEdit />} />
+              <Route path="/customers" element={<Navigate to="/dashboard/customers/all" replace />} />
+              <Route path="/" element={<Navigate to="/login" replace />} />
 
-            {/* Customer portal: layout with sidebar + nested pages */}
-            <Route
-              path="/customer"
-              element={
-                <RouteGuard allow={['customer']}>
-                  <CustomerPortalProvider>
-                    <CustomerPortalLayout />
-                  </CustomerPortalProvider>
-                </RouteGuard>
-              }
-            >
-              <Route index element={<Navigate to="/customer/dashboard" replace />} />
-              <Route path="dashboard" element={<CustomerDashboardPage />} />
-              <Route path="pay-bill" element={<CustomerPayBillPage />} />
-              <Route path="payment-history" element={<CustomerPaymentHistoryPage />} />
-              <Route path="ticket" element={<CustomerTicketPage />} />
-              <Route path="report" element={<CustomerReportPage />} />
-            </Route>
-
-            {/* SaaS Admin routes */}
+              {/* SaaS Admin routes */}
             <Route
               path="/saas"
               element={
@@ -315,9 +350,10 @@ function AppContent() {
             {/* Explicit error route: use navigate('/error', { state: { status: 403, message: '...' } }) to show error */}
             <Route path="/error" element={<ErrorPageFromLocation />} />
 
-            {/* Catch-all: 404 for unknown routes */}
-            <Route path="*" element={<ErrorPage status={404} />} />
-          </Routes>
+              {/* Catch-all: 404 for unknown routes */}
+              <Route path="*" element={<ErrorPage status={404} />} />
+            </Routes>
+          )}
         </main>
       </div>
     </BrowserRouter>

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Sliders, ShieldAlert, Clock, Bell, Network, FileText, CheckCircle2 } from 'lucide-react';
+import { X, Sliders, ShieldAlert, Clock, Bell, Network, FileText, CheckCircle2, Star, MessageSquare } from 'lucide-react';
 import { AutoCutoffSettings, billingCronService } from '@/services/billingCron.service';
 import { useToastContext } from '@/contexts/ToastContext';
 
@@ -243,6 +243,145 @@ export const AutoCutoffSettingsModal: React.FC<AutoCutoffSettingsModalProps> = (
                   placeholder="e.g. SUSPENDED or EXPIRED"
                   className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs sm:text-sm text-slate-900 dark:text-white outline-none focus:border-blue-500"
                 />
+              </div>
+            )}
+          </div>
+
+          {/* VIP & Free Customer Rules */}
+          <div className="p-4 rounded-xl border border-amber-200/80 dark:border-amber-900/50 bg-amber-50/40 dark:bg-amber-950/20 space-y-3">
+            <div className="flex items-center justify-between gap-4">
+              <div className="space-y-0.5">
+                <label className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Star className="w-4 h-4 text-amber-500" />
+                  VIP Auto-Cutoff Exemption
+                </label>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Keep VIP customers online even past due date. Turn off to apply extra VIP grace days instead. Free accounts never expire.
+                </p>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  checked={formData.vipExemptFromCutoff ?? true}
+                  onChange={(e) => setFormData({ ...formData, vipExemptFromCutoff: e.target.checked })}
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-slate-600 peer-checked:bg-blue-600"></div>
+              </label>
+            </div>
+
+            {!(formData.vipExemptFromCutoff ?? true) && (
+              <div className="pt-2.5 border-t border-amber-200/60 dark:border-amber-900/40 flex items-center justify-between gap-3">
+                <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                  VIP Extra Grace Days (on top of standard grace):
+                </span>
+                <select
+                  value={formData.vipExtraGraceDays ?? 7}
+                  onChange={(e) => setFormData({ ...formData, vipExtraGraceDays: parseInt(e.target.value, 10) || 0 })}
+                  className="px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold text-slate-900 dark:text-white outline-none focus:border-blue-500"
+                >
+                  <option value={3}>+3 Days</option>
+                  <option value={5}>+5 Days</option>
+                  <option value={7}>+7 Days</option>
+                  <option value={15}>+15 Days</option>
+                  <option value={30}>+30 Days</option>
+                </select>
+              </div>
+            )}
+          </div>
+
+          {/* Pre-Expiry Auto Bill Reminder (SMS + Public Paybill Link) */}
+          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
+            <div className="flex items-center justify-between gap-4">
+              <div className="space-y-0.5">
+                <label className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                  <MessageSquare className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                  Pre-Expiry Bill Reminder SMS + Payment Link
+                </label>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Automatically sends an SMS before expiry containing a 1-click Public Topup payment URL
+                </p>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  checked={formData.autoReminderEnabled ?? true}
+                  onChange={(e) => setFormData({ ...formData, autoReminderEnabled: e.target.checked })}
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-slate-600 peer-checked:bg-blue-600"></div>
+              </label>
+            </div>
+
+            {(formData.autoReminderEnabled ?? true) && (
+              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Send Reminder Days Before Expiry (comma separated)
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={formData.reminderDaysBefore || '3,1'}
+                      onChange={(e) => setFormData({ ...formData, reminderDaysBefore: e.target.value })}
+                      placeholder="3,1"
+                      className="w-36 px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-mono font-semibold text-slate-900 dark:text-white outline-none focus:border-blue-500"
+                    />
+                    {[
+                      { label: '3 & 1 Days (Recommended)', val: '3,1' },
+                      { label: '5, 3 & 1 Days', val: '5,3,1' },
+                      { label: '1 Day Only', val: '1' },
+                    ].map((preset) => (
+                      <button
+                        key={preset.val}
+                        type="button"
+                        onClick={() => setFormData({ ...formData, reminderDaysBefore: preset.val })}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                          (formData.reminderDaysBefore || '3,1') === preset.val
+                            ? 'bg-blue-600 text-white'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Reminder Message Template
+                    </label>
+                    <span className="text-[10px] text-slate-400 font-mono">
+                      Includes direct /topup?q=&#123;customer_id&#125; link
+                    </span>
+                  </div>
+                  <textarea
+                    rows={3}
+                    value={formData.reminderTemplate || ''}
+                    onChange={(e) => setFormData({ ...formData, reminderTemplate: e.target.value })}
+                    placeholder="Dear {{name}}, your {{package}} bill of BDT {{amount}} expires on {{expiry_date}}. Pay now: {{payment_link}}"
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white outline-none focus:border-blue-500 font-medium"
+                  />
+                  <div className="flex flex-wrap gap-1.5 mt-1.5">
+                    {['{{name}}', '{{customer_id}}', '{{package}}', '{{amount}}', '{{expiry_date}}', '{{days_left}}', '{{payment_link}}'].map((tag) => (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() =>
+                          setFormData({
+                            ...formData,
+                            reminderTemplate: ((formData.reminderTemplate || '') + ' ' + tag).trim(),
+                          })
+                        }
+                        className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-mono text-slate-600 dark:text-slate-300 hover:bg-blue-50 dark:hover:bg-blue-950/50 hover:text-blue-600"
+                      >
+                        +{tag}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             )}
           </div>

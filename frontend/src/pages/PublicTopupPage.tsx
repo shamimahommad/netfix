@@ -73,6 +73,7 @@ export default function PublicTopupPage() {
 
   // Search input & state
   const qFromUrl = searchParams.get('q') || '';
+  const tenantIdFromUrl = searchParams.get('tenant_id') || searchParams.get('tenant') || '';
   const [query, setQuery] = useState(qFromUrl);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -82,14 +83,19 @@ export default function PublicTopupPage() {
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethodItem[]>([]);
   const lastAutoSearchKey = useRef<string>('');
 
-  const runLookup = async (q: string) => {
+  const runLookup = async (q: string, tid?: string) => {
     if (!q.trim()) return;
     setError(null);
     setResult(null);
     setLoading(true);
     try {
+      const lookupParams: Record<string, string> = { q: q.trim() };
+      const effectiveTid = (tid ?? tenantIdFromUrl).trim();
+      if (effectiveTid) {
+        lookupParams.tenant_id = effectiveTid;
+      }
       const { data } = await api.get<LookupResult>('/public/topup/lookup', {
-        params: { q: q.trim() },
+        params: lookupParams,
       });
       setResult(data);
       if (data.type === 'customer') {
@@ -109,11 +115,12 @@ export default function PublicTopupPage() {
   useEffect(() => {
     const q = (qFromUrl || '').trim();
     if (!q) return;
-    if (lastAutoSearchKey.current === q) return;
-    lastAutoSearchKey.current = q;
+    const autoKey = `${tenantIdFromUrl}|${q}`;
+    if (lastAutoSearchKey.current === autoKey) return;
+    lastAutoSearchKey.current = autoKey;
     setQuery(q);
-    runLookup(q);
-  }, [qFromUrl]);
+    runLookup(q, tenantIdFromUrl);
+  }, [qFromUrl, tenantIdFromUrl]);
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();

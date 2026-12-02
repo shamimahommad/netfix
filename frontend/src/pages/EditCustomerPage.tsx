@@ -99,6 +99,7 @@ export default function EditCustomerPage() {
     packageName: '',
     planPrice: 0,
     billingCycle: 'monthly',
+    clientCategory: 'prepaid',
     billingStatus: 'Paid',
     status: 'active',
     connectionDate: '',
@@ -174,6 +175,7 @@ export default function EditCustomerPage() {
         packageName: srv.packageName || '',
         planPrice: bil.planPrice || (srv as any).price || 0,
         billingCycle: srv.billingCycle || 'monthly',
+        clientCategory: ((cust as any).clientCategory || (cust as any).customerCategory || 'prepaid').toLowerCase(),
         billingStatus: bil.billingStatus || (cust as any).billingStatus || 'Paid',
         status: cust.status || 'active',
         connectionDate: cust.connectionDate ? cust.connectionDate.split('T')[0] : '',
@@ -273,6 +275,7 @@ export default function EditCustomerPage() {
         payload.postalCode = formData.postalCode.trim() || undefined;
         payload.password = formData.password ? formData.password.trim() : undefined;
         payload.status = formData.status;
+        payload.clientCategory = formData.clientCategory;
         payload.connectionDate = formData.connectionDate || undefined;
       }
 
@@ -824,6 +827,20 @@ export default function EditCustomerPage() {
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                   Updated automatically via Recharge / Renew or Invoice payments
                 </p>
+              </div>
+
+              <div>
+                <label className={labelClass}>Customer Category (Automation Rule)</label>
+                <select
+                  value={formData.clientCategory}
+                  onChange={(e) => setFormData({ ...formData, clientCategory: e.target.value })}
+                  className={inputClass}
+                >
+                  <option value="prepaid">Prepaid (Standard Expiry Cutoff)</option>
+                  <option value="postpaid">Postpaid (Standard Billing Cycle)</option>
+                  <option value="vip">VIP (Auto-Cutoff Protected / Extra Grace)</option>
+                  <option value="free">Free (Active Forever — No Billing Expiry)</option>
+                </select>
               </div>
 
               <div>

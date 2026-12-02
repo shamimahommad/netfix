@@ -695,15 +695,6 @@ export default function TenantDashboard() {
             </div>
             <div className="space-y-2">
               <div
-                onClick={() => navigate('/dashboard/customers/due')}
-                className="flex items-center justify-between p-2 rounded-lg bg-amber-50/60 dark:bg-amber-900/20 hover:bg-amber-100/70 dark:hover:bg-amber-900/30 cursor-pointer transition-colors"
-              >
-                <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">Credit Due</span>
-                <span className="text-xs font-bold text-amber-700 dark:text-amber-300 tabular-nums">
-                  {(stats.dueCustomers ?? 0).toLocaleString()}
-                </span>
-              </div>
-              <div
                 onClick={() => navigate('/dashboard/billing/expired')}
                 className="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
               >

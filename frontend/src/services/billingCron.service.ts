@@ -9,6 +9,11 @@ export interface AutoCutoffSettings {
   sendCutoffSms: boolean;
   autoInvoiceEnabled: boolean;
   invoiceDueDays: number;
+  vipExemptFromCutoff: boolean;
+  vipExtraGraceDays: number;
+  autoReminderEnabled: boolean;
+  reminderDaysBefore: string; // comma-separated e.g. '3,1'
+  reminderTemplate: string;
 }
 
 export interface BillingCronMetrics {
@@ -16,6 +21,23 @@ export interface BillingCronMetrics {
   expiringIn3Days: number;
   expiredReadyForCutoff: number;
   totalSuspended: number;
+  vipCount?: number;
+  freeCount?: number;
+  remindersSentToday?: number;
+}
+
+export interface BillingReminderLogItem {
+  id: number | string;
+  customer_id: number | string;
+  customer_code: string | null;
+  full_name: string | null;
+  milestone_days: number;
+  target_expiry_date: string;
+  channel: string;
+  recipient: string | null;
+  payment_url: string | null;
+  status: string;
+  sent_at: string;
 }
 
 export interface BillingCronLastRun {
@@ -50,6 +72,19 @@ export interface BillingCronStatusResponse {
   metrics: BillingCronMetrics;
   lastRun: BillingCronLastRun | null;
   history: BillingCronHistoryItem[];
+  recentReminders?: BillingReminderLogItem[];
+}
+
+export interface RunRemindersResponse {
+  success: boolean;
+  message: string;
+  data: {
+    sentCount: number;
+    failedCount: number;
+    skippedCount: number;
+    durationMs: number;
+    timestamp: string;
+  };
 }
 
 export interface RunCutoffResponse {
@@ -83,6 +118,11 @@ export const billingCronService = {
 
   async runCutoff(): Promise<RunCutoffResponse> {
     const res = await api.post<RunCutoffResponse>('/billing/cutoff/run');
+    return res.data;
+  },
+
+  async runReminders(): Promise<RunRemindersResponse> {
+    const res = await api.post<RunRemindersResponse>('/billing/reminders/run');
     return res.data;
   },
 

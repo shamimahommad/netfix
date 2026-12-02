@@ -17,7 +17,6 @@ import {
   X,
   HelpCircle,
   ShieldCheck,
-  ChevronRight,
 } from 'lucide-react';
 import { authService, AuthError } from '@/services/auth.service';
 import { sanitizeErrorMessage } from '@/lib/api';
@@ -147,18 +146,10 @@ export default function CustomerLoginPage() {
         <div className="flex items-center gap-3">
           <Link
             to="/topup"
-            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-cyan-300 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-cyan-300 transition-colors"
           >
             <CreditCard className="w-3.5 h-3.5 text-cyan-400" />
             <span>Instant Pay</span>
-          </Link>
-
-          <Link
-            to="/login"
-            className="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-800 text-xs sm:text-sm font-medium text-slate-200 transition-all shadow-sm"
-          >
-            <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400" />
-            <span>Staff Login</span>
           </Link>
         </div>
       </header>
@@ -448,29 +439,6 @@ export default function CustomerLoginPage() {
                   )}
                 </button>
               </form>
-
-              {/* Staff / Admin Login Callout */}
-              <div className="mt-6 pt-5 border-t border-slate-800/80">
-                <Link
-                  to="/login"
-                  className="group p-3 rounded-2xl bg-slate-950/60 hover:bg-slate-950 border border-slate-800/80 hover:border-emerald-500/40 flex items-center justify-between transition-all"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
-                      <ShieldCheck className="w-4 h-4 group-hover:scale-110 transition-transform" />
-                    </div>
-                    <div className="text-left">
-                      <p className="text-xs font-bold text-white group-hover:text-emerald-300 transition-colors">
-                        ISP Manager or Staff?
-                      </p>
-                      <p className="text-[11px] text-slate-400">
-                        Access billing, MikroTik routers & tenant admin
-                      </p>
-                    </div>
-                  </div>
-                  <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-emerald-400 group-hover:translate-x-0.5 transition-all" />
-                </Link>
-              </div>
             </motion.div>
 
             {/* Mobile Footer Meta */}
@@ -493,10 +461,6 @@ export default function CustomerLoginPage() {
         <div className="flex items-center gap-4 text-[11px]">
           <Link to="/topup" className="text-slate-400 hover:text-cyan-400 transition-colors">
             Quick Pay
-          </Link>
-          <span>·</span>
-          <Link to="/login" className="text-slate-400 hover:text-emerald-400 transition-colors">
-            Staff Portal
           </Link>
           <span>·</span>
           <button

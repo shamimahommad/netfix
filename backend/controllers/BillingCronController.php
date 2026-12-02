@@ -48,6 +48,29 @@ class BillingCronController {
     }
 
     /**
+     * POST /billing/reminders/run
+     * Manually dispatch pre-expiry SMS reminders (with Public Topup payment links)
+     */
+    public static function runReminders(): void {
+        $user = AuthMiddleware::requireAuth();
+        $tenantId = AuthMiddleware::getTenantId();
+        $role = strtolower($user['role'] ?? '');
+        $isLevel0 = (HierarchySecurityService::getHierarchyLevel($role) === 0 || $role === 'saas_admin');
+
+        if (!$isLevel0) {
+            Response::error('Access restricted to ISP Administrator', 403);
+            return;
+        }
+
+        $res = BillingCronService::runPreExpiryReminders($tenantId ? (int)$tenantId : null, true);
+        Response::json([
+            'success' => $res['success'] ?? false,
+            'message' => "Pre-expiry reminders finished. Sent: " . ($res['sentCount'] ?? 0) . ", Failed: " . ($res['failedCount'] ?? 0) . ", Skipped: " . ($res['skippedCount'] ?? 0) . ".",
+            'data' => $res,
+        ]);
+    }
+
+    /**
      * POST /billing/cutoff/settings
      */
     public static function saveSettings(): void {

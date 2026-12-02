@@ -11,6 +11,20 @@ require_once __DIR__ . '/../lib/HierarchySecurityService.php';
 require_once __DIR__ . '/../lib/ActivityLogger.php';
 
 class CustomersController {
+    private static function normalizeCustomerCategory(?string $raw, array $meta = []): string {
+        $cand = strtolower(trim((string)($raw
+            ?? ($meta['clientCategory'] ?? null)
+            ?? ($meta['customer_category'] ?? null)
+            ?? ($meta['customer_type'] ?? null)
+            ?? ($meta['type'] ?? ''))));
+        if ($cand === '' && !empty($meta['is_vip']) && filter_var($meta['is_vip'], FILTER_VALIDATE_BOOLEAN)) {
+            $cand = 'vip';
+        } elseif ($cand === '' && !empty($meta['is_free']) && filter_var($meta['is_free'], FILTER_VALIDATE_BOOLEAN)) {
+            $cand = 'free';
+        }
+        return in_array($cand, ['prepaid', 'postpaid', 'vip', 'free'], true) ? $cand : 'prepaid';
+    }
+
     public static function index(): void {
         $user = AuthMiddleware::requireAuth();
         $tenantId = AuthMiddleware::getTenantId();
@@ -35,7 +49,11 @@ class CustomersController {
             } elseif ($type === 'expired') {
                 $where[] = "(c.billing_status = 'Expired' OR (cs.expires_at IS NOT NULL AND cs.expires_at < NOW())) AND c.status != 'cancelled' AND c.status != 'terminated'";
             } elseif ($type === 'expiring-soon') {
-                $where[] = "c.status = 'active' AND cs.expires_at BETWEEN NOW() AND DATE_ADD(NOW(), INTERVAL 7 DAY)";
+                $where[] = "c.status = 'active' AND COALESCE(c.customer_category, 'prepaid') != 'free' AND cs.expires_at BETWEEN NOW() AND DATE_ADD(NOW(), INTERVAL 7 DAY)";
+            } elseif ($type === 'vip') {
+                $where[] = "(c.customer_category = 'vip' OR LOWER(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.clientCategory'))) = 'vip' OR LOWER(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.is_vip'))) = 'true')";
+            } elseif ($type === 'free') {
+                $where[] = "(c.customer_category = 'free' OR LOWER(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.clientCategory'))) = 'free' OR LOWER(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.is_free'))) = 'true')";
             }
         }
 
@@ -122,6 +140,8 @@ class CustomersController {
         $query = "SELECT 
             c.customer_id,
             c.customer_code,
+            c.customer_category,
+            c.metadata,
             c.full_name,
             c.phone,
             c.email,
@@ -248,9 +268,11 @@ class CustomersController {
         $now = time();
         $isHidePassword = HierarchySecurityService::hasPermission($callerId, 'hide_customer_password');
         $formatted = array_map(function($row) use ($now, $callerId, $isHidePassword) {
+            $rowMeta = json_decode((string)($row['metadata'] ?? '{}'), true) ?: [];
+            $custCategory = self::normalizeCustomerCategory($row['customer_category'] ?? null, $rowMeta);
             $expiresAtTs = !empty($row['expiry_date']) ? strtotime($row['expiry_date']) : null;
             $dueAmount = (float)($row['balance_due'] ?? 0);
-            $isExpired = (strcasecmp($row['raw_billing_status'] ?? '', 'expired') === 0 || ($expiresAtTs !== null && $expiresAtTs < $now));
+            $isExpired = ($custCategory !== 'free') && (strcasecmp($row['raw_billing_status'] ?? '', 'expired') === 0 || ($expiresAtTs !== null && $expiresAtTs < $now));
 
             if ($row['status'] === 'cancelled' || $row['status'] === 'terminated') {
                 $billingStatus = 'Left';
@@ -289,6 +311,11 @@ class CustomersController {
                 'customer_code' => $row['customer_code'],
                 'customerId' => (string)$row['customer_id'],
                 'customerCode' => $row['customer_code'],
+                'customer_category' => $custCategory,
+                'clientCategory' => $custCategory,
+                'customerCategory' => $custCategory,
+                'is_vip' => ($custCategory === 'vip'),
+                'is_free' => ($custCategory === 'free'),
                 'full_name' => $row['full_name'],
                 'fullName' => $row['full_name'],
                 'phone' => $row['phone'],
@@ -581,10 +608,13 @@ class CustomersController {
 
         $isHidePassword = HierarchySecurityService::hasPermission((int)$user['user_id'], 'hide_customer_password');
 
+        $resolvedCategory = self::normalizeCustomerCategory($customer['customer_category'] ?? null, $metadata);
         $now = time();
         $serviceExpiryTs = !empty($service['expires_at']) ? strtotime($service['expires_at']) : null;
-        $isExpired = ($serviceExpiryTs !== null && $serviceExpiryTs < $now) 
-                     || strcasecmp($customer['billing_status'] ?? '', 'expired') === 0;
+        $isExpired = ($resolvedCategory !== 'free') && (
+            ($serviceExpiryTs !== null && $serviceExpiryTs < $now)
+            || strcasecmp($customer['billing_status'] ?? '', 'expired') === 0
+        );
 
         // Compute total pending due balance
         $stmtDue = $db->prepare("SELECT COALESCE(SUM(balance_due), 0) FROM invoices WHERE customer_id = :cid AND status = 'pending'");
@@ -636,6 +666,10 @@ class CustomersController {
                     'customer_id' => (string)$customer['customer_id'],
                     'customerCode' => $customer['customer_code'],
                     'customerType' => $customer['customer_type'],
+                    'customerCategory' => $resolvedCategory,
+                    'clientCategory' => $resolvedCategory,
+                    'isVip' => ($resolvedCategory === 'vip'),
+                    'isFree' => ($resolvedCategory === 'free'),
                     'fullName' => $customer['full_name'],
                     'full_name' => $customer['full_name'],
                     'email' => $customer['email'],
@@ -678,8 +712,8 @@ class CustomersController {
                     'dataUsed' => '0 GB',
                     'price' => (float)($service['price'] ?? 0),
                     'billingCycle' => $service['billing_cycle'] ?? 'monthly',
-                    'billingType' => 'Paid',
-                    'customerType' => $customer['customer_type'] ?: 'Prepaid',
+                    'billingType' => $resolvedCategory === 'free' ? 'Free' : ($resolvedCategory === 'vip' ? 'VIP' : 'Paid'),
+                    'customerType' => strtoupper($resolvedCategory === 'vip' ? 'VIP' : ucfirst($resolvedCategory)),
                 ],
                 'network' => [
                     'protocolType' => $net['protocol'] ?? 'pppoe',
@@ -1032,18 +1066,25 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
                 $customerCode = TenantSequenceService::generateNextCode($db, (string)$tenantId, 'customer', 6);
             }
 
-            // 1. Insert Customer (Starts as Expired until first Recharge / Renew is completed)
+            // 1. Insert Customer (Starts as Expired unless Free category, which is active with no billing expiry)
             $ownerId = (int)($data['ownerId'] ?? $user['user_id']);
             $ownerUser = HierarchySecurityService::getUser($ownerId);
             $ownerPath = $ownerUser['hierarchy_path'] ?? "/{$ownerId}/";
+            $clientCategory = self::normalizeCustomerCategory(
+                $data['clientCategory'] ?? $data['customerCategory'] ?? null,
+                is_array($data['metadata'] ?? null) ? $data['metadata'] : []
+            );
+            $isFreeCategory = ($clientCategory === 'free');
+            $initialBillingStatus = $isFreeCategory ? 'Paid' : 'Expired';
 
             $stmt = $db->prepare("INSERT INTO customers 
-                (tenant_id, customer_code, customer_type, full_name, email, phone, national_id, installation_address, city, state_province, latitude, longitude, status, billing_status, connection_date, owner_id, owner_role, owner_role_level, owner_path, metadata, created_by)
-                VALUES (:tid, :code, :type, :name, :email, :phone, :nid, :addr, :city, :thana, :lat, :lng, 'active', 'Expired', CURDATE(), :oid, :orole, :olevel, :opath, :meta, :created_by)");
+                (tenant_id, customer_code, customer_type, customer_category, full_name, email, phone, national_id, installation_address, city, state_province, latitude, longitude, status, billing_status, connection_date, owner_id, owner_role, owner_role_level, owner_path, metadata, created_by)
+                VALUES (:tid, :code, :type, :ccat, :name, :email, :phone, :nid, :addr, :city, :thana, :lat, :lng, 'active', :bstat, CURDATE(), :oid, :orole, :olevel, :opath, :meta, :created_by)");
             $stmt->execute([
                 'tid' => $tenantId,
                 'code' => $customerCode,
                 'type' => $data['customerType'] ?? 'individual',
+                'ccat' => $clientCategory,
                 'name' => $fullName,
                 'email' => $data['email'] ?? null,
                 'phone' => $phone,
@@ -1053,6 +1094,7 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
                 'thana' => !empty($data['thana']) ? trim((string)$data['thana']) : null,
                 'lat' => isset($data['latitude']) && $data['latitude'] !== '' ? (float)$data['latitude'] : null,
                 'lng' => isset($data['longitude']) && $data['longitude'] !== '' ? (float)$data['longitude'] : null,
+                'bstat' => $initialBillingStatus,
                 'oid' => $ownerId,
                 'orole' => $user['role'] ?? 'admin',
                 'olevel' => $user['role_level'] ?? 100,
@@ -1065,15 +1107,25 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
                     'district' => $data['district'] ?? null,
                     'thana' => $data['thana'] ?? null,
                     'dob' => $data['dob'] ?? null,
+                    'clientCategory' => $clientCategory,
+                    'customer_type' => $clientCategory,
+                    'is_vip' => ($clientCategory === 'vip'),
+                    'is_free' => $isFreeCategory,
                 ], JSON_UNESCAPED_UNICODE),
                 'created_by' => $user['user_id'],
             ]);
             $customerId = $db->lastInsertId();
 
-            // 2. Insert Customer Service (Inactive & expired immediately until Recharge / Renew)
-            $stmtService = $db->prepare("INSERT INTO customer_services 
-                (tenant_id, customer_id, access_profile_id, network_device_id, protocol, billing_cycle, status, starts_at, expires_at, created_by)
-                VALUES (:tid, :cid, :pid, :did, 'pppoe', 'monthly', 'inactive', NOW(), DATE_SUB(NOW(), INTERVAL 1 SECOND), :uid)");
+            // 2. Insert Customer Service (Free stays active without expiry; others await Recharge/Renew)
+            if ($isFreeCategory) {
+                $stmtService = $db->prepare("INSERT INTO customer_services 
+                    (tenant_id, customer_id, access_profile_id, network_device_id, protocol, billing_cycle, status, starts_at, expires_at, created_by)
+                    VALUES (:tid, :cid, :pid, :did, 'pppoe', 'monthly', 'active', NOW(), NULL, :uid)");
+            } else {
+                $stmtService = $db->prepare("INSERT INTO customer_services 
+                    (tenant_id, customer_id, access_profile_id, network_device_id, protocol, billing_cycle, status, starts_at, expires_at, created_by)
+                    VALUES (:tid, :cid, :pid, :did, 'pppoe', 'monthly', 'inactive', NOW(), DATE_SUB(NOW(), INTERVAL 1 SECOND), :uid)");
+            }
             $stmtService->execute([
                 'tid' => $tenantId,
                 'cid' => $customerId,
@@ -1084,10 +1136,10 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
             $serviceId = $db->lastInsertId();
 
             // 3. Insert Network Account (PPPoE Secret):
-            // Active only if Expired/Suspended Pool is configured in Auto-Cutoff policy; otherwise disabled.
+            // Free stays active; Paid awaits Recharge/Renew (or Suspended Pool if configured).
             require_once __DIR__ . '/../lib/MikrotikSyncService.php';
             $cutoffPolicy = MikrotikSyncService::resolveCutoffPolicy((int)$tenantId);
-            $initialNetStatus = $cutoffPolicy['hasPool'] ? 'active' : 'disabled';
+            $initialNetStatus = ($isFreeCategory || $cutoffPolicy['hasPool']) ? 'active' : 'disabled';
 
             $stmtNet = $db->prepare("INSERT INTO customer_network_accounts 
                 (tenant_id, customer_id, network_device_id, protocol, username, password, status, is_online)
@@ -1127,28 +1179,34 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
                     'module' => 'customers',
                     'target_id' => (string)$customerId,
                     'target_type' => 'customer',
-                    'description' => "Created new customer #{$customerCode} ({$fullName}) with username {$username} as Expired (pending Recharge/Renew)",
+                    'description' => $isFreeCategory
+                        ? "Created new Free customer #{$customerCode} ({$fullName}) with username {$username} (Active without expiry)"
+                        : "Created new customer #{$customerCode} ({$fullName}) with username {$username} as Expired (pending Recharge/Renew)",
                     'metadata' => [
                         'customer_id' => $customerId,
                         'customer_code' => $customerCode,
                         'username' => $username,
                         'full_name' => $fullName,
-                        'billing_status' => 'Expired',
-                        'cutoff_pool' => $cutoffPolicy['hasPool'] ? $cutoffPolicy['suspendedProfile'] : 'disabled',
+                        'customer_category' => $clientCategory,
+                        'billing_status' => $initialBillingStatus,
+                        'cutoff_pool' => $isFreeCategory ? 'active_free' : ($cutoffPolicy['hasPool'] ? $cutoffPolicy['suspendedProfile'] : 'disabled'),
                     ],
                 ]);
             } catch (\Throwable $actErr) {}
 
             Response::json([
                 'success' => true,
-                'message' => 'Customer created (Expired until recharged/renewed). ' . ($provisionRes['message'] ?? ''),
+                'message' => ($isFreeCategory
+                    ? 'Customer created (Free - Active without expiry). '
+                    : 'Customer created (Expired until recharged/renewed). ') . ($provisionRes['message'] ?? ''),
                 'customerId' => (string)$customerId,
                 'customerCode' => $customerCode,
                 'data' => [
                     'customerId' => (string)$customerId,
                     'customerCode' => $customerCode,
                     'username' => $username,
-                    'billingStatus' => 'Expired',
+                    'customerCategory' => $clientCategory,
+                    'billingStatus' => $initialBillingStatus,
                     'serviceId' => (string)$serviceId,
                 ],
             ], 201);
@@ -1305,6 +1363,26 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
         if (isset($data['district'])) $meta['district'] = $data['district'];
         if (isset($data['thana'])) $meta['thana'] = $data['thana'];
 
+        $rawCategoryUpdate = $data['clientCategory']
+            ?? $data['customerCategory']
+            ?? $data['customer_category']
+            ?? ($data['metadata']['clientCategory'] ?? null);
+        $switchedToFree = false;
+        if ($rawCategoryUpdate !== null && $rawCategoryUpdate !== '') {
+            $normalizedCat = self::normalizeCustomerCategory((string)$rawCategoryUpdate, $meta);
+            $fields[] = "customer_category = :ccat";
+            $params['ccat'] = $normalizedCat;
+            $meta['clientCategory'] = $normalizedCat;
+            $meta['customer_type'] = $normalizedCat;
+            $meta['is_vip'] = ($normalizedCat === 'vip');
+            $meta['is_free'] = ($normalizedCat === 'free');
+            if ($normalizedCat === 'free') {
+                $switchedToFree = true;
+                $fields[] = "billing_status = 'Paid'";
+                $fields[] = "status = 'active'";
+            }
+        }
+
         $fields[] = "metadata = :meta";
         $params['meta'] = json_encode($meta, JSON_UNESCAPED_UNICODE);
 
@@ -1335,6 +1413,17 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
             $sql = "UPDATE customers SET " . implode(', ', $fields) . " WHERE customer_id = :cid";
             $stmt = $db->prepare($sql);
             $stmt->execute($params);
+        }
+
+        if ($switchedToFree) {
+            try {
+                $db->prepare("UPDATE customer_services SET status = 'active', expires_at = NULL, updated_at = NOW() WHERE customer_id = :cid AND status != 'cancelled'")
+                   ->execute(['cid' => $realCid]);
+                $db->prepare("UPDATE customer_network_accounts SET status = 'active', updated_at = NOW() WHERE customer_id = :cid")
+                   ->execute(['cid' => $realCid]);
+                require_once __DIR__ . '/../lib/MikrotikSyncService.php';
+                MikrotikSyncService::provisionCustomerSecret($db, $realCid, $customerTenantId);
+            } catch (\Throwable $ignored) {}
         }
 
         // 2. Handle Network Account (password, mac, ip, router)
@@ -1849,8 +1938,8 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
             SUM(CASE WHEN c.status = 'pending_activation' THEN 1 ELSE 0 END) as pending,
             COUNT(c.customer_id) as pppoe,
             0 as hotspot,
-            0 as free,
-            0 as vip
+            SUM(CASE WHEN c.customer_category = 'free' OR LOWER(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.is_free'))) = 'true' THEN 1 ELSE 0 END) as free,
+            SUM(CASE WHEN c.customer_category = 'vip' OR LOWER(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.is_vip'))) = 'true' THEN 1 ELSE 0 END) as vip
             FROM customers c
             LEFT JOIN users u ON u.user_id = c.owner_id
             WHERE {$whereSql}
@@ -1899,12 +1988,14 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
             COUNT(DISTINCT CASE WHEN c.status = 'pending_activation' OR c.billing_status = 'Pending' THEN c.customer_id END) as pending,
             COUNT(DISTINCT CASE WHEN COALESCE(na.protocol, cs.protocol, 'pppoe') = 'pppoe' AND c.customer_id IS NOT NULL THEN c.customer_id END) as pppoe,
             COUNT(DISTINCT CASE WHEN COALESCE(na.protocol, cs.protocol) = 'hotspot' THEN c.customer_id END) as hotspot,
-            COUNT(DISTINCT CASE WHEN c.customer_type = 'free' 
+            COUNT(DISTINCT CASE WHEN c.customer_category = 'free'
+                    OR c.customer_type = 'free' 
                     OR LOWER(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.is_free'))) = 'true' 
                     OR LOWER(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.customer_type'))) = 'free' 
                     OR LOWER(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.type'))) = 'free' 
                 THEN c.customer_id END) as free,
-            COUNT(DISTINCT CASE WHEN c.customer_type = 'vip' 
+            COUNT(DISTINCT CASE WHEN c.customer_category = 'vip'
+                    OR c.customer_type = 'vip' 
                     OR LOWER(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.is_vip'))) = 'true' 
                     OR LOWER(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.customer_type'))) = 'vip' 
                     OR LOWER(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.type'))) = 'vip' 
@@ -1983,8 +2074,8 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
             SUM(CASE WHEN c.status = 'pending_activation' OR c.billing_status = 'Pending' THEN 1 ELSE 0 END) as pending_cnt,
             COUNT(c.customer_id) as pppoe,
             0 as hotspot,
-            0 as free,
-            0 as vip
+            SUM(CASE WHEN c.customer_category = 'free' OR LOWER(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.is_free'))) = 'true' THEN 1 ELSE 0 END) as free,
+            SUM(CASE WHEN c.customer_category = 'vip' OR LOWER(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.is_vip'))) = 'true' THEN 1 ELSE 0 END) as vip
             FROM customers c
             LEFT JOIN customer_services cs ON cs.customer_id = c.customer_id
             LEFT JOIN network_devices nd ON nd.network_device_id = cs.network_device_id

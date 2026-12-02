@@ -14,7 +14,6 @@ import {
   X,
   Search,
   HelpCircle,
-  Globe,
   ShieldCheck,
   Check,
   Loader2,
@@ -240,7 +239,7 @@ export default function LoginPage() {
             Sign in to Mugdho
           </h1>
           <p className="text-[13px] text-slate-500 dark:text-slate-400 mt-1">
-            Staff, Reseller &amp; ISP Administrator
+            Enter your credentials to continue
           </p>
         </div>
 
@@ -264,23 +263,6 @@ export default function LoginPage() {
               <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-white/[0.16]" />
             </div>
 
-            {/* Tactile 3D Segmented App Tab Switcher (Staff vs Customer App View) */}
-            {!showTenants && (
-              <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-slate-100 dark:bg-[#0d121a] border border-slate-200/80 dark:border-white/[0.06] shadow-[inset_0_2px_4px_rgba(15,23,42,0.06)] dark:shadow-[inset_0_2px_5px_rgba(0,0,0,0.45)] mb-6">
-                <div className="h-9 rounded-xl bg-white dark:bg-[#1c2432] border border-slate-200/80 dark:border-white/[0.09] shadow-[0_2px_6px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_3px_8px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.1)] flex items-center justify-center gap-1.5 text-[13px] font-semibold text-slate-900 dark:text-white">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                  <span>ISP / Staff</span>
-                </div>
-                <Link
-                  to="/customer/login"
-                  className="h-9 rounded-xl flex items-center justify-center gap-1.5 text-[13px] font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
-                >
-                  <Globe className="w-3.5 h-3.5" strokeWidth={1.75} />
-                  <span>Customer Portal</span>
-                </Link>
-              </div>
-            )}
-
             {!showTenants ? (
               <>
                 {/* Desktop Title (Mobile already shows app header above sheet) */}
@@ -297,7 +279,7 @@ export default function LoginPage() {
                       Sign in
                     </h1>
                     <p className="text-[13px] text-slate-500 dark:text-slate-400 mt-0.5">
-                      Access your ISP dashboard
+                      Enter your credentials to continue
                     </p>
                   </div>
                 </div>
@@ -603,9 +585,6 @@ export default function LoginPage() {
       <footer className="hidden sm:flex relative z-10 w-full max-w-6xl mx-auto px-8 py-5 text-xs text-slate-400 dark:text-slate-500 items-center justify-between">
         <span>© 2026 Mugdho Technologies</span>
         <div className="flex items-center gap-4">
-          <Link to="/customer/login" className="hover:text-slate-700 dark:hover:text-slate-300 transition-colors">
-            Customer Portal
-          </Link>
           <button
             type="button"
             onClick={() => setShowHelpModal(true)}
@@ -662,26 +641,8 @@ export default function LoginPage() {
                     Forgot password or account locked
                   </h4>
                   <p className="leading-relaxed text-slate-500 dark:text-slate-400">
-                    Staff, reseller, and operator credentials are managed by your ISP administrator. Contact your administrator to reset your password or restore access.
+                    Account credentials are managed by your workspace administrator. Contact support or your administrator to reset your password or restore access.
                   </p>
-                </div>
-
-                <div className="p-3.5 rounded-2xl bg-[#f4f7fb] dark:bg-[#0d121a] border border-slate-200/90 dark:border-white/[0.08] flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="font-semibold text-slate-900 dark:text-white">
-                      Broadband subscriber
-                    </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      Sign in with your Customer ID or mobile
-                    </div>
-                  </div>
-                  <Link
-                    to="/customer/login"
-                    onClick={() => setShowHelpModal(false)}
-                    className="h-9 px-3.5 rounded-xl bg-white dark:bg-[#1a2230] border border-slate-200 dark:border-white/[0.1] shadow-sm text-xs font-semibold text-slate-800 dark:text-white hover:bg-slate-50 dark:hover:bg-[#222c3d] inline-flex items-center shrink-0 transition-colors"
-                  >
-                    Open
-                  </Link>
                 </div>
               </div>
 

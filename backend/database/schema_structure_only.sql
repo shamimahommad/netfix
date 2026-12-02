@@ -89,6 +89,27 @@ CREATE TABLE `billing_cron_runs` (
   KEY `idx_tenant_started` (`tenant_id`,`started_at` DESC)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `billing_reminder_logs`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `billing_reminder_logs` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `tenant_id` bigint(20) unsigned NOT NULL,
+  `customer_id` bigint(20) unsigned NOT NULL,
+  `milestone_days` int(11) NOT NULL,
+  `target_expiry_date` date NOT NULL,
+  `channel` varchar(30) NOT NULL DEFAULT 'sms',
+  `recipient` varchar(100) DEFAULT NULL,
+  `payment_url` varchar(512) DEFAULT NULL,
+  `message` text DEFAULT NULL,
+  `status` enum('sent','failed','queued','skipped') NOT NULL DEFAULT 'sent',
+  `error_message` varchar(255) DEFAULT NULL,
+  `sent_at` datetime NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_billing_reminder_cycle` (`tenant_id`,`customer_id`,`milestone_days`,`target_expiry_date`,`channel`),
+  KEY `idx_brl_tenant_sent` (`tenant_id`,`sent_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `client_task_logs`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
@@ -258,6 +279,7 @@ CREATE TABLE `customers` (
   `division` varchar(100) DEFAULT NULL,
   `distribution_point` varchar(100) DEFAULT 'NOC',
   `connectivity_sharing` enum('Shared','Dedicated') NOT NULL DEFAULT 'Shared',
+  `customer_category` enum('prepaid','postpaid','vip','free') NOT NULL DEFAULT 'prepaid',
   PRIMARY KEY (`customer_id`),
   UNIQUE KEY `uq_customer_code` (`customer_code`),
   KEY `idx_customer_tenant` (`tenant_id`),
@@ -267,7 +289,8 @@ CREATE TABLE `customers` (
   KEY `idx_customers_owner_path` (`owner_path`),
   KEY `idx_cust_tenant_owner_path` (`tenant_id`,`owner_path`),
   KEY `idx_cust_tenant_owner` (`tenant_id`,`owner_id`),
-  KEY `idx_cust_btrc_cat` (`tenant_id`,`btrc_category`)
+  KEY `idx_cust_btrc_cat` (`tenant_id`,`btrc_category`),
+  KEY `idx_cust_tenant_category` (`tenant_id`,`customer_category`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `ftth_box_ports`;

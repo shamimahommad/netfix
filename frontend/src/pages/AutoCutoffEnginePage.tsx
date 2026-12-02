@@ -13,7 +13,11 @@ import {
   Cpu, 
   History, 
   Bell, 
-  Radio
+  Radio,
+  Send,
+  Star,
+  Gift,
+  ExternalLink
 } from 'lucide-react';
 import { 
   billingCronService, 
@@ -31,6 +35,7 @@ export const AutoCutoffEnginePage: React.FC = () => {
   const [data, setData] = useState<BillingCronStatusResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRunningCutoff, setIsRunningCutoff] = useState(false);
+  const [isSendingReminders, setIsSendingReminders] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [lastManualResult, setLastManualResult] = useState<RunCutoffResponse['data'] | null>(null);
 
@@ -78,6 +83,24 @@ export const AutoCutoffEnginePage: React.FC = () => {
       toast.error(err?.response?.data?.message || err?.message || 'Failed to trigger expiry control');
     } finally {
       setIsRunningCutoff(false);
+    }
+  };
+
+  const handleSendReminders = async () => {
+    if (isSendingReminders) return;
+    setIsSendingReminders(true);
+    try {
+      const res = await billingCronService.runReminders();
+      if (res.success) {
+        toast.success(res.message || 'Pre-expiry reminders processed');
+        fetchStatus();
+      } else {
+        toast.error(res.message || 'Failed to send reminders');
+      }
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || err?.message || 'Failed to send reminders');
+    } finally {
+      setIsSendingReminders(false);
     }
   };
 
@@ -163,6 +186,16 @@ export const AutoCutoffEnginePage: React.FC = () => {
             >
               <Settings className="w-4 h-4 text-slate-500" />
               Engine Policy Settings
+            </button>
+
+            <button
+              type="button"
+              onClick={handleSendReminders}
+              disabled={isSendingReminders}
+              className="px-4 py-2 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 hover:bg-amber-100/80 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 font-semibold text-xs sm:text-sm rounded-xl transition-all flex items-center gap-2 disabled:opacity-50"
+            >
+              <Send className={`w-4 h-4 ${isSendingReminders ? 'animate-pulse' : ''}`} />
+              <span>{isSendingReminders ? 'Sending...' : 'Send Reminders Now'}</span>
             </button>
 
             <button
@@ -382,10 +415,44 @@ export const AutoCutoffEnginePage: React.FC = () => {
               </p>
             </div>
 
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60 col-span-2 sm:col-span-1">
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60">
               <p className="text-slate-400 dark:text-slate-500 font-medium">Expiry SMS Alert</p>
               <p className="text-sm font-bold text-slate-800 dark:text-slate-200 mt-1">
                 {data?.settings?.sendCutoffSms ? 'Enabled' : 'Disabled'}
+              </p>
+            </div>
+
+            <div className="p-3 rounded-xl bg-amber-50/60 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-900/40">
+              <p className="text-amber-700 dark:text-amber-400 font-semibold flex items-center gap-1">
+                <Star className="w-3.5 h-3.5" />
+                VIP Customer Rule
+              </p>
+              <p className="text-sm font-bold text-slate-800 dark:text-slate-200 mt-1">
+                {data?.settings?.vipExemptFromCutoff ?? true
+                  ? `Never Auto-Cutoff (${data?.metrics?.vipCount ?? 0})`
+                  : `+${data?.settings?.vipExtraGraceDays ?? 7}d Grace (${data?.metrics?.vipCount ?? 0})`}
+              </p>
+            </div>
+
+            <div className="p-3 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-900/40">
+              <p className="text-emerald-700 dark:text-emerald-400 font-semibold flex items-center gap-1">
+                <Gift className="w-3.5 h-3.5" />
+                Free Accounts
+              </p>
+              <p className="text-sm font-bold text-slate-800 dark:text-slate-200 mt-1">
+                Always Active ({data?.metrics?.freeCount ?? 0})
+              </p>
+            </div>
+
+            <div className="p-3 rounded-xl bg-blue-50/60 dark:bg-blue-950/30 border border-blue-200/70 dark:border-blue-900/40 col-span-2 sm:col-span-1">
+              <p className="text-blue-700 dark:text-blue-400 font-semibold flex items-center gap-1">
+                <Bell className="w-3.5 h-3.5" />
+                Bill Reminders
+              </p>
+              <p className="text-sm font-bold text-slate-800 dark:text-slate-200 mt-1">
+                {data?.settings?.autoReminderEnabled ?? true
+                  ? `${data?.settings?.reminderDaysBefore || '3,1'}d (${data?.metrics?.remindersSentToday ?? 0} today)`
+                  : 'Disabled'}
               </p>
             </div>
           </div>
@@ -527,6 +594,87 @@ export const AutoCutoffEnginePage: React.FC = () => {
                 <tr>
                   <td colSpan={9} className="py-8 text-center text-slate-400 dark:text-slate-500">
                     No run history available
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Recent Pre-Expiry Reminders Log */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Bell className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+              Pre-Expiry Bill Reminders (SMS + Payment Link)
+            </h2>
+          </div>
+          <span className="text-xs text-slate-400 dark:text-slate-500">
+            Sent today: {data?.metrics?.remindersSentToday ?? 0}
+          </span>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider">
+              <tr>
+                <th className="py-3 px-4">Customer</th>
+                <th className="py-3 px-4">Milestone</th>
+                <th className="py-3 px-4">Recipient</th>
+                <th className="py-3 px-4">Payment Link</th>
+                <th className="py-3 px-4">Status</th>
+                <th className="py-3 px-4">Sent At</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 text-slate-700 dark:text-slate-300">
+              {data?.recentReminders && data.recentReminders.length > 0 ? (
+                data.recentReminders.map((rem) => (
+                  <tr key={rem.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
+                    <td className="py-3 px-4 font-medium text-slate-900 dark:text-white">
+                      {rem.full_name || 'Customer'}{' '}
+                      <span className="font-mono text-slate-400">({rem.customer_code || rem.customer_id})</span>
+                    </td>
+                    <td className="py-3 px-4">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                        {rem.milestone_days}d before ({rem.target_expiry_date})
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 font-mono">{rem.recipient || '—'}</td>
+                    <td className="py-3 px-4">
+                      {rem.payment_url ? (
+                        <a
+                          href={rem.payment_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 hover:underline font-mono max-w-[220px] truncate"
+                        >
+                          <span className="truncate">{rem.payment_url}</span>
+                          <ExternalLink className="w-3 h-3 shrink-0" />
+                        </a>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                    <td className="py-3 px-4">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                          rem.status === 'sent'
+                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400'
+                            : 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-400'
+                        }`}
+                      >
+                        {rem.status}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4">{formatDate(rem.sent_at)}</td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={6} className="py-8 text-center text-slate-400 dark:text-slate-500">
+                    No pre-expiry reminders dispatched yet
                   </td>
                 </tr>
               )}

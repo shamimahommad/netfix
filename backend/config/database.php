@@ -315,6 +315,7 @@ class Database {
 
             // Ensure critical columns in customers
             self::ensureColumn($pdo, 'customers', 'customer_type', "ENUM('individual', 'business') DEFAULT 'individual'");
+            self::ensureColumn($pdo, 'customers', 'customer_category', "ENUM('prepaid','postpaid','vip','free') NOT NULL DEFAULT 'prepaid'");
             self::ensureColumn($pdo, 'customers', 'billing_status', "ENUM('Paid','Due','Expired','Left','Suspended','Pending') DEFAULT 'Paid'");
             self::ensureColumn($pdo, 'customers', 'connection_date', 'DATE DEFAULT NULL');
             self::ensureColumn($pdo, 'customers', 'credit_limit', 'DECIMAL(15,2) DEFAULT 0.00');
@@ -328,7 +329,27 @@ class Database {
             // Ensure high performance composite indexes for Materialized Path hierarchy queries
             self::ensureIndex($pdo, 'customers', 'idx_cust_tenant_owner_path', '`tenant_id`, `owner_path`');
             self::ensureIndex($pdo, 'customers', 'idx_cust_tenant_owner', '`tenant_id`, `owner_id`');
+            self::ensureIndex($pdo, 'customers', 'idx_cust_tenant_category', '`tenant_id`, `customer_category`');
             self::ensureIndex($pdo, 'users', 'idx_users_tenant_hierarchy', '`tenant_id`, `hierarchy_path`');
+
+            // Ensure Pre-Expiry Billing Reminder Logs Table (SMS & future App Push / WhatsApp deduplication)
+            $pdo->exec("CREATE TABLE IF NOT EXISTS `billing_reminder_logs` (
+                `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                `tenant_id` BIGINT UNSIGNED NOT NULL,
+                `customer_id` BIGINT UNSIGNED NOT NULL,
+                `milestone_days` INT NOT NULL,
+                `target_expiry_date` DATE NOT NULL,
+                `channel` VARCHAR(30) NOT NULL DEFAULT 'sms',
+                `recipient` VARCHAR(100) DEFAULT NULL,
+                `payment_url` VARCHAR(512) DEFAULT NULL,
+                `message` TEXT DEFAULT NULL,
+                `status` ENUM('sent','failed','queued','skipped') NOT NULL DEFAULT 'sent',
+                `error_message` VARCHAR(255) DEFAULT NULL,
+                `sent_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `uq_billing_reminder_cycle` (`tenant_id`, `customer_id`, `milestone_days`, `target_expiry_date`, `channel`),
+                KEY `idx_brl_tenant_sent` (`tenant_id`, `sent_at`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
 
             // Ensure critical columns in access_profiles
             self::ensureColumn($pdo, 'access_profiles', 'color_hex', "VARCHAR(20) NOT NULL DEFAULT '#2563EB'");
