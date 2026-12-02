@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
   CreditCard,
   Wallet,
@@ -9,11 +10,18 @@ import {
   CheckCircle2,
   XCircle,
   ShieldCheck,
-  Sparkles,
   ArrowRight,
-  Wifi,
+  AlertCircle,
+  X,
+  Sun,
+  Moon,
+  Loader2,
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { useTheme } from '@/contexts/ThemeContext';
+import { getPortalSurface } from '@/lib/domainRouting';
+
+const EASE_OUT: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 type PaymentMethodItem = {
   gateway: string;
@@ -65,13 +73,16 @@ function formatDate(iso: string | null): string {
 }
 
 export default function PublicTopupPage() {
+  const { theme, toggleTheme } = useTheme();
+  const isDark = theme === 'dark';
+  const topupBasePath = getPortalSurface() === 'pay' ? '/' : '/topup';
+
   const [searchParams, setSearchParams] = useSearchParams();
   const resultParam = searchParams.get('result');
   const txnIdParam = searchParams.get('txn_id') || searchParams.get('transaction_ref') || '';
   const amountParam = searchParams.get('amount') || '';
   const gatewayParam = searchParams.get('gateway') || '';
 
-  // Search input & state
   const qFromUrl = searchParams.get('q') || '';
   const tenantIdFromUrl = searchParams.get('tenant_id') || searchParams.get('tenant') || '';
   const [query, setQuery] = useState(qFromUrl);
@@ -111,7 +122,6 @@ export default function PublicTopupPage() {
     }
   };
 
-  // Pre-fill search when query param changes
   useEffect(() => {
     const q = (qFromUrl || '').trim();
     if (!q) return;
@@ -136,11 +146,10 @@ export default function PublicTopupPage() {
       return next;
     });
 
-    lastAutoSearchKey.current = q;
+    lastAutoSearchKey.current = `${tenantIdFromUrl}|${q}`;
     await runLookup(q);
   };
 
-  // Load payment methods when result changes
   useEffect(() => {
     if (!result?.tenant_id) {
       setPaymentMethods([]);
@@ -201,6 +210,80 @@ export default function PublicTopupPage() {
     }
   };
 
+  const renderStudioBackdrop = () => (
+    <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
+      <div className="absolute inset-x-0 top-0 h-[420px] bg-[radial-gradient(ellipse_70%_55%_at_50%_0%,rgba(255,255,255,0.92),transparent)] dark:bg-[radial-gradient(ellipse_70%_55%_at_50%_0%,rgba(30,41,59,0.5),transparent)]" />
+
+      <motion.div
+        animate={{ y: [-10, 10] }}
+        transition={{ duration: 16, ease: 'easeInOut', repeat: Infinity, repeatType: 'reverse' }}
+        className="absolute -inset-6 opacity-50 dark:opacity-35 bg-[radial-gradient(rgba(15,23,42,0.12)_1px,transparent_1px)] dark:bg-[radial-gradient(rgba(255,255,255,0.11)_1px,transparent_1px)] [background-size:26px_26px] [mask-image:radial-gradient(ellipse_75%_65%_at_50%_45%,#000_25%,transparent_85%)] will-change-transform"
+      />
+
+      <motion.div
+        animate={{ x: [-24, 28], y: [-18, 22], scale: [1, 1.06] }}
+        transition={{ duration: 14, ease: 'easeInOut', repeat: Infinity, repeatType: 'reverse' }}
+        className="absolute -top-28 -left-24 w-[28rem] sm:w-[38rem] h-[28rem] sm:h-[38rem] rounded-full bg-emerald-400/20 dark:bg-emerald-500/12 blur-[100px] will-change-transform"
+      />
+
+      <motion.div
+        animate={{ x: [22, -26], y: [20, -20], scale: [1.05, 0.98] }}
+        transition={{ duration: 18, ease: 'easeInOut', repeat: Infinity, repeatType: 'reverse' }}
+        className="absolute -bottom-32 -right-24 w-[26rem] sm:w-[36rem] h-[26rem] sm:h-[36rem] rounded-full bg-sky-400/20 dark:bg-cyan-500/10 blur-[110px] will-change-transform"
+      />
+    </div>
+  );
+
+  const renderTopBar = () => (
+    <header className="relative z-20 w-full max-w-6xl mx-auto px-4 sm:px-8 pt-[max(0.875rem,env(safe-area-inset-top))] pb-3 sm:py-5 flex items-center justify-between gap-3">
+      <Link to={topupBasePath} className="flex items-center gap-2.5 focus:outline-none">
+        <div className="w-10 h-10 rounded-2xl bg-white dark:bg-[#171f2e] p-1 border border-slate-200/90 dark:border-white/[0.1] shadow-[0_8px_18px_-6px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_10px_22px_-6px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(255,255,255,0.1)] flex items-center justify-center">
+          <img src="/logo-icon.svg" alt="Mugdho" className="w-full h-full rounded-xl" />
+        </div>
+        <div className="leading-tight">
+          <span className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white block">
+            Mugdho
+          </span>
+          <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+            Instant Bill Pay
+          </span>
+        </div>
+      </Link>
+
+      <div className="flex items-center gap-2">
+        <Link
+          to="/customer/login"
+          className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-white dark:bg-[#161e2b] border border-slate-200/90 dark:border-white/[0.1] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white shadow-[0_3px_10px_-3px_rgba(15,23,42,0.1),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_4px_12px_-3px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.08)] transition-colors"
+        >
+          <User className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" strokeWidth={1.8} />
+          <span>Customer Portal</span>
+        </Link>
+
+        <button
+          type="button"
+          onClick={toggleTheme}
+          role="switch"
+          aria-checked={isDark}
+          aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+          className="relative inline-flex items-center h-9 w-[66px] p-1 rounded-full bg-slate-200/80 dark:bg-[#161e2b] border border-slate-300/80 dark:border-white/[0.1] shadow-[inset_0_2px_4px_rgba(15,23,42,0.1)] dark:shadow-[inset_0_2px_5px_rgba(0,0,0,0.6)] transition-colors focus:outline-none cursor-pointer"
+        >
+          <span className="sr-only">Toggle theme</span>
+          <span className="flex-1 flex items-center justify-center text-amber-500 z-10">
+            <Sun className="w-3.5 h-3.5" strokeWidth={2} />
+          </span>
+          <span className="flex-1 flex items-center justify-center text-sky-400 z-10">
+            <Moon className="w-3.5 h-3.5" strokeWidth={2} />
+          </span>
+          <motion.span
+            initial={false}
+            animate={{ x: isDark ? 28 : 0 }}
+            transition={{ duration: 0.2, ease: EASE_OUT }}
+            className="absolute top-1 left-1 w-7 h-7 rounded-full bg-white dark:bg-[#243044] border border-slate-200/80 dark:border-white/[0.12] shadow-[0_2px_6px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_3px_8px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.14)]"
+          />
+        </button>
+      </div>
+    </header>
+  );
 
   // =========================================================================
   // VIEW: PAYMENT RESULT (Success / Failure Return)
@@ -209,426 +292,435 @@ export default function PublicTopupPage() {
     const isSuccess = resultParam === 'success';
 
     return (
-      <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-between relative overflow-hidden font-sans selection:bg-emerald-500/20 selection:text-emerald-300">
-        {/* Cyberpunk Grid Background */}
-        <div className="absolute inset-0 bg-[linear-gradient(to_right,#1e293b0d_1px,transparent_1px),linear-gradient(to_bottom,#1e293b0d_1px,transparent_1px)] bg-[size:4rem_4rem] [mask-image:radial-gradient(ellipse_60%_50%_at_50%_0%,#000_70%,transparent_100%)] pointer-events-none" />
+      <div className="min-h-[100dvh] w-full bg-[#eef2f7] dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 flex flex-col justify-between relative overflow-x-hidden transition-colors duration-200">
+        {renderStudioBackdrop()}
+        {renderTopBar()}
 
-        {/* Ambient Glowing Blobs */}
-        <div className="absolute -top-40 left-1/2 -translate-x-1/2 w-[35rem] h-[35rem] bg-gradient-to-tr from-cyan-600/15 via-emerald-600/15 to-transparent rounded-full blur-[120px] pointer-events-none" />
+        <main className="relative z-10 flex-1 flex flex-col justify-end sm:justify-center sm:items-center sm:px-6 sm:py-6">
+          <div className="w-full sm:max-w-[460px] relative">
+            <div
+              aria-hidden="true"
+              className="hidden sm:block absolute -inset-x-3 top-3 -bottom-3 rounded-[30px] bg-slate-200/70 dark:bg-[#0f1520] border border-slate-300/60 dark:border-white/[0.04] shadow-[0_24px_48px_-16px_rgba(15,23,42,0.16)] dark:shadow-[0_28px_60px_-14px_rgba(0,0,0,0.75)]"
+            />
 
-        {/* Top Navbar */}
-        <header className="relative z-10 border-b border-slate-800/80 bg-slate-950/60 backdrop-blur-md px-4 sm:px-8 py-4">
-          <div className="max-w-6xl mx-auto flex items-center justify-between">
-            <Link to="/" className="flex items-center gap-3 group">
-              <div className="h-10 w-10 rounded-xl bg-gradient-to-tr from-cyan-500 to-emerald-400 p-[1.5px] shadow-lg shadow-cyan-500/20 group-hover:scale-105 transition-transform">
-                <div className="h-full w-full bg-slate-950 rounded-[10px] flex items-center justify-center">
-                  <Wifi className="h-5 w-5 text-cyan-400" />
-                </div>
-              </div>
-              <span className="font-extrabold text-xl tracking-tight bg-gradient-to-r from-white via-slate-100 to-slate-400 bg-clip-text text-transparent">
-                Mugdho<span className="text-cyan-400">.</span>
-              </span>
-            </Link>
-
-            <Link
-              to="/topup"
-              className="inline-flex items-center gap-2 text-xs sm:text-sm font-medium text-slate-400 hover:text-white bg-slate-900/80 hover:bg-slate-800 border border-slate-800 px-3.5 py-1.5 rounded-lg transition-colors"
+            <motion.div
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.3, ease: EASE_OUT }}
+              className="relative w-full bg-white dark:bg-[#141a24] rounded-t-[30px] sm:rounded-[26px] border-t sm:border border-slate-200/90 dark:border-white/[0.09] shadow-[0_-12px_36px_-10px_rgba(15,23,42,0.12)] sm:shadow-[0_24px_54px_-14px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-[0_-14px_40px_-10px_rgba(0,0,0,0.65)] sm:dark:shadow-[0_28px_64px_-16px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,255,255,0.09)] px-5 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-7 text-center"
             >
-              <ArrowLeft className="w-4 h-4" />
-              Recharge Portal
-            </Link>
-          </div>
-        </header>
+              <div className="sm:hidden flex justify-center mb-4">
+                <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-white/[0.16]" />
+              </div>
 
-        {/* Main Card */}
-        <main className="relative z-10 flex-1 flex items-center justify-center p-4 sm:p-6 my-auto">
-          <div className="w-full max-w-lg rounded-3xl bg-slate-900/80 backdrop-blur-xl border border-slate-800/80 shadow-2xl p-6 sm:p-10 text-center relative overflow-hidden">
-            <div className="absolute top-0 right-0 w-40 h-40 bg-gradient-to-br from-emerald-500/10 to-cyan-500/10 rounded-full blur-2xl pointer-events-none" />
+              {isSuccess ? (
+                <>
+                  <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-emerald-500/15 border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                    <CheckCircle2 className="w-8 h-8" strokeWidth={2} />
+                  </div>
 
-            {isSuccess ? (
-              <>
-                <div className="w-20 h-20 mx-auto mb-6 rounded-2xl bg-gradient-to-tr from-emerald-500 to-teal-400 flex items-center justify-center text-slate-950 shadow-xl shadow-emerald-500/30 animate-in zoom-in-75 duration-300">
-                  <CheckCircle2 className="w-10 h-10 stroke-[2.5]" />
-                </div>
+                  <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
+                    Payment Successful
+                  </h1>
+                  <p className="text-[13px] text-slate-500 dark:text-slate-400 mt-1 mb-6">
+                    Your broadband account has been renewed immediately.
+                  </p>
 
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-semibold uppercase tracking-wider mb-3">
-                  <Sparkles className="w-3.5 h-3.5" />
-                  Payment Confirmed
-                </div>
+                  <div className="rounded-2xl bg-[#f4f7fb] dark:bg-[#0d121a] border border-slate-200/90 dark:border-white/[0.08] p-4 mb-6 text-left space-y-3 text-xs">
+                    {txnIdParam && (
+                      <div className="flex items-center justify-between pb-2.5 border-b border-slate-200/80 dark:border-white/[0.06] gap-3">
+                        <span className="text-slate-500 dark:text-slate-400">Transaction ID</span>
+                        <span className="font-mono font-semibold text-slate-900 dark:text-white truncate max-w-[200px]">
+                          {txnIdParam}
+                        </span>
+                      </div>
+                    )}
 
-                <h1 className="text-2xl sm:text-3xl font-extrabold text-white mb-2">Recharge Successful!</h1>
-                <p className="text-sm text-slate-400 mb-6">
-                  Your broadband account has been refreshed and renewed immediately.
-                </p>
+                    {amountParam && (
+                      <div className="flex items-center justify-between pb-2.5 border-b border-slate-200/80 dark:border-white/[0.06]">
+                        <span className="text-slate-500 dark:text-slate-400">Amount Paid</span>
+                        <span className="font-mono font-semibold text-sm text-slate-900 dark:text-white tabular-nums">
+                          ৳{amountParam}
+                        </span>
+                      </div>
+                    )}
 
-                {/* Details Breakdown */}
-                <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-4 sm:p-5 mb-8 text-left space-y-3 text-sm">
-                  {txnIdParam && (
-                    <div className="flex items-center justify-between pb-2.5 border-b border-slate-800/80">
-                      <span className="text-slate-400 text-xs">Transaction ID</span>
-                      <span className="font-mono text-xs font-semibold text-cyan-400 truncate max-w-[200px]">
-                        {txnIdParam}
+                    {gatewayParam && (
+                      <div className="flex items-center justify-between pb-2.5 border-b border-slate-200/80 dark:border-white/[0.06]">
+                        <span className="text-slate-500 dark:text-slate-400">Method</span>
+                        <span className="font-semibold text-slate-800 dark:text-slate-200 uppercase">
+                          {gatewayParam}
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500 dark:text-slate-400">Status</span>
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
+                        <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                        Active / Renewed
                       </span>
                     </div>
-                  )}
-
-                  {amountParam && (
-                    <div className="flex items-center justify-between pb-2.5 border-b border-slate-800/80">
-                      <span className="text-slate-400 text-xs">Amount Paid</span>
-                      <span className="font-bold text-white text-base">{amountParam} BDT</span>
-                    </div>
-                  )}
-
-                  {gatewayParam && (
-                    <div className="flex items-center justify-between pb-2.5 border-b border-slate-800/80">
-                      <span className="text-slate-400 text-xs">Method</span>
-                      <span className="font-semibold text-emerald-400 uppercase text-xs">{gatewayParam}</span>
-                    </div>
-                  )}
-
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-400 text-xs">Service Status</span>
-                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400">
-                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                      Active / Renewed
-                    </span>
                   </div>
-                </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <Link
-                    to="/customer/login"
-                    className="inline-flex items-center justify-center gap-2 w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 text-slate-950 font-bold text-sm shadow-lg shadow-cyan-500/20 active:scale-[0.98] transition-all"
-                  >
-                    Customer Portal
-                    <ArrowRight className="w-4 h-4" />
-                  </Link>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <Link
+                      to="/customer/login"
+                      className="h-12 rounded-2xl bg-emerald-600 hover:bg-emerald-500 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 font-semibold text-sm shadow-[0_4px_0_#047857,0_10px_22px_-6px_rgba(5,150,105,0.45),inset_0_1px_0_rgba(255,255,255,0.3)] active:translate-y-[2px] flex items-center justify-center gap-2 transition-[transform,background-color,box-shadow]"
+                    >
+                      <span>Customer Portal</span>
+                      <ArrowRight className="w-4 h-4" strokeWidth={2.2} />
+                    </Link>
 
-                  <Link
-                    to="/topup"
-                    className="inline-flex items-center justify-center gap-2 w-full py-3.5 px-4 rounded-xl bg-slate-800/90 hover:bg-slate-800 text-white font-semibold text-sm border border-slate-700/80 transition-colors"
-                  >
-                    Recharge Another
-                  </Link>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="w-20 h-20 mx-auto mb-6 rounded-2xl bg-gradient-to-tr from-rose-500 to-red-600 flex items-center justify-center text-white shadow-xl shadow-rose-500/30">
-                  <XCircle className="w-10 h-10 stroke-[2.5]" />
-                </div>
+                    <Link
+                      to={topupBasePath}
+                      className="h-12 rounded-2xl bg-[#f4f7fb] dark:bg-[#1a2230] hover:bg-slate-200/70 dark:hover:bg-[#222c3d] border border-slate-200/90 dark:border-white/[0.08] text-slate-800 dark:text-slate-200 font-semibold text-sm flex items-center justify-center transition-colors"
+                    >
+                      Pay Another
+                    </Link>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-rose-500/15 border border-rose-500/25 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+                    <XCircle className="w-8 h-8" strokeWidth={2} />
+                  </div>
 
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs font-semibold uppercase tracking-wider mb-3">
-                  Payment Incomplete
-                </div>
+                  <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
+                    Payment Not Completed
+                  </h1>
+                  <p className="text-[13px] text-slate-500 dark:text-slate-400 mt-1 mb-6">
+                    No charge was applied. Verify your account ID and try again anytime.
+                  </p>
 
-                <h1 className="text-2xl sm:text-3xl font-extrabold text-white mb-2">Recharge Failed or Cancelled</h1>
-                <p className="text-sm text-slate-400 mb-8">
-                  No payment was deducted from your account. You can verify your balance and retry anytime.
-                </p>
+                  <div className="space-y-3">
+                    <Link
+                      to={topupBasePath}
+                      className="w-full h-12 rounded-2xl bg-emerald-600 hover:bg-emerald-500 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 font-semibold text-sm shadow-[0_4px_0_#047857,0_10px_22px_-6px_rgba(5,150,105,0.45),inset_0_1px_0_rgba(255,255,255,0.3)] active:translate-y-[2px] flex items-center justify-center gap-2 transition-[transform,background-color,box-shadow]"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
+                      <span>Try Again</span>
+                    </Link>
 
-                <div className="space-y-3">
-                  <Link
-                    to="/topup"
-                    className="inline-flex items-center justify-center gap-2 w-full py-3.5 px-6 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 text-slate-950 font-bold text-sm shadow-lg shadow-cyan-500/20 active:scale-[0.98] transition-all"
-                  >
-                    <ArrowLeft className="w-4 h-4" />
-                    Try Again
-                  </Link>
-
-                  <Link
-                    to="/customer/login"
-                    className="inline-flex items-center justify-center gap-2 w-full py-3 px-4 text-xs text-slate-400 hover:text-white transition-colors"
-                  >
-                    Login to Customer Care
-                  </Link>
-                </div>
-              </>
-            )}
+                    <Link
+                      to="/customer/login"
+                      className="inline-flex items-center justify-center w-full h-10 text-[13px] font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
+                    >
+                      Sign in to Customer Portal
+                    </Link>
+                  </div>
+                </>
+              )}
+            </motion.div>
           </div>
         </main>
 
-        {/* Minimal Footer */}
-        <footer className="relative z-10 py-5 text-center text-xs text-slate-600 border-t border-slate-900">
-          <p>© {new Date().getFullYear()} Mugdho Technologies. 256-Bit SSL Encrypted Instant Payment Gateway.</p>
+        <footer className="hidden sm:flex relative z-10 w-full max-w-6xl mx-auto px-8 py-5 text-xs text-slate-400 dark:text-slate-500 items-center justify-between">
+          <span>© {new Date().getFullYear()} Mugdho Technologies</span>
+          <span className="inline-flex items-center gap-1.5">
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+            <span>SSL encrypted checkout</span>
+          </span>
         </footer>
       </div>
     );
   }
 
   // =========================================================================
-  // VIEW: MAIN SEARCH & TOPUP PORTAL
+  // VIEW: MAIN SEARCH & INSTANT PAY PORTAL
   // =========================================================================
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-between relative overflow-hidden font-sans selection:bg-cyan-500/20 selection:text-cyan-300">
-      {/* Cyberpunk Grid Background */}
-      <div className="absolute inset-0 bg-[linear-gradient(to_right,#1e293b0d_1px,transparent_1px),linear-gradient(to_bottom,#1e293b0d_1px,transparent_1px)] bg-[size:4rem_4rem] [mask-image:radial-gradient(ellipse_60%_50%_at_50%_0%,#000_70%,transparent_100%)] pointer-events-none" />
+    <div className="min-h-[100dvh] w-full bg-[#eef2f7] dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 flex flex-col justify-between relative overflow-x-hidden transition-colors duration-200">
+      {renderStudioBackdrop()}
+      {renderTopBar()}
 
-      {/* Ambient Glowing Blobs */}
-      <div className="absolute -top-32 left-1/4 w-[32rem] h-[32rem] bg-gradient-to-tr from-cyan-600/15 via-blue-600/10 to-transparent rounded-full blur-[110px] pointer-events-none" />
-      <div className="absolute top-1/3 -right-20 w-[28rem] h-[28rem] bg-gradient-to-br from-emerald-600/15 via-teal-600/10 to-transparent rounded-full blur-[100px] pointer-events-none" />
-
-      {/* Top Header */}
-      <header className="relative z-10 border-b border-slate-800/80 bg-slate-950/60 backdrop-blur-md px-4 sm:px-8 py-3.5 sm:py-4">
-        <div className="max-w-6xl mx-auto flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <Link to="/" className="flex items-center gap-3 group">
-              <div className="h-10 w-10 rounded-xl bg-gradient-to-tr from-cyan-500 to-emerald-400 p-[1.5px] shadow-lg shadow-cyan-500/20 group-hover:scale-105 transition-transform">
-                <div className="h-full w-full bg-slate-950 rounded-[10px] flex items-center justify-center">
-                  <Wifi className="h-5 w-5 text-cyan-400" />
-                </div>
-              </div>
-              <div>
-                <span className="font-extrabold text-xl tracking-tight bg-gradient-to-r from-white via-slate-100 to-slate-400 bg-clip-text text-transparent">
-                  Mugdho<span className="text-cyan-400">.</span>
-                </span>
-                <span className="hidden sm:inline-block ml-2 text-[10px] font-semibold tracking-wider uppercase text-cyan-400 bg-cyan-500/10 border border-cyan-500/20 px-2 py-0.5 rounded-full">
-                  Instant Pay
-                </span>
-              </div>
-            </Link>
-          </div>
-
-          <div className="flex items-center gap-2 sm:gap-4">
-            <Link
-              to="/customer/login"
-              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-slate-300 hover:text-white bg-slate-900/80 hover:bg-slate-800 border border-slate-800 px-3 sm:px-4 py-2 rounded-xl transition-all"
-            >
-              <User className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Customer Portal</span>
-            </Link>
-            <Link
-              to="/login"
-              className="hidden sm:inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-slate-400 hover:text-slate-200 px-3 py-2 transition-colors"
-            >
-              ISP Staff
-            </Link>
-          </div>
-        </div>
-      </header>
-
-      {/* Main Content Area */}
-      <main className="relative z-10 flex-1 flex flex-col items-center justify-center p-4 sm:p-8 my-auto">
-        <div className="w-full max-w-xl mx-auto">
-          {/* Hero Title */}
-          <div className="text-center mb-6 sm:mb-8">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-900 border border-slate-800 text-slate-300 text-xs font-medium mb-3 shadow-sm">
-              <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Self-Service Instant Recharge</span>
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse ml-0.5" />
+      <main className="relative z-10 flex-1 flex flex-col justify-end sm:justify-center sm:items-center sm:px-6 sm:py-6">
+        {/* Mobile Hero Title Stage (for Step 1) */}
+        {!result && (
+          <div className="sm:hidden px-5 pt-2 pb-5 flex flex-col items-center text-center">
+            <div className="w-16 h-16 rounded-[20px] bg-white dark:bg-[#171f2e] p-2 border border-slate-200/90 dark:border-white/[0.1] shadow-[0_16px_30px_-10px_rgba(15,23,42,0.22),0_4px_10px_-2px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-[0_20px_36px_-10px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.12)] mb-3.5">
+              <img src="/logo-icon.svg" alt="Mugdho" className="w-full h-full rounded-xl" />
             </div>
-
-            <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white mb-2">
+            <h1 className="text-[22px] font-semibold tracking-tight text-slate-900 dark:text-white">
               Pay Broadband Bill
             </h1>
-            <p className="text-xs sm:text-sm text-slate-400 max-w-md mx-auto">
-              Recharge your internet connection instantly via bKash, Nagad, or Bank Cards. No login required.
+            <p className="text-[13px] text-slate-500 dark:text-slate-400 mt-1">
+              Enter your Customer ID or mobile number
             </p>
           </div>
+        )}
 
-          {/* ================================================================= */}
-          {/* STEP 1: SEARCH & IDENTIFIER FORM */}
-          {/* ================================================================= */}
-          {!result && (
-            <div className="rounded-3xl bg-slate-900/85 backdrop-blur-xl border border-slate-800/80 shadow-2xl p-6 sm:p-8 relative overflow-hidden">
-              <div className="absolute top-0 right-0 w-32 h-32 bg-cyan-500/10 rounded-full blur-2xl pointer-events-none" />
+        {/* Step 1: Search Identifier Card */}
+        {!result && (
+          <div className="w-full sm:max-w-[440px] relative">
+            <div
+              aria-hidden="true"
+              className="hidden sm:block absolute -inset-x-3 top-3 -bottom-3 rounded-[30px] bg-slate-200/70 dark:bg-[#0f1520] border border-slate-300/60 dark:border-white/[0.04] shadow-[0_24px_48px_-16px_rgba(15,23,42,0.16)] dark:shadow-[0_28px_60px_-14px_rgba(0,0,0,0.75)]"
+            />
 
-              <form onSubmit={handleSearch} className="space-y-5">
-                {/* Identifier Input */}
+            <motion.div
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.3, ease: EASE_OUT }}
+              className="relative w-full bg-white dark:bg-[#141a24] rounded-t-[30px] sm:rounded-[26px] border-t sm:border border-slate-200/90 dark:border-white/[0.09] shadow-[0_-12px_36px_-10px_rgba(15,23,42,0.12)] sm:shadow-[0_24px_54px_-14px_rgba(15,23,42,0.18),0_4px_14px_-2px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-[0_-14px_40px_-10px_rgba(0,0,0,0.65)] sm:dark:shadow-[0_28px_64px_-16px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,255,255,0.09)] px-5 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-7"
+            >
+              <div className="sm:hidden flex justify-center mb-4">
+                <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-white/[0.16]" />
+              </div>
+
+              <div className="hidden sm:flex items-center gap-3.5 mb-6">
+                <div className="w-12 h-12 rounded-2xl bg-slate-50 dark:bg-[#1a2230] p-1.5 border border-slate-200/90 dark:border-white/[0.1] shadow-[0_8px_18px_-6px_rgba(15,23,42,0.16),inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-[0_10px_22px_-6px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.12)] shrink-0">
+                  <img src="/logo-icon.svg" alt="Mugdho" className="w-full h-full rounded-xl" />
+                </div>
                 <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-300">
-                      <Search className="w-3.5 h-3.5 text-cyan-400" />
-                      Customer ID / Mobile / Username
-                    </label>
-                  </div>
+                  <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-white leading-tight">
+                    Pay Broadband Bill
+                  </h1>
+                  <p className="text-[13px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Instant renewal with bKash, Nagad, or Card
+                  </p>
+                </div>
+              </div>
 
+              <AnimatePresence>
+                {error && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.18, ease: EASE_OUT }}
+                    className="mb-4 p-3 rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-500/30 text-red-700 dark:text-red-300 text-[13px] flex items-start gap-2.5"
+                  >
+                    <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" strokeWidth={1.75} />
+                    <div className="flex-1 leading-snug font-medium">{error}</div>
+                    <button
+                      type="button"
+                      onClick={() => setError(null)}
+                      aria-label="Dismiss error"
+                      className="text-red-400 hover:text-red-600 dark:hover:text-red-200 shrink-0"
+                    >
+                      <X className="w-4 h-4" strokeWidth={1.75} />
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              <form onSubmit={handleSearch} className="space-y-4">
+                <div>
+                  <label
+                    htmlFor="pay-lookup"
+                    className="block text-[13px] font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                  >
+                    Customer ID, mobile, or username
+                  </label>
                   <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500">
-                      <User className="w-4 h-4 text-slate-400" />
+                    <div className="absolute inset-y-0 left-0 w-11 flex items-center justify-center pointer-events-none text-slate-400 dark:text-slate-500">
+                      <User className="w-[18px] h-[18px]" strokeWidth={1.6} />
                     </div>
                     <input
+                      id="pay-lookup"
                       type="text"
                       value={query}
                       onChange={(e) => {
                         setQuery(e.target.value);
                         setError(null);
                       }}
-                      placeholder="e.g. 100001 or 01774581701"
-                      className="w-full bg-slate-950/80 border border-slate-700/80 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 rounded-xl pl-10 pr-4 py-3.5 text-sm sm:text-base text-white placeholder-slate-500 transition-all font-medium"
+                      placeholder="e.g. 100001 or 017xxxxxxxx"
+                      className="w-full h-12 pl-11 pr-11 rounded-2xl bg-[#f4f7fb] dark:bg-[#0d121a] border border-slate-200/90 dark:border-white/[0.08] shadow-[inset_0_2px_4px_rgba(15,23,42,0.05)] dark:shadow-[inset_0_2px_5px_rgba(0,0,0,0.45)] text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 text-base sm:text-sm focus:outline-none focus:bg-white dark:focus:bg-[#111722] focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15 transition-colors"
                       autoFocus
                     />
+                    {query && (
+                      <button
+                        type="button"
+                        onClick={() => setQuery('')}
+                        aria-label="Clear input"
+                        className="absolute inset-y-0 right-0 w-11 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
+                      >
+                        <X className="w-4 h-4" strokeWidth={1.75} />
+                      </button>
+                    )}
                   </div>
-                  <p className="mt-1.5 text-[11px] text-slate-500">
-                    Enter the Customer Code or Phone Number given when receiving your internet connection.
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5">
+                    No password needed — pay directly using your ISP subscriber ID.
                   </p>
                 </div>
 
-                {/* Error Banner */}
-                {error && (
-                  <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs sm:text-sm font-medium flex items-start gap-2 animate-in fade-in duration-200">
-                    <XCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>{error}</span>
-                  </div>
-                )}
-
-                {/* Submit Button */}
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full min-h-[48px] rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 active:scale-[0.99] text-slate-950 font-bold text-sm sm:text-base shadow-lg shadow-cyan-500/20 disabled:opacity-50 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full h-12 rounded-2xl bg-emerald-600 hover:bg-emerald-500 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 font-semibold text-[15px] shadow-[0_4px_0_#047857,0_10px_22px_-6px_rgba(5,150,105,0.45),inset_0_1px_0_rgba(255,255,255,0.3)] dark:shadow-[0_4px_0_#059669,0_12px_24px_-6px_rgba(16,185,129,0.4),inset_0_1px_0_rgba(255,255,255,0.35)] active:translate-y-[2px] active:shadow-[0_2px_0_#047857,0_4px_10px_-4px_rgba(5,150,105,0.35)] transition-[transform,background-color,box-shadow,opacity] duration-150 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer"
                 >
                   {loading ? (
                     <>
-                      <div className="w-4 h-4 border-2 border-slate-950 border-t-transparent rounded-full animate-spin" />
-                      <span>Searching account...</span>
+                      <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2.2} />
+                      <span>Finding account</span>
                     </>
                   ) : (
                     <>
-                      <Search className="w-4 h-4" />
-                      <span>Find Account & Pay</span>
+                      <Search className="w-4 h-4" strokeWidth={2.2} />
+                      <span>Find Account &amp; Pay</span>
                     </>
                   )}
                 </button>
               </form>
 
-              {/* Trust Indicators */}
-              <div className="mt-6 pt-5 border-t border-slate-800/80 grid grid-cols-3 gap-2 text-center text-[10px] text-slate-400">
-                <div className="flex flex-col items-center gap-1">
-                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                  <span>Bank Grade Security</span>
-                </div>
-                <div className="flex flex-col items-center gap-1">
-                  <Sparkles className="w-4 h-4 text-cyan-400" />
-                  <span>Instant Line Renewal</span>
-                </div>
-                <div className="flex flex-col items-center gap-1">
-                  <Wallet className="w-4 h-4 text-purple-400" />
-                  <span>Zero Processing Fee</span>
-                </div>
+              <div className="mt-6 pt-4 border-t border-slate-100 dark:border-white/[0.06] flex items-center justify-between text-xs text-slate-400 dark:text-slate-500">
+                <span className="inline-flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" strokeWidth={1.75} />
+                  <span>Instant auto-reconnect</span>
+                </span>
+                <span>Zero extra fee</span>
               </div>
-            </div>
-          )}
+            </motion.div>
+          </div>
+        )}
 
-          {/* ================================================================= */}
-          {/* STEP 2: ACCOUNT FOUND & PAYMENT METHOD SELECTION */}
-          {/* ================================================================= */}
-          {result && (
-            <div className="space-y-4">
-              {/* Reset Search Button */}
+        {/* Step 2: Account Found & Gateway Selection */}
+        {result && (
+          <div className="w-full sm:max-w-[540px] space-y-3 relative px-0 sm:px-0">
+            <div className="px-4 sm:px-0">
               <button
                 type="button"
                 onClick={() => {
                   setResult(null);
                   setError(null);
                 }}
-                className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer py-1"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Search a different account</span>
               </button>
+            </div>
 
-              <div className="rounded-3xl bg-slate-900/85 backdrop-blur-xl border border-slate-800/80 shadow-2xl p-5 sm:p-7 relative overflow-hidden">
-                {/* Customer Info Card Header */}
-                <div className="flex items-center justify-between pb-4 border-b border-slate-800">
+            <div className="relative">
+              <div
+                aria-hidden="true"
+                className="hidden sm:block absolute -inset-x-3 top-3 -bottom-3 rounded-[30px] bg-slate-200/70 dark:bg-[#0f1520] border border-slate-300/60 dark:border-white/[0.04] shadow-[0_24px_48px_-16px_rgba(15,23,42,0.16)] dark:shadow-[0_28px_60px_-14px_rgba(0,0,0,0.75)]"
+              />
+
+              <motion.div
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.25, ease: EASE_OUT }}
+                className="relative w-full bg-white dark:bg-[#141a24] rounded-t-[30px] sm:rounded-[26px] border-t sm:border border-slate-200/90 dark:border-white/[0.09] shadow-[0_-12px_36px_-10px_rgba(15,23,42,0.12)] sm:shadow-[0_24px_54px_-14px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-[0_-14px_40px_-10px_rgba(0,0,0,0.65)] sm:dark:shadow-[0_28px_64px_-16px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,255,255,0.09)] px-5 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-7 space-y-5"
+              >
+                <div className="sm:hidden flex justify-center">
+                  <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-white/[0.16]" />
+                </div>
+
+                {/* Account Identity Header */}
+                <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-200/80 dark:border-white/[0.08]">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-cyan-500/20 to-emerald-500/20 border border-cyan-500/30 flex items-center justify-center text-cyan-400 font-bold text-lg shrink-0">
+                    <div className="w-11 h-11 rounded-2xl bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center text-emerald-600 dark:text-emerald-400 font-semibold text-base shrink-0">
                       {result.name ? result.name.charAt(0).toUpperCase() : 'U'}
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <h2 className="font-bold text-base sm:text-lg text-white truncate">{result.name}</h2>
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[10px] font-semibold">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                        <h2 className="font-semibold text-base text-slate-900 dark:text-white truncate">
+                          {result.name}
+                        </h2>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/12 border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 text-[11px] font-medium shrink-0">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                           Verified
                         </span>
                       </div>
-                      <p className="text-xs text-slate-400 font-mono">
-                        Customer ID: <span className="text-slate-200">{result.user_id}</span>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 font-mono truncate mt-0.5">
+                        ID: {result.user_id}
                         {result.type === 'customer' && result.username && result.username !== result.user_id && (
-                          <span className="ml-2 text-slate-500">({result.username})</span>
+                          <span> · {result.username}</span>
                         )}
                         {result.tenant_name && (
-                          <span className="ml-2 text-cyan-400/90 font-sans text-[11px]">
-                            • {result.tenant_name}
-                          </span>
+                          <span className="font-sans"> · {result.tenant_name}</span>
                         )}
                       </p>
                     </div>
                   </div>
                 </div>
 
-                {/* Service Details Grid */}
+                {/* Customer Details */}
                 {result.type === 'customer' && (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 my-4">
-                    <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800">
-                      <span className="text-[10px] text-slate-400 block mb-0.5">Internet Plan</span>
-                      <span className="font-bold text-sm text-white truncate block">{result.package_name}</span>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <div className="p-3 rounded-2xl bg-[#f4f7fb] dark:bg-[#1a2230] border border-slate-200/80 dark:border-white/[0.07]">
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Plan</span>
+                      <span className="font-semibold text-xs sm:text-[13px] text-slate-900 dark:text-white truncate block mt-0.5">
+                        {result.package_name}
+                      </span>
                     </div>
-                    <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800">
-                      <span className="text-[10px] text-slate-400 block mb-0.5">Monthly Bill</span>
-                      <span className="font-bold text-sm text-cyan-400">{result.bill_amount} BDT</span>
+                    <div className="p-3 rounded-2xl bg-[#f4f7fb] dark:bg-[#1a2230] border border-slate-200/80 dark:border-white/[0.07]">
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Monthly</span>
+                      <span className="font-mono font-semibold text-xs sm:text-[13px] text-slate-900 dark:text-white tabular-nums block mt-0.5">
+                        ৳{result.bill_amount}
+                      </span>
                     </div>
-                    <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800">
-                      <span className="text-[10px] text-slate-400 block mb-0.5">Current Expiry</span>
-                      <span className="font-semibold text-xs text-rose-400 block truncate">
+                    <div className="p-3 rounded-2xl bg-[#f4f7fb] dark:bg-[#1a2230] border border-slate-200/80 dark:border-white/[0.07]">
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Current Expiry</span>
+                      <span className="font-medium text-xs text-rose-600 dark:text-rose-400 truncate block mt-0.5">
                         {formatDate(result.current_expire_date)}
                       </span>
                     </div>
-                    <div className="p-3 rounded-xl bg-emerald-950/20 border border-emerald-800/40">
-                      <span className="text-[10px] text-emerald-400 block mb-0.5">Extended Expiry</span>
-                      <span className="font-semibold text-xs text-emerald-300 block truncate">
+                    <div className="p-3 rounded-2xl bg-emerald-50/70 dark:bg-emerald-500/10 border border-emerald-500/25">
+                      <span className="text-[11px] text-emerald-700 dark:text-emerald-400 block">New Expiry</span>
+                      <span className="font-medium text-xs text-emerald-700 dark:text-emerald-300 truncate block mt-0.5">
                         {formatDate(result.new_expire_date)}
                       </span>
                     </div>
                   </div>
                 )}
 
+                {/* Reseller Topup */}
                 {result.type === 'reseller' && (
-                  <div className="my-4 p-4 rounded-xl bg-slate-950/70 border border-slate-800 space-y-3">
+                  <div className="p-4 rounded-2xl bg-[#f4f7fb] dark:bg-[#0d121a] border border-slate-200/90 dark:border-white/[0.08] space-y-3">
                     <div className="flex justify-between items-center text-xs">
-                      <span className="text-slate-400">Current Balance:</span>
-                      <span className="font-bold text-white">{result.previous_balance} BDT</span>
+                      <span className="text-slate-500 dark:text-slate-400">Current Balance</span>
+                      <span className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
+                        ৳{result.previous_balance}
+                      </span>
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-300 mb-1.5">Top-up Amount (BDT)</label>
+                      <label className="block text-[13px] font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                        Top-up Amount (BDT)
+                      </label>
                       <input
                         type="number"
                         min="10"
                         value={amount}
                         onChange={(e) => setAmount(e.target.value)}
                         placeholder="Enter amount to recharge"
-                        className="w-full bg-slate-900 border border-slate-700 focus:border-cyan-500 rounded-xl px-4 py-2.5 text-white font-bold"
+                        className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-[#141a24] border border-slate-200/90 dark:border-white/[0.08] text-slate-900 dark:text-white font-mono font-semibold tabular-nums focus:outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15"
                       />
                     </div>
                   </div>
                 )}
 
-                {/* Highlight Payable Banner */}
-                <div className="p-4 rounded-2xl bg-gradient-to-r from-cyan-950/60 via-slate-900/60 to-emerald-950/60 border border-cyan-500/30 flex items-center justify-between mb-6">
+                {/* Total Payable Summary Well */}
+                <div className="p-4 rounded-2xl bg-[#f4f7fb] dark:bg-[#0d121a] border border-slate-200/90 dark:border-white/[0.08] flex items-center justify-between gap-4">
                   <div>
-                    <span className="text-xs text-slate-400 block">Total Payable Now</span>
-                    <span className="text-2xl sm:text-3xl font-black text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-emerald-400">
-                      {getPayAmount()} <span className="text-sm font-normal text-slate-300">BDT</span>
+                    <span className="text-xs text-slate-500 dark:text-slate-400 block">
+                      Total Payable
+                    </span>
+                    <span className="text-2xl sm:text-3xl font-semibold font-mono text-slate-900 dark:text-white tabular-nums">
+                      ৳{getPayAmount()}
                     </span>
                   </div>
                   <div className="text-right">
-                    <span className="text-[10px] text-emerald-400 uppercase tracking-wider font-semibold block">
+                    <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 block">
                       30 Days Renewal
                     </span>
-                    <span className="text-[11px] text-slate-400">Auto-activated on payment</span>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Auto-activated after payment
+                    </span>
                   </div>
                 </div>
 
-                {/* Gateways Section */}
-                <div>
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3 flex items-center gap-1.5">
-                    <CreditCard className="w-3.5 h-3.5 text-cyan-400" />
-                    Select Instant Payment Gateway
-                  </h3>
+                {/* Payment Gateways */}
+                <div className="space-y-3">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    <CreditCard className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <span>Select Payment Method</span>
+                  </div>
 
                   {paymentMethods.length > 0 ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                       {paymentMethods.map((method) => {
                         const gw = method.gateway;
                         const isBkash = gw === 'bkash';
@@ -637,31 +729,26 @@ export default function PublicTopupPage() {
                         const isSsl = gw === 'ssl' || gw === 'sslcommerz';
                         const isPaying = payLoading === gw;
 
-                        // Gateway branding gradients & borders
-                        let bgStyle = 'bg-slate-950 hover:bg-slate-900 border-slate-800 hover:border-slate-700';
-                        let accentText = 'text-white';
-                        let buttonBadge = 'Pay with Card';
+                        let accentText = 'text-slate-900 dark:text-white';
+                        let borderHover = 'hover:border-emerald-500/60 dark:hover:border-emerald-400/50';
+                        let badgeLabel = 'Card / Bank';
 
                         if (isBkash) {
-                          bgStyle =
-                            'bg-gradient-to-b from-pink-950/40 to-slate-950 border-pink-900/40 hover:border-pink-500/70 hover:shadow-lg hover:shadow-pink-500/10';
-                          accentText = 'text-pink-400';
-                          buttonBadge = 'bKash Direct';
+                          accentText = 'text-pink-600 dark:text-pink-400';
+                          borderHover = 'hover:border-pink-500/60 dark:hover:border-pink-400/50';
+                          badgeLabel = 'bKash Direct';
                         } else if (isSurjo) {
-                          bgStyle =
-                            'bg-gradient-to-b from-amber-950/40 to-slate-950 border-amber-900/40 hover:border-amber-500/70 hover:shadow-lg hover:shadow-amber-500/10';
-                          accentText = 'text-amber-400';
-                          buttonBadge = 'SurjoPay PGW';
+                          accentText = 'text-amber-600 dark:text-amber-400';
+                          borderHover = 'hover:border-amber-500/60 dark:hover:border-amber-400/50';
+                          badgeLabel = 'SurjoPay';
                         } else if (isNagad) {
-                          bgStyle =
-                            'bg-gradient-to-b from-orange-950/40 to-slate-950 border-orange-900/40 hover:border-orange-500/70 hover:shadow-lg hover:shadow-orange-500/10';
-                          accentText = 'text-orange-400';
-                          buttonBadge = 'Nagad Pay';
+                          accentText = 'text-orange-600 dark:text-orange-400';
+                          borderHover = 'hover:border-orange-500/60 dark:hover:border-orange-400/50';
+                          badgeLabel = 'Nagad Pay';
                         } else if (isSsl) {
-                          bgStyle =
-                            'bg-gradient-to-b from-blue-950/40 to-slate-950 border-blue-900/40 hover:border-blue-500/70 hover:shadow-lg hover:shadow-blue-500/10';
-                          accentText = 'text-blue-400';
-                          buttonBadge = 'Debit / Credit Card';
+                          accentText = 'text-blue-600 dark:text-blue-400';
+                          borderHover = 'hover:border-blue-500/60 dark:hover:border-blue-400/50';
+                          badgeLabel = 'Debit / Credit Card';
                         }
 
                         return (
@@ -670,24 +757,24 @@ export default function PublicTopupPage() {
                             type="button"
                             onClick={() => handlePay(gw)}
                             disabled={payLoading !== null}
-                            className={`p-4 rounded-2xl border text-left transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer relative overflow-hidden flex flex-col justify-between min-h-[110px] ${bgStyle}`}
+                            className={`p-3.5 rounded-2xl bg-[#f4f7fb] dark:bg-[#1a2230] border border-slate-200/90 dark:border-white/[0.08] ${borderHover} hover:bg-white dark:hover:bg-[#20293a] text-left transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer flex flex-col justify-between min-h-[100px] shadow-sm`}
                           >
-                            <div className="flex items-center justify-between w-full mb-2">
-                              <span className={`font-extrabold text-base ${accentText}`}>{buttonBadge}</span>
-                              <div className="w-8 h-8 rounded-xl bg-slate-900/80 border border-slate-800 flex items-center justify-center">
+                            <div className="flex items-center justify-between w-full mb-2 gap-2">
+                              <span className={`font-semibold text-sm ${accentText}`}>{badgeLabel}</span>
+                              <div className="w-7 h-7 rounded-xl bg-white dark:bg-[#141a24] border border-slate-200/80 dark:border-white/[0.08] flex items-center justify-center shrink-0">
                                 {isSsl ? (
-                                  <CreditCard className="w-4 h-4 text-blue-400" />
+                                  <CreditCard className={`w-3.5 h-3.5 ${accentText}`} />
                                 ) : (
-                                  <Wallet className={`w-4 h-4 ${accentText}`} />
+                                  <Wallet className={`w-3.5 h-3.5 ${accentText}`} />
                                 )}
                               </div>
                             </div>
 
-                            <p className="text-[11px] text-slate-400 line-clamp-2 leading-relaxed">
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 leading-relaxed">
                               {isPaying ? (
-                                <span className="inline-flex items-center gap-1.5 text-cyan-400 font-semibold">
-                                  <span className="w-3.5 h-3.5 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin" />
-                                  Redirecting...
+                                <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-semibold">
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                  <span>Redirecting...</span>
                                 </span>
                               ) : (
                                 method.description
@@ -702,39 +789,37 @@ export default function PublicTopupPage() {
                       type="button"
                       onClick={() => handlePay('ssl')}
                       disabled={payLoading !== null}
-                      className="w-full py-4 rounded-2xl bg-gradient-to-r from-cyan-500 to-emerald-500 text-slate-950 font-bold text-base flex items-center justify-center gap-2 shadow-lg shadow-cyan-500/20"
+                      className="w-full h-12 rounded-2xl bg-emerald-600 hover:bg-emerald-500 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 font-semibold text-sm shadow-[0_4px_0_#047857,0_10px_22px_-6px_rgba(5,150,105,0.45),inset_0_1px_0_rgba(255,255,255,0.3)] active:translate-y-[2px] flex items-center justify-center gap-2 cursor-pointer"
                     >
-                      <CreditCard className="w-5 h-5" />
-                      <span>Proceed to Payment Gateway</span>
+                      <CreditCard className="w-4 h-4" />
+                      <span>Proceed to Payment</span>
                     </button>
                   )}
                 </div>
 
                 {error && (
-                  <div className="mt-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs font-medium flex items-center gap-2">
-                    <XCircle className="w-4 h-4 shrink-0" />
+                  <div className="p-3 rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-500/30 text-red-700 dark:text-red-300 text-xs font-medium flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
                     <span>{error}</span>
                   </div>
                 )}
-              </div>
+              </motion.div>
             </div>
-          )}
-        </div>
+          </div>
+        )}
       </main>
 
-      {/* Footer */}
-      <footer className="relative z-10 border-t border-slate-900 bg-slate-950/80 backdrop-blur-sm py-4 px-4 sm:px-8 text-center">
-        <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
-          <p>© {new Date().getFullYear()} Mugdho Broadband & Billing SaaS. All rights reserved.</p>
-          <div className="flex items-center gap-4 text-[11px]">
-            <Link to="/customer/login" className="hover:text-slate-300 transition-colors">
-              Self-Care Portal
-            </Link>
-            <span className="text-slate-700">•</span>
-            <span className="text-emerald-500/90 flex items-center gap-1">
-              <ShieldCheck className="w-3.5 h-3.5" /> 256-Bit SSL Protected
-            </span>
-          </div>
+      {/* Desktop Minimal Footer */}
+      <footer className="hidden sm:flex relative z-10 w-full max-w-6xl mx-auto px-8 py-5 text-xs text-slate-400 dark:text-slate-500 items-center justify-between">
+        <span>© {new Date().getFullYear()} Mugdho Technologies</span>
+        <div className="flex items-center gap-4">
+          <Link to="/customer/login" className="hover:text-slate-700 dark:hover:text-slate-300 transition-colors">
+            Customer Portal
+          </Link>
+          <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span>256-bit SSL</span>
+          </span>
         </div>
       </footer>
     </div>
