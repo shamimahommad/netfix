@@ -75,27 +75,62 @@ if ($syslogToken === '') {
  * Smart Server IP / Host Auto-Detection Helper
  */
 function resolveServerHost(?string $customHost = null): array {
+    // Helper: RouterOS /system logging action remote= only accepts IPv4/IPv6 addresses, never domain names
+    $resolveToIp = static function (string $host): ?string {
+        $host = trim($host);
+        if ($host === '') return null;
+        if (filter_var($host, FILTER_VALIDATE_IP)) {
+            return $host;
+        }
+        $resolved = @gethostbyname($host);
+        if ($resolved && $resolved !== $host && filter_var($resolved, FILTER_VALIDATE_IP)) {
+            return $resolved;
+        }
+        return null;
+    };
+
     // 1. Explicit override passed by user
     if (!empty($customHost)) {
-        return ['host' => trim($customHost), 'source' => 'custom'];
+        $cleanCustom = preg_replace('/:[0-9]+$/', '', trim($customHost));
+        $ip = $resolveToIp($cleanCustom);
+        return [
+            'host' => $ip ?: $cleanCustom,
+            'original_host' => $cleanCustom,
+            'is_valid_ip' => (bool)$ip,
+            'source' => $ip && $ip !== $cleanCustom ? 'custom_dns_resolved' : 'custom',
+        ];
     }
 
     // 2. Explicit Environment Variables
     $envIp = getenv('SYSLOG_PUBLIC_IP') ?: getenv('SERVER_PUBLIC_IP') ?: ($_ENV['SYSLOG_PUBLIC_IP'] ?? $_ENV['SERVER_PUBLIC_IP'] ?? '');
     if (!empty($envIp) && $envIp !== '127.0.0.1' && $envIp !== 'YOUR_SERVER_PUBLIC_IP') {
-        return ['host' => trim($envIp), 'source' => 'env'];
+        $cleanEnv = preg_replace('/:[0-9]+$/', '', trim($envIp));
+        $ip = $resolveToIp($cleanEnv);
+        return [
+            'host' => $ip ?: $cleanEnv,
+            'original_host' => $cleanEnv,
+            'is_valid_ip' => (bool)$ip,
+            'source' => 'env',
+        ];
     }
 
-    // 3. Browser Host Header (domain or public IP where user is accessing Mugdho from)
+    // 3. Browser Host Header (domain -> resolved IPv4 or public IP for RouterOS remote= compatibility)
     $httpHost = $_SERVER['HTTP_X_FORWARDED_HOST'] ?? $_SERVER['HTTP_HOST'] ?? '';
     if (!empty($httpHost)) {
         $cleanHost = preg_replace('/:[0-9]+$/', '', trim($httpHost));
         $isLocal = ($cleanHost === 'localhost' || $cleanHost === '127.0.0.1' || $cleanHost === '::1');
-        $isPrivate = filter_var($cleanHost, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false;
-
-        // If it's a domain name (not an IP) or a valid public IP, use it!
-        if (!$isLocal && (!filter_var($cleanHost, FILTER_VALIDATE_IP) || !$isPrivate)) {
-            return ['host' => $cleanHost, 'source' => 'http_host'];
+        if (!$isLocal) {
+            if (filter_var($cleanHost, FILTER_VALIDATE_IP)) {
+                $isPrivate = filter_var($cleanHost, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false;
+                if (!$isPrivate) {
+                    return ['host' => $cleanHost, 'original_host' => $cleanHost, 'is_valid_ip' => true, 'source' => 'http_host'];
+                }
+            } else {
+                $resolvedIp = $resolveToIp($cleanHost);
+                if ($resolvedIp) {
+                    return ['host' => $resolvedIp, 'original_host' => $cleanHost, 'is_valid_ip' => true, 'source' => 'dns_resolved'];
+                }
+            }
         }
     }
 
@@ -104,7 +139,7 @@ function resolveServerHost(?string $customHost = null): array {
     if (file_exists($cacheFile) && (time() - filemtime($cacheFile) < 3600)) {
         $cached = trim((string)@file_get_contents($cacheFile));
         if (filter_var($cached, FILTER_VALIDATE_IP)) {
-            return ['host' => $cached, 'source' => 'wan_cache'];
+            return ['host' => $cached, 'original_host' => $cached, 'is_valid_ip' => true, 'source' => 'wan_cache'];
         }
     }
 
@@ -119,17 +154,17 @@ function resolveServerHost(?string $customHost = null): array {
     if ($wanIp && filter_var(trim($wanIp), FILTER_VALIDATE_IP)) {
         $cleanWan = trim($wanIp);
         @file_put_contents($cacheFile, $cleanWan);
-        return ['host' => $cleanWan, 'source' => 'wan_detected'];
+        return ['host' => $cleanWan, 'original_host' => $cleanWan, 'is_valid_ip' => true, 'source' => 'wan_detected'];
     }
 
     // 5. Fallback to SERVER_ADDR or local host
     $serverAddr = $_SERVER['SERVER_ADDR'] ?? '';
     if (!empty($serverAddr) && $serverAddr !== '127.0.0.1' && $serverAddr !== '::1') {
-        return ['host' => $serverAddr, 'source' => 'server_addr'];
+        return ['host' => $serverAddr, 'original_host' => $serverAddr, 'is_valid_ip' => (bool)filter_var($serverAddr, FILTER_VALIDATE_IP), 'source' => 'server_addr'];
     }
 
     $fallback = !empty($httpHost) ? preg_replace('/:[0-9]+$/', '', $httpHost) : '127.0.0.1';
-    return ['host' => $fallback, 'source' => 'local_fallback'];
+    return ['host' => $fallback, 'original_host' => $fallback, 'is_valid_ip' => (bool)filter_var($fallback, FILTER_VALIDATE_IP), 'source' => 'local_fallback'];
 }
 
 $userHostInput = $body['server_host'] ?? $_GET['server_host'] ?? null;
@@ -163,6 +198,16 @@ ROUTEROS;
 // POST ACTION: 1-Click Automatic Remote Provisioning via MikroTik RouterOS API
 // -----------------------------------------------------------------------------------
 if ($method === 'POST') {
+    if (!filter_var($serverHost, FILTER_VALIDATE_IP)) {
+        http_response_code(400);
+        echo json_encode([
+            'success' => false,
+            'message' => "Invalid Syslog Server IP '{$serverHost}'. RouterOS remote logging requires a valid IPv4/IPv6 address.",
+            'script' => $cliScript,
+        ]);
+        exit;
+    }
+
     $targetIp = trim($router['management_ip'] ?? '');
     if (empty($targetIp)) {
         http_response_code(400);
@@ -246,7 +291,40 @@ if ($method === 'POST') {
             }
         }
 
+        // Step 3: Verify action & rules were actually accepted by RouterOS (RouterosAPI drops !trap frames)
+        $verifiedActions = $api->comm('/system/logging/action/print', ['?name' => 'mugdho_syslog']);
+        $verifiedAction = (is_array($verifiedActions) && !empty($verifiedActions)) ? $verifiedActions[0] : null;
+
+        $verifiedRules = $api->comm('/system/logging/print', ['?action' => 'mugdho_syslog']);
+        $verifiedTopics = [];
+        if (is_array($verifiedRules)) {
+            foreach ($verifiedRules as $vr) {
+                $isDisabled = in_array(strtolower((string)($vr['disabled'] ?? 'false')), ['true', 'yes'], true);
+                if (!$isDisabled && !empty($vr['topics'])) {
+                    $verifiedTopics[trim((string)$vr['topics'])] = true;
+                }
+            }
+        }
+
+        $missingTopics = array_values(array_filter($targetTopics, fn($t) => empty($verifiedTopics[$t])));
+        $remoteMatched = $verifiedAction && trim((string)($verifiedAction['remote'] ?? '')) === $serverHost;
+
         $api->disconnect();
+
+        if (!$verifiedAction || !$remoteMatched || !empty($missingTopics)) {
+            http_response_code(422);
+            $reason = !$verifiedAction
+                ? "RouterOS did not create remote action 'mugdho_syslog' (check API user write permissions)."
+                : (!$remoteMatched
+                    ? "RouterOS rejected remote target '{$serverHost}:{$syslogPort}'."
+                    : "RouterOS created the action but rejected logging rules: " . implode('; ', $missingTopics));
+            echo json_encode([
+                'success' => false,
+                'message' => $reason,
+                'script' => $cliScript,
+            ]);
+            exit;
+        }
 
         // Update last synced in DB
         $db->prepare("UPDATE network_devices SET status = 'active', last_sync_at = NOW() WHERE network_device_id = :id")

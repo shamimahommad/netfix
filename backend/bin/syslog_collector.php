@@ -703,17 +703,22 @@ class MikrotikSyslogCollector {
         // 1. Strip Syslog PRI prefix (<14> etc.)
         $clean = preg_replace('/^<[0-9]{1,3}>/', '', $raw);
 
-        // 2. Extract Prefix Token if present (e.g. [MUGDHO_R10]: or [RTR_123]:)
+        // 2. Extract Prefix Token if present (e.g. [MUGDHO_R10]: or [RTR_1_1_a99dff]:)
         $routerToken = null;
-        if (preg_match('/\[([a-zA-Z0-9_\-]+)\]:/', $clean, $tm)) {
-            $routerToken = $tm[1];
-        }
-
-        // 3. Extract Message body (after timestamp and topics)
         $msg = $clean;
-        if (preg_match('/^[A-Z][a-z]{2}\s+\d+\s+[\d:]+\s+\S+\s+(?:[a-zA-Z0-9_, -]+:\s*)?(.*)$/', $clean, $mm)) {
+        if (preg_match('/\[([a-zA-Z0-9_\-]+)\]:\s*(.*)$/', $clean, $tm)) {
+            $routerToken = $tm[1];
+            $msg = trim($tm[2]);
+            // Strip leading RouterOS topic prefixes if topics came after the token (e.g. "pppoe,ppp,info,account ...")
+            $msg = preg_replace('/^(?:(?:pppoe|ppp|hotspot|system|info|error|warning|debug|account)[a-zA-Z0-9_,]*\s+)+/', '', $msg);
+        } elseif (preg_match('/^[A-Z][a-z]{2}\s+\d+\s+[\d:]+\s+.+?\s+((?:pppoe|ppp)[a-zA-Z0-9_,]*[:,]?\s+)(.*)$/', $clean, $mm)) {
+            // 3a. BSD Syslog header with optional spaces in Router Identity + PPP/PPPoE topics
+            $msg = trim($mm[2]);
+        } elseif (preg_match('/^[A-Z][a-z]{2}\s+\d+\s+[\d:]+\s+\S+\s+(?:[a-zA-Z0-9_, -]+:\s*)?(.*)$/', $clean, $mm)) {
+            // 3b. Standard BSD Syslog fallback
             $msg = trim($mm[1]);
         }
+        $msg = trim($msg);
 
         $eventType = null;
         $username = null;
@@ -749,7 +754,7 @@ class MikrotikSyslogCollector {
             }
             if (preg_match('/terminating\.\.\.\s*-\s*(.+)$/i', $msg, $rm)) {
                 $disconnectReason = trim($rm[1]);
-            } elseif (preg_match('/disconnected,\s*([0-9\s]+)/i', $msg, $sm)) {
+            } elseif (preg_match('/(?:disconnected|logged\s+out),\s*([0-9\s]+)/i', $msg, $sm)) {
                 $stats = preg_split('/\s+/', trim($sm[1]));
                 if (isset($stats[0])) $sessionTimeSeconds = (int)$stats[0];
                 if (isset($stats[1])) $bytesUploaded = (int)$stats[1];
@@ -798,7 +803,7 @@ class MikrotikSyslogCollector {
             'bytes_uploaded' => $bytesUploaded,
             'bytes_downloaded' => $bytesDownloaded,
             'disconnect_reason' => $disconnectReason,
-            'raw_message' => $raw,
+            'raw_message' => $msg !== '' ? $msg : $raw,
         ];
     }
 }

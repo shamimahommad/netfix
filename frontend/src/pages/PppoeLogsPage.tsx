@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { 
   Activity, 
   RefreshCw, 
@@ -358,9 +358,18 @@ export default function PppoeLogsPage() {
           const fallbackLogs = (fallbackRes.data.logs || []).filter(
             (l) => Boolean(l.customer && l.customer.customer_id)
           );
+          const tot = fallbackRes.data.total ?? fallbackLogs.length;
           setLogs(fallbackLogs);
           setRouters(fallbackRes.data.routers || []);
-          setTotalRecords(fallbackRes.data.total ?? fallbackLogs.length);
+          setTotalRecords(tot);
+          setTotalPages(Math.ceil(tot / perPage) || 1);
+          if (fallbackRes.data.metrics) {
+            setMetrics({
+              connected: fallbackRes.data.metrics.connected || 0,
+              disconnected: fallbackRes.data.metrics.disconnected || 0,
+              auth_failed: fallbackRes.data.metrics.auth_failed || 0,
+            });
+          }
           return;
         }
       } catch {}
@@ -391,28 +400,38 @@ export default function PppoeLogsPage() {
     return () => clearInterval(interval);
   }, [refreshInterval, fetchLogs]);
 
+  const hostDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   // Fetch Syslog Setup Script with Auto-Detected IP & Token (SaaS Admin only)
-  const fetchSetupScript = useCallback(async (rId: string, overrideHost?: string) => {
+  const fetchSetupScript = useCallback(async (rId: string, overrideHost?: string, silent = false) => {
     if (!isSaasAdmin || !rId) return;
-    setIsLoadingScript(true);
+    if (!silent) setIsLoadingScript(true);
     setAutoSetupSuccess(null);
     setAutoSetupError(null);
     try {
       const params: Record<string, any> = { router_id: rId };
-      if (overrideHost) params.server_host = overrideHost;
+      if (overrideHost !== undefined && overrideHost.trim() !== '') {
+        params.server_host = overrideHost.trim();
+      }
       const res = await api.get<SyslogSetupScriptResponse>('/routers/syslog-script', { params });
       if (res.data.success) {
         setSetupScriptData(res.data);
-        if (!overrideHost) {
+        if (overrideHost === undefined) {
           setCustomServerHost(res.data.server_host);
         }
       }
     } catch (err) {
       console.error('Failed to load setup script:', err);
     } finally {
-      setIsLoadingScript(false);
+      if (!silent) setIsLoadingScript(false);
     }
   }, [isSaasAdmin]);
+
+  useEffect(() => {
+    return () => {
+      if (hostDebounceRef.current) clearTimeout(hostDebounceRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (isSaasAdmin && showSetupModal && setupModalRouterId) {
@@ -631,7 +650,7 @@ export default function PppoeLogsPage() {
     ];
     const rows = selectedLogs.map((l) => [
       `"${l.logged_at || l.time || ''}"`,
-      `"${l.router_name || ''}"`,
+      `"${l.router_name || l.allowed_mik || ''}"`,
       `"${l.event_type || l.action || ''}"`,
       `"${l.username || ''}"`,
       `"${l.customer?.customer_code || ''}"`,
@@ -1431,7 +1450,7 @@ export default function PppoeLogsPage() {
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700">
-                          {item.router_name || '—'}
+                          {item.router_name || item.allowed_mik || '—'}
                         </span>
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">{badge}</td>
@@ -1643,7 +1662,7 @@ export default function PppoeLogsPage() {
                 </select>
               </div>
 
-              {isLoadingScript ? (
+              {isLoadingScript && !setupScriptData ? (
                 <div className="p-10 flex flex-col items-center gap-3 text-slate-400">
                   <div className="w-8 h-8 rounded-full border-2 border-slate-200 border-t-blue-600 animate-spin" />
                   <p className="text-xs font-medium">Generating MikroTik syslog configuration...</p>
@@ -1665,7 +1684,7 @@ export default function PppoeLogsPage() {
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div className="sm:col-span-2">
                         <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                          Server Public IP / Host
+                          Server Public / LAN IP
                         </label>
                         <input
                           type="text"
@@ -1673,9 +1692,12 @@ export default function PppoeLogsPage() {
                           onChange={(e) => {
                             const val = e.target.value;
                             setCustomServerHost(val);
-                            fetchSetupScript(setupModalRouterId, val);
+                            if (hostDebounceRef.current) clearTimeout(hostDebounceRef.current);
+                            hostDebounceRef.current = setTimeout(() => {
+                              fetchSetupScript(setupModalRouterId, val, true);
+                            }, 350);
                           }}
-                          placeholder="e.g. 103.x.x.x or syslog.domain.com"
+                          placeholder="e.g. 103.x.x.x or 10.10.11.253"
                           className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                         />
                       </div>

@@ -75,6 +75,23 @@ try {
         }
     }
 
+    // 0. Resolve tenant log storage policy (falls back cleanly if columns absent)
+    $storageMode = 'short_term_redis';
+    $retentionDays = 7;
+    $maxLiveLogs = 1000;
+    if ($tenantId !== null) {
+        try {
+            $tPolStmt = $db->prepare("SELECT log_storage_mode, log_retention_days, max_live_logs FROM tenants WHERE tenant_id = :tid LIMIT 1");
+            $tPolStmt->execute(['tid' => $tenantId]);
+            $tPol = $tPolStmt->fetch(PDO::FETCH_ASSOC);
+            if ($tPol) {
+                $storageMode = $tPol['log_storage_mode'] ?: 'short_term_redis';
+                $retentionDays = max(1, (int)($tPol['log_retention_days'] ?? 7));
+                $maxLiveLogs = max(100, (int)($tPol['max_live_logs'] ?? 1000));
+            }
+        } catch (\Throwable $ignored) {}
+    }
+
     // 1. Check Redis for high-throughput live syslog records (Default storage mode)
     $redis = null;
     $redisLogs = [];
@@ -82,7 +99,7 @@ try {
         $redis = RedisClient::getInstance();
         if ($redis && $redis->isConnected() && $tenantId !== null) {
             $redisKey = "logs:tenant:{$tenantId}";
-            $rawList = $redis->lrange($redisKey, 0, 999);
+            $rawList = $redis->lrange($redisKey, 0, max(0, $maxLiveLogs - 1));
             if (!empty($rawList)) {
                 foreach ($rawList as $itemStr) {
                     $item = json_decode($itemStr, true);
@@ -109,11 +126,14 @@ try {
                 $hasDbRows = (bool)$cntStmt->fetchColumn();
 
                 if ($hasDbRows) {
-                    $dbSql = "SELECT l.* FROM pppoe_connection_logs l
+                    $dbSql = "SELECT l.*, nd.device_name as router_name
+                              FROM pppoe_connection_logs l
                               INNER JOIN customer_network_accounts na
                                 ON na.tenant_id = l.tenant_id AND LOWER(na.username) = LOWER(l.username)
                               INNER JOIN customers c
                                 ON c.customer_id = na.customer_id
+                              LEFT JOIN network_devices nd
+                                ON nd.network_device_id = l.router_id
                               WHERE 1=1";
                     $dbParams = [];
                     if ($user['role'] !== 'saas_admin' || $tenantId !== null) {
@@ -125,7 +145,7 @@ try {
                         $dbParams['user_owner_id'] = $userId;
                         $dbParams['user_path_like'] = rtrim($userHierarchyPath, '/') . '/%';
                     }
-                    $dbSql .= " ORDER BY l.logged_at DESC LIMIT 1000";
+                    $dbSql .= " ORDER BY l.logged_at DESC LIMIT " . $maxLiveLogs;
 
                     $dbLogsStmt = $db->prepare($dbSql);
                     $dbLogsStmt->execute($dbParams);
@@ -146,6 +166,7 @@ try {
                                 'raw_message' => $row['raw_message'],
                                 'message' => $row['raw_message'],
                                 'router_id' => (string)$row['router_id'],
+                                'router_name' => $row['router_name'] ?? null,
                             ];
                         }
                     }
@@ -308,6 +329,7 @@ try {
             $item['package_info'] = $item['package_info'] ?? $packageLabel;
             $item['zone'] = $item['zone'] ?? $zoneCode;
             $item['allowed_mik'] = $item['allowed_mik'] ?? $allowedMik;
+            $item['router_name'] = !empty($item['router_name']) ? $item['router_name'] : $allowedMik;
             $item['vlan_mik'] = $item['vlan_mik'] ?? $vlanMik;
             $item['pool_queue'] = $item['pool_queue'] ?? null;
             $item['time'] = $item['time'] ?? $item['logged_at'] ?? date('Y-m-d H:i:s');
@@ -317,6 +339,11 @@ try {
             $enrichedPaginated[] = $item;
         }
         $paginated = $enrichedPaginated;
+
+        $tierLabel = $storageMode === 'long_term_victoria'
+            ? 'Long-Term Archive (VictoriaLogs)'
+            : ($storageMode === 'disabled' ? 'Syslog Ingestion Disabled' : 'Short-Term Live (Redis)');
+        $tierEngine = $storageMode === 'long_term_victoria' ? 'VictoriaLogs Engine' : 'Redis In-Memory Tier';
 
         Response::json([
             'success' => true,
@@ -336,12 +363,12 @@ try {
                 'auth_failed' => $authFailed,
             ],
             'tier' => [
-                'mode' => 'short_term_redis',
-                'label' => 'Short-Term Live (Redis)',
-                'badge' => 'Redis In-Memory Tier',
-                'retention' => '24 Hours',
-                'engine' => 'Redis In-Memory Tier',
-                'max_live_logs' => 1000,
+                'mode' => $storageMode,
+                'label' => $tierLabel,
+                'badge' => $tierEngine,
+                'retention' => $retentionDays > 1 ? "{$retentionDays} Days" : '24 Hours',
+                'engine' => $tierEngine,
+                'max_live_logs' => $maxLiveLogs,
             ],
         ]);
         exit;

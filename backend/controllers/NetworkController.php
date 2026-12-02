@@ -2695,12 +2695,14 @@ class NetworkController {
         require_once __DIR__ . '/../lib/MikrotikSyncService.php';
         require_once __DIR__ . '/../lib/RedisClient.php';
 
-        // Check Redis cache first (default in-memory tier, 6s TTL)
+        $forceReload = !empty($_GET['force']) || (isset($_GET['source']) && $_GET['source'] === 'live');
+
+        // Check Redis cache first (default in-memory tier, 6s TTL; bypassed on force=1)
         $redis = null;
         $cacheKey = "mugdho:pppoe_logs_known_v2:t_{$tenantId}:u_{$userId}:r_" . ($targetRouterId ?: 'default');
         try {
             $redis = RedisClient::getInstance();
-            if ($redis && $redis->isConnected()) {
+            if (!$forceReload && $redis && $redis->isConnected()) {
                 $cachedJson = $redis->get($cacheKey);
                 if ($cachedJson) {
                     $cachedPayload = json_decode($cachedJson, true);
@@ -2713,7 +2715,6 @@ class NetworkController {
         } catch (\Throwable $ignored) {}
 
         // Fallback: Local file cache when Redis is unavailable (60s TTL)
-        $forceReload = !empty($_GET['force']) || (isset($_GET['source']) && $_GET['source'] === 'live');
         $cacheDir = __DIR__ . '/../../cache';
         if (!is_dir($cacheDir)) {
             @mkdir($cacheDir, 0777, true);
@@ -2784,7 +2785,10 @@ class NetworkController {
                     // Store in Redis (60 seconds retention) so all future queries read from Redis
                     if ($redis && $redis->isConnected()) {
                         try {
-                            $redis->set($routerLogCacheKey, json_encode($logs, JSON_UNESCAPED_UNICODE), 60);
+                            $encodedLogs = json_encode($logs, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+                            if (is_string($encodedLogs)) {
+                                $redis->set($routerLogCacheKey, $encodedLogs, 60);
+                            }
                         } catch (\Throwable $ignored) {}
                     }
                     foreach ($logs as $l) {
@@ -3035,6 +3039,20 @@ class NetworkController {
             }
         }
 
+        $tenantPolicy = ['mode' => 'short_term_redis', 'retention' => 7, 'max_live' => 1000];
+        if ($tenantId !== null) {
+            try {
+                $tpStmt = $db->prepare("SELECT log_storage_mode, log_retention_days, max_live_logs FROM tenants WHERE tenant_id = :tid LIMIT 1");
+                $tpStmt->execute(['tid' => $tenantId]);
+                $tp = $tpStmt->fetch(PDO::FETCH_ASSOC);
+                if ($tp) {
+                    $tenantPolicy['mode'] = $tp['log_storage_mode'] ?: 'short_term_redis';
+                    $tenantPolicy['retention'] = max(1, (int)($tp['log_retention_days'] ?? 7));
+                    $tenantPolicy['max_live'] = max(100, (int)($tp['max_live_logs'] ?? 1000));
+                }
+            } catch (\Throwable $ignored) {}
+        }
+
         $responsePayload = [
             'success' => true,
             'is_online' => $anyOnline,
@@ -3057,12 +3075,12 @@ class NetworkController {
                 'auth_failed' => $authFailedCount,
             ],
             'tier' => [
-                'mode' => 'short_term_redis',
+                'mode' => $tenantPolicy['mode'],
                 'label' => 'Short-Term Live (Redis)',
                 'badge' => 'Redis In-Memory',
-                'retention' => '24 Hours',
+                'retention' => $tenantPolicy['retention'] > 1 ? "{$tenantPolicy['retention']} Days" : '24 Hours',
                 'engine' => 'Redis In-Memory Tier',
-                'max_live_logs' => 1000,
+                'max_live_logs' => $tenantPolicy['max_live'],
             ],
             'status_message' => $anyOnline ? 'Logs retrieved from live router' : 'Router unreachable or API disconnected',
         ];
@@ -3070,13 +3088,19 @@ class NetworkController {
         // Cache in Redis for 6 seconds so rapid auto-refresh doesn't overload router
         if ($redis && $redis->isConnected() && !empty($cacheKey) && !empty($parsedLogs)) {
             try {
-                $redis->set($cacheKey, json_encode($responsePayload, JSON_UNESCAPED_UNICODE), 6);
+                $encodedPayload = json_encode($responsePayload, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+                if (is_string($encodedPayload)) {
+                    $redis->set($cacheKey, $encodedPayload, 6);
+                }
             } catch (\Throwable $ignored) {}
         }
 
         // Cache in local file (60s retention) for instant loading
         if (!empty($fileCacheKey) && !empty($parsedLogs)) {
-            @file_put_contents($fileCacheKey, json_encode($responsePayload, JSON_UNESCAPED_UNICODE));
+            $encodedFile = json_encode($responsePayload, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+            if (is_string($encodedFile)) {
+                @file_put_contents($fileCacheKey, $encodedFile);
+            }
         }
 
         // Auto-persist latest logs into MySQL pppoe_connection_logs table
