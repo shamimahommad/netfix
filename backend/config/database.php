@@ -152,7 +152,7 @@ class Database {
             self::ensureColumn($pdo, 'tenants', 'logo_url', 'VARCHAR(255) DEFAULT NULL');
             self::ensureColumn($pdo, 'tenants', 'metadata', 'LONGTEXT DEFAULT NULL');
             self::ensureColumn($pdo, 'tenants', 'log_storage_mode', "ENUM('short_term_redis', 'long_term_victoria', 'disabled') NOT NULL DEFAULT 'short_term_redis'");
-            self::ensureColumn($pdo, 'tenants', 'log_retention_days', 'INT UNSIGNED NOT NULL DEFAULT 1');
+            self::ensureColumn($pdo, 'tenants', 'log_retention_days', 'INT UNSIGNED NOT NULL DEFAULT 365');
             self::ensureColumn($pdo, 'tenants', 'max_live_logs', 'INT UNSIGNED NOT NULL DEFAULT 1000');
             self::ensureColumn($pdo, 'tenants', 'pppoe_sync_mode', "ENUM('polling_5m', 'syslog_hybrid') NOT NULL DEFAULT 'polling_5m'");
 

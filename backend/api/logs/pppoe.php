@@ -12,6 +12,7 @@ require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/../../lib/AuthMiddleware.php';
 require_once __DIR__ . '/../../lib/Response.php';
 require_once __DIR__ . '/../../lib/RedisClient.php';
+require_once __DIR__ . '/../../lib/PppoeLogStore.php';
 require_once __DIR__ . '/../../controllers/NetworkController.php';
 
 try {
@@ -75,108 +76,52 @@ try {
         }
     }
 
-    // 0. Resolve tenant log storage policy (falls back cleanly if columns absent)
-    $storageMode = 'short_term_redis';
-    $retentionDays = 7;
-    $maxLiveLogs = 1000;
-    if ($tenantId !== null) {
-        try {
-            $tPolStmt = $db->prepare("SELECT log_storage_mode, log_retention_days, max_live_logs FROM tenants WHERE tenant_id = :tid LIMIT 1");
-            $tPolStmt->execute(['tid' => $tenantId]);
-            $tPol = $tPolStmt->fetch(PDO::FETCH_ASSOC);
-            if ($tPol) {
-                $storageMode = $tPol['log_storage_mode'] ?: 'short_term_redis';
-                $retentionDays = max(1, (int)($tPol['log_retention_days'] ?? 7));
-                $maxLiveLogs = max(100, (int)($tPol['max_live_logs'] ?? 1000));
-            }
-        } catch (\Throwable $ignored) {}
-    }
+    // 0. Resolve tenant log storage policy via PppoeLogStore
+    $policy = PppoeLogStore::getTenantPolicy($db, $tenantId);
+    $storageMode = $policy['mode'];
+    $retentionDays = $policy['retention_days'];
+    $maxLiveLogs = $policy['max_live_logs'];
 
-    // 1. Check Redis for high-throughput live syslog records (Default storage mode)
-    $redis = null;
-    $redisLogs = [];
-    try {
-        $redis = RedisClient::getInstance();
-        if ($redis && $redis->isConnected() && $tenantId !== null) {
-            $redisKey = "logs:tenant:{$tenantId}";
-            $rawList = $redis->lrange($redisKey, 0, max(0, $maxLiveLogs - 1));
-            if (!empty($rawList)) {
-                foreach ($rawList as $itemStr) {
-                    $item = json_decode($itemStr, true);
-                    if ($item && is_array($item)) {
-                        $redisLogs[] = $item;
-                    }
-                }
-            }
-        }
-    } catch (\Throwable $ignored) {}
-
-    // 1.5 If Redis has no logs, query MySQL pppoe_connection_logs table joined strictly to registered software customers
-    $hasDbRows = false;
     $force = !empty($_GET['force']);
-    if (empty($redisLogs)) {
-        try {
-            if (!$force) {
-                $cntStmt = ($user['role'] !== 'saas_admin' || $tenantId !== null)
-                    ? $db->prepare("SELECT 1 FROM pppoe_connection_logs WHERE tenant_id = :tid LIMIT 1")
-                    : $db->query("SELECT 1 FROM pppoe_connection_logs LIMIT 1");
-                if ($user['role'] !== 'saas_admin' || $tenantId !== null) {
-                    $cntStmt->execute(['tid' => $tenantId]);
-                }
-                $hasDbRows = (bool)$cntStmt->fetchColumn();
+    $search = strtolower(trim($_GET['search'] ?? ''));
+    $usernameFilter = strtolower(trim($_GET['username'] ?? ''));
+    $eventType = strtolower(trim($_GET['event_type'] ?? ''));
+    $dateFrom = trim($_GET['date_from'] ?? '');
+    $dateTo = trim($_GET['date_to'] ?? '');
 
-                if ($hasDbRows) {
-                    $dbSql = "SELECT l.*, nd.device_name as router_name
-                              FROM pppoe_connection_logs l
-                              INNER JOIN customer_network_accounts na
-                                ON na.tenant_id = l.tenant_id AND LOWER(na.username) = LOWER(l.username)
-                              INNER JOIN customers c
-                                ON c.customer_id = na.customer_id
-                              LEFT JOIN network_devices nd
-                                ON nd.network_device_id = l.router_id
-                              WHERE 1=1";
-                    $dbParams = [];
-                    if ($user['role'] !== 'saas_admin' || $tenantId !== null) {
-                        $dbSql .= " AND l.tenant_id = :tid";
-                        $dbParams['tid'] = $tenantId;
-                    }
-                    if (!$isLevel0) {
-                        $dbSql .= " AND (c.owner_id = :user_owner_id OR c.owner_path LIKE :user_path_like)";
-                        $dbParams['user_owner_id'] = $userId;
-                        $dbParams['user_path_like'] = rtrim($userHierarchyPath, '/') . '/%';
-                    }
-                    $dbSql .= " ORDER BY l.logged_at DESC LIMIT " . $maxLiveLogs;
+    // 1. Read strictly from Redis (hot buffer) and VictoriaLogs (compressed archive) — ZERO MySQL pppoe_connection_logs
+    $redisLogs = [];
+    $hasArchiveData = false;
+    if (!$force && $storageMode !== 'disabled') {
+        $liveRedis = PppoeLogStore::readRedisTenantLogs($tenantId, $maxLiveLogs);
 
-                    $dbLogsStmt = $db->prepare($dbSql);
-                    $dbLogsStmt->execute($dbParams);
-                    $dbRows = $dbLogsStmt->fetchAll(PDO::FETCH_ASSOC);
-                    if (!empty($dbRows)) {
-                        foreach ($dbRows as $row) {
-                            $redisLogs[] = [
-                                'id' => (string)$row['id'],
-                                'time' => $row['logged_at'],
-                                'logged_at' => $row['logged_at'],
-                                'event_type' => $row['event_type'],
-                                'action' => $row['event_type'] === 'connected' ? 'login' : ($row['event_type'] === 'disconnected' ? 'logout' : 'failed'),
-                                'username' => $row['username'],
-                                'assigned_ip' => $row['assigned_ip'],
-                                'caller_mac' => $row['caller_mac'],
-                                'interface_name' => $row['interface_name'],
-                                'disconnect_reason' => $row['disconnect_reason'],
-                                'raw_message' => $row['raw_message'],
-                                'message' => $row['raw_message'],
-                                'router_id' => (string)$row['router_id'],
-                                'router_name' => $row['router_name'] ?? null,
-                            ];
-                        }
-                    }
-                }
+        $needsHistoricalRange = ($storageMode === 'long_term_victoria')
+            || empty($liveRedis)
+            || ($dateFrom !== '' && strtotime($dateFrom) < strtotime('-20 hours'))
+            || ($search !== '');
+
+        if ($needsHistoricalRange) {
+            $vicLogs = PppoeLogStore::readVictoriaTenantLogs(
+                $tenantId,
+                $retentionDays,
+                max(2000, $maxLiveLogs),
+                $usernameFilter !== '' ? $usernameFilter : null,
+                $eventType !== '' ? $eventType : null,
+                $search !== '' ? $search : null,
+                $dateFrom !== '' ? $dateFrom : null,
+                $dateTo !== '' ? $dateTo : null
+            );
+            if (!empty($vicLogs)) {
+                $hasArchiveData = true;
             }
-        } catch (\Throwable $ignored) {}
+            $redisLogs = PppoeLogStore::mergeAndDedupe($liveRedis, $vicLogs, max(2000, $maxLiveLogs));
+        } else {
+            $redisLogs = $liveRedis;
+        }
     }
 
-    // 2. If Redis or MySQL has ingested logs (even if all raw logs were unknown and filtered out), serve known customer logs cleanly
-    if (!empty($redisLogs) || ($hasDbRows && !$force)) {
+    // 2. If Redis or VictoriaLogs has ingested logs, serve known customer logs cleanly
+    if (!empty($redisLogs) || ($hasArchiveData && !$force)) {
         // Fetch routers for switcher dropdown
         if ($user['role'] !== 'saas_admin' || $tenantId !== null) {
             $rStmt = $db->prepare("SELECT network_device_id, device_name, management_ip, status FROM network_devices WHERE tenant_id = :tid AND device_type = 'router' ORDER BY network_device_id ASC");
@@ -186,13 +131,8 @@ try {
         }
         $routers = $rStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
-        // Apply filters (known customer ownership, search, username, event type, router, date range)
-        $search = strtolower(trim($_GET['search'] ?? ''));
-        $usernameFilter = strtolower(trim($_GET['username'] ?? ''));
-        $eventType = strtolower(trim($_GET['event_type'] ?? ''));
+        // Apply filters (known customer ownership, router selector)
         $targetRouterId = $_GET['router_id'] ?? null;
-        $dateFrom = trim($_GET['date_from'] ?? '');
-        $dateTo = trim($_GET['date_to'] ?? '');
 
         $filtered = array_filter($redisLogs, function ($log) use ($customerMap, $search, $usernameFilter, $eventType, $targetRouterId, $dateFrom, $dateTo) {
             $uname = strtolower(trim($log['username'] ?? ''));

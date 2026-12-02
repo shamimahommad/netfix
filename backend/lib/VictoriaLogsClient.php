@@ -61,14 +61,19 @@ class VictoriaLogsClient {
         $ndjson = '';
         foreach ($records as $r) {
             // Ensure VictoriaLogs required and standard fields
-            $time = !empty($r['logged_at']) ? date('c', strtotime($r['logged_at'])) : date('c');
+            $ts = !empty($r['logged_at']) ? (strtotime((string)$r['logged_at']) ?: time()) : time();
+            $time = date('c', $ts);
+            $evType = (string)($r['event_type'] ?? 'info');
+            $uname = (string)($r['username'] ?? '');
             $line = [
                 '_time' => $time,
-                '_msg' => $r['raw_message'] ?? "PPPoE {$r['event_type']} for {$r['username']}",
+                '_msg' => (string)($r['raw_message'] ?? $r['message'] ?? "PPPoE {$evType} for {$uname}"),
+                'event_id' => (string)($r['id'] ?? uniqid('pppoe_', true)),
                 'tenant_id' => (string)($r['tenant_id'] ?? 0),
                 'router_id' => (string)($r['router_id'] ?? 0),
-                'username' => (string)($r['username'] ?? ''),
-                'event_type' => (string)($r['event_type'] ?? 'info'),
+                'router_name' => (string)($r['router_name'] ?? ''),
+                'username' => $uname,
+                'event_type' => $evType,
                 'assigned_ip' => (string)($r['assigned_ip'] ?? ''),
                 'caller_mac' => (string)($r['caller_mac'] ?? ''),
                 'interface_name' => (string)($r['interface_name'] ?? ''),
@@ -77,7 +82,13 @@ class VictoriaLogsClient {
                 'bytes_downloaded' => (int)($r['bytes_downloaded'] ?? 0),
                 'disconnect_reason' => (string)($r['disconnect_reason'] ?? ''),
             ];
-            $ndjson .= json_encode($line, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
+            $encoded = json_encode($line, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+            if (is_string($encoded)) {
+                $ndjson .= $encoded . "\n";
+            }
+        }
+        if ($ndjson === '') {
+            return true;
         }
 
         $ch = curl_init($url);
@@ -106,17 +117,25 @@ class VictoriaLogsClient {
     }
 
     /**
-     * Query VictoriaLogs using LogsQL syntax
+     * Safely escape a LogsQL quoted filter literal
+     */
+    public static function escapeQuote(string $value): string {
+        return str_replace(['\\', '"'], ['\\\\', '\\"'], $value);
+    }
+
+    /**
+     * Query VictoriaLogs using LogsQL syntax (sorted newest-first)
      * @param string $logSql LogsQL filter string
      * @param int $limit Maximum records to return
-     * @param string|null $start ISO8601 timestamp or relative duration (e.g. -24h)
+     * @param string|null $start ISO8601 timestamp or relative duration (e.g. 24h, 30d)
      * @param string|null $end ISO8601 timestamp
      * @return array Array of parsed log objects
      */
     public function queryLogs(string $logSql, int $limit = 100, ?string $start = null, ?string $end = null): array {
+        $limit = max(1, min(20000, $limit));
+        $fullQuery = trim($logSql) . " | sort by (_time desc) | limit {$limit}";
         $params = [
-            'query' => $logSql,
-            'limit' => $limit,
+            'query' => $fullQuery,
         ];
         if ($start) $params['start'] = $start;
         if ($end) $params['end'] = $end;
@@ -126,7 +145,7 @@ class VictoriaLogsClient {
         $ch = curl_init($url);
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT_MS => 4000,
+            CURLOPT_TIMEOUT_MS => 6000,
             CURLOPT_HTTPHEADER => [
                 'Accept: application/stream+json',
             ],
@@ -146,23 +165,31 @@ class VictoriaLogsClient {
             $line = trim($line);
             if ($line === '') continue;
             $row = json_decode($line, true);
-            if ($row) {
+            if ($row && is_array($row)) {
+                $loggedAt = !empty($row['_time']) ? date('Y-m-d H:i:s', strtotime($row['_time']) ?: time()) : date('Y-m-d H:i:s');
+                $evType = strtolower((string)($row['event_type'] ?? 'info'));
+                $action = $evType === 'connected' ? 'login' : ($evType === 'disconnected' ? 'logout' : ($evType === 'auth_failed' ? 'failed' : 'info'));
+                $msg = (string)($row['_msg'] ?? '');
                 // Map VictoriaLogs row to Mugdho unified log record format
                 $results[] = [
-                    'id' => $row['_msg_id'] ?? $row['id'] ?? md5($row['_time'] . ($row['username'] ?? '')),
+                    'id' => (string)($row['event_id'] ?? $row['_msg_id'] ?? $row['id'] ?? substr(md5($loggedAt . ($row['username'] ?? '') . $evType), 0, 16)),
                     'tenant_id' => (int)($row['tenant_id'] ?? 0),
-                    'router_id' => (int)($row['router_id'] ?? 0),
-                    'username' => $row['username'] ?? '',
-                    'event_type' => $row['event_type'] ?? 'info',
-                    'assigned_ip' => $row['assigned_ip'] ?? null,
-                    'caller_mac' => $row['caller_mac'] ?? null,
-                    'interface_name' => $row['interface_name'] ?? null,
+                    'router_id' => (string)($row['router_id'] ?? '0'),
+                    'router_name' => ($row['router_name'] ?? '') !== '' ? (string)$row['router_name'] : null,
+                    'username' => (string)($row['username'] ?? ''),
+                    'event_type' => $evType,
+                    'action' => $action,
+                    'assigned_ip' => ($row['assigned_ip'] ?? '') !== '' ? (string)$row['assigned_ip'] : null,
+                    'caller_mac' => ($row['caller_mac'] ?? '') !== '' ? (string)$row['caller_mac'] : null,
+                    'interface_name' => ($row['interface_name'] ?? '') !== '' ? (string)$row['interface_name'] : null,
                     'session_time_seconds' => (int)($row['session_time_seconds'] ?? 0),
                     'bytes_uploaded' => (int)($row['bytes_uploaded'] ?? 0),
                     'bytes_downloaded' => (int)($row['bytes_downloaded'] ?? 0),
-                    'disconnect_reason' => $row['disconnect_reason'] ?? null,
-                    'raw_message' => $row['_msg'] ?? '',
-                    'logged_at' => !empty($row['_time']) ? date('Y-m-d H:i:s', strtotime($row['_time'])) : date('Y-m-d H:i:s'),
+                    'disconnect_reason' => ($row['disconnect_reason'] ?? '') !== '' ? (string)$row['disconnect_reason'] : null,
+                    'raw_message' => $msg,
+                    'message' => $msg,
+                    'logged_at' => $loggedAt,
+                    'time' => $loggedAt,
                 ];
             }
         }

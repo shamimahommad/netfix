@@ -137,6 +137,9 @@ export interface SaaSPlatformTelemetry {
       current_usage_mb?: number;
       peak_usage_mb?: number;
       memory_limit?: string;
+      system_total_mb?: number;
+      system_used_mb?: number;
+      system_used_percentage?: number;
     };
     php?: {
       status: string;

@@ -33,7 +33,6 @@ services:
       - REDIS_PORT=${REDIS_PORT:-6379}
       - REDIS_PASSWORD=${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
       - VICTORIALOGS_URL=${VICTORIALOGS_URL:-http://victorialogs:9428}
-      - LOG_RETENTION_DAYS=${LOG_RETENTION_DAYS:-7}
       - MIKROTIK_TIMEOUT=${MIKROTIK_TIMEOUT:-3}
     depends_on:
       db:
@@ -69,7 +68,7 @@ services:
     image: victoriametrics/victoria-logs:v1.3.1-victorialogs
     command:
       - "-storageDataPath=/vlogs-data"
-      - "-retentionPeriod=180d"
+      - "-retentionPeriod=365d"
       - "-httpListenAddr=:9428"
     expose:
       - "9428"

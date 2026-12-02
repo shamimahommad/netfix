@@ -171,33 +171,41 @@ class CustomerLogsController {
         $uniqueMacs = [];
 
         if (!empty($username) || !empty($currentMac)) {
-            $stmt = $db->prepare("
-                SELECT 
-                    caller_mac as mac,
-                    assigned_ip as ip,
-                    MIN(logged_at) as first_seen,
-                    MAX(logged_at) as last_seen,
-                    COUNT(*) as hits
-                FROM pppoe_connection_logs
-                WHERE tenant_id = :tid 
-                  AND (:uname != '' AND username = :uname2 OR :cmac != '' AND caller_mac = :cmac2)
-                  AND caller_mac IS NOT NULL AND caller_mac != ''
-                GROUP BY caller_mac, assigned_ip
-                ORDER BY last_seen DESC
-                LIMIT 50
-            ");
-            $stmt->execute([
-                'tid' => $tenantId,
-                'uname' => $username,
-                'uname2' => $username,
-                'cmac' => $currentMac,
-                'cmac2' => $currentMac,
-            ]);
-            $dbRows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            require_once __DIR__ . '/../lib/PppoeLogStore.php';
+            $events = PppoeLogStore::queryCustomerEvents($db, $tenantId, $username, $currentMac, 5000);
+            $grouped = [];
+
+            foreach ($events as $ev) {
+                $mac = strtoupper(trim((string)($ev['caller_mac'] ?? '')));
+                if ($mac === '') continue;
+                $ip = trim((string)($ev['assigned_ip'] ?? ''));
+                $groupKey = $mac . '|' . $ip;
+                $tsStr = (string)($ev['logged_at'] ?? ($ev['time'] ?? ''));
+
+                if (!isset($grouped[$groupKey])) {
+                    $grouped[$groupKey] = [
+                        'mac' => $mac,
+                        'ip' => $ip,
+                        'first_seen' => $tsStr,
+                        'last_seen' => $tsStr,
+                        'hits' => 0,
+                    ];
+                }
+                $grouped[$groupKey]['hits']++;
+                if ($tsStr !== '' && ($grouped[$groupKey]['first_seen'] === '' || $tsStr < $grouped[$groupKey]['first_seen'])) {
+                    $grouped[$groupKey]['first_seen'] = $tsStr;
+                }
+                if ($tsStr !== '' && ($grouped[$groupKey]['last_seen'] === '' || $tsStr > $grouped[$groupKey]['last_seen'])) {
+                    $grouped[$groupKey]['last_seen'] = $tsStr;
+                }
+            }
+
+            $dbRows = array_values($grouped);
+            usort($dbRows, fn($a, $b) => strcmp((string)$b['last_seen'], (string)$a['last_seen']));
+            $dbRows = array_slice($dbRows, 0, 50);
 
             foreach ($dbRows as $r) {
-                $mac = strtoupper(trim($r['mac'] ?? ''));
-                if (!$mac) continue;
+                $mac = $r['mac'];
                 $uniqueMacs[$mac] = true;
                 $isCurr = (!empty($currentMac) && strtoupper($currentMac) === $mac);
                 $device = MacVendorService::resolveVendor($mac, $db);
@@ -505,32 +513,8 @@ class CustomerLogsController {
         }
 
         // Fetch full recent connection event history so connects & disconnects pair cleanly even across range boundaries
-        $stmt = $db->prepare("
-            SELECT 
-                id,
-                username,
-                event_type,
-                assigned_ip,
-                caller_mac,
-                session_time_seconds,
-                bytes_uploaded,
-                bytes_downloaded,
-                disconnect_reason,
-                logged_at,
-                created_at
-            FROM pppoe_connection_logs
-            WHERE tenant_id = :tid AND (:uname != '' AND username = :uname2 OR :cmac != '' AND caller_mac = :cmac2)
-            ORDER BY id DESC
-            LIMIT 1000
-        ");
-        $stmt->execute([
-            'tid' => $tenantId,
-            'uname' => $username,
-            'uname2' => $username,
-            'cmac' => $currentMac,
-            'cmac2' => $currentMac,
-        ]);
-        $rawRows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        require_once __DIR__ . '/../lib/PppoeLogStore.php';
+        $rawRows = PppoeLogStore::queryCustomerEvents($db, $tenantId, $username, $currentMac, 10000);
 
         require_once __DIR__ . '/../lib/SessionLogHelper.php';
         $allSessions = SessionLogHelper::reconstructSessions($rawRows, $liveAccount);

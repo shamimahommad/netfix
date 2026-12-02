@@ -141,7 +141,7 @@ export default function ISPProfilePage() {
     pppoeSyncMode: PppoeSyncMode;
   }>({
     logStorageMode: 'short_term_redis',
-    logRetentionDays: 1,
+    logRetentionDays: 365,
     maxLiveLogs: 1000,
     pppoeSyncMode: 'polling_5m',
   });
@@ -256,9 +256,10 @@ export default function ISPProfilePage() {
       // Syslog & Sync Policy
       if (pData.tenant) {
         const tAny = pData.tenant as any;
+        const rawDays = Number(tAny.logRetentionDays ?? tAny.log_retention_days ?? 365);
         setLogPolicyForm({
           logStorageMode: tAny.logStorageMode || tAny.log_storage_mode || 'short_term_redis',
-          logRetentionDays: Number(tAny.logRetentionDays ?? tAny.log_retention_days ?? 1),
+          logRetentionDays: rawDays > 0 ? rawDays : 365,
           maxLiveLogs: Number(tAny.maxLiveLogs ?? tAny.max_live_logs ?? 1000),
           pppoeSyncMode: tAny.pppoeSyncMode || tAny.pppoe_sync_mode || 'polling_5m',
         });
@@ -1832,291 +1833,145 @@ Domain / Host:       ${window.location.origin}
 
       {/* Tab 7: Syslog Storage Policy (Redis & VictoriaLogs) */}
       {activeTab === 'logs' && (
-        <motion.div {...itemUp} className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-sm space-y-6">
-          <div className="border-b border-slate-100 dark:border-slate-800 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <motion.div {...itemUp} className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-sm space-y-5">
+          <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <Database className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+                <Database className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                 PPPoE Session Sync &amp; Syslog Storage Policy
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Choose how this ISP tenant synchronizes MikroTik online/offline sessions and where syslog streams are stored.
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Configure session synchronization, live syslog storage engine, buffer capacity, and per-ISP retention.
               </p>
             </div>
             <button
               type="button"
               onClick={handleSaveLogPolicy}
               disabled={isSavingLogPolicy}
-              className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs sm:text-sm shadow-sm transition-all active:scale-95 disabled:opacity-50 shrink-0"
+              className="inline-flex items-center gap-2 px-6 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-sm transition-all active:scale-95 disabled:opacity-50 shrink-0"
             >
               <Save className="w-4 h-4" />
               <span>{isSavingLogPolicy ? 'Saving Policy...' : 'Save Sync & Storage Policy'}</span>
             </button>
           </div>
 
-          {/* PPPoE Session Sync Architecture Selector */}
-          <div className="space-y-3">
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Select MikroTik PPPoE Sync Mode
-            </label>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* Option A: Hybrid Syslog Push + 30m Reconciliation */}
-              <div
-                onClick={() => setLogPolicyForm({ ...logPolicyForm, pppoeSyncMode: 'syslog_hybrid' })}
-                className={`relative p-5 rounded-2xl border-2 cursor-pointer transition-all ${
-                  logPolicyForm.pppoeSyncMode === 'syslog_hybrid'
-                    ? 'border-blue-600 bg-blue-50/50 dark:bg-blue-950/25 shadow-sm'
-                    : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50'
-                }`}
-              >
-                <div className="flex items-start justify-between">
-                  <div className="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 flex items-center justify-center">
-                    <Radio className="w-5 h-5" />
-                  </div>
-                  <input
-                    type="radio"
-                    name="pppoeSyncMode"
-                    value="syslog_hybrid"
-                    checked={logPolicyForm.pppoeSyncMode === 'syslog_hybrid'}
-                    onChange={() => {}}
-                    className="w-4 h-4 text-blue-600 focus:ring-blue-500 border-slate-300"
-                  />
-                </div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 mt-3 flex items-center gap-2 flex-wrap">
-                  <span>Syslog Hybrid Push + 30m Reconcile</span>
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 font-bold uppercase">
-                    Zero CPU
-                  </span>
-                </h3>
-                <p className="text-xs text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">
-                  MikroTik pushes connect/disconnect events over UDP (514/5514) with zero open API sessions. Online status, IP, MAC, and logout reason update in real time; a lightweight 30-minute delta reconciliation syncs live bytes and recovers missed packets.
-                </p>
-                <div className="mt-4 pt-3 border-t border-slate-200/60 dark:border-slate-800 flex flex-wrap gap-1.5 text-[11px] font-medium text-blue-800 dark:text-blue-300">
-                  <span className="px-2 py-0.5 rounded bg-blue-100/70 dark:bg-blue-900/40">Real-Time Status</span>
-                  <span className="px-2 py-0.5 rounded bg-blue-100/70 dark:bg-blue-900/40">ROS v6 &amp; v7</span>
-                  <span className="px-2 py-0.5 rounded bg-blue-100/70 dark:bg-blue-900/40">30m Delta Reconcile</span>
-                </div>
-              </div>
-
-              {/* Option B: Standard 5-Minute Polling */}
-              <div
-                onClick={() => setLogPolicyForm({ ...logPolicyForm, pppoeSyncMode: 'polling_5m' })}
-                className={`relative p-5 rounded-2xl border-2 cursor-pointer transition-all ${
-                  logPolicyForm.pppoeSyncMode === 'polling_5m'
-                    ? 'border-indigo-500 bg-indigo-50/40 dark:bg-indigo-950/20 shadow-sm'
-                    : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50'
-                }`}
-              >
-                <div className="flex items-start justify-between">
-                  <div className="w-10 h-10 rounded-xl bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
-                    <RefreshCw className="w-5 h-5" />
-                  </div>
-                  <input
-                    type="radio"
-                    name="pppoeSyncMode"
-                    value="polling_5m"
-                    checked={logPolicyForm.pppoeSyncMode === 'polling_5m'}
-                    onChange={() => {}}
-                    className="w-4 h-4 text-indigo-600 focus:ring-indigo-500 border-slate-300"
-                  />
-                </div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 mt-3 flex items-center gap-2 flex-wrap">
-                  <span>Standard 5-Minute Polling</span>
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 font-bold uppercase">
-                    API / REST
-                  </span>
-                </h3>
-                <p className="text-xs text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">
-                  Polls MikroTik routers every 5 minutes via API or RouterOS v7 REST to sync active PPPoE sessions, live interface usage, and connect/disconnect events. Ideal when routers sit behind strict firewalls blocking outbound UDP syslog.
-                </p>
-                <div className="mt-4 pt-3 border-t border-slate-200/60 dark:border-slate-800 flex flex-wrap gap-1.5 text-[11px] font-medium text-indigo-800 dark:text-indigo-300">
-                  <span className="px-2 py-0.5 rounded bg-indigo-100/70 dark:bg-indigo-900/40">Every 5 Minutes</span>
-                  <span className="px-2 py-0.5 rounded bg-indigo-100/70 dark:bg-indigo-900/40">No UDP Required</span>
-                  <span className="px-2 py-0.5 rounded bg-indigo-100/70 dark:bg-indigo-900/40">5m Bandwidth Refresh</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* 3 Tier Storage Mode Cards */}
-          <div className="space-y-3">
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Select Primary Storage Engine
-            </label>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {/* Option 1: Redis */}
-              <div
-                onClick={() => setLogPolicyForm({ ...logPolicyForm, logStorageMode: 'short_term_redis' })}
-                className={`relative p-5 rounded-2xl border-2 cursor-pointer transition-all ${
-                  logPolicyForm.logStorageMode === 'short_term_redis'
-                    ? 'border-amber-500 bg-amber-50/40 dark:bg-amber-950/20 shadow-sm'
-                    : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50'
-                }`}
-              >
-                <div className="flex items-start justify-between">
-                  <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400 flex items-center justify-center">
-                    <Zap className="w-5 h-5" />
-                  </div>
-                  <input
-                    type="radio"
-                    name="logStorageMode"
-                    value="short_term_redis"
-                    checked={logPolicyForm.logStorageMode === 'short_term_redis'}
-                    onChange={() => {}}
-                    className="w-4 h-4 text-amber-600 focus:ring-amber-500 border-slate-300"
-                  />
-                </div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 mt-3 flex items-center gap-2">
-                  Short-Term Live Buffer
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300 font-bold uppercase">
-                    Redis
-                  </span>
-                </h3>
-                <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
-                  Ephemeral in-memory list (<code>logs:tenant:{'{id}'}</code>). Automatically trimmed to recent live logs with 24-hour expiration. Zero SSD disk writes!
-                </p>
-                <div className="mt-4 pt-3 border-t border-slate-200/60 dark:border-slate-800 flex flex-wrap gap-1.5 text-[11px] font-medium text-amber-800 dark:text-amber-300">
-                  <span className="px-2 py-0.5 rounded bg-amber-100/70 dark:bg-amber-900/40">Zero MySQL I/O</span>
-                  <span className="px-2 py-0.5 rounded bg-amber-100/70 dark:bg-amber-900/40">Real-time Stream</span>
-                  <span className="px-2 py-0.5 rounded bg-amber-100/70 dark:bg-amber-900/40">Auto 24h Purge</span>
-                </div>
-              </div>
-
-              {/* Option 2: VictoriaLogs */}
-              <div
-                onClick={() => setLogPolicyForm({ ...logPolicyForm, logStorageMode: 'long_term_victoria' })}
-                className={`relative p-5 rounded-2xl border-2 cursor-pointer transition-all ${
-                  logPolicyForm.logStorageMode === 'long_term_victoria'
-                    ? 'border-purple-500 bg-purple-50/40 dark:bg-purple-950/20 shadow-sm'
-                    : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50'
-                }`}
-              >
-                <div className="flex items-start justify-between">
-                  <div className="w-10 h-10 rounded-xl bg-purple-100 dark:bg-purple-900/40 text-purple-600 dark:text-purple-400 flex items-center justify-center">
-                    <HardDrive className="w-5 h-5" />
-                  </div>
-                  <input
-                    type="radio"
-                    name="logStorageMode"
-                    value="long_term_victoria"
-                    checked={logPolicyForm.logStorageMode === 'long_term_victoria'}
-                    onChange={() => {}}
-                    className="w-4 h-4 text-purple-600 focus:ring-purple-500 border-slate-300"
-                  />
-                </div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 mt-3 flex items-center gap-2">
-                  Long-Term Archive
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-900/50 text-purple-700 dark:text-purple-300 font-bold uppercase">
-                    VictoriaLogs
-                  </span>
-                </h3>
-                <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
-                  High-compression columnar storage with ultra-fast LogsQL full-text search. Up to 10x-20x storage compression compared to standard SQL tables.
-                </p>
-                <div className="mt-4 pt-3 border-t border-slate-200/60 dark:border-slate-800 flex flex-wrap gap-1.5 text-[11px] font-medium text-purple-800 dark:text-purple-300">
-                  <span className="px-2 py-0.5 rounded bg-purple-100/70 dark:bg-purple-900/40">LogsQL Engine</span>
-                  <span className="px-2 py-0.5 rounded bg-purple-100/70 dark:bg-purple-900/40">10x Compression</span>
-                  <span className="px-2 py-0.5 rounded bg-purple-100/70 dark:bg-purple-900/40">BTRC Compliance</span>
-                </div>
-              </div>
-
-              {/* Option 3: Disabled */}
-              <div
-                onClick={() => setLogPolicyForm({ ...logPolicyForm, logStorageMode: 'disabled' })}
-                className={`relative p-5 rounded-2xl border-2 cursor-pointer transition-all ${
-                  logPolicyForm.logStorageMode === 'disabled'
-                    ? 'border-slate-500 bg-slate-100/60 dark:bg-slate-800/60 shadow-sm'
-                    : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50'
-                }`}
-              >
-                <div className="flex items-start justify-between">
-                  <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 flex items-center justify-center">
-                    <AlertCircle className="w-5 h-5" />
-                  </div>
-                  <input
-                    type="radio"
-                    name="logStorageMode"
-                    value="disabled"
-                    checked={logPolicyForm.logStorageMode === 'disabled'}
-                    onChange={() => {}}
-                    className="w-4 h-4 text-slate-600 focus:ring-slate-500 border-slate-300"
-                  />
-                </div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 mt-3 flex items-center gap-2">
-                  Syslog Ingestion Disabled
-                </h3>
-                <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
-                  Incoming RouterOS syslog packets for this tenant are dropped immediately at the UDP collector socket with zero memory allocation and zero disk writes.
-                </p>
-                <div className="mt-4 pt-3 border-t border-slate-200/60 dark:border-slate-800 flex flex-wrap gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-400">
-                  <span className="px-2 py-0.5 rounded bg-slate-200/60 dark:bg-slate-800">No Storage Used</span>
-                  <span className="px-2 py-0.5 rounded bg-slate-200/60 dark:bg-slate-800">Zero CPU Load</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Dynamic Configuration Fields */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 pt-4 border-t border-slate-100 dark:border-slate-800">
-            {/* Max Live Logs in Redis */}
+          {/* 2x2 Dropdown Configuration Grid */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {/* 1. MikroTik PPPoE Sync Mode */}
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                Live Buffer Log Limit (Max In-Memory Logs)
+                MikroTik PPPoE Sync Mode
               </label>
               <div className="relative">
+                <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                  <Radio className="w-4 h-4" />
+                </span>
+                <select
+                  value={logPolicyForm.pppoeSyncMode}
+                  onChange={(e) => setLogPolicyForm({ ...logPolicyForm, pppoeSyncMode: e.target.value as PppoeSyncMode })}
+                  className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                >
+                  <option value="syslog_hybrid">Syslog Hybrid Push + 30m Reconcile (Zero CPU)</option>
+                  <option value="polling_5m">Standard 5-Minute Polling (API / REST)</option>
+                </select>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                {logPolicyForm.pppoeSyncMode === 'syslog_hybrid'
+                  ? 'Real-time connect/disconnect updates via UDP (514/5514) for ROS v6 & v7, with 30-minute delta reconciliation.'
+                  : 'Polls routers every 5 minutes via API or REST without requiring outbound UDP syslog.'}
+              </p>
+            </div>
+
+            {/* 2. Primary Storage Engine */}
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                Primary Log Storage Engine
+              </label>
+              <div className="relative">
+                <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                  <HardDrive className="w-4 h-4" />
+                </span>
+                <select
+                  value={logPolicyForm.logStorageMode}
+                  onChange={(e) => setLogPolicyForm({ ...logPolicyForm, logStorageMode: e.target.value as LogStorageMode })}
+                  className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                >
+                  <option value="short_term_redis">Short-Term Live Buffer (Redis In-Memory)</option>
+                  <option value="long_term_victoria">Long-Term Archive (VictoriaLogs)</option>
+                  <option value="disabled">Disabled (Drop Incoming Syslog)</option>
+                </select>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                {logPolicyForm.logStorageMode === 'short_term_redis'
+                  ? 'Fast in-memory buffer with automatic 24-hour expiration and zero disk writes.'
+                  : logPolicyForm.logStorageMode === 'long_term_victoria'
+                    ? 'High-compression columnar archive (10x-20x compression) with LogsQL full-text search.'
+                    : 'Incoming syslog packets are dropped immediately at the collector with zero storage overhead.'}
+              </p>
+            </div>
+
+            {/* 3. Live Buffer Log Limit */}
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                Live Buffer Log Limit (In-Memory)
+              </label>
+              <div className="relative">
+                <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                  <Zap className="w-4 h-4" />
+                </span>
                 <select
                   value={logPolicyForm.maxLiveLogs}
                   disabled={logPolicyForm.logStorageMode === 'disabled'}
                   onChange={(e) => setLogPolicyForm({ ...logPolicyForm, maxLiveLogs: parseInt(e.target.value) || 1000 })}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-medium disabled:opacity-50"
+                  className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <option value={500}>Keep last 500 logs (~150 KB RAM)</option>
-                  <option value={1000}>Keep last 1,000 logs (~300 KB RAM) [Recommended]</option>
+                  <option value={1000}>Keep last 1,000 logs (~300 KB RAM) — Recommended</option>
                   <option value={2500}>Keep last 2,500 logs (~750 KB RAM)</option>
                   <option value={5000}>Keep last 5,000 logs (~1.5 MB RAM)</option>
                   <option value={10000}>Keep last 10,000 logs (~3.0 MB RAM)</option>
                 </select>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Redis executes <code>LTRIM</code> on every batch flush to guarantee this exact buffer limit.
+                Maintains this rolling live buffer limit per tenant in Redis on each batch flush.
               </p>
             </div>
 
-            {/* Log Retention Days */}
+            {/* 4. Per-ISP Retention Period */}
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                PPPoE Session Log Retention Period
+                PPPoE Session Log Retention Period (Per ISP)
               </label>
-              <div className="relative">
-                <select
-                  value={logPolicyForm.logRetentionDays}
-                  onChange={(e) => setLogPolicyForm({ ...logPolicyForm, logRetentionDays: parseInt(e.target.value) || 30 })}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-medium"
-                >
-                  <option value={7}>7 Days (1 Week Fast Retention)</option>
-                  <option value={15}>15 Days (2 Weeks Standard)</option>
-                  <option value={30}>30 Days (1 Month Recommended)</option>
-                  <option value={60}>60 Days (2 Months)</option>
-                  <option value={90}>90 Days (3 Months ISP Regulatory BTRC)</option>
-                  <option value={180}>180 Days (6 Months Enterprise Archive)</option>
-                  <option value={365}>365 Days (1 Full Year Compliance)</option>
-                </select>
-              </div>
+              <select
+                value={logPolicyForm.logRetentionDays}
+                onChange={(e) => setLogPolicyForm({ ...logPolicyForm, logRetentionDays: parseInt(e.target.value) || 365 })}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+              >
+                <option value={1}>1 Day (24 Hours Minimal)</option>
+                <option value={7}>7 Days (1 Week Fast Retention)</option>
+                <option value={15}>15 Days (2 Weeks Standard)</option>
+                <option value={30}>30 Days (1 Month Standard)</option>
+                <option value={60}>60 Days (2 Months)</option>
+                <option value={90}>90 Days (3 Months BTRC Regulatory)</option>
+                <option value={180}>180 Days (6 Months Enterprise Archive)</option>
+                <option value={365}>365 Days (1 Full Year Recommended)</option>
+                <option value={730}>730 Days (2 Years Extended Archive)</option>
+              </select>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                PPPoE session logs older than this threshold will be automatically pruned during the nightly cleanup worker.
+                Session logs and usage history older than this period are automatically pruned daily by the nightly cleanup worker for this ISP.
               </p>
             </div>
           </div>
 
-          {/* Operational Status Info Box */}
+          {/* Operational Status Summary */}
           <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-start gap-3">
             <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
             <div className="text-xs space-y-1 text-slate-600 dark:text-slate-300">
               <p className="font-semibold text-slate-900 dark:text-slate-100">
-                Architecture Guarantee: No MySQL Locking or Slowdowns
+                High-Throughput Syslog Pipeline Active
               </p>
               <p>
-                MikroTik RouterOS pushes syslog packets at up to 10,000+ packets/sec during morning peak hours or fiber flapping. The upgraded collector bypasses MySQL tables completely, routing directly to Redis in-memory lists or VictoriaLogs streaming endpoints.
+                RouterOS syslog streams route directly to Redis or VictoriaLogs with zero blocking during peak logins, while per-ISP retention policies automatically enforce daily cleanup.
               </p>
             </div>
           </div>

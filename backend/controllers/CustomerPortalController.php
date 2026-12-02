@@ -205,21 +205,18 @@ class CustomerPortalController {
             'lastDisconnectReason' => $net['last_disconnect_reason'] ?? null,
         ];
 
-        // 7. Monthly Bandwidth Usage (reconstructed from paired sessions + live account)
+        // 7. Monthly Bandwidth Usage (reconstructed from Redis + VictoriaLogs sessions + live account)
         $startOfMonth = date('Y-m-01 00:00:00');
         $startOfMonthTs = strtotime($startOfMonth);
-        $stmtUsage = $db->prepare("SELECT id, username, event_type, assigned_ip, caller_mac, session_time_seconds, bytes_uploaded, bytes_downloaded, disconnect_reason, logged_at, created_at
-            FROM pppoe_connection_logs
-            WHERE tenant_id = :tid
-              AND LOWER(username) = LOWER(:uname)
-              AND event_type IN ('connected', 'disconnected')
-            ORDER BY id DESC
-            LIMIT 1000");
-        $stmtUsage->execute([
-            'tid' => $tenantId,
-            'uname' => $targetUsername,
-        ]);
-        $usageRows = $stmtUsage->fetchAll(PDO::FETCH_ASSOC);
+        require_once __DIR__ . '/../lib/PppoeLogStore.php';
+        $usageRows = PppoeLogStore::queryCustomerEvents(
+            $db,
+            (int)$tenantId,
+            $targetUsername,
+            $net['mac_address'] ?? '',
+            10000,
+            ['connected', 'disconnected']
+        );
 
         require_once __DIR__ . '/../lib/SessionLogHelper.php';
         $activeDownBytes = (int)($net['download_bytes'] ?? 0);
@@ -435,14 +432,16 @@ class CustomerPortalController {
         $isLiveOnline = !empty($cust['is_online']);
         $includesLiveNow = $isLiveOnline && ($rangeEnd === null || strtotime($rangeEnd) >= $nowTs) && ($rangeStart === null || strtotime($rangeStart) <= $nowTs);
 
-        // Fetch recent event logs and reconstruct paired, deduplicated sessions
-        $logStmt = $db->prepare("SELECT id, username, event_type, assigned_ip, caller_mac, session_time_seconds, bytes_uploaded, bytes_downloaded, disconnect_reason, logged_at, created_at
-            FROM pppoe_connection_logs
-            WHERE tenant_id = :tid AND LOWER(username) = LOWER(:u) AND event_type IN ('disconnected', 'connected')
-            ORDER BY id DESC
-            LIMIT 1000");
-        $logStmt->execute(['tid' => $tenantId, 'u' => $username]);
-        $rawRows = $logStmt->fetchAll(PDO::FETCH_ASSOC);
+        // Fetch event logs from Redis + VictoriaLogs and reconstruct paired, deduplicated sessions
+        require_once __DIR__ . '/../lib/PppoeLogStore.php';
+        $rawRows = PppoeLogStore::queryCustomerEvents(
+            $db,
+            (int)$tenantId,
+            $username,
+            $cust['mac_address'] ?? '',
+            10000,
+            ['connected', 'disconnected']
+        );
 
         require_once __DIR__ . '/../lib/SessionLogHelper.php';
         $allSessions = SessionLogHelper::reconstructSessions($rawRows, [

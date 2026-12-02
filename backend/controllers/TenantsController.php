@@ -144,7 +144,7 @@ class TenantsController {
                 'totalOlts' => (int)($r['total_olts'] ?? 0),
                 'totalUsers' => (int)($r['total_users'] ?? 0),
                 'logStorageMode' => $r['log_storage_mode'] ?? 'short_term_redis',
-                'logRetentionDays' => (int)($r['log_retention_days'] ?? 1),
+                'logRetentionDays' => (int)($r['log_retention_days'] ?? 365),
                 'maxLiveLogs' => (int)($r['max_live_logs'] ?? 1000),
                 'pppoeSyncMode' => $r['pppoe_sync_mode'] ?? 'polling_5m',
                 'limits' => $limits,
@@ -158,7 +158,7 @@ class TenantsController {
                 'business_phone' => $r['business_phone'],
                 'business_address' => $r['business_address'],
                 'log_storage_mode' => $r['log_storage_mode'] ?? 'short_term_redis',
-                'log_retention_days' => (int)($r['log_retention_days'] ?? 1),
+                'log_retention_days' => (int)($r['log_retention_days'] ?? 365),
                 'max_live_logs' => (int)($r['max_live_logs'] ?? 1000),
                 'pppoe_sync_mode' => $r['pppoe_sync_mode'] ?? 'polling_5m',
                 'total_customers' => (int)($r['total_customers'] ?? 0),
@@ -228,7 +228,7 @@ class TenantsController {
             'totalCustomers' => (int)$tenant['total_customers'],
             'totalRouters' => (int)$tenant['total_routers'],
             'logStorageMode' => $tenant['log_storage_mode'] ?? 'short_term_redis',
-            'logRetentionDays' => (int)($tenant['log_retention_days'] ?? 1),
+            'logRetentionDays' => (int)($tenant['log_retention_days'] ?? 365),
             'maxLiveLogs' => (int)($tenant['max_live_logs'] ?? 1000),
             'pppoeSyncMode' => $tenant['pppoe_sync_mode'] ?? 'polling_5m',
             'limits' => $limits,
@@ -242,7 +242,7 @@ class TenantsController {
             'business_phone' => $tenant['business_phone'],
             'business_address' => $tenant['business_address'],
             'log_storage_mode' => $tenant['log_storage_mode'] ?? 'short_term_redis',
-            'log_retention_days' => (int)($tenant['log_retention_days'] ?? 1),
+            'log_retention_days' => (int)($tenant['log_retention_days'] ?? 365),
             'max_live_logs' => (int)($tenant['max_live_logs'] ?? 1000),
             'pppoe_sync_mode' => $tenant['pppoe_sync_mode'] ?? 'polling_5m',
         ];
@@ -301,7 +301,7 @@ class TenantsController {
             'totalCustomers' => (int)$tenant['total_customers'],
             'totalRouters' => (int)$tenant['total_routers'],
             'logStorageMode' => $tenant['log_storage_mode'] ?? 'short_term_redis',
-            'logRetentionDays' => (int)($tenant['log_retention_days'] ?? 1),
+            'logRetentionDays' => (int)($tenant['log_retention_days'] ?? 365),
             'maxLiveLogs' => (int)($tenant['max_live_logs'] ?? 1000),
             'pppoeSyncMode' => $tenant['pppoe_sync_mode'] ?? 'polling_5m',
             'limits' => $limits,
@@ -309,7 +309,7 @@ class TenantsController {
             'tenant_code' => $tenant['tenant_code'],
             'tenant_name' => $tenant['tenant_name'],
             'log_storage_mode' => $tenant['log_storage_mode'] ?? 'short_term_redis',
-            'log_retention_days' => (int)($tenant['log_retention_days'] ?? 1),
+            'log_retention_days' => (int)($tenant['log_retention_days'] ?? 365),
             'max_live_logs' => (int)($tenant['max_live_logs'] ?? 1000),
             'pppoe_sync_mode' => $tenant['pppoe_sync_mode'] ?? 'polling_5m',
         ];
@@ -1252,7 +1252,7 @@ class TenantsController {
 
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
         $mode = $data['logStorageMode'] ?? $data['log_storage_mode'] ?? 'short_term_redis';
-        $retentionDays = max(1, min(365, (int)($data['logRetentionDays'] ?? $data['log_retention_days'] ?? 1)));
+        $retentionDays = max(1, min(1095, (int)($data['logRetentionDays'] ?? $data['log_retention_days'] ?? 365)));
         $maxLiveLogs = max(100, min(50000, (int)($data['maxLiveLogs'] ?? $data['max_live_logs'] ?? 1000)));
         $pppoeSyncMode = $data['pppoeSyncMode'] ?? $data['pppoe_sync_mode'] ?? null;
 

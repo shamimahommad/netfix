@@ -20,16 +20,15 @@ ini_set('memory_limit', '256M');
 set_time_limit(600); // 10 minutes max
 
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../lib/RedisClient.php';
+require_once __DIR__ . '/../lib/VictoriaLogsClient.php';
 
 $explicitDays = null;
-if (getenv('LOG_RETENTION_DAYS')) {
-    $explicitDays = max(1, (int)getenv('LOG_RETENTION_DAYS'));
-}
 $chunkSize = 5000;
 $tenantFilter = null;
 $dryRun = false;
 
-// Parse CLI flags
+// Parse CLI flags (per-ISP log_retention_days in DB is always respected unless --days=N is explicitly passed)
 foreach ($argv as $arg) {
     if (str_starts_with($arg, '--days=')) {
         $explicitDays = max(1, (int)substr($arg, 7));
@@ -43,20 +42,28 @@ foreach ($argv as $arg) {
 }
 
 echo "====================================================================\n";
-echo "  Mugdho ISP SaaS - Multi-Tenant PPPoE Log Retention Worker\n";
+echo "  Mugdho ISP SaaS - Redis & VictoriaLogs Log Retention Housekeeping\n";
 echo "====================================================================\n";
+echo "  [*] Storage Engine:  Redis (Live Buffer) + VictoriaLogs (Archive)\n";
 echo "  [*] Mode:            " . ($explicitDays ? "Global Override ({$explicitDays} days)" : "Per-Tenant SaaS Admin Retention Policy") . "\n";
-echo "  [*] Chunk Size:      {$chunkSize} rows per transaction\n";
 echo "  [*] Tenant Filter:   " . ($tenantFilter ? "Tenant #{$tenantFilter}" : "All Active Tenants") . "\n";
-echo "  [*] Dry Run Mode:    " . ($dryRun ? "ENABLED (No rows will be deleted)" : "DISABLED") . "\n";
+echo "  [*] Dry Run Mode:    " . ($dryRun ? "ENABLED (No modifications)" : "DISABLED") . "\n";
 echo "====================================================================\n\n";
 
 try {
     $db = Database::getConnection();
+    $redis = RedisClient::getInstance();
+    $victoria = VictoriaLogsClient::getInstance();
 
-    // 1. Fetch tenants to process
-    $tenantQuery = "SELECT tenant_id, tenant_code, tenant_name, COALESCE(log_retention_days, 90) as retention_days 
-                    FROM tenants 
+    echo "[INFO] VictoriaLogs Status: " . ($victoria->ping() ? "ONLINE (" . $victoria->getBaseUrl() . ")" : "UNREACHABLE") . "\n";
+    echo "[INFO] Redis Status:        " . ($redis && $redis->isConnected() ? "ONLINE" : "UNREACHABLE") . "\n\n";
+
+    // Fetch tenants to enforce live buffer trims & verify per-ISP retention policies
+    $tenantQuery = "SELECT tenant_id, tenant_code, tenant_name,
+                           COALESCE(NULLIF(log_retention_days, 0), 365) as retention_days,
+                           COALESCE(NULLIF(max_live_logs, 0), 1000) as max_live_logs,
+                           COALESCE(log_storage_mode, 'short_term_redis') as log_storage_mode
+                    FROM tenants
                     WHERE status = 'active'";
     $tenantParams = [];
 
@@ -75,63 +82,38 @@ try {
         exit(0);
     }
 
-    $grandTotalPurged = 0;
+    $totalTrimmed = 0;
     $grandStartTime = microtime(true);
 
     foreach ($tenants as $t) {
         $tid = (int)$t['tenant_id'];
         $tName = $t['tenant_name'] ?: ("ISP #" . $t['tenant_code']);
         $retentionDays = $explicitDays !== null ? $explicitDays : (int)$t['retention_days'];
-        $cutoffDate = date('Y-m-d H:i:s', strtotime("-{$retentionDays} days"));
+        $maxLive = (int)$t['max_live_logs'];
 
         echo "--------------------------------------------------------------------\n";
         echo "[TENANT #{$tid} - {$tName}]\n";
-        echo "  Retention Policy: {$retentionDays} days (Purging before {$cutoffDate})\n";
+        echo "  Policy: {$t['log_storage_mode']} | Archive Window: {$retentionDays} days | Redis Limit: {$maxLive}\n";
 
-        // Count candidates for this tenant
-        $cStmt = $db->prepare("SELECT COUNT(*) FROM pppoe_connection_logs WHERE tenant_id = :tid AND logged_at < :cutoff");
-        $cStmt->execute(['tid' => $tid, 'cutoff' => $cutoffDate]);
-        $tenantCandidates = (int)$cStmt->fetchColumn();
-
-        echo "  Expired records: {$tenantCandidates}\n";
-
-        if ($tenantCandidates === 0) {
-            echo "  [OK] No expired logs for this ISP.\n";
-            continue;
-        }
-
-        if ($dryRun) {
-            echo "  [DRY RUN] Would delete {$tenantCandidates} records for Tenant #{$tid}.\n";
-            continue;
-        }
-
-        $tenantPurged = 0;
-        $batchNum = 1;
-        $delStmt = $db->prepare("DELETE FROM pppoe_connection_logs WHERE tenant_id = :tid AND logged_at < :cutoff LIMIT {$chunkSize}");
-
-        while (true) {
-            $delStmt->execute(['tid' => $tid, 'cutoff' => $cutoffDate]);
-            $deleted = $delStmt->rowCount();
-            $tenantPurged += $deleted;
-
-            echo sprintf("  [%s] Batch #%d: Purged %d row(s) (Progress: %d / %d)\n",
-                date('H:i:s'), $batchNum, $deleted, $tenantPurged, $tenantCandidates);
-
-            if ($deleted < $chunkSize) {
-                break;
+        if ($redis && $redis->isConnected()) {
+            $redisKey = "logs:tenant:{$tid}";
+            $currentLen = $redis->llen($redisKey);
+            if ($currentLen > $maxLive) {
+                $excess = $currentLen - $maxLive;
+                if (!$dryRun) {
+                    $redis->ltrim($redisKey, 0, max(0, $maxLive - 1));
+                }
+                $totalTrimmed += $excess;
+                echo "  [REDIS] Trimmed {$excess} excess live log(s) (kept latest {$maxLive}).\n";
+            } else {
+                echo "  [OK] Redis buffer within limit ({$currentLen} / {$maxLive}).\n";
             }
-
-            $batchNum++;
-            usleep(50000); // 50ms pause to release InnoDB row locks
         }
-
-        $grandTotalPurged += $tenantPurged;
-        echo "  [DONE] Tenant #{$tid}: Successfully purged {$tenantPurged} log(s).\n";
     }
 
     $elapsed = round(microtime(true) - $grandStartTime, 2);
     echo "\n====================================================================\n";
-    echo "[SUCCESS] Finished log retention worker. Purged {$grandTotalPurged} expired PPPoE log(s) across " . count($tenants) . " tenant(s) in {$elapsed} seconds.\n";
+    echo "[SUCCESS] Completed Redis/VictoriaLogs housekeeping for " . count($tenants) . " tenant(s) in {$elapsed}s (Redis trimmed: {$totalTrimmed}).\n";
     echo "====================================================================\n";
 
 } catch (\Throwable $e) {

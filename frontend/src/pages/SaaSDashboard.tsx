@@ -20,6 +20,8 @@ import {
   Database,
   HardDrive,
   TrendingUp,
+  Zap,
+  Layers,
 } from 'lucide-react';
 import { dashboardService, SaaSDashboardResponse, SaaSTenantItem } from '@/services/dashboard.service';
 import { useTenantStore } from '@/stores/tenantStore';
@@ -422,24 +424,104 @@ export default function SaaSDashboard() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {/* 1. Primary Engine */}
           <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/60 dark:border-slate-800 flex flex-col justify-between gap-2">
             <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+              <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                telemetry?.checks?.database?.status === 'unhealthy'
+                  ? 'bg-rose-100 dark:bg-rose-900/30 text-rose-600 dark:text-rose-400'
+                  : 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400'
+              }`}>
                 <Database className="w-4 h-4" />
               </div>
-              <div>
-                <p className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Database Engine</p>
+              <div className="min-w-0">
+                <p className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Primary Data Engine</p>
                 <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                  {telemetry?.checks?.database?.driver ? telemetry.checks.database.driver.toUpperCase() : 'MySQL Engine'}
+                  {telemetry?.checks?.database?.status === 'unhealthy' ? 'Offline' : 'Operational'}
                 </p>
-                <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">
-                  {telemetry?.checks?.database?.latency_ms !== undefined ? `Active (${telemetry.checks.database.latency_ms}ms)` : 'Operational'}
+                <p className={`text-[10px] font-medium ${
+                  telemetry?.checks?.database?.status === 'unhealthy'
+                    ? 'text-rose-600 dark:text-rose-400'
+                    : 'text-emerald-600 dark:text-emerald-400'
+                }`}>
+                  {telemetry?.checks?.database?.latency_ms !== undefined
+                    ? `Active (${telemetry.checks.database.latency_ms}ms)`
+                    : (telemetry?.checks?.database?.message || 'Connected')}
                 </p>
               </div>
             </div>
           </div>
 
+          {/* 2. Redis In-Memory Cache */}
+          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/60 dark:border-slate-800 flex flex-col justify-between gap-2">
+            <div className="flex items-center gap-3">
+              <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                telemetry?.checks?.redis?.status === 'healthy'
+                  ? 'bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400'
+                  : telemetry?.checks?.redis?.status === 'skipped'
+                  ? 'bg-slate-200/70 dark:bg-slate-800 text-slate-500'
+                  : 'bg-rose-100 dark:bg-rose-900/30 text-rose-600 dark:text-rose-400'
+              }`}>
+                <Zap className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Redis Cache &amp; Live Buffer</p>
+                <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                  {telemetry?.checks?.redis?.status === 'healthy'
+                    ? 'Online (Authenticated)'
+                    : telemetry?.checks?.redis?.status === 'skipped'
+                    ? 'Disabled'
+                    : 'Degraded / Offline'}
+                </p>
+                <p className={`text-[10px] font-medium truncate ${
+                  telemetry?.checks?.redis?.status === 'healthy'
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : telemetry?.checks?.redis?.status === 'skipped'
+                    ? 'text-slate-500'
+                    : 'text-rose-600 dark:text-rose-400'
+                }`}>
+                  {telemetry?.checks?.redis?.message || 'Live PPPoE Buffer'}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* 3. VictoriaLogs Engine */}
+          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/60 dark:border-slate-800 flex flex-col justify-between gap-2">
+            <div className="flex items-center gap-3">
+              <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                telemetry?.checks?.victorialogs?.status === 'healthy'
+                  ? 'bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400'
+                  : telemetry?.checks?.victorialogs
+                  ? 'bg-rose-100 dark:bg-rose-900/30 text-rose-600 dark:text-rose-400'
+                  : 'bg-slate-200/70 dark:bg-slate-800 text-slate-500'
+              }`}>
+                <Layers className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">VictoriaLogs Archive</p>
+                <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                  {telemetry?.checks?.victorialogs?.status === 'healthy'
+                    ? 'Online (10x Compressed)'
+                    : telemetry?.checks?.victorialogs
+                    ? 'Degraded / Offline'
+                    : 'Not Configured'}
+                </p>
+                <p className={`text-[10px] font-medium truncate ${
+                  telemetry?.checks?.victorialogs?.status === 'healthy'
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : telemetry?.checks?.victorialogs
+                    ? 'text-rose-600 dark:text-rose-400'
+                    : 'text-slate-500'
+                }`}>
+                  {telemetry?.checks?.victorialogs?.message || '365d Session & LogsQL Store'}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* 4. Storage Capacity */}
           <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/60 dark:border-slate-800 flex flex-col justify-between gap-2">
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-lg bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
@@ -475,30 +557,50 @@ export default function SaaSDashboard() {
             )}
           </div>
 
+          {/* 5. Memory Allocation */}
           <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/60 dark:border-slate-800 flex flex-col justify-between gap-2">
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-lg bg-indigo-100 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
                 <Cpu className="w-4 h-4" />
               </div>
-              <div>
-                <p className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Memory Allocation</p>
-                <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                  {telemetry?.checks?.memory?.current_usage_mb !== undefined
-                    ? `${telemetry.checks.memory.current_usage_mb} MB`
-                    : health?.memoryUsage || '4.0 MB'}
+              <div className="min-w-0 flex-1">
+                <p className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">System RAM &amp; Runtime</p>
+                <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                  {telemetry?.checks?.memory?.system_used_mb !== undefined && telemetry?.checks?.memory?.system_total_mb !== undefined
+                    ? `${(telemetry.checks.memory.system_used_mb / 1024).toFixed(2)} / ${(telemetry.checks.memory.system_total_mb / 1024).toFixed(2)} GB`
+                    : (telemetry?.checks?.memory?.current_usage_mb !== undefined
+                      ? `${telemetry.checks.memory.current_usage_mb} MB`
+                      : health?.memoryUsage || '4.0 MB')}
                 </p>
-                <p className="text-[10px] text-slate-500 font-medium">
-                  {telemetry?.checks?.memory?.peak_usage_mb !== undefined
-                    ? `Peak: ${telemetry.checks.memory.peak_usage_mb} MB`
-                    : 'High Efficiency'}
+                <p className="text-[10px] text-slate-500 font-medium truncate">
+                  {telemetry?.checks?.memory?.system_used_percentage !== undefined
+                    ? `${telemetry.checks.memory.system_used_percentage}% RAM used · Worker ${telemetry.checks.memory.current_usage_mb ?? 0} MB`
+                    : (telemetry?.checks?.memory?.peak_usage_mb !== undefined
+                      ? `Peak: ${telemetry.checks.memory.peak_usage_mb} MB`
+                      : 'High Efficiency')}
                 </p>
               </div>
             </div>
+            {telemetry?.checks?.memory?.system_used_percentage !== undefined && (
+              <div className="w-full bg-slate-200 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden mt-1">
+                <div
+                  className={`h-full rounded-full transition-all duration-500 ${
+                    telemetry.checks.memory.system_used_percentage > 90
+                      ? 'bg-rose-500'
+                      : telemetry.checks.memory.system_used_percentage > 75
+                      ? 'bg-amber-500'
+                      : 'bg-indigo-500'
+                  }`}
+                  style={{ width: `${Math.min(100, telemetry.checks.memory.system_used_percentage)}%` }}
+                />
+              </div>
+            )}
           </div>
 
+          {/* 6. REST API Engine */}
           <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/60 dark:border-slate-800 flex flex-col justify-between gap-2">
             <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-lg bg-cyan-100 dark:bg-cyan-900/30 text-cyan-600 dark:text-cyan-400 flex items-center justify-center shrink-0">
                 <Server className="w-4 h-4" />
               </div>
               <div>
@@ -507,7 +609,7 @@ export default function SaaSDashboard() {
                   PHP {telemetry?.checks?.php?.version || health?.phpVersion || '8.2'}
                 </p>
                 <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">
-                  Port {health?.apiPort || 4000} Online
+                  {telemetry?.checks?.php?.sapi ? `${telemetry.checks.php.sapi.toUpperCase()} Online` : `Port ${health?.apiPort || 4000} Online`}
                 </p>
               </div>
             </div>

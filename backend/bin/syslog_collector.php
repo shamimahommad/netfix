@@ -40,10 +40,9 @@ class MikrotikSyslogCollector {
     private float $lastCacheRefresh = 0;
     private int $cacheTtlSeconds = 60;
 
-    // High-throughput Buffers
+    // High-throughput Buffers (Redis + VictoriaLogs only, zero MySQL log tables)
     private array $redisBuffer = [];    // [tenant_id => [record, record, ...]]
     private array $victoriaBuffer = []; // [record, record, ...]
-    private array $mysqlFallbackBuffer = []; // Fallback if storage engines fail
     private array $stateBuffer = [];    // ['rid|lower_user' => coalesced online/offline state]
     private float $lastFlushTime = 0;
 
@@ -51,7 +50,6 @@ class MikrotikSyslogCollector {
     private int $totalReceived = 0;
     private int $totalRedisInserted = 0;
     private int $totalVictoriaInserted = 0;
-    private int $totalMysqlInserted = 0;
     private int $totalStateSynced = 0;
     private int $totalDropped = 0;
     private float $startTime = 0;
@@ -248,7 +246,7 @@ class MikrotikSyslogCollector {
     }
 
     private function countPendingBuffer(): int {
-        $count = count($this->victoriaBuffer) + count($this->mysqlFallbackBuffer) + count($this->stateBuffer);
+        $count = count($this->victoriaBuffer) + count($this->stateBuffer);
         foreach ($this->redisBuffer as $tList) {
             $count += count($tList);
         }
@@ -381,24 +379,15 @@ class MikrotikSyslogCollector {
             'logged_at' => date('Y-m-d H:i:s'),
         ];
 
-        // Routing Decision 2: Short-Term Live (Redis List)
-        if ($storageMode === 'short_term_redis') {
-            if (!isset($this->redisBuffer[$tenantId])) {
-                $this->redisBuffer[$tenantId] = [];
-            }
-            $record['_max_live'] = $maxLiveLogs;
-            $this->redisBuffer[$tenantId][] = $record;
-            return;
+        // Route logs to Redis (real-time live buffer) AND VictoriaLogs (compressed persistent archive)
+        if (!isset($this->redisBuffer[$tenantId])) {
+            $this->redisBuffer[$tenantId] = [];
         }
+        $redisRecord = $record;
+        $redisRecord['_max_live'] = $maxLiveLogs;
+        $this->redisBuffer[$tenantId][] = $redisRecord;
 
-        // Routing Decision 3: Long-Term Enterprise (VictoriaLogs)
-        if ($storageMode === 'long_term_victoria') {
-            $this->victoriaBuffer[] = $record;
-            return;
-        }
-
-        // Fallback to MySQL if unknown mode
-        $this->mysqlFallbackBuffer[] = $record;
+        $this->victoriaBuffer[] = $record;
     }
 
     /**
@@ -422,26 +411,23 @@ class MikrotikSyslogCollector {
                 $jsonList = [];
                 foreach ($records as $r) {
                     unset($r['_max_live']);
-                    $jsonList[] = json_encode($r, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+                    $encoded = json_encode($r, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+                    if (is_string($encoded)) {
+                        $jsonList[] = $encoded;
+                    }
                 }
 
                 $key = "logs:tenant:{$tenantId}";
-                $res = $this->redis ? $this->redis->lpush($key, ...$jsonList) : false;
+                $res = (!empty($jsonList) && $this->redis) ? $this->redis->lpush($key, ...$jsonList) : false;
 
                 if ($res !== false) {
                     // LTRIM to keep only latest max_live_logs
-                    $this->redis->ltrim($key, 0, $maxLive - 1);
+                    $this->redis->ltrim($key, 0, max(0, $maxLive - 1));
                     // Keep ephemeral buffer with 24 hours TTL
                     $this->redis->expire($key, 86400);
 
-                    $this->totalRedisInserted += count($records);
-                    $flushedCount += count($records);
-                } else {
-                    // Redis connection issue -> fallback to MySQL temporarily to prevent data loss
-                    foreach ($records as $r) {
-                        unset($r['_max_live']);
-                        $this->mysqlFallbackBuffer[] = $r;
-                    }
+                    $this->totalRedisInserted += count($jsonList);
+                    $flushedCount += count($jsonList);
                 }
             }
         }
@@ -460,13 +446,10 @@ class MikrotikSyslogCollector {
             if ($success) {
                 $this->totalVictoriaInserted += count($vicRecords);
                 $flushedCount += count($vicRecords);
-            } else {
-                // If VictoriaLogs is down, preserve records in MySQL fallback buffer
-                $this->mysqlFallbackBuffer = array_slice(array_merge($this->mysqlFallbackBuffer, $vicRecords), 0, 5000);
             }
         }
 
-        // 3. Flush Coalesced Real-Time PPPoE State Updates (Hybrid Syslog Mode)
+        // 3. Flush Coalesced Real-Time PPPoE Live Status Updates (customer_network_accounts only)
         if (!empty($this->stateBuffer)) {
             $stateRecords = array_values($this->stateBuffer);
             $this->stateBuffer = [];
@@ -474,27 +457,18 @@ class MikrotikSyslogCollector {
             $flushedCount += count($stateRecords);
         }
 
-        // 4. Flush MySQL Fallback Buffer (Only if engines fail or fallback is triggered)
-        if (!empty($this->mysqlFallbackBuffer)) {
-            $mysqlRecords = $this->mysqlFallbackBuffer;
-            $this->mysqlFallbackBuffer = [];
-            $this->flushToMySQL($mysqlRecords);
-            $flushedCount += count($mysqlRecords);
-        }
-
         // Periodic Telemetry Output
         if ($flushedCount > 0) {
             $elapsed = round(microtime(true) - $this->startTime, 1);
-            $totalInserted = $this->totalRedisInserted + $this->totalVictoriaInserted + $this->totalMysqlInserted;
+            $totalInserted = $this->totalRedisInserted + $this->totalVictoriaInserted;
             $rate = ($elapsed > 0) ? round($totalInserted / $elapsed, 1) : $flushedCount;
 
-            echo sprintf("[%s] Flushed: %d | StateSynced: %d | Redis: %d | VictoriaLogs: %d | MySQL Fallback: %d | Dropped: %d | Rate: %s/s\n",
+            echo sprintf("[%s] Flushed: %d | StateSynced: %d | Redis: %d | VictoriaLogs: %d | Dropped: %d | Rate: %s/s\n",
                 date('H:i:s'),
                 $flushedCount,
                 $this->totalStateSynced,
                 $this->totalRedisInserted,
                 $this->totalVictoriaInserted,
-                $this->totalMysqlInserted,
                 $this->totalDropped,
                 $rate
             );
@@ -502,7 +476,7 @@ class MikrotikSyslogCollector {
     }
 
     /**
-     * Batch-apply real-time connect/disconnect updates to customer_network_accounts & pppoe_connection_logs
+     * Batch-apply real-time connect/disconnect live status updates to customer_network_accounts
      */
     private function flushStateUpdates(array $records): void {
         if (empty($records)) return;
@@ -543,32 +517,6 @@ class MikrotikSyslogCollector {
                       AND LOWER(username) = LOWER(:uname)
                 ");
 
-                $stmtFindRecentLog = $this->db->prepare("
-                    SELECT id, event_type, disconnect_reason
-                    FROM pppoe_connection_logs
-                    WHERE tenant_id = :tid AND LOWER(username) = LOWER(:uname) AND logged_at >= DATE_SUB(:ts, INTERVAL 10 SECOND)
-                    ORDER BY id DESC
-                    LIMIT 1
-                ");
-
-                $stmtEnrichLog = $this->db->prepare("
-                    UPDATE pppoe_connection_logs
-                    SET assigned_ip = COALESCE(:ip, assigned_ip),
-                        caller_mac = COALESCE(:mac, caller_mac),
-                        session_time_seconds = COALESCE(:stime, session_time_seconds),
-                        bytes_uploaded = COALESCE(:up, bytes_uploaded),
-                        bytes_downloaded = COALESCE(:down, bytes_downloaded),
-                        disconnect_reason = COALESCE(:reason, disconnect_reason)
-                    WHERE id = :id
-                ");
-
-                $stmtInsertLog = $this->db->prepare("
-                    INSERT INTO pppoe_connection_logs
-                        (tenant_id, router_id, username, event_type, assigned_ip, caller_mac, interface_name,
-                         session_time_seconds, bytes_uploaded, bytes_downloaded, disconnect_reason, raw_message, logged_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ");
-
                 foreach ($records as $item) {
                     if ($item['event_type'] === 'connected') {
                         $stmtOnline->execute([
@@ -590,48 +538,6 @@ class MikrotikSyslogCollector {
                             'uname' => $item['username'],
                         ]);
                     }
-
-                    // Deduplicate multi-packet events within 10s (e.g. terminating + logged out)
-                    $stmtFindRecentLog->execute([
-                        'tid' => $item['tenant_id'],
-                        'uname' => $item['username'],
-                        'ts' => $item['logged_at'],
-                    ]);
-                    $recent = $stmtFindRecentLog->fetch(PDO::FETCH_ASSOC);
-
-                    if ($recent && ($recent['event_type'] ?? '') === $item['event_type']) {
-                        $newReason = $item['disconnect_reason'];
-                        $oldReason = $recent['disconnect_reason'] ?? null;
-                        $keepReason = $oldReason;
-                        if (!empty($newReason) && (empty($oldReason) || in_array(strtolower($oldReason), ['disconnected', 'normal logout'], true))) {
-                            $keepReason = $newReason;
-                        }
-                        $stmtEnrichLog->execute([
-                            'ip' => $item['assigned_ip'],
-                            'mac' => $item['caller_mac'],
-                            'stime' => $item['session_time_seconds'],
-                            'up' => $item['bytes_uploaded'],
-                            'down' => $item['bytes_downloaded'],
-                            'reason' => $keepReason,
-                            'id' => $recent['id'],
-                        ]);
-                    } else {
-                        $stmtInsertLog->execute([
-                            $item['tenant_id'],
-                            $item['router_id'],
-                            $item['username'],
-                            $item['event_type'],
-                            $item['assigned_ip'],
-                            $item['caller_mac'],
-                            $item['interface_name'],
-                            $item['session_time_seconds'],
-                            $item['bytes_uploaded'],
-                            $item['bytes_downloaded'],
-                            $item['disconnect_reason'],
-                            $item['raw_message'],
-                            $item['logged_at'],
-                        ]);
-                    }
                 }
 
                 $this->db->commit();
@@ -644,52 +550,6 @@ class MikrotikSyslogCollector {
                 echo "[WARN] State flush attempt " . ($attempt + 1) . " failed: " . $e->getMessage() . "\n";
                 $this->db = null; // Force clean reconnect on next attempt
             }
-        }
-    }
-
-    /**
-     * Fallback batch insert to MySQL only if primary storage is unreachable
-     */
-    private function flushToMySQL(array $records): void {
-        if (empty($records)) return;
-
-        try {
-            if (!$this->db) $this->initDatabase();
-            if (!$this->db) return;
-
-            $sql = "INSERT INTO pppoe_connection_logs 
-                    (tenant_id, router_id, username, event_type, assigned_ip, caller_mac, interface_name, 
-                     session_time_seconds, bytes_uploaded, bytes_downloaded, disconnect_reason, raw_message, logged_at) 
-                    VALUES ";
-
-            $placeholders = [];
-            $values = [];
-
-            foreach ($records as $item) {
-                $placeholders[] = "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-                $values[] = $item['tenant_id'];
-                $values[] = $item['router_id'];
-                $values[] = $item['username'];
-                $values[] = $item['event_type'];
-                $values[] = $item['assigned_ip'];
-                $values[] = $item['caller_mac'];
-                $values[] = $item['interface_name'];
-                $values[] = $item['session_time_seconds'];
-                $values[] = $item['bytes_uploaded'];
-                $values[] = $item['bytes_downloaded'];
-                $values[] = $item['disconnect_reason'];
-                $values[] = $item['raw_message'];
-                $values[] = $item['logged_at'];
-            }
-
-            $sql .= implode(', ', $placeholders);
-            $stmt = $this->db->prepare($sql);
-            $stmt->execute($values);
-
-            $this->totalMysqlInserted += count($records);
-        } catch (\Throwable $e) {
-            echo "[ERROR] Fallback MySQL flush failed: " . $e->getMessage() . "\n";
-            $this->db = null;
         }
     }
 

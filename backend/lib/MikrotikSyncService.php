@@ -7,6 +7,7 @@
 
 require_once __DIR__ . '/RouterosAPI.php';
 require_once __DIR__ . '/MikrotikRestClient.php';
+require_once __DIR__ . '/PppoeLogStore.php';
 
 class MikrotikSyncService {
     /**
@@ -2238,11 +2239,6 @@ class MikrotikSyncService {
         $totalDisconnectedLogs = 0;
         $errors = [];
 
-        // Prepare insert into pppoe_connection_logs
-        $insertLog = $db->prepare("INSERT INTO pppoe_connection_logs 
-            (tenant_id, router_id, username, event_type, assigned_ip, caller_mac, interface_name, session_time_seconds, bytes_uploaded, bytes_downloaded, disconnect_reason, raw_message, logged_at) 
-            VALUES (:tid, :rid, :uname, :event, :ip, :mac, :iface, :stime, :up, :down, :reason, :raw, :logged_at)");
-
         $tenantPolicyCache = [];
 
         foreach ($routers as $router) {
@@ -2344,19 +2340,7 @@ class MikrotikSyncService {
                         last_disconnect_reason = COALESCE(:reason, last_disconnect_reason)
                     WHERE network_account_id = :nid");
 
-                $findOpenSession = $db->prepare("SELECT id, event_type, logged_at 
-                    FROM pppoe_connection_logs 
-                    WHERE tenant_id = :tid AND username = :uname 
-                    ORDER BY id DESC LIMIT 1");
-
-                $updateOpenSession = $db->prepare("UPDATE pppoe_connection_logs 
-                    SET assigned_ip = COALESCE(:ip, assigned_ip),
-                        caller_mac = COALESCE(:mac, caller_mac),
-                        session_time_seconds = :stime,
-                        bytes_uploaded = :up,
-                        bytes_downloaded = :down
-                    WHERE id = :id");
-
+                $logEventsByTenant = [];
                 $now = date('Y-m-d H:i:s');
 
                 foreach ($accts as $acct) {
@@ -2400,44 +2384,25 @@ class MikrotikSyncService {
                             $totalOnlineUpdated++;
                         }
 
-                        // Upsert active session row instead of creating duplicate 'connected' snapshots
-                        try {
-                            $findOpenSession->execute(['tid' => $acctTid, 'uname' => $acct['username']]);
-                            $latestLog = $findOpenSession->fetch(PDO::FETCH_ASSOC);
-                            $isSameOpenSession = $latestLog
-                                && ($latestLog['event_type'] ?? '') === 'connected'
-                                && ($wasOnline || abs(strtotime((string)$latestLog['logged_at']) - strtotime($connectTime)) <= 300);
-
-                            if ($isSameOpenSession) {
-                                if ($hasDelta) {
-                                    $updateOpenSession->execute([
-                                        'ip' => $ip,
-                                        'mac' => $mac,
-                                        'stime' => $uptime,
-                                        'up' => $tf['rx'],
-                                        'down' => $tf['tx'],
-                                        'id' => $latestLog['id'],
-                                    ]);
-                                }
-                            } elseif (!$wasOnline || !$latestLog || ($latestLog['event_type'] ?? '') !== 'connected') {
-                                $insertLog->execute([
-                                    'tid' => $acctTid,
-                                    'rid' => $rId,
-                                    'uname' => $acct['username'],
-                                    'event' => 'connected',
-                                    'ip' => $ip,
-                                    'mac' => $mac,
-                                    'iface' => $tf['name'] ?? "<pppoe-{$acct['username']}>",
-                                    'stime' => $uptime,
-                                    'up' => $tf['rx'],
-                                    'down' => $tf['tx'],
-                                    'reason' => null,
-                                    'raw' => "PPPoE user {$acct['username']} connected from IP {$ip}, MAC {$mac}",
-                                    'logged_at' => $connectTime,
-                                ]);
-                                $totalConnectedLogs++;
-                            }
-                        } catch (\Throwable $e) {}
+                        // Record new session connect into Redis + VictoriaLogs (zero MySQL pppoe_connection_logs writes)
+                        if (!$wasOnline) {
+                            $logEventsByTenant[$acctTid][] = [
+                                'router_id' => (string)$rId,
+                                'router_name' => $router['device_name'] ?? "Router #{$rId}",
+                                'username' => $acct['username'],
+                                'event_type' => 'connected',
+                                'assigned_ip' => $ip,
+                                'caller_mac' => $mac,
+                                'interface_name' => $tf['name'] ?? "pppoe-{$acct['username']}",
+                                'session_time_seconds' => $uptime,
+                                'bytes_uploaded' => $tf['rx'],
+                                'bytes_downloaded' => $tf['tx'],
+                                'disconnect_reason' => null,
+                                'raw_message' => "PPPoE user {$acct['username']} connected from IP {$ip}, MAC {$mac}",
+                                'logged_at' => $connectTime,
+                            ];
+                            $totalConnectedLogs++;
+                        }
                     } else {
                         // User is NOT active in MikroTik
                         // In reconcile mode, skip DB write for users who are already marked offline
@@ -2450,28 +2415,26 @@ class MikrotikSyncService {
                             $totalOfflineUpdated++;
                         }
 
-                        // If user was previously online and just went offline (or missed UDP disconnect), record 'disconnected' log!
+                        // If user was previously online and just went offline (or missed UDP disconnect), log to Redis + VictoriaLogs
                         if ($wasOnline) {
-                            try {
-                                $disconnectTime = $lastOff ?: $now;
-                                $disconnectReason = $reason ?: ($isReconcile ? 'Reconciled Offline' : 'Session Terminated');
-                                $insertLog->execute([
-                                    'tid' => $acct['tenant_id'] ?: $rTenantId,
-                                    'rid' => $rId,
-                                    'uname' => $acct['username'],
-                                    'event' => 'disconnected',
-                                    'ip' => $acct['current_ip'],
-                                    'mac' => $acct['mac_address'],
-                                    'iface' => "<pppoe-{$acct['username']}>",
-                                    'stime' => (int)($acct['uptime_seconds'] ?? 0),
-                                    'up' => (int)($acct['upload_bytes'] ?? 0),
-                                    'down' => (int)($acct['download_bytes'] ?? 0),
-                                    'reason' => $disconnectReason,
-                                    'raw' => "PPPoE user {$acct['username']} disconnected ({$disconnectReason}), session time: " . ($acct['uptime_seconds'] ?? 0) . "s",
-                                    'logged_at' => $disconnectTime,
-                                    ]);
-                                $totalDisconnectedLogs++;
-                            } catch (\Throwable $e) {}
+                            $disconnectTime = $lastOff ?: $now;
+                            $disconnectReason = $reason ?: ($isReconcile ? 'Reconciled Offline' : 'Session Terminated');
+                            $logEventsByTenant[$acctTid][] = [
+                                'router_id' => (string)$rId,
+                                'router_name' => $router['device_name'] ?? "Router #{$rId}",
+                                'username' => $acct['username'],
+                                'event_type' => 'disconnected',
+                                'assigned_ip' => $acct['current_ip'],
+                                'caller_mac' => $acct['mac_address'],
+                                'interface_name' => "pppoe-{$acct['username']}",
+                                'session_time_seconds' => (int)($acct['uptime_seconds'] ?? 0),
+                                'bytes_uploaded' => (int)($acct['upload_bytes'] ?? 0),
+                                'bytes_downloaded' => (int)($acct['download_bytes'] ?? 0),
+                                'disconnect_reason' => $disconnectReason,
+                                'raw_message' => "PPPoE user {$acct['username']} disconnected ({$disconnectReason}), session time: " . ($acct['uptime_seconds'] ?? 0) . "s",
+                                'logged_at' => $disconnectTime,
+                            ];
+                            $totalDisconnectedLogs++;
                         }
                     }
 
@@ -2529,6 +2492,12 @@ class MikrotikSyncService {
                 }
 
                 $db->commit();
+
+                // Flush session connect/disconnect transitions to Redis + VictoriaLogs
+                foreach ($logEventsByTenant as $tId => $events) {
+                    $pol = PppoeLogStore::getTenantPolicy($db, (int)$tId);
+                    PppoeLogStore::appendEvents($events, (int)$tId, $pol['mode'], $pol['max_live_logs']);
+                }
 
                 // Update router sync status
                 try {

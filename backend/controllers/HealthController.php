@@ -9,6 +9,7 @@
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../lib/Response.php';
 require_once __DIR__ . '/../lib/AuthMiddleware.php';
+require_once __DIR__ . '/../lib/RedisClient.php';
 
 class HealthController {
     /**
@@ -100,18 +101,18 @@ class HealthController {
             ];
         }
 
-        // 2. Redis Cache Probe (if configured)
-        $redisHost = getenv('REDIS_HOST');
-        if (!empty($redisHost) && $redisHost !== 'none') {
-            $redisPort = (int)(getenv('REDIS_PORT') ?: 6379);
+        // 2. Redis Cache Probe (with AUTH verification via RedisClient)
+        $redisEnabled = strtolower((string)(getenv('REDIS_ENABLED') ?: ''));
+        $redisHost = getenv('REDIS_HOST') ?: '127.0.0.1';
+        $redisPort = (int)(getenv('REDIS_PORT') ?: 6379);
+        if ($redisEnabled !== 'false' && $redisEnabled !== '0' && $redisEnabled !== 'off' && $redisHost !== 'none') {
             $redisStart = microtime(true);
             try {
-                $sock = @fsockopen($redisHost, $redisPort, $errCode, $errStr, 1.0);
-                if ($sock) {
-                    fwrite($sock, "*1\r\n\$4\r\nPING\r\n");
-                    $reply = fgets($sock);
-                    fclose($sock);
-                    $redisLatencyMs = round((microtime(true) - $redisStart) * 1000, 2);
+                $redis = RedisClient::getInstance();
+                $pingOk = ($redis && $redis->isConnected() && $redis->ping());
+                $redisLatencyMs = round((microtime(true) - $redisStart) * 1000, 2);
+
+                if ($pingOk) {
                     $checks['redis'] = [
                         'status' => 'healthy',
                         'host' => $redisHost,
@@ -124,19 +125,22 @@ class HealthController {
                         'status' => 'degraded',
                         'host' => $redisHost,
                         'port' => $redisPort,
-                        'message' => "Socket unreachable: {$errStr}",
+                        'latency_ms' => $redisLatencyMs,
+                        'message' => 'Redis unreachable or authentication failed',
                     ];
                 }
             } catch (\Throwable $e) {
                 $checks['redis'] = [
                     'status' => 'degraded',
-                    'message' => $e->getMessage(),
+                    'host' => $redisHost,
+                    'port' => $redisPort,
+                    'message' => 'Redis check failed',
                 ];
             }
         } else {
             $checks['redis'] = [
                 'status' => 'skipped',
-                'message' => 'Redis not configured for this environment',
+                'message' => 'Redis disabled for this environment',
             ];
         }
 
@@ -181,15 +185,37 @@ class HealthController {
             ];
         }
 
-        // 5. Memory & Runtime Telemetry
+        // 5. Memory & System RAM Telemetry
         $memUsageMb = round(memory_get_usage(true) / 1024 / 1024, 2);
         $peakMemMb = round(memory_get_peak_usage(true) / 1024 / 1024, 2);
-        $checks['memory'] = [
+        $memInfo = [
             'status' => 'healthy',
             'current_usage_mb' => $memUsageMb,
             'peak_usage_mb' => $peakMemMb,
             'memory_limit' => ini_get('memory_limit') ?: 'unlimited',
         ];
+        if (@is_readable('/proc/meminfo')) {
+            $rawMem = @file_get_contents('/proc/meminfo');
+            if (is_string($rawMem)) {
+                $totalKb = 0;
+                $availKb = 0;
+                if (preg_match('/^MemTotal:\s+(\d+)\s+kB/m', $rawMem, $m1)) {
+                    $totalKb = (int)$m1[1];
+                }
+                if (preg_match('/^MemAvailable:\s+(\d+)\s+kB/m', $rawMem, $m2)) {
+                    $availKb = (int)$m2[1];
+                } elseif (preg_match('/^MemFree:\s+(\d+)\s+kB/m', $rawMem, $m2)) {
+                    $availKb = (int)$m2[1];
+                }
+                if ($totalKb > 0) {
+                    $usedKb = max(0, $totalKb - $availKb);
+                    $memInfo['system_total_mb'] = round($totalKb / 1024, 1);
+                    $memInfo['system_used_mb'] = round($usedKb / 1024, 1);
+                    $memInfo['system_used_percentage'] = round(($usedKb / $totalKb) * 100, 1);
+                }
+            }
+        }
+        $checks['memory'] = $memInfo;
 
         // 6. PHP & System Environment
         $requiredExtensions = ['pdo_mysql', 'bcmath', 'sockets', 'curl', 'json'];

@@ -2643,18 +2643,27 @@ class NetworkController {
             }
         }
 
-        // Check if high-throughput Syslog DB has ingested records for this tenant
+        // Check if high-throughput Redis / VictoriaLogs store has ingested records for this tenant
         $source = strtolower(trim($_GET['source'] ?? ''));
         $checkSyslog = !defined('MUGDHO_PPPOE_LOGS_FALLBACK') && ($source !== 'api' && $source !== 'live' && $source !== 'router');
         if ($checkSyslog && ($tenantId !== null || $user['role'] === 'saas_admin')) {
-            $syslogCountStmt = ($tenantId !== null)
-                ? $db->prepare("SELECT COUNT(*) FROM pppoe_connection_logs WHERE tenant_id = :tid LIMIT 1")
-                : $db->query("SELECT COUNT(*) FROM pppoe_connection_logs LIMIT 1");
-            if ($tenantId !== null) {
-                $syslogCountStmt->execute(['tid' => $tenantId]);
+            require_once __DIR__ . '/../lib/PppoeLogStore.php';
+            $hasSyslog = false;
+            if ($source === 'syslog') {
+                $hasSyslog = true;
+            } else {
+                $rHot = PppoeLogStore::readRedisTenantLogs($tenantId, 1);
+                if (!empty($rHot)) {
+                    $hasSyslog = true;
+                } else {
+                    $polCheck = PppoeLogStore::getTenantPolicy($db, $tenantId);
+                    if ($polCheck['mode'] !== 'disabled') {
+                        $vHot = PppoeLogStore::readVictoriaTenantLogs($tenantId, $polCheck['retention_days'], 1);
+                        $hasSyslog = !empty($vHot);
+                    }
+                }
             }
-            $hasSyslog = ((int)$syslogCountStmt->fetchColumn()) > 0;
-            if ($hasSyslog || $source === 'syslog') {
+            if ($hasSyslog) {
                 require __DIR__ . '/../api/logs/pppoe.php';
                 exit;
             }
@@ -3101,31 +3110,6 @@ class NetworkController {
             if (is_string($encodedFile)) {
                 @file_put_contents($fileCacheKey, $encodedFile);
             }
-        }
-
-        // Auto-persist latest logs into MySQL pppoe_connection_logs table
-        if (!empty($parsedLogs)) {
-            try {
-                $insStmt = $db->prepare("INSERT IGNORE INTO pppoe_connection_logs 
-                    (tenant_id, router_id, username, event_type, assigned_ip, caller_mac, interface_name, disconnect_reason, raw_message, logged_at)
-                    VALUES (:tid, :rid, :uname, :event_type, :ip, :mac, :iface, :reason, :msg, :logged_at)");
-                foreach (array_slice($parsedLogs, 0, 50) as $pl) {
-                    $evType = $pl['action'] === 'failed' ? 'auth_failed' : (in_array($pl['action'], ['logout', 'disconnected']) ? 'disconnected' : 'connected');
-                    $logTime = !empty($pl['time']) ? date('Y-m-d H:i:s', strtotime($pl['time']) ?: time()) : date('Y-m-d H:i:s');
-                    $insStmt->execute([
-                        'tid' => $tenantId ?: 1,
-                        'rid' => (int)($pl['router_id'] ?? 0),
-                        'uname' => $pl['username'] ?: 'unknown',
-                        'event_type' => $evType,
-                        'ip' => $pl['ip'] ?? null,
-                        'mac' => $pl['mac'] ?? null,
-                        'iface' => $pl['vlan_mik'] ?? null,
-                        'reason' => $pl['remarks'] ?? null,
-                        'msg' => substr($pl['message'] ?? '', 0, 450),
-                        'logged_at' => $logTime,
-                    ]);
-                }
-            } catch (\Throwable $ignored) {}
         }
 
         Response::json($responsePayload);

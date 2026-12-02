@@ -144,6 +144,39 @@ class SessionLogHelper {
                 $openIdx = null;
             }
 
+            // Merge rapid multi-packet disconnect events (e.g. terminating + logged out + disconnected within 15s)
+            $lastIdx = count($sessions) - 1;
+            if ($lastIdx >= 0 && empty($sessions[$lastIdx]['isOngoing'])) {
+                $prevEndTs = (int)($sessions[$lastIdx]['endTs'] ?? 0);
+                if ($prevEndTs > 0 && abs($discTs - $prevEndTs) <= 15) {
+                    $prev = &$sessions[$lastIdx];
+                    if ($dur > (int)$prev['durationSeconds']) {
+                        $prev['durationSeconds'] = $dur;
+                        if ($computedStartTs > 0 && ($prev['startTs'] === $prevEndTs || $computedStartTs < $prev['startTs'])) {
+                            $prev['startTs'] = $computedStartTs;
+                            $prev['start'] = date('Y-m-d H:i:s', $computedStartTs);
+                        }
+                    }
+                    $prev['uploadBytes'] = max((float)$prev['uploadBytes'], $up);
+                    $prev['downloadBytes'] = max((float)$prev['downloadBytes'], $down);
+                    $prev['endTs'] = max($prevEndTs, $discTs);
+                    $prev['end'] = date('Y-m-d H:i:s', $prev['endTs']);
+                    $prev['lastSeenTs'] = max((int)$prev['lastSeenTs'], $discTs);
+                    if ($ip !== '' && $prev['ip'] === '') {
+                        $prev['ip'] = $ip;
+                    }
+                    if ($mac !== '' && $prev['mac'] === '') {
+                        $prev['mac'] = $mac;
+                    }
+                    $prevReasonLower = strtolower((string)$prev['reason']);
+                    if ($reason !== '' && ($prevReasonLower === '' || in_array($prevReasonLower, ['session ended', 'disconnected', 'normal logout'], true))) {
+                        $prev['reason'] = $reason;
+                    }
+                    unset($prev);
+                    continue;
+                }
+            }
+
             $sessions[] = [
                 'id' => $id,
                 'username' => $uname,
