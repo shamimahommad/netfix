@@ -50,6 +50,7 @@ require_once __DIR__ . '/controllers/SaaSPlatformBillingController.php';
 require_once __DIR__ . '/controllers/HealthController.php';
 require_once __DIR__ . '/controllers/BillingCronController.php';
 require_once __DIR__ . '/controllers/OltCronController.php';
+require_once __DIR__ . '/controllers/PlatformSettingsController.php';
 require_once __DIR__ . '/controllers/FtthController.php';
 require_once __DIR__ . '/controllers/BtrcReportController.php';
 require_once __DIR__ . '/controllers/TicketController.php';
@@ -338,6 +339,15 @@ if ($method === 'POST' && in_array($uri, ['/saas/cron/olt/run', '/cron/olt/run',
 }
 if (($method === 'GET' || $method === 'POST') && in_array($uri, ['/cron/sync-olt', '/api/cron/sync-olt'], true)) {
     OltCronController::webCron();
+}
+if ($method === 'GET' && in_array($uri, ['/saas/syslog-settings', '/api/saas/syslog-settings'], true)) {
+    PlatformSettingsController::getSyslogSettings();
+}
+if ($method === 'POST' && in_array($uri, ['/saas/syslog-settings', '/api/saas/syslog-settings'], true)) {
+    PlatformSettingsController::saveSyslogSettings();
+}
+if ($method === 'GET' && in_array($uri, ['/saas/cron-jobs', '/api/saas/cron-jobs'], true)) {
+    PlatformSettingsController::getCronJobs();
 }
 
 // ---------------------------------------------------------------------

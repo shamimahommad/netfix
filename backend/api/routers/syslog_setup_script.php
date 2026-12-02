@@ -17,21 +17,19 @@ require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/../../lib/AuthMiddleware.php';
 require_once __DIR__ . '/../../lib/Response.php';
 require_once __DIR__ . '/../../lib/MikrotikSyncService.php';
+require_once __DIR__ . '/../../controllers/NetworkController.php';
+require_once __DIR__ . '/../../controllers/PlatformSettingsController.php';
 
 try {
     $user = AuthMiddleware::requireAuth();
     $tenantId = AuthMiddleware::getTenantId();
-    $role = strtolower(trim($user['role'] ?? ''));
-    if ($role !== 'saas_admin') {
-        http_response_code(403);
-        echo json_encode(['success' => false, 'message' => 'Access denied: SaaS Admin permissions required for syslog setup']);
-        exit;
-    }
 } catch (\Throwable $e) {
     http_response_code(401);
     echo json_encode(['success' => false, 'message' => 'Unauthorized']);
     exit;
 }
+
+NetworkController::requireAdminOrCompanyRole($user);
 
 $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
 $rawInput = file_get_contents('php://input');
@@ -74,7 +72,7 @@ if ($syslogToken === '') {
 /**
  * Smart Server IP / Host Auto-Detection Helper
  */
-function resolveServerHost(?string $customHost = null): array {
+function resolveServerHost(?string $customHost = null, ?string $saasFixedIp = null): array {
     // Helper: RouterOS /system logging action remote= only accepts IPv4/IPv6 addresses, never domain names
     $resolveToIp = static function (string $host): ?string {
         $host = trim($host);
@@ -89,7 +87,7 @@ function resolveServerHost(?string $customHost = null): array {
         return null;
     };
 
-    // 1. Explicit override passed by user
+    // 1. Explicit override passed by user in modal
     if (!empty($customHost)) {
         $cleanCustom = preg_replace('/:[0-9]+$/', '', trim($customHost));
         $ip = $resolveToIp($cleanCustom);
@@ -101,7 +99,18 @@ function resolveServerHost(?string $customHost = null): array {
         ];
     }
 
-    // 2. Explicit Environment Variables
+    // 2. Fixed IP configured by SaaS Admin in SaaS Settings (tenant_settings tenant_id = 0)
+    if (!empty($saasFixedIp) && filter_var(trim($saasFixedIp), FILTER_VALIDATE_IP)) {
+        $cleanFixed = trim($saasFixedIp);
+        return [
+            'host' => $cleanFixed,
+            'original_host' => $cleanFixed,
+            'is_valid_ip' => true,
+            'source' => 'saas_setting',
+        ];
+    }
+
+    // 3. Explicit Environment Variables
     $envIp = getenv('SYSLOG_PUBLIC_IP') ?: getenv('SERVER_PUBLIC_IP') ?: ($_ENV['SYSLOG_PUBLIC_IP'] ?? $_ENV['SERVER_PUBLIC_IP'] ?? '');
     if (!empty($envIp) && $envIp !== '127.0.0.1' && $envIp !== 'YOUR_SERVER_PUBLIC_IP') {
         $cleanEnv = preg_replace('/:[0-9]+$/', '', trim($envIp));
@@ -167,10 +176,11 @@ function resolveServerHost(?string $customHost = null): array {
     return ['host' => $fallback, 'original_host' => $fallback, 'is_valid_ip' => (bool)filter_var($fallback, FILTER_VALIDATE_IP), 'source' => 'local_fallback'];
 }
 
+$platformSyslog = PlatformSettingsController::getSyslogConfig($db);
 $userHostInput = $body['server_host'] ?? $_GET['server_host'] ?? null;
-$hostResolution = resolveServerHost($userHostInput);
+$hostResolution = resolveServerHost($userHostInput, $platformSyslog['syslogServerIp'] ?? null);
 $serverHost = $hostResolution['host'];
-$syslogPort = (int)($body['server_port'] ?? $_GET['server_port'] ?? getenv('SYSLOG_PORT') ?: 514);
+$syslogPort = (int)($body['server_port'] ?? $_GET['server_port'] ?? ($platformSyslog['syslogServerPort'] ?? (getenv('SYSLOG_PORT') ?: 514)));
 
 // Generate RouterOS CLI Script
 $cliScript = <<<ROUTEROS
@@ -181,14 +191,12 @@ $cliScript = <<<ROUTEROS
 # ==============================================================
 
 # 1. Create or update Remote Syslog Action pointing to Mugdho
-/system logging action
-add name=mugdhosyslog target=remote remote={$serverHost} remote-port={$syslogPort} src-address=0.0.0.0 bsd-syslog=yes
+/system logging action add name=mugdhosyslog target=remote remote={$serverHost} remote-port={$syslogPort} src-address=0.0.0.0 bsd-syslog=yes
 
 # 2. Forward PPPoE Connection, Disconnection, and Auth Logs with Tenant Identifier
-/system logging
-add topics=pppoe,account action=mugdhosyslog prefix="[{$syslogToken}]:"
-add topics=pppoe,info action=mugdhosyslog prefix="[{$syslogToken}]:"
-add topics=pppoe,error action=mugdhosyslog prefix="[{$syslogToken}]:"
+/system logging add topics=pppoe,account action=mugdhosyslog prefix="[{$syslogToken}]:"
+/system logging add topics=pppoe,info action=mugdhosyslog prefix="[{$syslogToken}]:"
+/system logging add topics=pppoe,error action=mugdhosyslog prefix="[{$syslogToken}]:"
 
 # Verification: View active logs
 /log print where topics~"pppoe"
@@ -369,8 +377,92 @@ if ($method === 'POST') {
 }
 
 // -----------------------------------------------------------------------------------
-// GET: Return Script with Auto-Detected IP & Token Info
+// GET: Return Script with Auto-Detected IP, Token Info & Live Router Setup Status
 // -----------------------------------------------------------------------------------
+$routerStatus = [
+    'checked' => false,
+    'reachable' => false,
+    'is_configured' => false,
+    'action_exists' => false,
+    'configured_remote' => null,
+    'configured_port' => null,
+    'active_topics' => [],
+    'missing_topics' => ['pppoe,account', 'pppoe,info', 'pppoe,error'],
+    'prefix_matched' => false,
+];
+
+$skipCheck = !empty($_GET['skip_check']);
+if (!$skipCheck && !empty($router['management_ip'])) {
+    try {
+        $api = MikrotikSyncService::connect($router, 3);
+        $routerStatus['checked'] = true;
+        if ($api) {
+            $routerStatus['reachable'] = true;
+            $actions = $api->comm('/system/logging/action/print', ['?name' => 'mugdhosyslog']);
+            $act = (is_array($actions) && !empty($actions)) ? $actions[0] : null;
+
+            $targetTopics = ['pppoe,account', 'pppoe,info', 'pppoe,error'];
+            $rules = $api->comm('/system/logging/print', ['?action' => 'mugdhosyslog']);
+            $api->disconnect();
+
+            $activeTopics = [];
+            $prefixMatchedCount = 0;
+            $expectedPrefix = "[{$syslogToken}]:";
+            if (is_array($rules)) {
+                foreach ($rules as $r) {
+                    $isDisabled = in_array(strtolower((string)($r['disabled'] ?? 'false')), ['true', 'yes'], true);
+                    $topic = trim((string)($r['topics'] ?? ''));
+                    if (!$isDisabled && $topic !== '') {
+                        $activeTopics[] = $topic;
+                        if (in_array($topic, $targetTopics, true) && trim((string)($r['prefix'] ?? '')) === $expectedPrefix) {
+                            $prefixMatchedCount++;
+                        }
+                    }
+                }
+            }
+
+            $missingTopics = array_values(array_diff($targetTopics, $activeTopics));
+            $actionExists = (bool)$act;
+            $configuredRemote = $act ? trim((string)($act['remote'] ?? '')) : null;
+            $configuredPort = ($act && isset($act['remote-port'])) ? (int)$act['remote-port'] : null;
+            $prefixMatched = ($prefixMatchedCount === count($targetTopics));
+
+            $routerStatus['action_exists'] = $actionExists;
+            $routerStatus['configured_remote'] = $configuredRemote ?: null;
+            $routerStatus['configured_port'] = $configuredPort;
+            $routerStatus['active_topics'] = array_values(array_intersect($targetTopics, $activeTopics));
+            $routerStatus['missing_topics'] = $missingTopics;
+            $routerStatus['prefix_matched'] = $prefixMatched;
+            $routerStatus['is_configured'] = $actionExists && !empty($configuredRemote) && empty($missingTopics) && $prefixMatched;
+
+            // Preserve already-configured router target IP when neither SaaS Settings nor SYSLOG_PUBLIC_IP env fixes it
+            if ($routerStatus['is_configured'] && empty($userHostInput) && !in_array($hostResolution['source'], ['env', 'saas_setting'], true) && filter_var($configuredRemote, FILTER_VALIDATE_IP)) {
+                $serverHost = $configuredRemote;
+                $hostResolution['source'] = 'router_configured';
+            }
+        }
+    } catch (\Throwable $ignored) {}
+}
+
+$cliScript = <<<ROUTEROS
+# ==============================================================
+# Mugdho ISP SaaS - MikroTik PPPoE Syslog Streaming Configuration
+# Target Router: {$router['device_name']} (ID: #{$router['network_device_id']})
+# Tenant Token: [{$syslogToken}]
+# ==============================================================
+
+# 1. Create or update Remote Syslog Action pointing to Mugdho
+/system logging action add name=mugdhosyslog target=remote remote={$serverHost} remote-port={$syslogPort} src-address=0.0.0.0 bsd-syslog=yes
+
+# 2. Forward PPPoE Connection, Disconnection, and Auth Logs with Tenant Identifier
+/system logging add topics=pppoe,account action=mugdhosyslog prefix="[{$syslogToken}]:"
+/system logging add topics=pppoe,info action=mugdhosyslog prefix="[{$syslogToken}]:"
+/system logging add topics=pppoe,error action=mugdhosyslog prefix="[{$syslogToken}]:"
+
+# Verification: View active logs
+/log print where topics~"pppoe"
+ROUTEROS;
+
 echo json_encode([
     'success' => true,
     'router' => [
@@ -383,5 +475,6 @@ echo json_encode([
     'server_port' => $syslogPort,
     'host_source' => $hostResolution['source'],
     'prefix' => "[{$syslogToken}]:",
+    'router_status' => $routerStatus,
     'script' => $cliScript,
 ]);

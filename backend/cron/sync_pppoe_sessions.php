@@ -18,6 +18,7 @@ set_time_limit(180);
 
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../lib/MikrotikSyncService.php';
+require_once __DIR__ . '/../controllers/PlatformSettingsController.php';
 
 $db = Database::getConnection();
 
@@ -64,8 +65,17 @@ try {
         }
     }
 
+    $hbJobId = $mode === 'reconcile' ? 'pppoe_reconcile_30m' : 'pppoe_polling_5m';
+    PlatformSettingsController::recordCronHeartbeat($hbJobId, empty($errors) ? 'completed' : 'warning', [
+        'totalActive' => (int)$totalActive,
+        'connectedLogsRecorded' => (int)$connLogs,
+        'disconnectedLogsRecorded' => (int)$discLogs,
+    ]);
+
     exit(0);
 } catch (\Throwable $e) {
+    $hbJobId = $mode === 'reconcile' ? 'pppoe_reconcile_30m' : 'pppoe_polling_5m';
+    PlatformSettingsController::recordCronHeartbeat($hbJobId, 'failed', ['error' => $e->getMessage()]);
     echo "[x] Critical error during PPPoE sync: " . $e->getMessage() . "\n";
     exit(1);
 }

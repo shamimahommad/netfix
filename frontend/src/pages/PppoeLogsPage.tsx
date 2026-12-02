@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { 
   Activity, 
   RefreshCw, 
@@ -11,7 +11,6 @@ import {
   Check, 
   ExternalLink,
   Filter,
-  Terminal,
   Calendar,
   X,
   Database,
@@ -22,7 +21,6 @@ import {
   CheckCircle2,
   XCircle,
   Zap,
-  CheckCheck,
   ChevronDown,
   Wifi,
   WifiOff,
@@ -128,22 +126,6 @@ interface PppoeLogsResponse {
   };
 }
 
-interface SyslogSetupScriptResponse {
-  success: boolean;
-  router: {
-    id: string;
-    name: string;
-    ip: string;
-    syslog_token: string;
-  };
-  server_host: string;
-  server_port: number;
-  host_source?: string;
-  prefix: string;
-  script: string;
-  message?: string;
-}
-
 function formatLogTimestamp(ts: string | undefined): { date: string; time: string } {
   if (!ts) return { date: '—', time: '—' };
   try {
@@ -187,7 +169,10 @@ function formatIspLoginTime(ts: string | undefined): string {
 export default function PppoeLogsPage() {
   const toast = useToastContext();
   const { user } = useAuthStore();
-  const isSaasAdmin = user?.user_type === 'saas' || (user?.role_code ?? '').toLowerCase() === 'saas_admin';
+  const roleCode = (user?.role_code ?? '').toLowerCase();
+  const canManageNetwork =
+    user?.user_type === 'saas' ||
+    ['saas_admin', 'admin', 'manager', 'isp_admin', 'tenant_admin', 'super_admin'].includes(roleCode);
   const [logs, setLogs] = useState<PppoeLogItem[]>([]);
   const [routers, setRouters] = useState<RouterOption[]>([]);
   const [selectedRouterId, setSelectedRouterId] = useState<string>('all');
@@ -226,17 +211,7 @@ export default function PppoeLogsPage() {
   const [copiedText, setCopiedText] = useState<string | null>(null);
   const [refreshInterval, setRefreshInterval] = useState<number>(60); // Default: 1 min
 
-  // Setup Modal State & 1-Click Trigger
-  const [showSetupModal, setShowSetupModal] = useState<boolean>(false);
-  const [setupModalRouterId, setSetupModalRouterId] = useState<string>('');
-  const [setupScriptData, setSetupScriptData] = useState<SyslogSetupScriptResponse | null>(null);
-  const [isLoadingScript, setIsLoadingScript] = useState<boolean>(false);
-  const [customServerHost, setCustomServerHost] = useState<string>('');
-  const [isConfiguringRouter, setIsConfiguringRouter] = useState<boolean>(false);
-  const [autoSetupSuccess, setAutoSetupSuccess] = useState<string | null>(null);
-  const [autoSetupError, setAutoSetupError] = useState<string | null>(null);
-
-  // Fetch Logs from High-Throughput Engine (Reads 100% from Redis)
+  // Fetch Logs from High-Throughput Engine (Redis + VictoriaLogs)
   const fetchLogs = useCallback(async (isSilent = false, isForce = false) => {
     if (!isSilent) setIsLoading(true);
     else setIsRefreshing(true);
@@ -400,91 +375,11 @@ export default function PppoeLogsPage() {
     return () => clearInterval(interval);
   }, [refreshInterval, fetchLogs]);
 
-  const hostDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Fetch Syslog Setup Script with Auto-Detected IP & Token (SaaS Admin only)
-  const fetchSetupScript = useCallback(async (rId: string, overrideHost?: string, silent = false) => {
-    if (!isSaasAdmin || !rId) return;
-    if (!silent) setIsLoadingScript(true);
-    setAutoSetupSuccess(null);
-    setAutoSetupError(null);
-    try {
-      const params: Record<string, any> = { router_id: rId };
-      if (overrideHost !== undefined && overrideHost.trim() !== '') {
-        params.server_host = overrideHost.trim();
-      }
-      const res = await api.get<SyslogSetupScriptResponse>('/routers/syslog-script', { params });
-      if (res.data.success) {
-        setSetupScriptData(res.data);
-        if (overrideHost === undefined) {
-          setCustomServerHost(res.data.server_host);
-        }
-      }
-    } catch (err) {
-      console.error('Failed to load setup script:', err);
-    } finally {
-      if (!silent) setIsLoadingScript(false);
-    }
-  }, [isSaasAdmin]);
-
-  useEffect(() => {
-    return () => {
-      if (hostDebounceRef.current) clearTimeout(hostDebounceRef.current);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (isSaasAdmin && showSetupModal && setupModalRouterId) {
-      fetchSetupScript(setupModalRouterId);
-    }
-  }, [isSaasAdmin, showSetupModal, setupModalRouterId, fetchSetupScript]);
-
   const copyToClipboard = (text: string, label = 'Copied to clipboard') => {
     navigator.clipboard.writeText(text);
     setCopiedText(text);
     toast.success(label);
     setTimeout(() => setCopiedText(null), 1500);
-  };
-
-  const handleOpenSetupGuide = () => {
-    if (!isSaasAdmin) return;
-    const targetId = (selectedRouterId && selectedRouterId !== 'all') 
-      ? selectedRouterId 
-      : (routers[0]?.network_device_id || '');
-    setSetupModalRouterId(targetId);
-    setAutoSetupSuccess(null);
-    setAutoSetupError(null);
-    setShowSetupModal(true);
-  };
-
-  // 1-Click Automatic Router Configuration (SaaS Admin only)
-  const handle1ClickAutoSetup = async () => {
-    if (!isSaasAdmin || !setupModalRouterId) return;
-    setIsConfiguringRouter(true);
-    setAutoSetupSuccess(null);
-    setAutoSetupError(null);
-
-    try {
-      const payload = {
-        router_id: setupModalRouterId,
-        server_host: customServerHost || setupScriptData?.server_host,
-        server_port: setupScriptData?.server_port || 514,
-      };
-      const res = await api.post<{ success: boolean; message: string; script?: string }>('/routers/syslog-auto-setup', payload);
-      if (res.data.success) {
-        setAutoSetupSuccess(res.data.message || 'Syslog server successfully configured in router!');
-        toast.success('MikroTik Router configured automatically!');
-        fetchLogs(true);
-      } else {
-        setAutoSetupError(res.data.message || 'Failed to auto-configure router');
-      }
-    } catch (err: any) {
-      const msg = err?.response?.data?.message || err?.message || 'Could not connect to router API. Please check router reachability.';
-      setAutoSetupError(msg);
-      toast.error('Router auto-configuration failed');
-    } finally {
-      setIsConfiguringRouter(false);
-    }
   };
 
   const handleFilterByUser = (username: string) => {
@@ -700,18 +595,6 @@ export default function PppoeLogsPage() {
         badge={`${totalRecords.toLocaleString()} Events`}
         actions={
           <div className="flex flex-wrap items-center gap-2.5">
-            {isSaasAdmin && (
-              <button
-                type="button"
-                onClick={handleOpenSetupGuide}
-                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors"
-                title="View MikroTik remote syslog configuration"
-              >
-                <Zap className="w-3.5 h-3.5" />
-                <span>Syslog Setup</span>
-              </button>
-            )}
-
             <div className="relative inline-flex items-center">
               <select
                 value={selectedRouterId}
@@ -1090,19 +973,18 @@ export default function PppoeLogsPage() {
             </div>
             <p className="text-base font-bold text-slate-900 dark:text-slate-100">No PPPoE connection logs found</p>
             <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-              {isSaasAdmin
-                ? 'Configure your MikroTik router to stream PPPoE login/logout events via Syslog Setup.'
+              {canManageNetwork
+                ? 'Configure your MikroTik router remote syslog streaming from Network → MikroTik Servers.'
                 : 'No PPPoE connection logs match the selected filters.'}
             </p>
-            {isSaasAdmin && (
-              <button
-                type="button"
-                onClick={handleOpenSetupGuide}
+            {canManageNetwork && (
+              <Link
+                to="/dashboard/network/mikrotik"
                 className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl text-xs transition-colors"
               >
                 <Zap className="w-3.5 h-3.5" />
-                <span>Open Syslog Setup</span>
-              </button>
+                <span>Configure in Network → MikroTik</span>
+              </Link>
             )}
           </div>
         ) : viewMode === 'isp_sample' ? (
@@ -1612,188 +1494,6 @@ export default function PppoeLogsPage() {
           </div>
         )}
       </div>
-
-      {/* MikroTik Syslog Setup Modal (SaaS Admin only) */}
-      {isSaasAdmin && showSetupModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm animate-in fade-in duration-150">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-2xl w-full border border-slate-200/80 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border border-blue-100 dark:border-blue-900/50 flex items-center justify-center">
-                  <Zap className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                    MikroTik PPPoE Syslog Setup
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Configure automatic remote syslog streaming via API or terminal script
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowSetupModal(false)}
-                className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-6 overflow-y-auto space-y-5">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Target MikroTik Router
-                </label>
-                <select
-                  value={setupModalRouterId}
-                  onChange={(e) => {
-                    setSetupModalRouterId(e.target.value);
-                    setAutoSetupSuccess(null);
-                    setAutoSetupError(null);
-                  }}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                >
-                  {routers.map((r) => (
-                    <option key={r.network_device_id} value={r.network_device_id}>
-                      {r.device_name} ({r.management_ip})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {isLoadingScript && !setupScriptData ? (
-                <div className="p-10 flex flex-col items-center gap-3 text-slate-400">
-                  <div className="w-8 h-8 rounded-full border-2 border-slate-200 border-t-blue-600 animate-spin" />
-                  <p className="text-xs font-medium">Generating MikroTik syslog configuration...</p>
-                </div>
-              ) : setupScriptData ? (
-                <div className="space-y-4">
-                  <div className="p-4 bg-slate-50 dark:bg-slate-950/60 rounded-xl border border-slate-200/80 dark:border-slate-800 space-y-3">
-                    <div className="flex items-center justify-between flex-wrap gap-2">
-                      <span className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                        <Globe className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                        Syslog Destination
-                      </span>
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                        <CheckCheck className="w-3 h-3" />
-                        {setupScriptData.host_source || 'Auto-detected'}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <div className="sm:col-span-2">
-                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                          Server Public / LAN IP
-                        </label>
-                        <input
-                          type="text"
-                          value={customServerHost}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setCustomServerHost(val);
-                            if (hostDebounceRef.current) clearTimeout(hostDebounceRef.current);
-                            hostDebounceRef.current = setTimeout(() => {
-                              fetchSetupScript(setupModalRouterId, val, true);
-                            }, 350);
-                          }}
-                          placeholder="e.g. 103.x.x.x or 10.10.11.253"
-                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                          UDP Port
-                        </label>
-                        <input
-                          type="text"
-                          readOnly
-                          value={`${setupScriptData.server_port} UDP`}
-                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100/70 dark:bg-slate-800/50 font-mono text-sm font-semibold text-slate-700 dark:text-slate-300 cursor-not-allowed"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="p-4 rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50/60 dark:bg-blue-950/30 space-y-3">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div>
-                        <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                          1-Click Auto Configuration
-                        </h4>
-                        <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                          Apply syslog action and PPPoE logging rules directly via RouterOS API
-                        </p>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={handle1ClickAutoSetup}
-                        disabled={isConfiguringRouter}
-                        className="inline-flex items-center justify-center gap-2 px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-sm transition-all active:scale-95 disabled:opacity-50 shrink-0"
-                      >
-                        <RefreshCw className={`w-3.5 h-3.5 ${isConfiguringRouter ? 'animate-spin' : ''}`} />
-                        <span>{isConfiguringRouter ? 'Configuring...' : 'Run Auto Setup'}</span>
-                      </button>
-                    </div>
-
-                    {autoSetupSuccess && (
-                      <div className="p-3 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 rounded-xl flex items-start gap-2.5 text-xs text-emerald-800 dark:text-emerald-300">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                        <div>
-                          <p className="font-bold">Setup Completed</p>
-                          <p className="mt-0.5">{autoSetupSuccess}</p>
-                        </div>
-                      </div>
-                    )}
-
-                    {autoSetupError && (
-                      <div className="p-3 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 rounded-xl flex items-start gap-2.5 text-xs text-red-800 dark:text-red-300">
-                        <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-                        <div>
-                          <p className="font-bold">Automatic Configuration Failed</p>
-                          <p className="mt-0.5">{autoSetupError}</p>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                        <Terminal className="w-3.5 h-3.5 text-slate-500" />
-                        Terminal Script (Manual Fallback)
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => copyToClipboard(setupScriptData.script, 'Copied script to clipboard')}
-                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 text-white transition-colors"
-                      >
-                        {copiedText === setupScriptData.script ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                        <span>{copiedText === setupScriptData.script ? 'Copied' : 'Copy Script'}</span>
-                      </button>
-                    </div>
-                    <pre className="p-3.5 bg-slate-950 text-slate-100 rounded-xl font-mono text-xs overflow-x-auto leading-relaxed border border-slate-800 select-all">
-                      {setupScriptData.script}
-                    </pre>
-                  </div>
-                </div>
-              ) : null}
-            </div>
-
-            <div className="px-6 py-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/60 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setShowSetupModal(false)}
-                className="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

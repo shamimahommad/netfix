@@ -22,6 +22,7 @@ set_time_limit(600); // 10 minutes max
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../lib/RedisClient.php';
 require_once __DIR__ . '/../lib/VictoriaLogsClient.php';
+require_once __DIR__ . '/../controllers/PlatformSettingsController.php';
 
 $explicitDays = null;
 $chunkSize = 5000;
@@ -112,11 +113,19 @@ try {
     }
 
     $elapsed = round(microtime(true) - $grandStartTime, 2);
+    if (!$dryRun) {
+        PlatformSettingsController::recordCronHeartbeat('log_cleanup_daily', 'completed', [
+            'tenantsProcessed' => count($tenants),
+            'totalTrimmed' => $totalTrimmed,
+            'elapsedSec' => $elapsed,
+        ]);
+    }
     echo "\n====================================================================\n";
     echo "[SUCCESS] Completed Redis/VictoriaLogs housekeeping for " . count($tenants) . " tenant(s) in {$elapsed}s (Redis trimmed: {$totalTrimmed}).\n";
     echo "====================================================================\n";
 
 } catch (\Throwable $e) {
+    PlatformSettingsController::recordCronHeartbeat('log_cleanup_daily', 'failed', ['error' => $e->getMessage()]);
     echo "[ERROR] Log cleanup failed: " . $e->getMessage() . "\n";
     exit(1);
 }

@@ -9,7 +9,8 @@ import { usePingStatus } from '@/hooks/usePingStatus';
 import { usePingStatusStore } from '@/stores/pingStatusStore';
 import { PageHeader, SortableTableHeader } from '@/components/common';
 import { useTableSort } from '@/hooks/useTableSort';
-import { Lock, Activity, Server, Cpu, RefreshCw, X, Users, Clock, AlertTriangle, CheckCircle2, Radio, Key, Building2, Eye, EyeOff } from 'lucide-react';
+import { Lock, Activity, Server, Cpu, RefreshCw, X, Users, Clock, AlertTriangle, CheckCircle2, Radio, Key, Building2, Eye, EyeOff, Zap } from 'lucide-react';
+import SyslogSetupModal from '@/components/network/SyslogSetupModal';
 import { useAuthStore } from '@/stores/authStore';
 import { useTenantStore } from '@/stores/tenantStore';
 import { tenantsService } from '@/services/tenants.service';
@@ -130,6 +131,8 @@ export default function MikroTikPage() {
   const [error, setError] = useState<string | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
+  const [showSyslogModal, setShowSyslogModal] = useState(false);
+  const [syslogRouterId, setSyslogRouterId] = useState<string>('');
   const [editingDevice, setEditingDevice] = useState<NetworkDevice | null>(null);
   const [openPingMenuId, setOpenPingMenuId] = useState<string | null>(null);
   const pingMenuRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -165,6 +168,16 @@ export default function MikroTikPage() {
     isProduction: true,
   });
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+
+  const syslogRouters = useMemo(
+    () =>
+      devices.map((d) => ({
+        network_device_id: String(d.networkDeviceId),
+        device_name: d.deviceName,
+        management_ip: d.managementIp || '',
+      })),
+    [devices]
+  );
 
   // Pre-flight Connection & Login Testing States
   const [isTestingPing, setIsTestingPing] = useState(false);
@@ -1334,18 +1347,34 @@ export default function MikroTikPage() {
         subtitle="Manage routers, API sockets, credentials, and live interface traffic"
         badge={`${devices.length} Servers`}
         actions={
-          <button
-            onClick={() => {
-              resetForm();
-              setShowAddModal(true);
-            }}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm rounded-lg transition-all shadow-sm active:scale-95"
-          >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-            </svg>
-            Add Server
-          </button>
+          <div className="flex items-center gap-2.5">
+            {devices.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSyslogRouterId(String(devices[0]?.networkDeviceId || ''));
+                  setShowSyslogModal(true);
+                }}
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors"
+                title="Configure MikroTik remote syslog streaming"
+              >
+                <Zap className="w-3.5 h-3.5" />
+                <span>Syslog Setup</span>
+              </button>
+            )}
+            <button
+              onClick={() => {
+                resetForm();
+                setShowAddModal(true);
+              }}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm rounded-lg transition-all shadow-sm active:scale-95"
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+              </svg>
+              Add Server
+            </button>
+          </div>
         }
       />
 
@@ -1987,6 +2016,18 @@ export default function MikroTikPage() {
                             <span>Sync Customers</span>
                           </button>
 
+                              <button
+                                onClick={() => {
+                                  setOpenPingMenuId(null);
+                                  setSyslogRouterId(String(device.networkDeviceId));
+                                  setShowSyslogModal(true);
+                                }}
+                                className="w-full px-3 py-1.5 text-left text-sm text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 transition-colors flex items-center gap-2"
+                              >
+                                <Zap className="w-4 h-4 text-blue-500" />
+                                <span>Syslog Setup</span>
+                              </button>
+
                               {/* Divider */}
                               <div className="border-t border-slate-200 dark:border-slate-700 my-1"></div>
 
@@ -2198,6 +2239,14 @@ export default function MikroTikPage() {
             </button>
           </div>
         )}
+
+        <SyslogSetupModal
+          isOpen={showSyslogModal}
+          onClose={() => setShowSyslogModal(false)}
+          routers={syslogRouters}
+          initialRouterId={syslogRouterId}
+          onConfigured={() => loadDevices(selectedTenantFilter)}
+        />
       </div>
   );
 }
