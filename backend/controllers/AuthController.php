@@ -64,7 +64,7 @@ class AuthController {
     }
 
     public static function refresh(): void {
-        RateLimiter::enforce('auth_refresh', RateLimiter::getClientIp(), 30, 300);
+        RateLimiter::enforce('auth_refresh_v2', RateLimiter::getClientIp(), 120, 300);
 
         $refreshToken = trim((string)($_COOKIE['refresh_token'] ?? ''));
         if ($refreshToken === '') {
@@ -132,8 +132,6 @@ class AuthController {
     }
 
     public static function login(): void {
-        RateLimiter::enforce('auth_login_ip', RateLimiter::getClientIp(), 20, 300);
-
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
         $login = trim($data['login'] ?? $data['email'] ?? $data['username'] ?? '');
         $password = (string)($data['password'] ?? '');
@@ -142,7 +140,11 @@ class AuthController {
             Response::error('Email/username and password are required', 400);
         }
 
-        RateLimiter::enforce('auth_login_acct', RateLimiter::getClientIp() . ':' . strtolower($login), 10, 300);
+        $clientIp = RateLimiter::getClientIp();
+        $acctKey = $clientIp . ':' . strtolower($login);
+        RateLimiter::enforce('auth_login_flood_v2', $clientIp, 120, 300);
+        RateLimiter::checkOnly('auth_login_fail_ip_v2', $clientIp, 30, 300);
+        RateLimiter::checkOnly('auth_login_fail_acct_v2', $acctKey, 10, 300);
 
         try {
             $db = Database::getConnection();
@@ -155,6 +157,8 @@ class AuthController {
         }
 
         if (!$user) {
+            RateLimiter::hit('auth_login_fail_ip_v2', $clientIp, 300);
+            RateLimiter::hit('auth_login_fail_acct_v2', $acctKey, 300);
             try {
                 require_once __DIR__ . '/../lib/ActivityLogger.php';
                 ActivityLogger::log([
@@ -177,6 +181,8 @@ class AuthController {
 
         // Verify password strictly against bcrypt/argon2 hash (no plaintext or demo fallbacks)
         if (empty($user['password_hash']) || !password_verify($password, (string)$user['password_hash'])) {
+            RateLimiter::hit('auth_login_fail_ip_v2', $clientIp, 300);
+            RateLimiter::hit('auth_login_fail_acct_v2', $acctKey, 300);
             try {
                 require_once __DIR__ . '/../lib/ActivityLogger.php';
                 ActivityLogger::log([
@@ -207,10 +213,11 @@ class AuthController {
         ];
 
         self::issueSessionCookies($payload, false);
+        RateLimiter::reset('auth_login_fail_acct_v2', $acctKey);
 
         // Update last login
         try {
-            $ip = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
+            $ip = $clientIp ?: ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
             $update = $db->prepare("UPDATE users SET last_login_at = NOW(), last_login_ip = :ip WHERE user_id = :id");
             $update->execute([
                 'ip' => $ip,
@@ -294,8 +301,6 @@ class AuthController {
     }
 
     public static function customerLogin(): void {
-        RateLimiter::enforce('cust_login_ip', RateLimiter::getClientIp(), 20, 300);
-
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
         $login = trim($data['login'] ?? '');
         $phone = trim($data['phone'] ?? $data['password'] ?? '');
@@ -304,7 +309,11 @@ class AuthController {
             Response::error('Customer ID/email and mobile number or password are required', 400);
         }
 
-        RateLimiter::enforce('cust_login_acct', RateLimiter::getClientIp() . ':' . strtolower($login), 10, 300);
+        $clientIp = RateLimiter::getClientIp();
+        $acctKey = $clientIp . ':' . strtolower($login);
+        RateLimiter::enforce('cust_login_flood_v2', $clientIp, 120, 300);
+        RateLimiter::checkOnly('cust_login_fail_ip_v2', $clientIp, 30, 300);
+        RateLimiter::checkOnly('cust_login_fail_acct_v2', $acctKey, 10, 300);
 
         $db = Database::getConnection();
         // Support login by customer_code, email, phone, OR PPPoE username
@@ -325,6 +334,8 @@ class AuthController {
         $customer = $stmt->fetch();
 
         if (!$customer) {
+            RateLimiter::hit('cust_login_fail_ip_v2', $clientIp, 300);
+            RateLimiter::hit('cust_login_fail_acct_v2', $acctKey, 300);
             try {
                 require_once __DIR__ . '/../lib/ActivityLogger.php';
                 ActivityLogger::log([
@@ -350,6 +361,8 @@ class AuthController {
         $isPppoePasswordMatch = $pppoePass !== '' && hash_equals($pppoePass, $phone);
 
         if (!$isPhoneMatch && !$isPppoePasswordMatch) {
+            RateLimiter::hit('cust_login_fail_ip_v2', $clientIp, 300);
+            RateLimiter::hit('cust_login_fail_acct_v2', $acctKey, 300);
             try {
                 require_once __DIR__ . '/../lib/ActivityLogger.php';
                 ActivityLogger::log([
@@ -382,6 +395,7 @@ class AuthController {
         ];
 
         self::issueSessionCookies($payload, true);
+        RateLimiter::reset('cust_login_fail_acct_v2', $acctKey);
 
         // Fetch company / tenant profile for customer branding
         $tenantId = (int)$customer['tenant_id'];
