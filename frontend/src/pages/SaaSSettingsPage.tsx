@@ -18,6 +18,8 @@ import {
   Globe,
   Save,
   Cpu,
+  Lock,
+  Key,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import api from '@/lib/api';
@@ -159,6 +161,37 @@ export const SaaSSettingsPage: React.FC = () => {
   const [isLoadingSyslog, setIsLoadingSyslog] = useState(true);
   const [isSavingSyslog, setIsSavingSyslog] = useState(false);
 
+  // Main MikroTik VPN Hub State
+  const [vpnHubEnabled, setVpnHubEnabled] = useState(false);
+  const [hubHost, setHubHost] = useState('');
+  const [hubPort, setHubPort] = useState('8728');
+  const [hubApiType, setHubApiType] = useState<'api' | 'api-ssl' | 'rest'>('api');
+  const [hubUsername, setHubUsername] = useState('admin');
+  const [hubPassword, setHubPassword] = useState('');
+  const [hubHasPassword, setHubHasPassword] = useState(false);
+  const [vpnPublicDomain, setVpnPublicDomain] = useState('vpn.mugdho.net');
+  const [vpnSstpPort, setVpnSstpPort] = useState('8443');
+  const [vpnGatewayIp, setVpnGatewayIp] = useState('10.99.0.1');
+  const [vpnSubnetCidr, setVpnSubnetCidr] = useState('10.99.0.0/16');
+  const [serverLanIp, setServerLanIp] = useState('');
+  const [hubSetupScript, setHubSetupScript] = useState('');
+  const [showHubScript, setShowHubScript] = useState(false);
+  const [isLoadingVpnHub, setIsLoadingVpnHub] = useState(true);
+  const [isSavingVpnHub, setIsSavingVpnHub] = useState(false);
+  const [isTestingVpnHub, setIsTestingVpnHub] = useState(false);
+  const [hubTestResult, setHubTestResult] = useState<{
+    success: boolean;
+    message: string;
+    data?: {
+      identity?: string;
+      version?: string;
+      sstpEnabled?: boolean;
+      sstpPort?: number;
+      cloudDnsName?: string;
+      activeTunnels?: number;
+    };
+  } | null>(null);
+
   // Platform Cron Jobs List State
   const [cronJobs, setCronJobs] = useState<CronJobItem[]>([]);
   const [cronJobsSummary, setCronJobsSummary] = useState<CronJobsSummary | null>(null);
@@ -233,13 +266,129 @@ export const SaaSSettingsPage: React.FC = () => {
   useEffect(() => {
     fetchStatus();
     fetchSyslogSettings();
+    fetchVpnHubSettings();
     fetchCronJobs();
   }, []);
 
   const handleRefreshAll = () => {
     fetchStatus();
     fetchSyslogSettings();
+    fetchVpnHubSettings();
     fetchCronJobs();
+  };
+
+  const fetchVpnHubSettings = async () => {
+    try {
+      setIsLoadingVpnHub(true);
+      const res = await api.get<{
+        success: boolean;
+        data?: {
+          enabled: boolean;
+          hubHost: string;
+          hubPort: number;
+          hubApiType: 'api' | 'api-ssl' | 'rest';
+          hubUsername: string;
+          hasPassword: boolean;
+          vpnPublicDomain: string;
+          vpnSstpPort: number;
+          vpnGatewayIp: string;
+          vpnSubnetCidr: string;
+          serverLanIp: string;
+        };
+        setupScript?: string;
+      }>('/saas/vpn-hub');
+      if (res.data?.success && res.data.data) {
+        const d = res.data.data;
+        setVpnHubEnabled(Boolean(d.enabled));
+        setHubHost(d.hubHost || '');
+        setHubPort(String(d.hubPort || 8728));
+        setHubApiType(d.hubApiType || 'api');
+        setHubUsername(d.hubUsername || 'admin');
+        setHubHasPassword(Boolean(d.hasPassword));
+        setHubPassword('');
+        setVpnPublicDomain(d.vpnPublicDomain || 'vpn.mugdho.net');
+        setVpnSstpPort(String(d.vpnSstpPort || 8443));
+        setVpnGatewayIp(d.vpnGatewayIp || '10.99.0.1');
+        setVpnSubnetCidr(d.vpnSubnetCidr || '10.99.0.0/16');
+        setServerLanIp(d.serverLanIp || '');
+      }
+      if (res.data?.setupScript) {
+        setHubSetupScript(res.data.setupScript);
+      }
+    } catch {
+      // Non-fatal
+    } finally {
+      setIsLoadingVpnHub(false);
+    }
+  };
+
+  const handleSaveVpnHub = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSavingVpnHub(true);
+    try {
+      const res = await api.post<{
+        success: boolean;
+        message?: string;
+        data?: any;
+        setupScript?: string;
+      }>('/saas/vpn-hub', {
+        enabled: vpnHubEnabled,
+        hubHost: hubHost.trim(),
+        hubPort: parseInt(hubPort, 10) || 8728,
+        hubApiType,
+        hubUsername: hubUsername.trim(),
+        ...(hubPassword ? { hubPassword } : {}),
+        vpnPublicDomain: vpnPublicDomain.trim() || 'vpn.mugdho.net',
+        vpnSstpPort: parseInt(vpnSstpPort, 10) || 8443,
+        vpnGatewayIp: vpnGatewayIp.trim() || '10.99.0.1',
+        vpnSubnetCidr: vpnSubnetCidr.trim() || '10.99.0.0/16',
+        serverLanIp: serverLanIp.trim(),
+      });
+      if (res.data?.success) {
+        toast.success(res.data.message || 'VPN Hub settings saved');
+        if (res.data.data) {
+          setHubHasPassword(Boolean(res.data.data.hasPassword));
+          setHubPassword('');
+        }
+        if (res.data.setupScript) {
+          setHubSetupScript(res.data.setupScript);
+        }
+      }
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || err?.message || 'Failed to save VPN Hub settings');
+    } finally {
+      setIsSavingVpnHub(false);
+    }
+  };
+
+  const handleTestVpnHub = async () => {
+    setIsTestingVpnHub(true);
+    setHubTestResult(null);
+    try {
+      const res = await api.post<{
+        success: boolean;
+        message: string;
+        data?: any;
+      }>('/saas/vpn-hub/test', {
+        hubHost: hubHost.trim(),
+        hubPort: parseInt(hubPort, 10) || 8728,
+        hubApiType,
+        hubUsername: hubUsername.trim(),
+        ...(hubPassword ? { hubPassword } : {}),
+      });
+      setHubTestResult(res.data);
+      if (res.data?.success) {
+        toast.success(res.data.message);
+      } else {
+        toast.error(res.data?.message || 'Hub connection test failed');
+      }
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || err?.message || 'Hub connection test failed';
+      setHubTestResult({ success: false, message: msg });
+      toast.error(msg);
+    } finally {
+      setIsTestingVpnHub(false);
+    }
   };
 
   const handleSaveSyslogSettings = async (e: React.FormEvent) => {
@@ -914,6 +1063,285 @@ export const SaaSSettingsPage: React.FC = () => {
               </div>
             </div>
           </div>
+
+          {/* Main MikroTik SSTP VPN Hub Card (SaaS Super Admin Only) */}
+          <form
+            onSubmit={handleSaveVpnHub}
+            className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-sm space-y-5"
+          >
+            <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <Lock className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                  <span>Main MikroTik VPN Hub (SSTP Concentrator)</span>
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Connects your Main MikroTik gateway via LAN API to auto-provision static SSTP tunnels for NAT/no-Real-IP ISP routers
+                </p>
+              </div>
+              <div className="flex items-center gap-2.5 shrink-0">
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border ${
+                    vpnHubEnabled
+                      ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full ${vpnHubEnabled ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                  {vpnHubEnabled ? `Active · ${vpnPublicDomain}:${vpnSstpPort}` : 'VPN Hub Disabled'}
+                </span>
+              </div>
+            </div>
+
+            {/* Enable Toggle */}
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-4">
+              <div>
+                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Enable SSTP VPN Tunnel Provisioning for ISP Routers
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Allows tenants without a Real IP to choose &quot;Behind NAT (SSTP VPN)&quot; and receive an isolated static tunnel IP
+                </p>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  aria-label="Enable SSTP VPN Hub"
+                  checked={vpnHubEnabled}
+                  onChange={(e) => setVpnHubEnabled(e.target.checked)}
+                  disabled={isLoadingVpnHub}
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-slate-600 peer-checked:bg-blue-600" />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Main MikroTik LAN IP *
+                </label>
+                <input
+                  type="text"
+                  value={hubHost}
+                  onChange={(e) => setHubHost(e.target.value)}
+                  disabled={isLoadingVpnHub}
+                  placeholder="e.g. 192.168.88.1"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Hub API Mode &amp; Port
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    value={hubApiType}
+                    onChange={(e) => {
+                      const next = e.target.value as 'api' | 'api-ssl' | 'rest';
+                      setHubApiType(next);
+                      setHubPort(next === 'rest' ? '80' : next === 'api-ssl' ? '8729' : '8728');
+                    }}
+                    className="w-full px-2.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs font-semibold text-slate-900 dark:text-slate-100"
+                  >
+                    <option value="api">API</option>
+                    <option value="api-ssl">API-SSL</option>
+                    <option value="rest">REST (v7)</option>
+                  </select>
+                  <input
+                    type="number"
+                    min={1}
+                    max={65535}
+                    value={hubPort}
+                    onChange={(e) => setHubPort(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Hub API Username *
+                </label>
+                <input
+                  type="text"
+                  value={hubUsername}
+                  onChange={(e) => setHubUsername(e.target.value)}
+                  disabled={isLoadingVpnHub}
+                  placeholder="e.g. mugdho-api"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Hub API Password {hubHasPassword ? '(Saved — leave blank to keep)' : '*'}
+                </label>
+                <input
+                  type="password"
+                  value={hubPassword}
+                  onChange={(e) => setHubPassword(e.target.value)}
+                  disabled={isLoadingVpnHub}
+                  placeholder={hubHasPassword ? '••••••••' : 'Enter Hub password'}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Public VPN Domain (DDNS / CNAME)
+                </label>
+                <input
+                  type="text"
+                  value={vpnPublicDomain}
+                  onChange={(e) => setVpnPublicDomain(e.target.value)}
+                  disabled={isLoadingVpnHub}
+                  placeholder="vpn.mugdho.net"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                />
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Point Cloudflare CNAME (DNS Only) to MikroTik Cloud DDNS so Real IP changes auto-heal.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  SSTP Server Port (Non-443)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={65535}
+                  value={vpnSstpPort}
+                  onChange={(e) => setVpnSstpPort(e.target.value)}
+                  disabled={isLoadingVpnHub}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100"
+                />
+                <p className="text-[11px] text-slate-400 mt-1">Default 8443 avoids web HTTPS (443) conflict.</p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  VPN Gateway IP &amp; Pool CIDR
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={vpnGatewayIp}
+                    onChange={(e) => setVpnGatewayIp(e.target.value)}
+                    placeholder="10.99.0.1"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-xs text-slate-900 dark:text-slate-100"
+                  />
+                  <input
+                    type="text"
+                    value={vpnSubnetCidr}
+                    onChange={(e) => setVpnSubnetCidr(e.target.value)}
+                    placeholder="10.99.0.0/16"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-xs text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Mugdho Server Static LAN IP
+                </label>
+                <input
+                  type="text"
+                  value={serverLanIp}
+                  onChange={(e) => setServerLanIp(e.target.value)}
+                  disabled={isLoadingVpnHub}
+                  placeholder="e.g. 192.168.88.10"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                />
+                <p className="text-[11px] text-slate-400 mt-1">Used in Hub NAT rules for API &amp; Syslog.</p>
+              </div>
+            </div>
+
+            {hubTestResult && (
+              <div
+                className={`p-3.5 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
+                  hubTestResult.success
+                    ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                    : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+                }`}
+              >
+                <div className="flex items-center gap-2 font-semibold">
+                  {hubTestResult.success ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                  ) : (
+                    <XCircle className="w-4 h-4 text-rose-500 shrink-0" />
+                  )}
+                  <span>{hubTestResult.message}</span>
+                </div>
+                {hubTestResult.success && hubTestResult.data && (
+                  <div className="flex flex-wrap items-center gap-3 font-mono text-[11px]">
+                    <span>
+                      SSTP: {hubTestResult.data.sstpEnabled ? `ON (:${hubTestResult.data.sstpPort})` : 'OFF'}
+                    </span>
+                    <span>Active Tunnels: {hubTestResult.data.activeTunnels ?? 0}</span>
+                    {hubTestResult.data.cloudDnsName && (
+                      <span>DDNS: {hubTestResult.data.cloudDnsName}</span>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleTestVpnHub}
+                  disabled={isTestingVpnHub || !hubHost || !hubUsername}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors disabled:opacity-50"
+                >
+                  {isTestingVpnHub ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Key className="w-3.5 h-3.5" />}
+                  <span>{isTestingVpnHub ? 'Testing Hub...' : 'Test Hub Connection'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowHubScript((v) => !v)}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors"
+                >
+                  <Terminal className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                  <span>{showHubScript ? 'Hide Main MikroTik Script' : 'Main MikroTik Setup Script'}</span>
+                </button>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isSavingVpnHub || isLoadingVpnHub}
+                className="inline-flex items-center justify-center gap-2 px-6 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-sm transition-all active:scale-95 disabled:opacity-50"
+              >
+                {isSavingVpnHub ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                <span>{isSavingVpnHub ? 'Saving...' : 'Save VPN Hub Config'}</span>
+              </button>
+            </div>
+
+            {showHubScript && hubSetupScript && (
+              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    Paste into your Main MikroTik Terminal (RouterOS v7 Stable — configures SSTP :{vpnSstpPort}, DDNS, Tenant Isolation &amp; Anti-Conflict NAT)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => copyToClipboard(hubSetupScript, 'hub_script')}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline shrink-0"
+                  >
+                    {copiedKey === 'hub_script' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedKey === 'hub_script' ? 'Copied' : 'Copy Script'}</span>
+                  </button>
+                </div>
+                <pre className="p-4 bg-slate-950 text-slate-200 rounded-xl text-xs font-mono overflow-x-auto border border-slate-800 select-all leading-relaxed max-h-80 overflow-y-auto">
+                  {hubSetupScript}
+                </pre>
+              </div>
+            )}
+          </form>
         </div>
       )}
 
@@ -1159,6 +1587,286 @@ export const SaaSSettingsPage: React.FC = () => {
               <div className="p-8 text-center text-sm text-slate-400">No matching cron jobs found.</div>
             )}
           </div>
+
+
+          {/* Main MikroTik SSTP VPN Hub Card (SaaS Super Admin Only) */}
+          <form
+            onSubmit={handleSaveVpnHub}
+            className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-sm space-y-5"
+          >
+            <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <Lock className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                  <span>Main MikroTik VPN Hub (SSTP Concentrator)</span>
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Connects your Main MikroTik gateway via LAN API to auto-provision static SSTP tunnels for NAT/no-Real-IP ISP routers
+                </p>
+              </div>
+              <div className="flex items-center gap-2.5 shrink-0">
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border ${
+                    vpnHubEnabled
+                      ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full ${vpnHubEnabled ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                  {vpnHubEnabled ? `Active · ${vpnPublicDomain}:${vpnSstpPort}` : 'VPN Hub Disabled'}
+                </span>
+              </div>
+            </div>
+
+            {/* Enable Toggle */}
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-4">
+              <div>
+                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Enable SSTP VPN Tunnel Provisioning for ISP Routers
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Allows tenants without a Real IP to choose &quot;Behind NAT (SSTP VPN)&quot; and receive an isolated static tunnel IP
+                </p>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  aria-label="Enable SSTP VPN Hub"
+                  checked={vpnHubEnabled}
+                  onChange={(e) => setVpnHubEnabled(e.target.checked)}
+                  disabled={isLoadingVpnHub}
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-slate-600 peer-checked:bg-blue-600" />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Main MikroTik LAN IP *
+                </label>
+                <input
+                  type="text"
+                  value={hubHost}
+                  onChange={(e) => setHubHost(e.target.value)}
+                  disabled={isLoadingVpnHub}
+                  placeholder="e.g. 192.168.88.1"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Hub API Mode &amp; Port
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    value={hubApiType}
+                    onChange={(e) => {
+                      const next = e.target.value as 'api' | 'api-ssl' | 'rest';
+                      setHubApiType(next);
+                      setHubPort(next === 'rest' ? '80' : next === 'api-ssl' ? '8729' : '8728');
+                    }}
+                    className="w-full px-2.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs font-semibold text-slate-900 dark:text-slate-100"
+                  >
+                    <option value="api">API</option>
+                    <option value="api-ssl">API-SSL</option>
+                    <option value="rest">REST (v7)</option>
+                  </select>
+                  <input
+                    type="number"
+                    min={1}
+                    max={65535}
+                    value={hubPort}
+                    onChange={(e) => setHubPort(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Hub API Username *
+                </label>
+                <input
+                  type="text"
+                  value={hubUsername}
+                  onChange={(e) => setHubUsername(e.target.value)}
+                  disabled={isLoadingVpnHub}
+                  placeholder="e.g. mugdho-api"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Hub API Password {hubHasPassword ? '(Saved — leave blank to keep)' : '*'}
+                </label>
+                <input
+                  type="password"
+                  value={hubPassword}
+                  onChange={(e) => setHubPassword(e.target.value)}
+                  disabled={isLoadingVpnHub}
+                  placeholder={hubHasPassword ? '••••••••' : 'Enter Hub password'}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Public VPN Domain (DDNS / CNAME)
+                </label>
+                <input
+                  type="text"
+                  value={vpnPublicDomain}
+                  onChange={(e) => setVpnPublicDomain(e.target.value)}
+                  disabled={isLoadingVpnHub}
+                  placeholder="vpn.mugdho.net"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                />
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Point Cloudflare CNAME (DNS Only) to MikroTik Cloud DDNS so Real IP changes auto-heal.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  SSTP Server Port (Non-443)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={65535}
+                  value={vpnSstpPort}
+                  onChange={(e) => setVpnSstpPort(e.target.value)}
+                  disabled={isLoadingVpnHub}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100"
+                />
+                <p className="text-[11px] text-slate-400 mt-1">Default 8443 avoids web HTTPS (443) conflict.</p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  VPN Gateway IP &amp; Pool CIDR
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={vpnGatewayIp}
+                    onChange={(e) => setVpnGatewayIp(e.target.value)}
+                    placeholder="10.99.0.1"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-xs text-slate-900 dark:text-slate-100"
+                  />
+                  <input
+                    type="text"
+                    value={vpnSubnetCidr}
+                    onChange={(e) => setVpnSubnetCidr(e.target.value)}
+                    placeholder="10.99.0.0/16"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-xs text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Mugdho Server Static LAN IP
+                </label>
+                <input
+                  type="text"
+                  value={serverLanIp}
+                  onChange={(e) => setServerLanIp(e.target.value)}
+                  disabled={isLoadingVpnHub}
+                  placeholder="e.g. 192.168.88.10"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                />
+                <p className="text-[11px] text-slate-400 mt-1">Used in Hub NAT rules for API &amp; Syslog.</p>
+              </div>
+            </div>
+
+            {hubTestResult && (
+              <div
+                className={`p-3.5 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
+                  hubTestResult.success
+                    ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                    : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+                }`}
+              >
+                <div className="flex items-center gap-2 font-semibold">
+                  {hubTestResult.success ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                  ) : (
+                    <XCircle className="w-4 h-4 text-rose-500 shrink-0" />
+                  )}
+                  <span>{hubTestResult.message}</span>
+                </div>
+                {hubTestResult.success && hubTestResult.data && (
+                  <div className="flex flex-wrap items-center gap-3 font-mono text-[11px]">
+                    <span>
+                      SSTP: {hubTestResult.data.sstpEnabled ? `ON (:${hubTestResult.data.sstpPort})` : 'OFF'}
+                    </span>
+                    <span>Active Tunnels: {hubTestResult.data.activeTunnels ?? 0}</span>
+                    {hubTestResult.data.cloudDnsName && (
+                      <span>DDNS: {hubTestResult.data.cloudDnsName}</span>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleTestVpnHub}
+                  disabled={isTestingVpnHub || !hubHost || !hubUsername}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors disabled:opacity-50"
+                >
+                  {isTestingVpnHub ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Key className="w-3.5 h-3.5" />}
+                  <span>{isTestingVpnHub ? 'Testing Hub...' : 'Test Hub Connection'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowHubScript((v) => !v)}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors"
+                >
+                  <Terminal className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                  <span>{showHubScript ? 'Hide Main MikroTik Script' : 'Main MikroTik Setup Script'}</span>
+                </button>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isSavingVpnHub || isLoadingVpnHub}
+                className="inline-flex items-center justify-center gap-2 px-6 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-sm transition-all active:scale-95 disabled:opacity-50"
+              >
+                {isSavingVpnHub ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                <span>{isSavingVpnHub ? 'Saving...' : 'Save VPN Hub Config'}</span>
+              </button>
+            </div>
+
+            {showHubScript && hubSetupScript && (
+              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    Paste into your Main MikroTik Terminal (RouterOS v7 Stable — configures SSTP :{vpnSstpPort}, DDNS, Tenant Isolation &amp; Anti-Conflict NAT)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => copyToClipboard(hubSetupScript, 'hub_script')}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline shrink-0"
+                  >
+                    {copiedKey === 'hub_script' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedKey === 'hub_script' ? 'Copied' : 'Copy Script'}</span>
+                  </button>
+                </div>
+                <pre className="p-4 bg-slate-950 text-slate-200 rounded-xl text-xs font-mono overflow-x-auto border border-slate-800 select-all leading-relaxed max-h-80 overflow-y-auto">
+                  {hubSetupScript}
+                </pre>
+              </div>
+            )}
+          </form>
         </div>
       )}
 
@@ -1341,6 +2049,286 @@ export const SaaSSettingsPage: React.FC = () => {
               <div className="p-8 text-center text-sm text-slate-400">No OLT sync runs recorded yet.</div>
             )}
           </div>
+
+
+          {/* Main MikroTik SSTP VPN Hub Card (SaaS Super Admin Only) */}
+          <form
+            onSubmit={handleSaveVpnHub}
+            className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-sm space-y-5"
+          >
+            <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <Lock className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                  <span>Main MikroTik VPN Hub (SSTP Concentrator)</span>
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Connects your Main MikroTik gateway via LAN API to auto-provision static SSTP tunnels for NAT/no-Real-IP ISP routers
+                </p>
+              </div>
+              <div className="flex items-center gap-2.5 shrink-0">
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border ${
+                    vpnHubEnabled
+                      ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full ${vpnHubEnabled ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                  {vpnHubEnabled ? `Active · ${vpnPublicDomain}:${vpnSstpPort}` : 'VPN Hub Disabled'}
+                </span>
+              </div>
+            </div>
+
+            {/* Enable Toggle */}
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-4">
+              <div>
+                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Enable SSTP VPN Tunnel Provisioning for ISP Routers
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Allows tenants without a Real IP to choose &quot;Behind NAT (SSTP VPN)&quot; and receive an isolated static tunnel IP
+                </p>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  aria-label="Enable SSTP VPN Hub"
+                  checked={vpnHubEnabled}
+                  onChange={(e) => setVpnHubEnabled(e.target.checked)}
+                  disabled={isLoadingVpnHub}
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-slate-600 peer-checked:bg-blue-600" />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Main MikroTik LAN IP *
+                </label>
+                <input
+                  type="text"
+                  value={hubHost}
+                  onChange={(e) => setHubHost(e.target.value)}
+                  disabled={isLoadingVpnHub}
+                  placeholder="e.g. 192.168.88.1"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Hub API Mode &amp; Port
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    value={hubApiType}
+                    onChange={(e) => {
+                      const next = e.target.value as 'api' | 'api-ssl' | 'rest';
+                      setHubApiType(next);
+                      setHubPort(next === 'rest' ? '80' : next === 'api-ssl' ? '8729' : '8728');
+                    }}
+                    className="w-full px-2.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs font-semibold text-slate-900 dark:text-slate-100"
+                  >
+                    <option value="api">API</option>
+                    <option value="api-ssl">API-SSL</option>
+                    <option value="rest">REST (v7)</option>
+                  </select>
+                  <input
+                    type="number"
+                    min={1}
+                    max={65535}
+                    value={hubPort}
+                    onChange={(e) => setHubPort(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Hub API Username *
+                </label>
+                <input
+                  type="text"
+                  value={hubUsername}
+                  onChange={(e) => setHubUsername(e.target.value)}
+                  disabled={isLoadingVpnHub}
+                  placeholder="e.g. mugdho-api"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Hub API Password {hubHasPassword ? '(Saved — leave blank to keep)' : '*'}
+                </label>
+                <input
+                  type="password"
+                  value={hubPassword}
+                  onChange={(e) => setHubPassword(e.target.value)}
+                  disabled={isLoadingVpnHub}
+                  placeholder={hubHasPassword ? '••••••••' : 'Enter Hub password'}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Public VPN Domain (DDNS / CNAME)
+                </label>
+                <input
+                  type="text"
+                  value={vpnPublicDomain}
+                  onChange={(e) => setVpnPublicDomain(e.target.value)}
+                  disabled={isLoadingVpnHub}
+                  placeholder="vpn.mugdho.net"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                />
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Point Cloudflare CNAME (DNS Only) to MikroTik Cloud DDNS so Real IP changes auto-heal.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  SSTP Server Port (Non-443)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={65535}
+                  value={vpnSstpPort}
+                  onChange={(e) => setVpnSstpPort(e.target.value)}
+                  disabled={isLoadingVpnHub}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100"
+                />
+                <p className="text-[11px] text-slate-400 mt-1">Default 8443 avoids web HTTPS (443) conflict.</p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  VPN Gateway IP &amp; Pool CIDR
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={vpnGatewayIp}
+                    onChange={(e) => setVpnGatewayIp(e.target.value)}
+                    placeholder="10.99.0.1"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-xs text-slate-900 dark:text-slate-100"
+                  />
+                  <input
+                    type="text"
+                    value={vpnSubnetCidr}
+                    onChange={(e) => setVpnSubnetCidr(e.target.value)}
+                    placeholder="10.99.0.0/16"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-xs text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Mugdho Server Static LAN IP
+                </label>
+                <input
+                  type="text"
+                  value={serverLanIp}
+                  onChange={(e) => setServerLanIp(e.target.value)}
+                  disabled={isLoadingVpnHub}
+                  placeholder="e.g. 192.168.88.10"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                />
+                <p className="text-[11px] text-slate-400 mt-1">Used in Hub NAT rules for API &amp; Syslog.</p>
+              </div>
+            </div>
+
+            {hubTestResult && (
+              <div
+                className={`p-3.5 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
+                  hubTestResult.success
+                    ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                    : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+                }`}
+              >
+                <div className="flex items-center gap-2 font-semibold">
+                  {hubTestResult.success ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                  ) : (
+                    <XCircle className="w-4 h-4 text-rose-500 shrink-0" />
+                  )}
+                  <span>{hubTestResult.message}</span>
+                </div>
+                {hubTestResult.success && hubTestResult.data && (
+                  <div className="flex flex-wrap items-center gap-3 font-mono text-[11px]">
+                    <span>
+                      SSTP: {hubTestResult.data.sstpEnabled ? `ON (:${hubTestResult.data.sstpPort})` : 'OFF'}
+                    </span>
+                    <span>Active Tunnels: {hubTestResult.data.activeTunnels ?? 0}</span>
+                    {hubTestResult.data.cloudDnsName && (
+                      <span>DDNS: {hubTestResult.data.cloudDnsName}</span>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleTestVpnHub}
+                  disabled={isTestingVpnHub || !hubHost || !hubUsername}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors disabled:opacity-50"
+                >
+                  {isTestingVpnHub ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Key className="w-3.5 h-3.5" />}
+                  <span>{isTestingVpnHub ? 'Testing Hub...' : 'Test Hub Connection'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowHubScript((v) => !v)}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors"
+                >
+                  <Terminal className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                  <span>{showHubScript ? 'Hide Main MikroTik Script' : 'Main MikroTik Setup Script'}</span>
+                </button>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isSavingVpnHub || isLoadingVpnHub}
+                className="inline-flex items-center justify-center gap-2 px-6 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-sm transition-all active:scale-95 disabled:opacity-50"
+              >
+                {isSavingVpnHub ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                <span>{isSavingVpnHub ? 'Saving...' : 'Save VPN Hub Config'}</span>
+              </button>
+            </div>
+
+            {showHubScript && hubSetupScript && (
+              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    Paste into your Main MikroTik Terminal (RouterOS v7 Stable — configures SSTP :{vpnSstpPort}, DDNS, Tenant Isolation &amp; Anti-Conflict NAT)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => copyToClipboard(hubSetupScript, 'hub_script')}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline shrink-0"
+                  >
+                    {copiedKey === 'hub_script' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedKey === 'hub_script' ? 'Copied' : 'Copy Script'}</span>
+                  </button>
+                </div>
+                <pre className="p-4 bg-slate-950 text-slate-200 rounded-xl text-xs font-mono overflow-x-auto border border-slate-800 select-all leading-relaxed max-h-80 overflow-y-auto">
+                  {hubSetupScript}
+                </pre>
+              </div>
+            )}
+          </form>
         </div>
       )}
     </div>

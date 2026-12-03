@@ -198,4 +198,77 @@ export const networkService = {
     );
     return response.data;
   },
+
+  async getPublicVpnMeta(): Promise<{
+    success: boolean;
+    data: {
+      enabled: boolean;
+      vpnPublicDomain: string;
+      vpnSstpPort: number;
+      vpnGatewayIp: string;
+    };
+  }> {
+    const response = await api.get('/network/vpn-hub-meta');
+    return response.data;
+  },
+
+  async getVpnScript(deviceId: string): Promise<{
+    success: boolean;
+    data: {
+      deviceId: string;
+      deviceName: string;
+      vpnIp: string;
+      vpnUsername: string;
+      vpnPublicDomain: string;
+      vpnSstpPort: number;
+      vpnGatewayIp: string;
+      hubEnabled: boolean;
+      script: string;
+      tunnel: {
+        success: boolean;
+        connected: boolean;
+        message?: string;
+        data?: {
+          address?: string;
+          callerId?: string;
+          uptime?: string;
+          encoding?: string;
+          service?: string;
+        };
+      };
+    };
+  }> {
+    const response = await api.get(`/network/devices/${deviceId}/vpn-script`);
+    return response.data;
+  },
+
+  async syncVpnTunnel(deviceId: string): Promise<{
+    success: boolean;
+    message: string;
+    tunnel?: {
+      success: boolean;
+      connected: boolean;
+      message?: string;
+      data?: any;
+    };
+  }> {
+    const response = await api.post(`/network/devices/${deviceId}/vpn-sync`);
+    return response.data;
+  },
+
+  async getVpnTunnelStatus(deviceId: string): Promise<{
+    success: boolean;
+    connected: boolean;
+    message?: string;
+    data?: {
+      address?: string;
+      callerId?: string;
+      uptime?: string;
+      encoding?: string;
+      service?: string;
+    };
+  }> {
+    const response = await api.get(`/network/devices/${deviceId}/vpn-status`);
+    return response.data;
+  },
 };

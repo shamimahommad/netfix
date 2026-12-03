@@ -355,6 +355,15 @@ if ($method === 'POST' && in_array($uri, ['/saas/syslog-settings', '/api/saas/sy
 if ($method === 'GET' && in_array($uri, ['/saas/cron-jobs', '/api/saas/cron-jobs'], true)) {
     PlatformSettingsController::getCronJobs();
 }
+if ($method === 'GET' && in_array($uri, ['/saas/vpn-hub', '/api/saas/vpn-hub'], true)) {
+    PlatformSettingsController::getVpnHubSettings();
+}
+if ($method === 'POST' && in_array($uri, ['/saas/vpn-hub', '/api/saas/vpn-hub'], true)) {
+    PlatformSettingsController::saveVpnHubSettings();
+}
+if ($method === 'POST' && in_array($uri, ['/saas/vpn-hub/test', '/api/saas/vpn-hub/test'], true)) {
+    PlatformSettingsController::testVpnHub();
+}
 
 // ---------------------------------------------------------------------
 // PAYMENTS & ONLINE TRANSACTIONS
@@ -665,6 +674,18 @@ if (($method === 'PATCH' || $method === 'POST' || $method === 'PUT') && preg_mat
 }
 if ($method === 'GET' && preg_match('#^/network/devices/([^/]+)/profiles$#', $uri, $m)) {
     NetworkController::getProfiles($m[1]);
+}
+if ($method === 'GET' && $uri === '/network/vpn-hub-meta') {
+    NetworkController::getPublicVpnMeta();
+}
+if ($method === 'GET' && preg_match('#^/network/devices/([^/]+)/vpn-script$#', $uri, $m)) {
+    NetworkController::getVpnScript($m[1]);
+}
+if ($method === 'POST' && preg_match('#^/network/devices/([^/]+)/vpn-sync$#', $uri, $m)) {
+    NetworkController::syncVpnTunnel($m[1]);
+}
+if ($method === 'GET' && preg_match('#^/network/devices/([^/]+)/vpn-status$#', $uri, $m)) {
+    NetworkController::getVpnTunnelStatus($m[1]);
 }
 if ($method === 'GET' && preg_match('#^/network/devices/([^/]+)$#', $uri, $m)) {
     NetworkController::show($m[1]);

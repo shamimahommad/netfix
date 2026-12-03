@@ -437,4 +437,84 @@ class PlatformSettingsController {
             Response::error('Service temporarily unavailable. Please try again later.', 500);
         }
     }
+
+    private static function requireSaasAdmin(): void {
+        $user = AuthMiddleware::requireAuth();
+        if (strtolower((string)($user['role'] ?? '')) !== 'saas_admin') {
+            Response::error('Access restricted to SaaS Administrator', 403);
+            exit;
+        }
+    }
+
+    /**
+     * GET /saas/vpn-hub
+     */
+    public static function getVpnHubSettings(): void {
+        self::requireSaasAdmin();
+        require_once __DIR__ . '/../lib/VpnHubService.php';
+        try {
+            $db = Database::getConnection();
+            VpnHubService::ensureSchema($db);
+            $cfg = VpnHubService::getHubConfig($db, false);
+            $hubScript = VpnHubService::generateMainHubSetupScript($db);
+
+            Response::json([
+                'success' => true,
+                'data' => $cfg,
+                'setupScript' => $hubScript,
+            ]);
+        } catch (\Throwable $e) {
+            error_log('PlatformSettingsController::getVpnHubSettings error: ' . $e->getMessage());
+            Response::error('Service temporarily unavailable. Please try again later.', 500);
+        }
+    }
+
+    /**
+     * POST /saas/vpn-hub
+     */
+    public static function saveVpnHubSettings(): void {
+        self::requireSaasAdmin();
+        require_once __DIR__ . '/../lib/VpnHubService.php';
+        $body = json_decode(file_get_contents('php://input'), true) ?: [];
+        try {
+            $db = Database::getConnection();
+            VpnHubService::ensureSchema($db);
+            $res = VpnHubService::saveHubConfig($db, $body);
+            if (!$res['success']) {
+                Response::error($res['message'] ?? 'Invalid VPN Hub settings', 400);
+                return;
+            }
+            $hubScript = VpnHubService::generateMainHubSetupScript($db);
+            Response::json([
+                'success' => true,
+                'message' => 'Main MikroTik VPN Hub configuration saved.',
+                'data' => $res['data'],
+                'setupScript' => $hubScript,
+            ]);
+        } catch (\Throwable $e) {
+            error_log('PlatformSettingsController::saveVpnHubSettings error: ' . $e->getMessage());
+            Response::error('Service temporarily unavailable. Please try again later.', 500);
+        }
+    }
+
+    /**
+     * POST /saas/vpn-hub/test
+     */
+    public static function testVpnHub(): void {
+        self::requireSaasAdmin();
+        require_once __DIR__ . '/../lib/VpnHubService.php';
+        $body = json_decode(file_get_contents('php://input'), true) ?: [];
+        try {
+            $db = Database::getConnection();
+            $res = VpnHubService::testHubConnection($db, $body);
+            if ($res['success']) {
+                Response::json($res);
+            } else {
+                Response::json($res, 400);
+            }
+        } catch (\Throwable $e) {
+            error_log('PlatformSettingsController::testVpnHub error: ' . $e->getMessage());
+            Response::error('Service temporarily unavailable. Please try again later.', 500);
+        }
+    }
 }

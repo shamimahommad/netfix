@@ -306,18 +306,8 @@ export default function CustomerLoginPage() {
                     onChange={(e) => setLogin(e.target.value)}
                     placeholder="e.g. 100001 or username"
                     disabled={isLoading}
-                    className="w-full h-12 pl-11 pr-11 rounded-2xl bg-[#f4f7fb] dark:bg-[#0d121a] border border-slate-200/90 dark:border-white/[0.08] shadow-[inset_0_2px_4px_rgba(15,23,42,0.05)] dark:shadow-[inset_0_2px_5px_rgba(0,0,0,0.45)] text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 text-base sm:text-sm focus:outline-none focus:bg-white dark:focus:bg-[#111722] focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15 transition-colors disabled:opacity-60"
+                    className="w-full h-12 pl-11 pr-4 rounded-2xl bg-[#f4f7fb] dark:bg-[#0d121a] border border-slate-200/90 dark:border-white/[0.08] shadow-[inset_0_2px_4px_rgba(15,23,42,0.05)] dark:shadow-[inset_0_2px_5px_rgba(0,0,0,0.45)] text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 text-base sm:text-sm focus:outline-none focus:bg-white dark:focus:bg-[#111722] focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15 transition-colors disabled:opacity-60"
                   />
-                  {login && (
-                    <button
-                      type="button"
-                      onClick={() => setLogin('')}
-                      aria-label="Clear Customer ID"
-                      className="absolute inset-y-0 right-0 w-11 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
-                    >
-                      <X className="w-4 h-4" strokeWidth={1.75} />
-                    </button>
-                  )}
                 </div>
               </div>
 

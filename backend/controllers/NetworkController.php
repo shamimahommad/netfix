@@ -10,6 +10,7 @@ require_once __DIR__ . '/../lib/AuthMiddleware.php';
 require_once __DIR__ . '/../lib/RouterosAPI.php';
 require_once __DIR__ . '/../lib/TenantSequenceService.php';
 require_once __DIR__ . '/../lib/ActivityLogger.php';
+require_once __DIR__ . '/../lib/VpnHubService.php';
 
 class NetworkController {
     public static function requireAdminOrCompanyRole(array $user): void {
@@ -22,14 +23,18 @@ class NetworkController {
     }
 
     /**
-     * Block SSRF targeting loopback, link-local/metadata, private networks, or internal service hostnames.
+     * Block SSRF targeting loopback, link-local/metadata, private networks, or internal service hostnames,
+     * while explicitly allowing configured SaaS VPN tunnel IPs (e.g. 10.99.x.y).
      */
-    private static function assertSafeTargetHost(string $hostOrIp): void {
+    private static function assertSafeTargetHost(string $hostOrIp, ?PDO $db = null): void {
         $host = trim(preg_replace('/:[0-9]+$/', '', $hostOrIp));
         $lower = strtolower($host);
         if ($host === '' || in_array($lower, ['localhost', 'localhost.localdomain', 'redis', 'db', 'victorialogs', 'metadata.google.internal'], true)) {
             Response::error('Target host is not permitted.', 400);
             exit;
+        }
+        if ($db !== null && filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) && VpnHubService::isVpnTargetIp($db, $host)) {
+            return;
         }
         $ips = filter_var($host, FILTER_VALIDATE_IP) ? [$host] : (gethostbynamel($host) ?: []);
         if (empty($ips)) {
@@ -38,6 +43,9 @@ class NetworkController {
         }
         foreach ($ips as $ip) {
             if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+                if ($db !== null && VpnHubService::isVpnTargetIp($db, $ip)) {
+                    continue;
+                }
                 Response::error('Private, loopback, or reserved IP addresses are not permitted.', 400);
                 exit;
             }
@@ -49,6 +57,7 @@ class NetworkController {
         self::requireAdminOrCompanyRole($user);
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
+        VpnHubService::ensureSchema($db);
 
         $where = [];
         $params = [];
@@ -102,7 +111,10 @@ class NetworkController {
                 'deviceType' => $r['device_type'],
                 'vendor' => $r['vendor'],
                 'status' => $r['status'],
+                'connectionMode' => $r['connection_mode'] ?? 'direct',
                 'managementIp' => $r['management_ip'],
+                'vpnIp' => $r['vpn_ip'] ?? null,
+                'vpnUsername' => $r['vpn_username'] ?? null,
                 'dnsName' => $r['dns_name'] ?? null,
                 'managementPort' => (int)$r['management_port'],
                 'winboxPort' => $r['winbox_port'] ? (int)$r['winbox_port'] : null,
@@ -139,6 +151,7 @@ class NetworkController {
         $user = AuthMiddleware::requireAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
+        VpnHubService::ensureSchema($db);
 
         if ($user['role'] !== 'saas_admin' || $tenantId !== null) {
             $stmt = $db->prepare("SELECT * FROM network_devices WHERE (network_device_id = :id OR device_code = :code) AND tenant_id = :tid LIMIT 1");
@@ -164,7 +177,11 @@ class NetworkController {
             'deviceType' => $r['device_type'],
             'vendor' => $r['vendor'],
             'status' => $r['status'],
+            'connectionMode' => $r['connection_mode'] ?? 'direct',
             'managementIp' => $r['management_ip'],
+            'vpnIp' => $r['vpn_ip'] ?? null,
+            'vpnUsername' => $r['vpn_username'] ?? null,
+            'dnsName' => $r['dns_name'] ?? null,
             'managementPort' => (int)$r['management_port'],
             'winboxPort' => $r['winbox_port'] ? (int)$r['winbox_port'] : null,
             'webPort' => $r['web_port'] ? (int)$r['web_port'] : null,
@@ -290,7 +307,11 @@ class NetworkController {
         }
 
         $deviceName = trim($data['deviceName'] ?? $data['name'] ?? '');
-        $ip = trim($data['managementIp'] ?? $data['ipAddress'] ?? '192.168.88.1');
+        $connectionMode = strtolower(trim((string)($data['connectionMode'] ?? 'direct')));
+        if (!in_array($connectionMode, ['direct', 'vpn_tunnel'], true)) {
+            $connectionMode = 'direct';
+        }
+        $ip = trim($data['managementIp'] ?? $data['ipAddress'] ?? '');
 
         if (empty($deviceName)) {
             Response::error('Device name is required', 400);
@@ -298,12 +319,36 @@ class NetworkController {
         }
 
         $db = Database::getConnection();
+        VpnHubService::ensureSchema($db);
 
         // Strictly pure numeric globally unique device ID (Base 300000 -> 300001...)
         // System-enforced: cannot be cut, modified, or manually overridden
         $code = TenantSequenceService::generateNextCode($db, (string)$tenantId, 'device', 6);
 
         $deviceType = $data['deviceType'] ?? 'router';
+        if ($connectionMode === 'vpn_tunnel' && $deviceType !== 'router') {
+            $connectionMode = 'direct';
+        }
+        if ($connectionMode === 'direct' && $ip === '') {
+            $ip = '192.168.88.1';
+        }
+
+        $vpnIp = null;
+        $vpnUsername = null;
+        $vpnPasswordEnc = null;
+        $dnsName = !empty($data['dnsName']) ? trim((string)$data['dnsName']) : null;
+        $hubCfg = null;
+        if ($connectionMode === 'vpn_tunnel') {
+            $hubCfg = VpnHubService::getHubConfig($db, false);
+            $vpnIp = VpnHubService::allocateStaticVpnIp($db);
+            $creds = VpnHubService::generateRouterVpnCredentials((int)$tenantId, $code);
+            $vpnUsername = $creds['username'];
+            $vpnPasswordEnc = VpnHubService::encryptSecret($creds['password']);
+            $ip = $vpnIp;
+            if (!$dnsName) {
+                $dnsName = $hubCfg['vpnPublicDomain'];
+            }
+        }
         $vendor = $data['vendor'] ?? ($deviceType === 'olt' ? 'olt' : ($deviceType === 'router' ? 'mikrotik' : 'other'));
         $defaultPort = $deviceType === 'olt' ? 23 : ($deviceType === 'router' ? 8728 : 80);
         $port = isset($data['managementPort']) ? (int)$data['managementPort'] : $defaultPort;
@@ -330,15 +375,20 @@ class NetworkController {
 
         try {
             $stmt = $db->prepare("INSERT INTO network_devices 
-                (tenant_id, device_code, device_name, device_type, vendor, status, management_ip, management_port, winbox_port, web_port, api_type, api_username, api_password, snmp_community, snmp_port, pon_type, total_pon_ports)
-                VALUES (:tid, :code, :name, :type, :vendor, 'active', :ip, :port, :winbox, :web, :api_type, :user, :pwd, :snmp_comm, :snmp_port, :pon_type, :pon_ports)");
+                (tenant_id, device_code, device_name, device_type, vendor, status, connection_mode, management_ip, vpn_ip, vpn_username, vpn_password, dns_name, management_port, winbox_port, web_port, api_type, api_username, api_password, snmp_community, snmp_port, pon_type, total_pon_ports)
+                VALUES (:tid, :code, :name, :type, :vendor, 'active', :conn_mode, :ip, :vpn_ip, :vpn_user, :vpn_pass, :dns_name, :port, :winbox, :web, :api_type, :user, :pwd, :snmp_comm, :snmp_port, :pon_type, :pon_ports)");
             $stmt->execute([
                 'tid' => $tenantId,
                 'code' => $code,
                 'name' => $deviceName,
                 'type' => $deviceType,
                 'vendor' => $vendor,
+                'conn_mode' => $connectionMode,
                 'ip' => $ip,
+                'vpn_ip' => $vpnIp,
+                'vpn_user' => $vpnUsername,
+                'vpn_pass' => $vpnPasswordEnc,
+                'dns_name' => $dnsName,
                 'port' => $port,
                 'winbox' => $winbox,
                 'web' => $webPort,
@@ -352,6 +402,18 @@ class NetworkController {
             ]);
 
             $id = $db->lastInsertId();
+            $vpnResult = null;
+            $vpnScript = null;
+            if ($connectionMode === 'vpn_tunnel' && $id) {
+                $rStmt = $db->prepare("SELECT * FROM network_devices WHERE network_device_id = :id LIMIT 1");
+                $rStmt->execute(['id' => $id]);
+                $savedRow = $rStmt->fetch(PDO::FETCH_ASSOC);
+                if ($savedRow) {
+                    $vpnResult = VpnHubService::provisionSecretOnHub($db, $savedRow);
+                    $vpnScript = VpnHubService::generateRemoteRouterVpnScript($db, $savedRow);
+                }
+            }
+
             $isOlt = ($deviceType === 'olt') || in_array(strtolower($vendor), [
                 'olt', 'vsol', 'bdcom', 'huawei', 'zte', 'cdata', 'itlink', 'it-link', 'itcom', 'syrotech', 'focuscom', 'btpon', 'tbs', 'ip-com', 'atop'
             ], true);
@@ -368,6 +430,15 @@ class NetworkController {
                     'deviceId' => (string)$id,
                     'deviceCode' => $code,
                     'deviceName' => $deviceName,
+                    'connectionMode' => $connectionMode,
+                    'managementIp' => $ip,
+                    'vpnIp' => $vpnIp,
+                    'vpnUsername' => $vpnUsername,
+                    'vpnPublicDomain' => $hubCfg ? $hubCfg['vpnPublicDomain'] : null,
+                    'vpnSstpPort' => $hubCfg ? $hubCfg['vpnSstpPort'] : null,
+                    'vpnProvisioned' => $vpnResult ? (bool)$vpnResult['provisioned'] : null,
+                    'vpnMessage' => $vpnResult['message'] ?? null,
+                    'vpnScript' => $vpnScript,
                     'syncStatus' => $syncStatus,
                 ],
             ], 201);
@@ -396,9 +467,73 @@ class NetworkController {
         $tenantId = AuthMiddleware::getTenantId();
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
         $db = Database::getConnection();
+        VpnHubService::ensureSchema($db);
+
+        $curWhere = "network_device_id = :id";
+        $curParams = ['id' => $id];
+        if ($user['role'] !== 'saas_admin' || $tenantId !== null) {
+            $curWhere .= " AND tenant_id = :tid";
+            $curParams['tid'] = $tenantId;
+        }
+        $curStmt = $db->prepare("SELECT * FROM network_devices WHERE {$curWhere} LIMIT 1");
+        $curStmt->execute($curParams);
+        $existingDevice = $curStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$existingDevice) {
+            Response::error('Device not found', 404);
+            return;
+        }
 
         $fields = [];
         $params = ['id' => $id];
+        $oldMode = $existingDevice['connection_mode'] ?? 'direct';
+        $targetMode = isset($data['connectionMode'])
+            ? (strtolower(trim((string)$data['connectionMode'])) === 'vpn_tunnel' ? 'vpn_tunnel' : 'direct')
+            : $oldMode;
+
+        if (($existingDevice['device_type'] ?? 'router') !== 'router') {
+            $targetMode = 'direct';
+        }
+
+        $vpnActionNeeded = null;
+        if ($targetMode !== $oldMode) {
+            $fields[] = "connection_mode = :conn_mode";
+            $params['conn_mode'] = $targetMode;
+
+            if ($targetMode === 'vpn_tunnel') {
+                $assignedIp = !empty($existingDevice['vpn_ip'])
+                    ? $existingDevice['vpn_ip']
+                    : VpnHubService::allocateStaticVpnIp($db, null, null, (int)$existingDevice['network_device_id']);
+                $creds = !empty($existingDevice['vpn_username']) && !empty($existingDevice['vpn_password'])
+                    ? ['username' => $existingDevice['vpn_username'], 'password' => VpnHubService::decryptSecret($existingDevice['vpn_password'])]
+                    : VpnHubService::generateRouterVpnCredentials((int)$existingDevice['tenant_id'], (string)$existingDevice['device_code'], (int)$existingDevice['network_device_id']);
+
+                $fields[] = "vpn_ip = :vpn_ip";
+                $fields[] = "vpn_username = :vpn_user";
+                $fields[] = "vpn_password = :vpn_pass";
+                $fields[] = "management_ip = :vpn_mgmt_ip";
+                $params['vpn_ip'] = $assignedIp;
+                $params['vpn_user'] = $creds['username'];
+                $params['vpn_pass'] = VpnHubService::encryptSecret($creds['password']);
+                $params['vpn_mgmt_ip'] = $assignedIp;
+
+                $hubCfg = VpnHubService::getHubConfig($db, false);
+                if (!isset($data['dnsName']) || trim((string)$data['dnsName']) === '') {
+                    $fields[] = "dns_name = :vpn_dns";
+                    $params['vpn_dns'] = $hubCfg['vpnPublicDomain'];
+                }
+                $vpnActionNeeded = 'provision';
+            } else {
+                $fields[] = "vpn_ip = NULL";
+                $fields[] = "vpn_username = NULL";
+                $fields[] = "vpn_password = NULL";
+                $vpnActionNeeded = 'remove';
+            }
+        } elseif ($targetMode === 'vpn_tunnel') {
+            // Preserve static VPN IP when in vpn_tunnel mode (never change on edit/disconnect)
+            if (isset($data['deviceName'])) {
+                $vpnActionNeeded = 'provision';
+            }
+        }
 
         if (isset($data['deviceName'])) {
             $fields[] = "device_name = :name";
@@ -408,7 +543,7 @@ class NetworkController {
             $fields[] = "vendor = :vendor";
             $params['vendor'] = $data['vendor'];
         }
-        if (isset($data['managementIp'])) {
+        if (isset($data['managementIp']) && $targetMode === 'direct') {
             $fields[] = "management_ip = :ip";
             $params['ip'] = $data['managementIp'];
         }
@@ -479,12 +614,33 @@ class NetworkController {
             if (file_exists($unreachableFile)) {
                 @unlink($unreachableFile);
             }
+
+            if ($vpnActionNeeded === 'remove' && !empty($existingDevice['vpn_username'])) {
+                VpnHubService::removeSecretFromHub($db, $existingDevice['vpn_username']);
+            } elseif ($vpnActionNeeded === 'provision') {
+                $rStmt = $db->prepare("SELECT * FROM network_devices WHERE network_device_id = :id LIMIT 1");
+                $rStmt->execute(['id' => $id]);
+                $updatedDevice = $rStmt->fetch(PDO::FETCH_ASSOC);
+                if ($updatedDevice) {
+                    VpnHubService::provisionSecretOnHub($db, $updatedDevice);
+                }
+            }
         }
+
+        $rStmt = $db->prepare("SELECT * FROM network_devices WHERE network_device_id = :id LIMIT 1");
+        $rStmt->execute(['id' => $id]);
+        $finalRow = $rStmt->fetch(PDO::FETCH_ASSOC);
 
         Response::json([
             'success' => true,
             'message' => 'Device updated successfully',
-            'data' => ['deviceId' => $id],
+            'data' => [
+                'deviceId' => $id,
+                'connectionMode' => $finalRow['connection_mode'] ?? 'direct',
+                'managementIp' => $finalRow['management_ip'] ?? null,
+                'vpnIp' => $finalRow['vpn_ip'] ?? null,
+                'vpnUsername' => $finalRow['vpn_username'] ?? null,
+            ],
         ]);
     }
 
@@ -756,7 +912,8 @@ class NetworkController {
             Response::error('Management IP address is required for testing', 400);
             return;
         }
-        self::assertSafeTargetHost($ip);
+        $db = Database::getConnection();
+        self::assertSafeTargetHost($ip, $db);
 
         $managementPort = !empty($input['managementPort']) ? (int)$input['managementPort'] : null;
         $webPort = !empty($input['webPort']) ? (int)$input['webPort'] : null;
@@ -2543,6 +2700,20 @@ class NetworkController {
         self::requireAdminOrCompanyRole($user);
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
+        VpnHubService::ensureSchema($db);
+
+        // Clean up any SSTP VPN secret on the Main MikroTik Hub before removing device record
+        if ($user['role'] !== 'saas_admin' || $tenantId !== null) {
+            $chk = $db->prepare("SELECT connection_mode, vpn_username FROM network_devices WHERE network_device_id = :id AND tenant_id = :tid LIMIT 1");
+            $chk->execute(['id' => $id, 'tid' => $tenantId]);
+        } else {
+            $chk = $db->prepare("SELECT connection_mode, vpn_username FROM network_devices WHERE network_device_id = :id LIMIT 1");
+            $chk->execute(['id' => $id]);
+        }
+        $existingDev = $chk->fetch(PDO::FETCH_ASSOC);
+        if ($existingDev && ($existingDev['connection_mode'] ?? 'direct') === 'vpn_tunnel' && !empty($existingDev['vpn_username'])) {
+            VpnHubService::removeSecretFromHub($db, $existingDev['vpn_username']);
+        }
 
         // Unlink or nullify any access profiles tied to this router so deletion succeeds smoothly
         try {
@@ -3673,7 +3844,10 @@ class NetworkController {
                 'deviceType' => $r['device_type'],
                 'vendor' => $r['vendor'],
                 'status' => $r['status'],
+                'connectionMode' => $r['connection_mode'] ?? 'direct',
                 'managementIp' => $r['management_ip'],
+                'vpnIp' => $r['vpn_ip'] ?? null,
+                'vpnUsername' => $r['vpn_username'] ?? null,
                 'dnsName' => $r['dns_name'] ?? null,
                 'managementPort' => (int)$r['management_port'],
                 'winboxPort' => $r['winbox_port'] ? (int)$r['winbox_port'] : null,
@@ -3731,6 +3905,141 @@ class NetworkController {
             ],
             'diagnostics' => $diagnostics,
         ]);
+    }
+
+    /**
+     * GET /network/vpn-hub-meta
+     * Exposes non-sensitive VPN gateway availability to ISP routers UI (zero hub IP/credentials leak).
+     */
+    public static function getPublicVpnMeta(): void {
+        $user = AuthMiddleware::requireAuth();
+        self::requireAdminOrCompanyRole($user);
+        $db = Database::getConnection();
+        VpnHubService::ensureSchema($db);
+        $cfg = VpnHubService::getHubConfig($db, false);
+
+        Response::json([
+            'success' => true,
+            'data' => [
+                'enabled' => (bool)$cfg['enabled'],
+                'vpnPublicDomain' => $cfg['vpnPublicDomain'],
+                'vpnSstpPort' => (int)$cfg['vpnSstpPort'],
+                'vpnGatewayIp' => $cfg['vpnGatewayIp'],
+            ],
+        ]);
+    }
+
+    private static function fetchAuthorizedRouter(PDO $db, array $user, ?string $tenantId, string $id): ?array {
+        VpnHubService::ensureSchema($db);
+        if ($user['role'] !== 'saas_admin' || $tenantId !== null) {
+            $stmt = $db->prepare("SELECT * FROM network_devices WHERE (network_device_id = :id OR device_code = :code) AND tenant_id = :tid LIMIT 1");
+            $stmt->execute(['id' => $id, 'code' => $id, 'tid' => $tenantId]);
+        } else {
+            $stmt = $db->prepare("SELECT * FROM network_devices WHERE network_device_id = :id OR device_code = :code LIMIT 1");
+            $stmt->execute(['id' => $id, 'code' => $id]);
+        }
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row ?: null;
+    }
+
+    /**
+     * GET /network/devices/{id}/vpn-script
+     */
+    public static function getVpnScript(string $id): void {
+        $user = AuthMiddleware::requireAuth();
+        self::requireAdminOrCompanyRole($user);
+        $tenantId = AuthMiddleware::getTenantId();
+        $db = Database::getConnection();
+
+        $router = self::fetchAuthorizedRouter($db, $user, $tenantId ? (string)$tenantId : null, $id);
+        if (!$router) {
+            Response::error('Router not found', 404);
+            return;
+        }
+        if (($router['connection_mode'] ?? 'direct') !== 'vpn_tunnel' || empty($router['vpn_ip'])) {
+            Response::error('This router is set to Direct IP mode. Edit the router and switch to SSTP VPN mode first.', 400);
+            return;
+        }
+
+        $cfg = VpnHubService::getHubConfig($db, false);
+        $script = VpnHubService::generateRemoteRouterVpnScript($db, $router);
+        $status = VpnHubService::getTunnelStatus($db, $router['vpn_username'] ?? null);
+
+        Response::json([
+            'success' => true,
+            'data' => [
+                'deviceId' => (string)$router['network_device_id'],
+                'deviceName' => $router['device_name'],
+                'vpnIp' => $router['vpn_ip'],
+                'vpnUsername' => $router['vpn_username'],
+                'vpnPublicDomain' => $cfg['vpnPublicDomain'],
+                'vpnSstpPort' => (int)$cfg['vpnSstpPort'],
+                'vpnGatewayIp' => $cfg['vpnGatewayIp'],
+                'hubEnabled' => (bool)$cfg['enabled'],
+                'script' => $script,
+                'tunnel' => $status,
+            ],
+        ]);
+    }
+
+    /**
+     * POST /network/devices/{id}/vpn-sync
+     */
+    public static function syncVpnTunnel(string $id): void {
+        $user = AuthMiddleware::requireAuth();
+        self::requireAdminOrCompanyRole($user);
+        $tenantId = AuthMiddleware::getTenantId();
+        $db = Database::getConnection();
+
+        $router = self::fetchAuthorizedRouter($db, $user, $tenantId ? (string)$tenantId : null, $id);
+        if (!$router) {
+            Response::error('Router not found', 404);
+            return;
+        }
+        if (($router['connection_mode'] ?? 'direct') !== 'vpn_tunnel') {
+            Response::error('Router is not using VPN tunnel mode.', 400);
+            return;
+        }
+
+        $res = VpnHubService::provisionSecretOnHub($db, $router);
+        $status = VpnHubService::getTunnelStatus($db, $router['vpn_username'] ?? null);
+
+        if (!empty($res['provisioned'])) {
+            Response::json([
+                'success' => true,
+                'message' => $res['message'],
+                'tunnel' => $status,
+            ]);
+        } else {
+            Response::json([
+                'success' => false,
+                'message' => $res['message'] ?? 'Unable to sync secret to Main MikroTik Hub',
+                'tunnel' => $status,
+            ], 400);
+        }
+    }
+
+    /**
+     * GET /network/devices/{id}/vpn-status
+     */
+    public static function getVpnTunnelStatus(string $id): void {
+        $user = AuthMiddleware::requireAuth();
+        self::requireAdminOrCompanyRole($user);
+        $tenantId = AuthMiddleware::getTenantId();
+        $db = Database::getConnection();
+
+        $router = self::fetchAuthorizedRouter($db, $user, $tenantId ? (string)$tenantId : null, $id);
+        if (!$router) {
+            Response::error('Router not found', 404);
+            return;
+        }
+        if (($router['connection_mode'] ?? 'direct') !== 'vpn_tunnel') {
+            Response::json(['success' => true, 'connected' => false, 'message' => 'Direct IP mode']);
+            return;
+        }
+
+        $status = VpnHubService::getTunnelStatus($db, $router['vpn_username'] ?? null);
+        Response::json($status);
     }
 }
 

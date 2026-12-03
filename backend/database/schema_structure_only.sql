@@ -468,7 +468,11 @@ CREATE TABLE `network_devices` (
   `device_type` enum('router','switch','olt','access_point','firewall','other') NOT NULL DEFAULT 'router',
   `vendor` varchar(50) NOT NULL DEFAULT 'other',
   `status` enum('active','inactive','maintenance','offline','decommissioned','auth_failed') NOT NULL DEFAULT 'active',
+  `connection_mode` enum('direct','vpn_tunnel') NOT NULL DEFAULT 'direct',
   `management_ip` varchar(45) DEFAULT NULL,
+  `vpn_ip` varchar(45) DEFAULT NULL,
+  `vpn_username` varchar(100) DEFAULT NULL,
+  `vpn_password` varchar(255) DEFAULT NULL,
   `dns_name` varchar(255) DEFAULT NULL,
   `management_port` int(11) NOT NULL DEFAULT 8728,
   `winbox_port` int(11) DEFAULT 8291,
@@ -494,6 +498,7 @@ CREATE TABLE `network_devices` (
   PRIMARY KEY (`network_device_id`),
   UNIQUE KEY `uq_device_code` (`device_code`),
   UNIQUE KEY `syslog_token` (`syslog_token`),
+  UNIQUE KEY `uq_network_devices_vpn_ip` (`vpn_ip`),
   KEY `idx_devices_tenant` (`tenant_id`),
   KEY `idx_devices_status` (`status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

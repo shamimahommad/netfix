@@ -178,8 +178,22 @@ function resolveServerHost(?string $customHost = null, ?string $saasFixedIp = nu
 
 $platformSyslog = PlatformSettingsController::getSyslogConfig($db);
 $userHostInput = $body['server_host'] ?? $_GET['server_host'] ?? null;
-$hostResolution = resolveServerHost($userHostInput, $platformSyslog['syslogServerIp'] ?? null);
+$isVpnTunnel = ($router['connection_mode'] ?? 'direct') === 'vpn_tunnel' && !empty($router['vpn_ip']);
+if (empty($userHostInput) && $isVpnTunnel) {
+    require_once __DIR__ . '/../../lib/VpnHubService.php';
+    $hubCfg = VpnHubService::getHubConfig($db, false);
+    $vpnGw = $hubCfg['vpnGatewayIp'] ?: '10.99.0.1';
+    $hostResolution = [
+        'host' => $vpnGw,
+        'original_host' => $vpnGw,
+        'is_valid_ip' => true,
+        'source' => 'vpn_tunnel_gateway',
+    ];
+} else {
+    $hostResolution = resolveServerHost($userHostInput, $platformSyslog['syslogServerIp'] ?? null);
+}
 $serverHost = $hostResolution['host'];
+$syslogSrcAddress = $isVpnTunnel ? trim((string)$router['vpn_ip']) : '0.0.0.0';
 $syslogPort = (int)($body['server_port'] ?? $_GET['server_port'] ?? ($platformSyslog['syslogServerPort'] ?? (getenv('SYSLOG_PORT') ?: 514)));
 
 // Generate RouterOS CLI Script
@@ -191,7 +205,7 @@ $cliScript = <<<ROUTEROS
 # ==============================================================
 
 # 1. Create or update Remote Syslog Action pointing to Mugdho
-/system logging action add name=mugdhosyslog target=remote remote={$serverHost} remote-port={$syslogPort} src-address=0.0.0.0 bsd-syslog=yes
+/system logging action add name=mugdhosyslog target=remote remote={$serverHost} remote-port={$syslogPort} src-address={$syslogSrcAddress} bsd-syslog=yes
 
 # 2. Forward PPPoE Connection, Disconnection, and Auth Logs with Tenant Identifier
 /system logging add topics=pppoe,account action=mugdhosyslog prefix="[{$syslogToken}]:"
@@ -250,7 +264,7 @@ if ($method === 'POST') {
                 '=target' => 'remote',
                 '=remote' => $serverHost,
                 '=remote-port' => (string)$syslogPort,
-                '=src-address' => '0.0.0.0',
+                '=src-address' => $syslogSrcAddress,
                 '=bsd-syslog' => 'yes',
             ]);
         } else {
@@ -259,7 +273,7 @@ if ($method === 'POST') {
                 '=target' => 'remote',
                 '=remote' => $serverHost,
                 '=remote-port' => (string)$syslogPort,
-                '=src-address' => '0.0.0.0',
+                '=src-address' => $syslogSrcAddress,
                 '=bsd-syslog' => 'yes',
             ]);
         }

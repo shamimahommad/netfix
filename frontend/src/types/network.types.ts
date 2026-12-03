@@ -5,7 +5,10 @@ export interface NetworkDevice {
   deviceType: 'router' | 'switch' | 'olt' | 'access_point' | 'firewall' | 'other';
   vendor: 'mikrotik' | 'olt' | 'vsol' | 'bdcom' | 'btpon' | 'focuscom' | 'atop' | 'huawei' | 'zte' | 'cdata' | 'cisco' | 'ubiquiti' | 'other' | string;
   status: 'active' | 'inactive' | 'maintenance' | 'offline' | 'decommissioned';
+  connectionMode?: 'direct' | 'vpn_tunnel';
   managementIp: string | null;
+  vpnIp?: string | null;
+  vpnUsername?: string | null;
   dnsName: string | null;
   managementPort: number;
   winboxPort: number | null;
@@ -35,6 +38,7 @@ export interface NetworkDevice {
 export interface CreateNetworkDevicePayload {
   deviceCode: string;
   deviceName: string;
+  connectionMode?: 'direct' | 'vpn_tunnel';
   managementIp: string;
   dnsName?: string;
   managementPort?: number;
@@ -71,6 +75,7 @@ export interface CreateOltDevicePayload {
 export interface UpdateNetworkDevicePayload {
   deviceName?: string;
   vendor?: string;
+  connectionMode?: 'direct' | 'vpn_tunnel';
   managementIp?: string;
   dnsName?: string;
   managementPort?: number;
@@ -93,7 +98,17 @@ export interface UpdateDeviceStatusPayload {
 
 export interface CreateNetworkDeviceResponse {
   success: boolean;
-  data: NetworkDevice;
+  message?: string;
+  data: NetworkDevice & {
+    deviceId?: string;
+    vpnIp?: string | null;
+    vpnUsername?: string | null;
+    vpnPublicDomain?: string | null;
+    vpnSstpPort?: number | null;
+    vpnProvisioned?: boolean | null;
+    vpnMessage?: string | null;
+    vpnScript?: string | null;
+  };
 }
 
 export interface NetworkDevicesResponse {

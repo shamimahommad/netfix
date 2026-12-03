@@ -11,22 +11,48 @@ const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<Theme>(() => {
-    const saved = localStorage.getItem('theme');
-    return saved === 'light' || saved === 'dark' ? saved : 'dark';
+    try {
+      const isManual = localStorage.getItem('theme_manual') === '1';
+      const saved = localStorage.getItem('theme');
+      if (isManual && (saved === 'light' || saved === 'dark')) {
+        return saved;
+      }
+      // Clear legacy non-manual auto-saved light values so default stays dark
+      if (!isManual && saved) {
+        localStorage.removeItem('theme');
+      }
+    } catch {
+      // Ignore storage access errors in restricted contexts
+    }
+    return 'dark';
   });
 
   useEffect(() => {
     const root = document.documentElement;
     if (theme === 'dark') {
       root.classList.add('dark');
+      root.style.colorScheme = 'dark';
     } else {
       root.classList.remove('dark');
+      root.style.colorScheme = 'light';
     }
-    localStorage.setItem('theme', theme);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', theme === 'dark' ? '#0B1120' : '#eef2f7');
+    }
   }, [theme]);
 
   const toggleTheme = () => {
-    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
+    setTheme((prev) => {
+      const next: Theme = prev === 'light' ? 'dark' : 'light';
+      try {
+        localStorage.setItem('theme_manual', '1');
+        localStorage.setItem('theme', next);
+      } catch {
+        // Ignore storage write errors
+      }
+      return next;
+    });
   };
 
   return <ThemeContext.Provider value={{ theme, toggleTheme }}>{children}</ThemeContext.Provider>;
