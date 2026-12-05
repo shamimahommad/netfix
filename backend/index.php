@@ -264,7 +264,7 @@ if ($method === 'POST' && preg_match('#^/customers/([^/]+)/ping$#', $uri, $m)) {
 if ($method === 'POST' && preg_match('#^/customers/([^/]+)/mark-left$#', $uri, $m)) {
     CustomersController::markLeft($m[1]);
 }
-if ($method === 'POST' && preg_match('#^/customers/([^/]+)/activate-left$#', $uri, $m)) {
+if ($method === 'POST' && preg_match('#^/customers/([^/]+)/(?:activate|activate-left)$#', $uri, $m)) {
     CustomersController::activateLeft($m[1]);
 }
 if ($method === 'GET' && preg_match('#^/customers/([^/]+)/services$#', $uri, $m)) {

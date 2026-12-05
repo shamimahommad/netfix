@@ -75,11 +75,14 @@ class Database {
 
         try {
             $dsn = "mysql:host={$host};port={$port};dbname={$db};charset=utf8mb4";
+            $multiStmtAttr = defined('Pdo\Mysql::ATTR_MULTI_STATEMENTS')
+                ? constant('Pdo\Mysql::ATTR_MULTI_STATEMENTS')
+                : PDO::MYSQL_ATTR_MULTI_STATEMENTS;
             $options = [
                 PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
                 PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
                 PDO::ATTR_EMULATE_PREPARES   => true,
-                PDO::MYSQL_ATTR_MULTI_STATEMENTS => false,
+                $multiStmtAttr               => false,
             ];
             self::$instance = new PDO($dsn, $user, $pass, $options);
             self::ensureTables(self::$instance);

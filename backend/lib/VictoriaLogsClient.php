@@ -40,7 +40,9 @@ class VictoriaLogsClient {
         ]);
         $res = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+        if (PHP_VERSION_ID < 80500) {
+            curl_close($ch);
+        }
         return ($httpCode >= 200 && $httpCode < 400);
     }
 
@@ -106,7 +108,9 @@ class VictoriaLogsClient {
         $response = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $err = curl_error($ch);
-        curl_close($ch);
+        if (PHP_VERSION_ID < 80500) {
+            curl_close($ch);
+        }
 
         if ($httpCode >= 200 && $httpCode < 300) {
             return true;
@@ -153,7 +157,9 @@ class VictoriaLogsClient {
 
         $response = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+        if (PHP_VERSION_ID < 80500) {
+            curl_close($ch);
+        }
 
         if ($httpCode !== 200 || !$response) {
             return [];
