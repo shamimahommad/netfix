@@ -76,7 +76,8 @@ class VsolOltClient {
 
             $res = curl_exec($ch);
             $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            curl_close($ch);
+            if (PHP_VERSION_ID < 80000) { curl_close($ch); }
+            unset($ch);
 
             // A successful login returns 200 with OLT Web Management Interface html
             if ($code === 200 && $res && (stripos($res, 'menu') !== false || stripos($res, 'OLT Web') !== false || stripos($res, 'systeminfo') !== false)) {
@@ -109,7 +110,8 @@ class VsolOltClient {
 
                 $res = curl_exec($ch);
                 $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-                curl_close($ch);
+                if (PHP_VERSION_ID < 80000) { curl_close($ch); }
+                unset($ch);
 
                 if ($code === 200 && $res && (stripos($res, 'menu') !== false || stripos($res, 'OLT Web') !== false || stripos($res, 'systeminfo') !== false)) {
                     $this->port = $altPort;
@@ -149,7 +151,8 @@ class VsolOltClient {
 
         $res = curl_exec($ch);
         $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+        if (PHP_VERSION_ID < 80000) { curl_close($ch); }
+        unset($ch);
 
         return ($code >= 200 && $code < 400 && $res) ? $res : null;
     }

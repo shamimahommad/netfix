@@ -52,7 +52,7 @@ class OltCronController {
 
         $body = json_decode(file_get_contents('php://input'), true) ?: [];
 
-        $targetTenant = $isSaas ? null : ($tenantId ? (int)$tenantId : null);
+        $targetTenant = ($tenantId !== null && (int)$tenantId > 0) ? (int)$tenantId : null;
         OltSyncService::saveSettings($body, $targetTenant);
 
         Response::json([
@@ -85,7 +85,7 @@ class OltCronController {
         $body = json_decode(file_get_contents('php://input'), true) ?: [];
         $force = !empty($body['force']);
 
-        $targetTenant = $isSaas ? null : ($tenantId ? (int)$tenantId : null);
+        $targetTenant = ($tenantId !== null && (int)$tenantId > 0) ? (int)$tenantId : null;
         $res = OltSyncService::runScheduledSync($targetTenant, 'manual', $force ?: true);
 
         Response::json([

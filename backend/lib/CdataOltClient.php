@@ -47,7 +47,7 @@ class CdataOltClient {
         }
     }
 
-    private function getBaseUrl(string $proto = null): string {
+    private function getBaseUrl(?string $proto = null): string {
         $p = $proto ?: $this->protocol;
         return "{$p}://{$this->host}:{$this->port}";
     }
@@ -66,7 +66,8 @@ class CdataOltClient {
                 curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 1);
                 curl_setopt($ch, CURLOPT_COOKIEFILE, $this->cookieFile);
                 curl_exec($ch);
-                curl_close($ch);
+                if (PHP_VERSION_ID < 80000) { curl_close($ch); }
+                unset($ch);
             } catch (\Throwable $e) {}
         }
         $this->isLoggedIn = false;
@@ -140,7 +141,8 @@ class CdataOltClient {
 
             $res = curl_exec($ch);
             $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            curl_close($ch);
+            if (PHP_VERSION_ID < 80000) { curl_close($ch); }
+            unset($ch);
 
             $isSuccess = ($httpCode === 200 && (strpos($res, 'home.php') !== false || strpos($res, 'Cookie_Login') !== false));
             $isRedirect = ($httpCode === 302 && stripos($res, 'home.php') !== false);
@@ -172,7 +174,8 @@ class CdataOltClient {
 
             $res2 = curl_exec($ch2);
             $httpCode2 = curl_getinfo($ch2, CURLINFO_HTTP_CODE);
-            curl_close($ch2);
+            if (PHP_VERSION_ID < 80000) { curl_close($ch2); }
+            unset($ch2);
 
             if ($httpCode2 === 200 && strpos($res2, 'home.php') !== false) {
                 $this->protocol = $proto;
@@ -214,7 +217,8 @@ class CdataOltClient {
 
         $res = curl_exec($ch);
         $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+        if (PHP_VERSION_ID < 80000) { curl_close($ch); }
+        unset($ch);
 
         if ($code === 200 && $res !== false) {
             // Check if session timed out and redirected to login.php

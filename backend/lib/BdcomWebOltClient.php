@@ -47,7 +47,7 @@ class BdcomWebOltClient {
         }
     }
 
-    private function getBaseUrl(string $proto = null): string {
+    private function getBaseUrl(?string $proto = null): string {
         $p = $proto ?: $this->protocol;
         return "{$p}://{$this->host}:{$this->port}";
     }
@@ -89,7 +89,8 @@ class BdcomWebOltClient {
 
             $res = curl_exec($ch);
             $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            curl_close($ch);
+            if (PHP_VERSION_ID < 80000) { curl_close($ch); }
+            unset($ch);
 
             // BDCOM returns client_code="0" on success or redirects to /index.asp
             $isSuccess = ($httpCode === 200 && (strpos($res, 'client_code="0"') !== false || strpos($res, 'link_address="/index.asp"') !== false));
@@ -115,7 +116,8 @@ class BdcomWebOltClient {
             ]);
             $checkRes = curl_exec($checkCh);
             $checkCode = curl_getinfo($checkCh, CURLINFO_HTTP_CODE);
-            curl_close($checkCh);
+            if (PHP_VERSION_ID < 80000) { curl_close($checkCh); }
+            unset($checkCh);
 
             if ($checkCode === 200 && strpos($checkRes, 'devicetype') !== false) {
                 $this->protocol = $proto;
@@ -153,7 +155,8 @@ class BdcomWebOltClient {
 
         $res = curl_exec($ch);
         $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+        if (PHP_VERSION_ID < 80000) { curl_close($ch); }
+        unset($ch);
 
         if ($code === 200 && $res !== false) {
             return $res;
@@ -176,7 +179,8 @@ class BdcomWebOltClient {
                     "Referer: " . $this->getBaseUrl() . "/index.asp",
                 ]);
                 $res = curl_exec($ch);
-                curl_close($ch);
+                if (PHP_VERSION_ID < 80000) { curl_close($ch); }
+                unset($ch);
                 return $res !== false ? $res : null;
             }
         }
@@ -543,7 +547,8 @@ class BdcomWebOltClient {
                     }
                 }
                 curl_multi_remove_handle($mh, $ch);
-                curl_close($ch);
+                if (PHP_VERSION_ID < 80000) { curl_close($ch); }
+                unset($ch);
             }
 
             curl_multi_close($mh);

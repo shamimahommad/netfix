@@ -38,7 +38,7 @@ class FocuscomOltClient {
         }
     }
 
-    private function getBaseUrl(string $proto = null): string {
+    private function getBaseUrl(?string $proto = null): string {
         $p = $proto ?: $this->protocol;
         return "{$p}://{$this->host}:{$this->port}";
     }
@@ -80,7 +80,8 @@ class FocuscomOltClient {
             $res = curl_exec($ch);
             $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
             $redirectUrl = curl_getinfo($ch, CURLINFO_REDIRECT_URL);
-            curl_close($ch);
+            if (PHP_VERSION_ID < 80000) { curl_close($ch); }
+            unset($ch);
 
             // 302 redirect to routeManage/index.html or 200 without login failure
             $isRedirect = ($code === 302 || $code === 301);
@@ -126,7 +127,8 @@ class FocuscomOltClient {
 
         $res = curl_exec($ch);
         $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+        if (PHP_VERSION_ID < 80000) { curl_close($ch); }
+        unset($ch);
 
         if ($code === 200 && $res !== false) {
             return $res;
@@ -151,7 +153,8 @@ class FocuscomOltClient {
                 curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($postData));
             }
             $res = curl_exec($ch);
-            curl_close($ch);
+            if (PHP_VERSION_ID < 80000) { curl_close($ch); }
+            unset($ch);
             return $res !== false ? $res : null;
         }
 
@@ -469,7 +472,8 @@ class FocuscomOltClient {
                 $pNum = $item['pNum'];
                 $html = curl_multi_getcontent($ch);
                 curl_multi_remove_handle($mh, $ch);
-                curl_close($ch);
+                if (PHP_VERSION_ID < 80000) { curl_close($ch); }
+                unset($ch);
 
                 if (!$html) continue;
 

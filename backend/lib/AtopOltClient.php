@@ -31,7 +31,7 @@ class AtopOltClient {
         $this->timeout = $timeout;
     }
 
-    private function getBaseUrl(string $proto = null): string {
+    private function getBaseUrl(?string $proto = null): string {
         $p = $proto ?: $this->protocol;
         return "{$p}://{$this->host}:{$this->port}";
     }
@@ -78,7 +78,8 @@ class AtopOltClient {
             $raw = curl_exec($ch);
             $headerSize = curl_getinfo($ch, CURLINFO_HEADER_SIZE);
             $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            curl_close($ch);
+            if (PHP_VERSION_ID < 80000) { curl_close($ch); }
+            unset($ch);
 
             if ($code === 200 && $raw) {
                 $headers = substr($raw, 0, $headerSize);
@@ -135,7 +136,8 @@ class AtopOltClient {
 
         $res = curl_exec($ch);
         $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+        if (PHP_VERSION_ID < 80000) { curl_close($ch); }
+        unset($ch);
 
         if ($code === 200 && $res !== false) {
             $json = json_decode($res, true);
@@ -161,7 +163,8 @@ class AtopOltClient {
             }
             curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
             $res = curl_exec($ch);
-            curl_close($ch);
+            if (PHP_VERSION_ID < 80000) { curl_close($ch); }
+            unset($ch);
             if ($res !== false) {
                 $json = json_decode($res, true);
                 return is_array($json) ? $json : null;
