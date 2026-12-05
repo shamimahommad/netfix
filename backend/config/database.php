@@ -484,6 +484,44 @@ class Database {
 
                     // Ensure explicit MikroTik API mode column exists ('api' | 'api-ssl' | 'rest')
                     self::ensureColumn($pdo, 'network_devices', 'api_type', "VARCHAR(20) NULL DEFAULT NULL AFTER web_port");
+
+                    // Ensure invoices, transactions, customers & client_task_logs columns required by import & billing flows exist
+                    self::ensureColumn($pdo, 'invoices', 'invoice_no', 'VARCHAR(50) DEFAULT NULL AFTER `invoice_number`');
+                    self::ensureColumn($pdo, 'invoices', 'payment_method', 'VARCHAR(50) DEFAULT NULL AFTER `balance_due`');
+                    self::ensureColumn($pdo, 'invoices', 'paid_at', 'DATETIME DEFAULT NULL AFTER `payment_method`');
+                    self::ensureColumn($pdo, 'invoices', 'base_price', 'DECIMAL(15,2) DEFAULT NULL');
+                    self::ensureColumn($pdo, 'invoices', 'sell_price', 'DECIMAL(15,2) DEFAULT NULL');
+                    self::ensureColumn($pdo, 'invoices', 'collected_by', 'BIGINT UNSIGNED DEFAULT NULL');
+                    self::ensureColumn($pdo, 'invoices', 'charged_user_id', 'BIGINT UNSIGNED DEFAULT NULL');
+                    self::ensureColumn($pdo, 'invoices', 'renew_mode', 'VARCHAR(30) DEFAULT NULL');
+                    self::ensureColumn($pdo, 'invoices', 'previous_expire_date', 'DATETIME DEFAULT NULL');
+                    self::ensureColumn($pdo, 'invoices', 'creator_id', 'BIGINT UNSIGNED DEFAULT NULL AFTER `created_by`');
+                    self::ensureIndex($pdo, 'invoices', 'idx_invoices_invoice_no', '`invoice_no`');
+                    self::ensureIndex($pdo, 'invoices', 'idx_invoices_creator_id', '`creator_id`');
+                    self::ensureIndex($pdo, 'invoices', 'idx_invoices_payment_method', '`payment_method`');
+
+                    self::ensureColumn($pdo, 'transactions', 'transaction_ref', 'VARCHAR(100) DEFAULT NULL');
+                    self::ensureColumn($pdo, 'transactions', 'initiator_user_id', 'BIGINT UNSIGNED DEFAULT NULL');
+                    self::ensureColumn($pdo, 'transactions', 'initiator_role', 'VARCHAR(50) DEFAULT NULL');
+                    self::ensureColumn($pdo, 'transactions', 'collector_user_id', 'BIGINT UNSIGNED DEFAULT NULL');
+                    self::ensureColumn($pdo, 'transactions', 'metadata', 'LONGTEXT DEFAULT NULL');
+
+                    self::ensureColumn($pdo, 'customers', 'city', 'VARCHAR(100) DEFAULT NULL');
+                    self::ensureColumn($pdo, 'customers', 'state_province', 'VARCHAR(100) DEFAULT NULL');
+                    self::ensureColumn($pdo, 'customers', 'created_by', 'BIGINT UNSIGNED DEFAULT NULL');
+
+                    $pdo->exec("CREATE TABLE IF NOT EXISTS `client_task_logs` (
+                        `task_id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+                        `tenant_id` bigint(20) unsigned NOT NULL,
+                        `customer_id` bigint(20) unsigned NOT NULL,
+                        `action` varchar(100) NOT NULL,
+                        `description` text DEFAULT NULL,
+                        `status` varchar(50) NOT NULL DEFAULT 'completed',
+                        `created_by` bigint(20) unsigned DEFAULT NULL,
+                        `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+                        PRIMARY KEY (`task_id`),
+                        KEY `idx_task_customer` (`customer_id`)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
                 } catch (Throwable $t) {
                     error_log('Multi-tier tables ensure notice: ' . $t->getMessage());
                 }

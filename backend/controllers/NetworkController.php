@@ -3576,13 +3576,24 @@ class NetworkController {
         $db = Database::getConnection();
         ActivityLogger::ensureTable($db);
         require_once __DIR__ . '/../lib/CustomerImportAuditHelper.php';
-        $actor = CustomerImportAuditHelper::resolveActor($user, $data, $tenantId ? (int)$tenantId : null, $db);
+
+        // Resolve router before transaction so effectiveTenantId is guaranteed non-null even for saas_admin
+        $devStmtPre = $db->prepare("SELECT * FROM network_devices WHERE network_device_id = :did AND (tenant_id = :tid OR :is_saas = 1) LIMIT 1");
+        $devStmtPre->execute(['did' => $deviceId, 'tid' => $tenantId, 'is_saas' => (($user['role'] ?? '') === 'saas_admin' ? 1 : 0)]);
+        $router = $devStmtPre->fetch();
+        if (!$router) {
+            Response::error('Invalid network router', 404);
+            return;
+        }
+        $effectiveTenantId = $tenantId ? (int)$tenantId : (int)($router['tenant_id'] ?? 1);
+        $actor = CustomerImportAuditHelper::resolveActor($user, $data, $effectiveTenantId, $db);
 
         // Expiry date and Expired status handling
         // If expired date is NOT provided: all added customers go to Expired!
-        $isExpiryProvided = !empty($expiryDate);
+        $parsedExpTs = $expiryDate ? strtotime($expiryDate) : false;
+        $isExpiryProvided = ($parsedExpTs !== false);
         if ($isExpiryProvided) {
-            $effectiveExpiry = $expiryDate;
+            $effectiveExpiry = date('Y-m-d', $parsedExpTs);
             $isPastExpiry = (strtotime($effectiveExpiry . ' 23:59:59') < time());
             $custBillingStatus = $isPastExpiry ? 'Expired' : 'Paid';
         } else {
@@ -3594,21 +3605,11 @@ class NetworkController {
         $db->beginTransaction();
 
         try {
-            // Validate router
-            $devStmt = $db->prepare("SELECT * FROM network_devices WHERE network_device_id = :did AND (tenant_id = :tid OR :is_saas = 1) LIMIT 1");
-            $devStmt->execute(['did' => $deviceId, 'tid' => $tenantId, 'is_saas' => (($user['role'] ?? '') === 'saas_admin' ? 1 : 0)]);
-            $router = $devStmt->fetch();
-            if (!$router) {
-                $db->rollBack();
-                Response::error('Invalid network router', 404);
-                return;
-            }
-
             // Determine owner (never assign ISP customers to saas_admin)
             $ownerCtx = CustomerImportAuditHelper::resolveTargetOwner(
                 $db,
                 $user,
-                $tenantId ? (int)$tenantId : null,
+                $effectiveTenantId,
                 $resellerId ? (int)$resellerId : null
             );
             $ownerId = $ownerCtx['ownerId'];
@@ -3618,27 +3619,29 @@ class NetworkController {
             $ownerPath = $ownerCtx['ownerPath'];
 
             // Pre-fetch packages
-            $pkgStmt = $db->prepare("SELECT access_profile_id, LOWER(profile_name) as pname, LOWER(profile_code) as pcode, price FROM access_profiles WHERE tenant_id = :tid OR :is_saas = 1");
-            $pkgStmt->execute(['tid' => $tenantId, 'is_saas' => (($user['role'] ?? '') === 'saas_admin' ? 1 : 0)]);
+            $pkgStmt = $db->prepare("SELECT access_profile_id, LOWER(COALESCE(profile_name, '')) as pname, LOWER(COALESCE(profile_code, '')) as pcode, price FROM access_profiles WHERE tenant_id = :tid OR :is_saas = 1");
+            $pkgStmt->execute(['tid' => $effectiveTenantId, 'is_saas' => (($user['role'] ?? '') === 'saas_admin' ? 1 : 0)]);
             $pkgMap = [];
             $pkgPrices = [];
             $firstPkgId = null;
             while ($p = $pkgStmt->fetch()) {
                 if (!$firstPkgId) $firstPkgId = $p['access_profile_id'];
-                $pkgMap[trim($p['pname'])] = $p['access_profile_id'];
+                if (trim($p['pname']) !== '') {
+                    $pkgMap[trim($p['pname'])] = $p['access_profile_id'];
+                }
                 $pkgPrices[$p['access_profile_id']] = (float)$p['price'];
                 if (!empty($p['pcode'])) {
                     $pkgMap[trim($p['pcode'])] = $p['access_profile_id'];
                 }
             }
 
-            // Existing accounts & codes
+            // Existing accounts & codes (case-insensitive map avoids MariaDB utf8mb4_unicode_ci collisions)
             $existingStmt = $db->prepare("SELECT LOWER(username) FROM customer_network_accounts WHERE tenant_id = :tid");
-            $existingStmt->execute(['tid' => $tenantId]);
+            $existingStmt->execute(['tid' => $effectiveTenantId]);
             $existingUsernames = array_flip($existingStmt->fetchAll(PDO::FETCH_COLUMN));
 
-            $existingCodesStmt = $db->query("SELECT customer_code FROM customers");
-            $existingCodes = array_flip($existingCodesStmt->fetchAll(PDO::FETCH_COLUMN));
+            $existingCodesStmt = $db->query("SELECT LOWER(customer_code) FROM customers WHERE customer_code IS NOT NULL");
+            $existingCodesLower = array_flip($existingCodesStmt->fetchAll(PDO::FETCH_COLUMN));
 
             $stmtCustomer = $db->prepare("INSERT INTO customers 
                 (tenant_id, customer_code, customer_type, full_name, email, phone, installation_address, city, state_province, status, billing_status, connection_date, owner_id, owner_role, owner_role_level, owner_path, metadata, created_by)
@@ -3660,6 +3663,7 @@ class NetworkController {
                 $username = trim($u['username'] ?? '');
                 if (empty($username)) continue;
 
+                $username = mb_substr($username, 0, 100);
                 $lowerUname = strtolower($username);
                 if (isset($existingUsernames[$lowerUname])) {
                     if ($doNotOverwrite) {
@@ -3672,6 +3676,7 @@ class NetworkController {
                 if (empty($name)) {
                     $name = $username;
                 }
+                $name = mb_substr($name, 0, 250);
                 $defaultPhone = '012' . str_pad((string)mt_rand(10000000, 99999999), 8, '0', STR_PAD_LEFT);
                 $phone = trim($u['phone'] ?? $u['suggested_phone'] ?? '');
                 if (empty($phone) || !preg_match('/^01\d{9}$/', $phone)) {
@@ -3688,38 +3693,49 @@ class NetworkController {
                     $address = 'Dhaka, Bangladesh';
                 }
 
-                $password = $savePasswords ? trim($u['password'] ?? 'pass123') : 'pass123';
+                $password = $savePasswords ? trim((string)($u['password'] ?? 'pass123')) : 'pass123';
+                if ($password === '') {
+                    $password = 'pass123';
+                }
+                $password = mb_substr($password, 0, 250);
                 $disabled = !empty($u['disabled']);
                 $custStatus = $disabled ? 'suspended' : 'active';
 
                 // Resolve package
-                $pkgId = $u['packageId'] ?? $u['matched_package_id'] ?? null;
-                if (!$pkgId && !empty($u['profile']) && isset($pkgMap[strtolower($u['profile'])])) {
-                    $pkgId = $pkgMap[strtolower($u['profile'])];
+                $pkgId = !empty($u['packageId']) ? $u['packageId'] : (!empty($u['matched_package_id']) ? $u['matched_package_id'] : null);
+                $profileKey = strtolower(trim((string)($u['profile'] ?? '')));
+                if (!$pkgId && $profileKey !== '' && isset($pkgMap[$profileKey])) {
+                    $pkgId = $pkgMap[$profileKey];
                 }
                 if (!$pkgId) {
                     $pkgId = $defaultPackageId ?: $firstPkgId;
                 }
+                if (!$pkgId) {
+                    throw new DomainException('No valid package found. Please import MikroTik packages first or choose a Default Package.');
+                }
 
-                // Preserve customer code from MikroTik router comment if available
-                $cCode = !empty($u['suggested_code']) ? trim($u['suggested_code']) : (!empty($u['customer_code']) ? trim($u['customer_code']) : null);
-                if (!empty($cCode) && !isset($existingCodes[$cCode])) {
+                // Preserve valid, collision-free customer code from MikroTik router comment if available
+                $cCode = !empty($u['suggested_code']) ? trim((string)$u['suggested_code']) : (!empty($u['customer_code']) ? trim((string)$u['customer_code']) : null);
+                if (!empty($cCode) && preg_match('/^[A-Za-z0-9_-]{3,40}$/', $cCode) && !isset($existingCodesLower[strtolower($cCode)])) {
                     $customerCode = $cCode;
                 } else {
-                    $customerCode = TenantSequenceService::generateNextCode($db, (string)$tenantId, 'customer', 6);
+                    do {
+                        $customerCode = TenantSequenceService::generateNextCode($db, (string)$effectiveTenantId, 'customer', 6);
+                    } while (isset($existingCodesLower[strtolower($customerCode)]));
                 }
-                $existingCodes[$customerCode] = true;
+                $existingCodesLower[strtolower($customerCode)] = true;
 
                 // Resolve expiry date: If form provided explicit expiryDate, use it.
                 // Else if router comment has parsed suggested_expiry, use that customer's exact expiry.
                 // Otherwise default to Expired (yesterday).
-                $custExpiry = !empty($u['suggested_expiry']) ? trim($u['suggested_expiry']) : null;
+                $custExpiry = !empty($u['suggested_expiry']) ? trim((string)$u['suggested_expiry']) : null;
+                $custExpiryTs = $custExpiry ? strtotime($custExpiry) : false;
                 if ($isExpiryProvided) {
                     $rowEffectiveExpiry = $effectiveExpiry;
                     $rowBillingStatus = $custBillingStatus;
                     $isRowExpired = $isPastExpiry;
-                } elseif (!empty($custExpiry)) {
-                    $rowEffectiveExpiry = $custExpiry;
+                } elseif ($custExpiryTs !== false) {
+                    $rowEffectiveExpiry = date('Y-m-d', $custExpiryTs);
                     $isRowExpired = (strtotime($rowEffectiveExpiry . ' 23:59:59') < time());
                     $rowBillingStatus = $isRowExpired ? 'Expired' : 'Paid';
                 } else {
@@ -3734,7 +3750,7 @@ class NetworkController {
                 }
 
                 $stmtCustomer->execute([
-                    'tid' => $tenantId,
+                    'tid' => $effectiveTenantId,
                     'code' => $customerCode,
                     'name' => $name,
                     'email' => null,
@@ -3765,7 +3781,7 @@ class NetworkController {
                 $customerId = $db->lastInsertId();
 
                 $stmtService->execute([
-                    'tid' => $tenantId,
+                    'tid' => $effectiveTenantId,
                     'cid' => $customerId,
                     'pid' => $pkgId,
                     'did' => $deviceId,
@@ -3776,7 +3792,7 @@ class NetworkController {
                 $serviceId = $db->lastInsertId();
 
                 $stmtNet->execute([
-                    'tid' => $tenantId,
+                    'tid' => $effectiveTenantId,
                     'cid' => $customerId,
                     'did' => $deviceId,
                     'uname' => $username,
@@ -3787,7 +3803,7 @@ class NetworkController {
 
                 $pkgPrice = $pkgId ? ($pkgPrices[$pkgId] ?? 0.00) : 0.00;
                 $auditRes = CustomerImportAuditHelper::recordCustomerActivationAndLogs($db, [
-                    'tenantId'        => (int)$tenantId,
+                    'tenantId'        => $effectiveTenantId,
                     'customerId'      => (int)$customerId,
                     'customerCode'    => $customerCode,
                     'customerName'    => $name,
@@ -3818,7 +3834,7 @@ class NetworkController {
             }
 
             try {
-                CustomerImportAuditHelper::recordBatchSummaryLog($actor, (int)$tenantId, [
+                CustomerImportAuditHelper::recordBatchSummaryLog($actor, $effectiveTenantId, [
                     'source'           => 'mikrotik',
                     'sourceLabel'      => 'MikroTik Import',
                     'imported'         => $imported,
