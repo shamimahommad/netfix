@@ -29,6 +29,22 @@ export interface TestDeviceConnectionPayload {
   apiPassword?: string;
 }
 
+export interface WinboxAccessResponse {
+  success: boolean;
+  mode?: 'vpn_tunnel' | 'direct';
+  connectAddress?: string;
+  fallbackAddress?: string;
+  host?: string;
+  hubIp?: string;
+  publicPort?: number;
+  routerWinboxPort?: number;
+  username?: string;
+  password?: string;
+  isOpen?: boolean;
+  routerReachable?: boolean;
+  message?: string;
+}
+
 export interface TestDeviceConnectionResponse {
   success: boolean;
   status: 'online' | 'offline' | 'authenticated' | 'auth_failed' | 'error';
@@ -220,6 +236,8 @@ export const networkService = {
       deviceName: string;
       vpnIp: string;
       vpnUsername: string;
+      apiPort?: number;
+      apiUsername?: string;
       vpnPublicDomain: string;
       vpnSstpPort: number;
       vpnGatewayIp: string;
@@ -240,6 +258,19 @@ export const networkService = {
     };
   }> {
     const response = await api.get(`/network/devices/${deviceId}/vpn-script`);
+    return response.data;
+  },
+
+  async winboxAccess(
+    deviceId: string | number,
+    action: 'open' | 'close' = 'open',
+    tenantId?: string | number
+  ): Promise<WinboxAccessResponse> {
+    const response = await api.post<WinboxAccessResponse>(
+      `/network/devices/${deviceId}/winbox-access`,
+      { action },
+      tenantId ? { params: { tenant_id: tenantId } } : undefined
+    );
     return response.data;
   },
 

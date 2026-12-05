@@ -476,6 +476,7 @@ CREATE TABLE `network_devices` (
   `dns_name` varchar(255) DEFAULT NULL,
   `management_port` int(11) NOT NULL DEFAULT 8728,
   `winbox_port` int(11) DEFAULT 8291,
+  `remote_winbox_port` int(11) DEFAULT NULL,
   `web_port` int(11) DEFAULT 80,
   `api_type` varchar(20) DEFAULT NULL,
   `api_username` varchar(100) DEFAULT NULL,

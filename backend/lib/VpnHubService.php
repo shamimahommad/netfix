@@ -57,6 +57,9 @@ class VpnHubService {
         if (!isset($colSet['vpn_password'])) {
             $db->exec("ALTER TABLE `network_devices` ADD COLUMN `vpn_password` varchar(255) DEFAULT NULL AFTER `vpn_username`");
         }
+        if (!isset($colSet['remote_winbox_port'])) {
+            $db->exec("ALTER TABLE `network_devices` ADD COLUMN `remote_winbox_port` int(11) DEFAULT NULL AFTER `winbox_port`");
+        }
 
         $idxExists = (bool)$db->query("SHOW INDEX FROM `network_devices` WHERE Key_name = 'uq_network_devices_vpn_ip'")->fetch();
         if (!$idxExists) {
@@ -817,11 +820,18 @@ class VpnHubService {
                     self::execRouterCmd($api, '/ip/firewall/filter/add', [
                         '=chain=forward',
                         '=in-interface=all-ppp',
+                        '=connection-state=established,related',
+                        '=action=accept',
+                        '=comment=Mugdho Allow Established VPN Reply',
+                    ]);
+                    self::execRouterCmd($api, '/ip/firewall/filter/add', [
+                        '=chain=forward',
+                        '=in-interface=all-ppp',
                         '=dst-address=!' . $serverLanIp,
                         '=action=drop',
                         '=comment=Mugdho Block remote ISP tunnels from accessing Hub LAN',
                     ]);
-                    $ruleCount = 5;
+                    $ruleCount = 6;
                 }
                 $steps[] = ['key' => 'firewall', 'label' => 'Firewall Isolation & SSTP Rules', 'ok' => true, 'detail' => "{$ruleCount} filter rules applied"];
             } catch (\Throwable $e) {
@@ -994,6 +1004,42 @@ class VpnHubService {
     }
 
     /**
+     * Allocate a unique, non-default TCP port across network_devices (used for random API & Remote Winbox ports).
+     */
+    public static function allocateUniquePort(PDO $db, int $min = 18000, int $max = 34999, ?int $excludeDeviceId = null): int {
+        self::ensureSchema($db);
+        $reserved = [
+            80 => true, 443 => true, 22 => true, 23 => true, 21 => true,
+            8291 => true, 8728 => true, 8729 => true, 8443 => true, 60000 => true, 8000 => true,
+        ];
+        $stmt = $db->query("SELECT network_device_id, management_port, winbox_port, remote_winbox_port FROM network_devices");
+        while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+            $did = (int)($row['network_device_id'] ?? 0);
+            foreach (['management_port', 'winbox_port'] as $col) {
+                if (!empty($row[$col])) {
+                    $reserved[(int)$row[$col]] = true;
+                }
+            }
+            if (!empty($row['remote_winbox_port']) && $did !== (int)$excludeDeviceId) {
+                $reserved[(int)$row['remote_winbox_port']] = true;
+            }
+        }
+
+        for ($attempt = 0; $attempt < 250; $attempt++) {
+            $candidate = random_int($min, $max);
+            if (!isset($reserved[$candidate])) {
+                return $candidate;
+            }
+        }
+        for ($candidate = $min; $candidate <= $max; $candidate++) {
+            if (!isset($reserved[$candidate])) {
+                return $candidate;
+            }
+        }
+        throw new \RuntimeException("No available port in range {$min}-{$max}");
+    }
+
+    /**
      * Generate a clean deterministic-but-unique VPN username & strong secret per router.
      */
     public static function generateRouterVpnCredentials(int $tenantId, string $deviceCode, int $deviceId = 0): array {
@@ -1111,9 +1157,9 @@ class VpnHubService {
     /**
      * Remove a router's PPP secret & kick any live SSTP session when deleted or moved back to Direct IP.
      */
-    public static function removeSecretFromHub(PDO $db, ?string $vpnUsername): void {
+    public static function removeSecretFromHub(PDO $db, ?string $vpnUsername, ?int $deviceId = null): void {
         $user = trim((string)$vpnUsername);
-        if ($user === '') return;
+        if ($user === '' && !$deviceId) return;
 
         $cfg = self::getHubConfig($db, false);
         if (empty($cfg['enabled']) || empty($cfg['hubHost'])) return;
@@ -1123,17 +1169,25 @@ class VpnHubService {
 
         $api = $conn['client'];
         try {
-            $active = $api->comm('/ppp/active/print', ['?name' => $user]);
-            foreach ($active ?: [] as $row) {
-                if (!empty($row['.id'])) {
-                    $api->comm('/ppp/active/remove', ['=.id=' . $row['.id']]);
+            if ($user !== '') {
+                $active = $api->comm('/ppp/active/print', ['?name' => $user]);
+                foreach ($active ?: [] as $row) {
+                    if (!empty($row['.id'])) {
+                        $api->comm('/ppp/active/remove', ['=.id=' . $row['.id']]);
+                    }
+                }
+                $secrets = $api->comm('/ppp/secret/print', ['?name' => $user]);
+                foreach ($secrets ?: [] as $row) {
+                    if (!empty($row['.id'])) {
+                        $api->comm('/ppp/secret/remove', ['=.id=' . $row['.id']]);
+                    }
                 }
             }
-            $secrets = $api->comm('/ppp/secret/print', ['?name' => $user]);
-            foreach ($secrets ?: [] as $row) {
-                if (!empty($row['.id'])) {
-                    $api->comm('/ppp/secret/remove', ['=.id=' . $row['.id']]);
-                }
+            if ($deviceId) {
+                self::removeMugdhoFirewallRules($api, '/ip/firewall/nat', [
+                    "Mugdho Winbox FWD #{$deviceId}",
+                    "Mugdho Winbox SNAT #{$deviceId}",
+                ]);
             }
         } catch (\Throwable $e) {
             error_log('VpnHubService::removeSecretFromHub error: ' . $e->getMessage());
@@ -1142,6 +1196,217 @@ class VpnHubService {
                 try { $api->disconnect(); } catch (\Throwable $ignored) {}
             }
         }
+    }
+
+    /**
+     * Open Remote Winbox access for a router (auto-syncs local winbox port & provisions Hub port-forward for VPN routers).
+     */
+    public static function openRemoteWinbox(PDO $db, array $router): array {
+        self::ensureSchema($db);
+        $routerId = (int)($router['network_device_id'] ?? 0);
+        $mode = strtolower(trim((string)($router['connection_mode'] ?? 'direct')));
+        $apiUser = trim((string)($router['api_username'] ?? '')) ?: 'admin';
+        $apiPass = (string)($router['api_password'] ?? '');
+
+        if ($mode !== 'vpn_tunnel') {
+            $winboxPort = (int)($router['winbox_port'] ?: 8291);
+            $rApi = MikrotikSyncService::connect($router, 3, true);
+            if ($rApi) {
+                $detected = MikrotikSyncService::syncWinboxPort($rApi, $router, true);
+                if ($detected) {
+                    $winboxPort = $detected;
+                }
+                try { $rApi->disconnect(); } catch (\Throwable $ignored) {}
+            }
+            $host = trim((string)($router['dns_name'] ?: $router['management_ip']));
+            return [
+                'success' => true,
+                'mode' => 'direct',
+                'connectAddress' => "{$host}:{$winboxPort}",
+                'fallbackAddress' => trim((string)$router['management_ip']) . ":{$winboxPort}",
+                'host' => $host,
+                'hubIp' => trim((string)$router['management_ip']),
+                'publicPort' => $winboxPort,
+                'routerWinboxPort' => $winboxPort,
+                'username' => $apiUser,
+                'password' => $apiPass,
+                'isOpen' => true,
+                'message' => "Direct Winbox address ready at {$host}:{$winboxPort}",
+            ];
+        }
+
+        $cfg = self::getHubConfig($db, false);
+        if (empty($cfg['enabled']) || empty($cfg['hubHost'])) {
+            return ['success' => false, 'message' => 'Main MikroTik VPN Hub is not enabled in SaaS Settings.'];
+        }
+        $vpnIp = trim((string)($router['vpn_ip'] ?? $router['management_ip'] ?? ''));
+        if ($vpnIp === '') {
+            return ['success' => false, 'message' => 'Router has no assigned VPN tunnel IP.'];
+        }
+
+        $gatewayIp = $cfg['vpnGatewayIp'];
+        $domain = $cfg['vpnPublicDomain'];
+        $hubIp = $cfg['hubHost'];
+        $winboxPort = (int)($router['winbox_port'] ?: 8291);
+
+        // 1. Connect to remote ISP router via SSTP VPN to ensure Winbox service + firewall allow + detect exact Winbox port
+        $rApi = MikrotikSyncService::connect($router, 4, true);
+        if ($rApi) {
+            try {
+                $winboxSvc = self::findNamedRow($rApi, '/ip/service/print', 'winbox');
+                if ($winboxSvc) {
+                    if (!empty($winboxSvc['port'])) {
+                        $winboxPort = (int)$winboxSvc['port'];
+                    }
+                    if (($winboxSvc['disabled'] ?? 'false') === 'true' && !empty($winboxSvc['.id'])) {
+                        try {
+                            self::execRouterCmd($rApi, '/ip/service/set', ['=.id=' . $winboxSvc['.id'], '=disabled=no']);
+                        } catch (\Throwable $ignored) {}
+                    }
+                }
+                $db->prepare("UPDATE network_devices SET winbox_port = :wp WHERE network_device_id = :id")
+                   ->execute(['wp' => $winboxPort, 'id' => $routerId]);
+
+                // Ensure Mugdho VPN Winbox Allow firewall rule exists on the remote router
+                self::removeMugdhoFirewallRules($rApi, '/ip/firewall/filter', ['Mugdho VPN Winbox Allow']);
+                $existingFilters = $rApi->comm('/ip/firewall/filter/print');
+                $firstId = (is_array($existingFilters) && !empty($existingFilters[0]['.id'])) ? (string)$existingFilters[0]['.id'] : null;
+                $wbComment = 'Mugdho VPN Winbox Allow';
+                self::execRouterCmd($rApi, '/ip/firewall/filter/add', [
+                    '=chain=input',
+                    '=in-interface=mugdho-vpn-uplink',
+                    '=src-address=' . $gatewayIp,
+                    '=protocol=tcp',
+                    '=dst-port=' . $winboxPort,
+                    '=action=accept',
+                    '=comment=' . $wbComment,
+                ]);
+                self::moveRuleToTopByComment($rApi, '/ip/firewall/filter', $wbComment, $firstId);
+            } catch (\Throwable $e) {
+                error_log("openRemoteWinbox remote check non-fatal: " . $e->getMessage());
+            } finally {
+                try { $rApi->disconnect(); } catch (\Throwable $ignored) {}
+            }
+        }
+
+        // 2. Allocate/reuse unique public Hub port and open NAT + established reply rule on Main MikroTik Hub
+        $publicPort = !empty($router['remote_winbox_port'])
+            ? (int)$router['remote_winbox_port']
+            : self::allocateUniquePort($db, 35000, 54999, $routerId);
+
+        $conn = self::connectToHub($db, null, 6);
+        if (!$conn['success']) {
+            return $conn;
+        }
+        $hubApi = $conn['client'];
+        try {
+            // Ensure established VPN return traffic is allowed above Drop Hub LAN rule
+            $filters = $hubApi->comm('/ip/firewall/filter/print');
+            $hasEst = false;
+            $blockRuleId = null;
+            foreach (is_array($filters) ? $filters : [] as $fr) {
+                if (!is_array($fr)) continue;
+                $c = (string)($fr['comment'] ?? '');
+                if (stripos($c, 'Mugdho Allow Established VPN Reply') === 0) {
+                    $hasEst = true;
+                }
+                if ($blockRuleId === null && stripos($c, 'Mugdho Block remote ISP tunnels') === 0 && !empty($fr['.id'])) {
+                    $blockRuleId = (string)$fr['.id'];
+                }
+            }
+            if (!$hasEst) {
+                $estComment = 'Mugdho Allow Established VPN Reply';
+                self::execRouterCmd($hubApi, '/ip/firewall/filter/add', [
+                    '=chain=forward',
+                    '=in-interface=all-ppp',
+                    '=connection-state=established,related',
+                    '=action=accept',
+                    '=comment=' . $estComment,
+                ]);
+                self::moveRuleToTopByComment($hubApi, '/ip/firewall/filter', $estComment, $blockRuleId);
+            }
+
+            $fwdComment = "Mugdho Winbox FWD #{$routerId}";
+            $snatComment = "Mugdho Winbox SNAT #{$routerId}";
+            self::removeMugdhoFirewallRules($hubApi, '/ip/firewall/nat', [$fwdComment, $snatComment]);
+
+            self::execRouterCmd($hubApi, '/ip/firewall/nat/add', [
+                '=chain=dstnat',
+                '=protocol=tcp',
+                '=dst-address-type=local',
+                '=dst-address=!' . $gatewayIp,
+                '=dst-port=' . $publicPort,
+                '=action=dst-nat',
+                '=to-addresses=' . $vpnIp,
+                '=to-ports=' . $winboxPort,
+                '=comment=' . $fwdComment,
+            ]);
+            self::execRouterCmd($hubApi, '/ip/firewall/nat/add', [
+                '=chain=srcnat',
+                '=protocol=tcp',
+                '=dst-address=' . $vpnIp,
+                '=dst-port=' . $winboxPort,
+                '=action=src-nat',
+                '=to-addresses=' . $gatewayIp,
+                '=comment=' . $snatComment,
+            ]);
+
+            $db->prepare("UPDATE network_devices SET remote_winbox_port = :rwp WHERE network_device_id = :id")
+               ->execute(['rwp' => $publicPort, 'id' => $routerId]);
+
+            return [
+                'success' => true,
+                'mode' => 'vpn_tunnel',
+                'connectAddress' => "{$domain}:{$publicPort}",
+                'fallbackAddress' => "{$hubIp}:{$publicPort}",
+                'host' => $domain,
+                'hubIp' => $hubIp,
+                'publicPort' => $publicPort,
+                'routerWinboxPort' => $winboxPort,
+                'username' => $apiUser,
+                'password' => $apiPass,
+                'isOpen' => true,
+                'routerReachable' => (bool)$rApi,
+                'message' => $rApi
+                    ? "Remote Winbox opened! Connect using {$domain}:{$publicPort}"
+                    : "Hub port {$publicPort} mapped for {$vpnIp}:{$winboxPort}. Ensure router VPN tunnel is online.",
+            ];
+        } catch (\Throwable $e) {
+            error_log('VpnHubService::openRemoteWinbox error: ' . $e->getMessage());
+            return ['success' => false, 'message' => 'Failed to open Remote Winbox port on Main MikroTik Hub: ' . $e->getMessage()];
+        } finally {
+            if (method_exists($hubApi, 'disconnect')) {
+                try { $hubApi->disconnect(); } catch (\Throwable $ignored) {}
+            }
+        }
+    }
+
+    /**
+     * Close Remote Winbox port-forward NAT rules for a router cleanly on the Main MikroTik Hub.
+     */
+    public static function closeRemoteWinbox(PDO $db, array $router): array {
+        self::ensureSchema($db);
+        $routerId = (int)($router['network_device_id'] ?? 0);
+        if (($router['connection_mode'] ?? 'direct') === 'vpn_tunnel' && $routerId > 0) {
+            $conn = self::connectToHub($db, null, 5);
+            if (!empty($conn['success'])) {
+                $hubApi = $conn['client'];
+                try {
+                    self::removeMugdhoFirewallRules($hubApi, '/ip/firewall/nat', [
+                        "Mugdho Winbox FWD #{$routerId}",
+                        "Mugdho Winbox SNAT #{$routerId}",
+                    ]);
+                } catch (\Throwable $ignored) {
+                } finally {
+                    if (method_exists($hubApi, 'disconnect')) {
+                        try { $hubApi->disconnect(); } catch (\Throwable $ignored) {}
+                    }
+                }
+            }
+            $db->prepare("UPDATE network_devices SET remote_winbox_port = NULL WHERE network_device_id = :id")
+               ->execute(['id' => $routerId]);
+        }
+        return ['success' => true, 'isOpen' => false, 'message' => 'Remote Winbox port closed on Main Hub.'];
     }
 
     /**
@@ -1276,6 +1541,9 @@ ROUTEROS;
         $vpnPass = self::decryptSecret($router['vpn_password'] ?? '');
         $vpnIp = trim((string)($router['vpn_ip'] ?? ''));
         $apiPort = (int)($router['management_port'] ?: 8728);
+        $winboxPort = (int)($router['winbox_port'] ?: 8291);
+        $apiUser = trim((string)($router['api_username'] ?? '')) ?: 'mugdho_api';
+        $apiPass = (string)($router['api_password'] ?? '');
         $deviceName = (string)($router['device_name'] ?? 'ISP Router');
         $routerId = (int)($router['network_device_id'] ?? 0);
         $syslogToken = trim((string)($router['syslog_token'] ?? ''));
@@ -1284,11 +1552,33 @@ ROUTEROS;
         }
 
         $safePass = str_replace(['\\', '"', '$'], ['\\\\', '\\"', '\\$'], $vpnPass);
+        $safeApiUser = str_replace(['\\', '"', '$'], ['\\\\', '\\"', '\\$'], $apiUser);
+        $safeApiPass = str_replace(['\\', '"', '$'], ['\\\\', '\\"', '\\$'], $apiPass);
+
+        $apiUserBlock = ($apiPass !== '')
+            ? <<<ROSUSER
+# 3. Auto-create/update Dedicated API User & Enable RouterOS API Service (port {$apiPort})
+/user
+:if ([:len [find name="{$safeApiUser}"]] > 0) do={
+  set [find name="{$safeApiUser}"] password="{$safeApiPass}" group=full disabled=no comment="Mugdho SaaS Auto-API"
+} else={
+  add name="{$safeApiUser}" password="{$safeApiPass}" group=full disabled=no comment="Mugdho SaaS Auto-API"
+}
+/ip service
+set api disabled=no port={$apiPort}
+:do { :local curAddr [get api address]; :if ([:len \$curAddr] > 0) do={ set api address=(\$curAddr,{$gatewayIp}/32) } } on-error={}
+ROSUSER
+            : <<<ROSUSER
+# 3. Enable RouterOS API Service (port {$apiPort})
+/ip service
+set api disabled=no port={$apiPort}
+:do { :local curAddr [get api address]; :if ([:len \$curAddr] > 0) do={ set api address=(\$curAddr,{$gatewayIp}/32) } } on-error={}
+ROSUSER;
 
         return <<<ROUTEROS
 # =====================================================================
-# Mugdho ISP SaaS - Remote MikroTik SSTP VPN Setup (ROS v6 & v7 Safe)
-# Router: {$deviceName} (#{$routerId}) | Assigned Static VPN IP: {$vpnIp}
+# Mugdho ISP SaaS - Zero-Config SSTP VPN Auto-Setup (ROS v6 & v7 Universal)
+# Router: {$deviceName} (#{$routerId}) | VPN IP: {$vpnIp} | API User: {$apiUser} (:{$apiPort})
 # =====================================================================
 
 # 1. Remove any previous Mugdho VPN interface cleanly
@@ -1298,17 +1588,26 @@ ROUTEROS;
 /interface sstp-client
 add name="mugdho-vpn-uplink" connect-to="{$domain}" port={$sstpPort} user="{$vpnUser}" password="{$safePass}" profile=default-encryption authentication=mschap2 add-default-route=no verify-server-address-from-certificate=no disabled=no comment="Mugdho SaaS Management Tunnel ({$vpnIp})"
 
-# 3. Allow API Access ({$apiPort}) ONLY from Mugdho Tunnel Gateway ({$gatewayIp})
+{$apiUserBlock}
+
+# 4. Allow API ({$apiPort}) & Winbox ({$winboxPort}) ONLY from Mugdho Tunnel Gateway ({$gatewayIp})
 /ip firewall filter
 :do { remove [find comment="Mugdho VPN API Allow"] } on-error={}
-add chain=input in-interface="mugdho-vpn-uplink" src-address={$gatewayIp} protocol=tcp dst-port={$apiPort} action=accept place-before=0 comment="Mugdho VPN API Allow"
+:do { remove [find comment="Mugdho VPN Winbox Allow"] } on-error={}
+:if ([:len [find]] > 0) do={
+  add chain=input in-interface="mugdho-vpn-uplink" src-address={$gatewayIp} protocol=tcp dst-port={$apiPort} action=accept place-before=0 comment="Mugdho VPN API Allow"
+  add chain=input in-interface="mugdho-vpn-uplink" src-address={$gatewayIp} protocol=tcp dst-port={$winboxPort} action=accept place-before=0 comment="Mugdho VPN Winbox Allow"
+} else={
+  add chain=input in-interface="mugdho-vpn-uplink" src-address={$gatewayIp} protocol=tcp dst-port={$apiPort} action=accept comment="Mugdho VPN API Allow"
+  add chain=input in-interface="mugdho-vpn-uplink" src-address={$gatewayIp} protocol=tcp dst-port={$winboxPort} action=accept comment="Mugdho VPN Winbox Allow"
+}
 
-# 4. Self-Healing DNS Refresh Watchdog (Auto-recovers in 60s if Hub Real IP changes on ROS v6/v7)
+# 5. Self-Healing DNS Refresh Watchdog (Auto-recovers in 60s if Hub Real IP changes on ROS v6/v7)
 /system scheduler
 :do { remove [find name="mugdho-vpn-watchdog"] } on-error={}
 add name="mugdho-vpn-watchdog" interval=1m on-event=":if ([/interface sstp-client get [find name=\"mugdho-vpn-uplink\"] running] = false) do={ /ip dns cache flush; /interface sstp-client disable [find name=\"mugdho-vpn-uplink\"]; :delay 2s; /interface sstp-client enable [find name=\"mugdho-vpn-uplink\"] }"
 
-# 5. Send PPPoE Syslog securely through VPN Tunnel to Mugdho ({$gatewayIp}:{$syslogPort})
+# 6. Send PPPoE Syslog securely through VPN Tunnel to Mugdho ({$gatewayIp}:{$syslogPort})
 /system logging action
 :do { remove [find name=mugdhosyslog] } on-error={}
 add name=mugdhosyslog target=remote remote={$gatewayIp} remote-port={$syslogPort} src-address={$vpnIp} bsd-syslog=yes

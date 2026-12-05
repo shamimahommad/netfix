@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef, useMemo, memo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useToastContext } from '@/contexts/ToastContext';
-import { networkService } from '@/services/network.service';
+import { networkService, WinboxAccessResponse } from '@/services/network.service';
+import RemoteWinboxModal from '@/components/network/RemoteWinboxModal';
 import { NetworkDevice, CreateNetworkDevicePayload, UpdateNetworkDevicePayload, MikroTikAction } from '@/types/network.types';
 import { showDeleteConfirm, showSuccess, showError, showConfirm, showLoading, showProgressBar, closeAlert, Swal } from '@/lib/swal';
 import { ActionDropdown } from '@/components/ui/ActionDropdown';
@@ -9,7 +10,7 @@ import { usePingStatus } from '@/hooks/usePingStatus';
 import { usePingStatusStore } from '@/stores/pingStatusStore';
 import { PageHeader, SortableTableHeader } from '@/components/common';
 import { useTableSort } from '@/hooks/useTableSort';
-import { Lock, Activity, Server, Cpu, RefreshCw, X, Users, Clock, AlertTriangle, CheckCircle2, Radio, Key, Building2, Eye, EyeOff, Zap, Shield, Terminal, Copy, Check } from 'lucide-react';
+import { Lock, Activity, Server, Cpu, RefreshCw, X, Users, Clock, AlertTriangle, CheckCircle2, Radio, Key, Building2, Eye, EyeOff, Zap, Shield, ShieldCheck, Terminal, Copy, Check } from 'lucide-react';
 import SyslogSetupModal from '@/components/network/SyslogSetupModal';
 import { useAuthStore } from '@/stores/authStore';
 import { useTenantStore } from '@/stores/tenantStore';
@@ -150,6 +151,8 @@ export default function MikroTikPage() {
     deviceName: string;
     vpnIp: string;
     vpnUsername: string;
+    apiPort?: number;
+    apiUsername?: string;
     vpnPublicDomain: string;
     vpnSstpPort: number;
     vpnGatewayIp: string;
@@ -157,6 +160,13 @@ export default function MikroTikPage() {
     script: string;
     tunnel?: { success: boolean; connected: boolean; message?: string; data?: any };
   } | null>(null);
+
+  // Remote Winbox Access Modal States
+  const [showWinboxModal, setShowWinboxModal] = useState(false);
+  const [winboxTargetDevice, setWinboxTargetDevice] = useState<NetworkDevice | null>(null);
+  const [isOpeningWinbox, setIsOpeningWinbox] = useState(false);
+  const [isClosingWinbox, setIsClosingWinbox] = useState(false);
+  const [winboxModalData, setWinboxModalData] = useState<WinboxAccessResponse | null>(null);
 
   useEffect(() => {
     networkService.getPublicVpnMeta().then((res) => {
@@ -497,24 +507,28 @@ export default function MikroTikPage() {
       }
     }
 
-    if (formData.managementPort && (formData.managementPort < 1 || formData.managementPort > 65535)) {
-      errors.managementPort = 'Port must be between 1 and 65535';
-    }
+    const isAutoVpnAdd = !isEdit && networkTopology === 'vpn_tunnel';
 
-    if (formData.winboxPort && (formData.winboxPort < 1 || formData.winboxPort > 65535)) {
-      errors.winboxPort = 'Winbox port must be between 1 and 65535';
-    }
+    if (!isAutoVpnAdd) {
+      if (formData.managementPort && (formData.managementPort < 1 || formData.managementPort > 65535)) {
+        errors.managementPort = 'Port must be between 1 and 65535';
+      }
 
-    if (formData.webPort && (formData.webPort < 1 || formData.webPort > 65535)) {
-      errors.webPort = 'Web port must be between 1 and 65535';
-    }
+      if (formData.winboxPort && (formData.winboxPort < 1 || formData.winboxPort > 65535)) {
+        errors.winboxPort = 'Winbox port must be between 1 and 65535';
+      }
 
-    if (!(formData.apiUsername || '').trim()) {
-      errors.apiUsername = 'API username is required';
-    }
+      if (formData.webPort && (formData.webPort < 1 || formData.webPort > 65535)) {
+        errors.webPort = 'Web port must be between 1 and 65535';
+      }
 
-    if (!isEdit && !(formData.apiPassword || '').trim()) {
-      errors.apiPassword = 'API password is required';
+      if (!(formData.apiUsername || '').trim()) {
+        errors.apiUsername = 'API username is required';
+      }
+
+      if (!isEdit && !(formData.apiPassword || '').trim()) {
+        errors.apiPassword = 'API password is required';
+      }
     }
 
     setFormErrors(errors);
@@ -576,6 +590,44 @@ export default function MikroTikPage() {
     }
   };
 
+  const handleOpenWinboxModal = async (device: NetworkDevice) => {
+    setWinboxTargetDevice(device);
+    setShowWinboxModal(true);
+    setIsOpeningWinbox(true);
+    setWinboxModalData(null);
+    try {
+      const res = await networkService.winboxAccess(device.networkDeviceId, 'open');
+      setWinboxModalData(res);
+      if (res.success && res.routerWinboxPort) {
+        loadDevices(selectedTenantFilter).catch(() => {});
+      }
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || err?.message || 'Unable to open Winbox access';
+      setWinboxModalData({ success: false, message: msg });
+      toast.error(msg);
+    } finally {
+      setIsOpeningWinbox(false);
+    }
+  };
+
+  const handleCloseRemoteWinbox = async () => {
+    if (!winboxTargetDevice) return;
+    setIsClosingWinbox(true);
+    try {
+      const res = await networkService.winboxAccess(winboxTargetDevice.networkDeviceId, 'close');
+      if (res.success) {
+        toast.success(res.message || 'Remote Winbox port closed');
+        setShowWinboxModal(false);
+        setWinboxModalData(null);
+        loadDevices(selectedTenantFilter).catch(() => {});
+      }
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Failed to close Winbox port');
+    } finally {
+      setIsClosingWinbox(false);
+    }
+  };
+
   const handleAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -590,23 +642,29 @@ export default function MikroTikPage() {
 
     setIsSubmitting(true);
     try {
-      const resolvedWebPort = formData.webPort || 80;
-      const resolvedManagementPort = connMode === 'rest'
-        ? resolvedWebPort
-        : (formData.managementPort || (connMode === 'ssl' ? 8729 : 8728));
+      const resolvedWebPort = networkTopology === 'vpn_tunnel' ? 80 : (formData.webPort || 80);
+      const resolvedManagementPort = networkTopology === 'vpn_tunnel'
+        ? undefined
+        : connMode === 'rest'
+          ? resolvedWebPort
+          : (formData.managementPort || (connMode === 'ssl' ? 8729 : 8728));
 
       const payload: CreateNetworkDevicePayload = {
         ...formData,
         connectionMode: networkTopology,
         managementIp: networkTopology === 'vpn_tunnel' ? '' : formData.managementIp,
         managementPort: resolvedManagementPort,
-        winboxPort: formData.winboxPort || undefined,
+        winboxPort: networkTopology === 'vpn_tunnel' ? undefined : (formData.winboxPort || undefined),
         webPort: resolvedWebPort,
         deviceType: 'router',
         vendor: 'mikrotik',
-        apiType: connMode === 'rest' ? 'rest' : (connMode === 'ssl' ? 'api-ssl' : 'api'),
-        useSsl: connMode === 'ssl',
+        apiType: networkTopology === 'vpn_tunnel' ? 'api' : (connMode === 'rest' ? 'rest' : (connMode === 'ssl' ? 'api-ssl' : 'api')),
+        useSsl: networkTopology === 'vpn_tunnel' ? false : connMode === 'ssl',
       };
+      if (networkTopology === 'vpn_tunnel') {
+        if (!payload.apiUsername?.trim()) delete payload.apiUsername;
+        if (!payload.apiPassword?.trim()) delete payload.apiPassword;
+      }
       const createdRes = await networkService.createNetworkDevice(payload);
       const createdId = createdRes?.data?.deviceId || createdRes?.data?.networkDeviceId;
       setShowAddModal(false);
@@ -1279,218 +1337,237 @@ export default function MikroTikPage() {
                   </div>
                 )}
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                    DNS Name (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.dnsName}
-                    onChange={(e) => setFormData((prev) => ({ ...prev, dnsName: e.target.value }))}
-                    className={inputClass()}
-                    placeholder="e.g., core.isp.net"
-                  />
-                </div>
-              </div>
-
-              {/* Connection Method & Ports */}
-              <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4 space-y-3.5">
-                <div className="flex items-center justify-between border-b border-slate-200/70 dark:border-slate-800 pb-2.5">
-                  <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider flex items-center gap-2">
-                    <Radio className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                    Connection Method & Ports
-                  </h3>
-                  <span className={`text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-full border ${
-                    connMode === 'ssl'
-                      ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                      : connMode === 'rest'
-                        ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800'
-                        : 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800'
-                  }`}>
-                    {protocolBadgeLabel}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
-                  <div className="sm:col-span-7">
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                      Connection Method <span className="text-red-500">*</span>
-                    </label>
-                    <select
-                      value={connMode}
-                      onChange={(e) => handleConnModeChange(e.target.value as 'api' | 'ssl' | 'rest')}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium cursor-pointer"
-                    >
-                      <option value="api">API — RouterOS Native API (Default 8728)</option>
-                      <option value="ssl">SSL — RouterOS API-SSL Encrypted (Default 8729)</option>
-                      <option value="rest">REST — RouterOS v7 REST / WWW (Default 80)</option>
-                    </select>
-                  </div>
-
-                  <div className="sm:col-span-5">
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                      {protocolPortLabel} <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="number"
-                      min="1"
-                      max="65535"
-                      value={activeProtocolPort}
-                      onChange={(e) => {
-                        const raw = e.target.value;
-                        const val = raw === '' ? 0 : (parseInt(raw, 10) || 0);
-                        if (connMode === 'rest') {
-                          setFormData((prev) => ({ ...prev, webPort: val }));
-                        } else {
-                          setFormData((prev) => ({ ...prev, managementPort: val }));
-                        }
-                      }}
-                      className={`${inputClass(formErrors.managementPort)} font-mono`}
-                      placeholder={defaultPortHint}
-                    />
-                    {formErrors.managementPort && <p className="text-xs text-red-500 mt-1">{formErrors.managementPort}</p>}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                {(isEdit || networkTopology !== 'vpn_tunnel') && (
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                      Winbox Port
+                      DNS Name (Optional)
                     </label>
                     <input
-                      type="number"
-                      min="1"
-                      max="65535"
-                      value={formData.winboxPort || ''}
-                      onChange={(e) => {
-                        const val = e.target.value === '' ? 0 : (parseInt(e.target.value, 10) || 0);
-                        setFormData((prev) => ({ ...prev, winboxPort: val }));
-                      }}
-                      className={`${inputClass(formErrors.winboxPort)} font-mono`}
-                      placeholder="8291"
+                      type="text"
+                      value={formData.dnsName}
+                      onChange={(e) => setFormData((prev) => ({ ...prev, dnsName: e.target.value }))}
+                      className={inputClass()}
+                      placeholder="e.g., core.isp.net"
                     />
-                  </div>
-
-                  {connMode !== 'rest' && (
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                        Web / WWW Port
-                      </label>
-                      <input
-                        type="number"
-                        min="1"
-                        max="65535"
-                        value={formData.webPort || ''}
-                        onChange={(e) => {
-                          const val = e.target.value === '' ? 0 : (parseInt(e.target.value, 10) || 0);
-                          setFormData((prev) => ({ ...prev, webPort: val }));
-                        }}
-                        className={`${inputClass(formErrors.webPort)} font-mono`}
-                        placeholder="80"
-                      />
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* API Credentials */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                    API Username <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={formData.apiUsername}
-                    onChange={(e) => setFormData((prev) => ({ ...prev, apiUsername: e.target.value }))}
-                    className={inputClass(formErrors.apiUsername)}
-                    placeholder="e.g., admin"
-                  />
-                  {formErrors.apiUsername && <p className="text-xs text-red-500 mt-1">{formErrors.apiUsername}</p>}
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                    API Password {isEdit ? '(Leave blank to keep current)' : <span className="text-red-500">*</span>}
-                  </label>
-                  <div className="relative">
-                    <input
-                      type={showApiPassword ? 'text' : 'password'}
-                      required={!isEdit}
-                      value={formData.apiPassword}
-                      onChange={(e) => setFormData((prev) => ({ ...prev, apiPassword: e.target.value }))}
-                      className={`${inputClass(formErrors.apiPassword)} pr-10`}
-                      placeholder={isEdit ? 'Enter new password or leave blank' : 'Enter API password'}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowApiPassword((prev) => !prev)}
-                      className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
-                      tabIndex={-1}
-                      aria-label={showApiPassword ? 'Hide password' : 'Show password'}
-                    >
-                      {showApiPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                  {formErrors.apiPassword && <p className="text-xs text-red-500 mt-1">{formErrors.apiPassword}</p>}
-                </div>
-              </div>
-
-              {/* Pre-flight Connection Verification */}
-              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                  <div className="flex items-center gap-2">
-                    <div className="w-2 h-2 rounded-full bg-blue-500"></div>
-                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                      Pre-flight Verification
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleTestPing(formData)}
-                      disabled={isTestingPing || isTestingLogin || !formData.managementIp}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 transition-all shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                      {isTestingPing ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Radio className="w-3.5 h-3.5" />}
-                      <span>{isTestingPing ? 'Pinging...' : 'PING Test'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleTestLogin(formData)}
-                      disabled={isTestingPing || isTestingLogin || !formData.managementIp || !formData.apiUsername}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-900/30 transition-all shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                      {isTestingLogin ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Key className="w-3.5 h-3.5" />}
-                      <span>{isTestingLogin ? 'Checking...' : 'Login Test'}</span>
-                    </button>
-                  </div>
-                </div>
-
-                {testResult && (
-                  <div className={`mt-2.5 px-3 py-2 rounded-lg text-xs font-medium flex items-center justify-between border ${
-                    testResult.success
-                      ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
-                      : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
-                  }`}>
-                    <div className="flex items-center gap-2">
-                      {testResult.success ? (
-                        <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                      ) : (
-                        <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
-                      )}
-                      <span>{testResult.message}</span>
-                    </div>
-                    {testResult.latencyMs !== undefined && testResult.latencyMs !== null && (
-                      <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-white/70 dark:bg-slate-900/70">
-                        {testResult.latencyMs} ms
-                      </span>
-                    )}
                   </div>
                 )}
               </div>
+
+              {!isEdit && networkTopology === 'vpn_tunnel' ? (
+                <div className="rounded-2xl border border-emerald-200/80 dark:border-emerald-800/60 bg-emerald-50/50 dark:bg-emerald-950/20 p-4 space-y-2.5">
+                  <div className="flex items-center gap-2 text-xs font-bold text-emerald-800 dark:text-emerald-300 uppercase tracking-wider">
+                    <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <span>Zero-Config SSTP VPN Auto-Setup (ROS v6 &amp; v7)</span>
+                  </div>
+                  <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                    Dedicated API credentials, RouterOS API service settings, firewall access, SSTP uplink, and syslog rules will be generated inside a single universal setup script.
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    No manual port or password entry needed—copy and paste the generated script into your MikroTik Terminal (works on both RouterOS v6 and v7), and service ports including Winbox will sync automatically on first login.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  {/* Connection Method & Ports */}
+                  <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4 space-y-3.5">
+                    <div className="flex items-center justify-between border-b border-slate-200/70 dark:border-slate-800 pb-2.5">
+                      <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider flex items-center gap-2">
+                        <Radio className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                        Connection Method & Ports
+                      </h3>
+                      <span className={`text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-full border ${
+                        connMode === 'ssl'
+                          ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                          : connMode === 'rest'
+                            ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800'
+                            : 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800'
+                      }`}>
+                        {protocolBadgeLabel}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
+                      <div className="sm:col-span-7">
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                          Connection Method <span className="text-red-500">*</span>
+                        </label>
+                        <select
+                          value={connMode}
+                          onChange={(e) => handleConnModeChange(e.target.value as 'api' | 'ssl' | 'rest')}
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium cursor-pointer"
+                        >
+                          <option value="api">API — RouterOS Native API (Default 8728)</option>
+                          <option value="ssl">SSL — RouterOS API-SSL Encrypted (Default 8729)</option>
+                          <option value="rest">REST — RouterOS v7 REST / WWW (Default 80)</option>
+                        </select>
+                      </div>
+
+                      <div className="sm:col-span-5">
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                          {protocolPortLabel} <span className="text-red-500">*</span>
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          max="65535"
+                          value={activeProtocolPort}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            const val = raw === '' ? 0 : (parseInt(raw, 10) || 0);
+                            if (connMode === 'rest') {
+                              setFormData((prev) => ({ ...prev, webPort: val }));
+                            } else {
+                              setFormData((prev) => ({ ...prev, managementPort: val }));
+                            }
+                          }}
+                          className={`${inputClass(formErrors.managementPort)} font-mono`}
+                          placeholder={defaultPortHint}
+                        />
+                        {formErrors.managementPort && <p className="text-xs text-red-500 mt-1">{formErrors.managementPort}</p>}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                          Winbox Port
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          max="65535"
+                          value={formData.winboxPort || ''}
+                          onChange={(e) => {
+                            const val = e.target.value === '' ? 0 : (parseInt(e.target.value, 10) || 0);
+                            setFormData((prev) => ({ ...prev, winboxPort: val }));
+                          }}
+                          className={`${inputClass(formErrors.winboxPort)} font-mono`}
+                          placeholder="8291"
+                        />
+                      </div>
+
+                      {connMode !== 'rest' && (
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                            Web / WWW Port
+                          </label>
+                          <input
+                            type="number"
+                            min="1"
+                            max="65535"
+                            value={formData.webPort || ''}
+                            onChange={(e) => {
+                              const val = e.target.value === '' ? 0 : (parseInt(e.target.value, 10) || 0);
+                              setFormData((prev) => ({ ...prev, webPort: val }));
+                            }}
+                            className={`${inputClass(formErrors.webPort)} font-mono`}
+                            placeholder="80"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* API Credentials */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                        API Username <span className="text-red-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={formData.apiUsername}
+                        onChange={(e) => setFormData((prev) => ({ ...prev, apiUsername: e.target.value }))}
+                        className={inputClass(formErrors.apiUsername)}
+                        placeholder="e.g., admin"
+                      />
+                      {formErrors.apiUsername && <p className="text-xs text-red-500 mt-1">{formErrors.apiUsername}</p>}
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                        API Password {isEdit ? '(Leave blank to keep current)' : <span className="text-red-500">*</span>}
+                      </label>
+                      <div className="relative">
+                        <input
+                          type={showApiPassword ? 'text' : 'password'}
+                          required={!isEdit}
+                          value={formData.apiPassword}
+                          onChange={(e) => setFormData((prev) => ({ ...prev, apiPassword: e.target.value }))}
+                          className={`${inputClass(formErrors.apiPassword)} pr-10`}
+                          placeholder={isEdit ? 'Enter new password or leave blank' : 'Enter API password'}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowApiPassword((prev) => !prev)}
+                          className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
+                          tabIndex={-1}
+                          aria-label={showApiPassword ? 'Hide password' : 'Show password'}
+                        >
+                          {showApiPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                      {formErrors.apiPassword && <p className="text-xs text-red-500 mt-1">{formErrors.apiPassword}</p>}
+                    </div>
+                  </div>
+
+                  {/* Pre-flight Connection Verification */}
+                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div className="flex items-center gap-2">
+                        <div className="w-2 h-2 rounded-full bg-blue-500"></div>
+                        <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          Pre-flight Verification
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleTestPing(formData)}
+                          disabled={isTestingPing || isTestingLogin || !formData.managementIp}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 transition-all shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          {isTestingPing ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Radio className="w-3.5 h-3.5" />}
+                          <span>{isTestingPing ? 'Pinging...' : 'PING Test'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleTestLogin(formData)}
+                          disabled={isTestingPing || isTestingLogin || !formData.managementIp || !formData.apiUsername}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-900/30 transition-all shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          {isTestingLogin ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Key className="w-3.5 h-3.5" />}
+                          <span>{isTestingLogin ? 'Checking...' : 'Login Test'}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {testResult && (
+                      <div className={`mt-2.5 px-3 py-2 rounded-lg text-xs font-medium flex items-center justify-between border ${
+                        testResult.success
+                          ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                          : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+                      }`}>
+                        <div className="flex items-center gap-2">
+                          {testResult.success ? (
+                            <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                          ) : (
+                            <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
+                          )}
+                          <span>{testResult.message}</span>
+                        </div>
+                        {testResult.latencyMs !== undefined && testResult.latencyMs !== null && (
+                          <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-white/70 dark:bg-slate-900/70">
+                            {testResult.latencyMs} ms
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
             </div>
 
             {/* Modal Footer */}
@@ -1510,7 +1587,7 @@ export default function MikroTikPage() {
                 <span>
                   {isSubmitting
                     ? (isEdit ? 'Updating...' : 'Adding...')
-                    : (isEdit ? 'Update Server' : 'Add Server')}
+                    : (isEdit ? 'Update Server' : (networkTopology === 'vpn_tunnel' ? 'Add Server & Get Script' : 'Add Server'))}
                 </span>
               </button>
             </div>
@@ -2031,6 +2108,16 @@ export default function MikroTikPage() {
                       </td>
                       <td className="px-3 py-4 text-sm" style={{ width: '14%', minWidth: '150px' }}>
                         <div className="flex items-center gap-2">
+                          {/* Remote Winbox Access Button */}
+                          <button
+                            onClick={() => handleOpenWinboxModal(device)}
+                            className="p-1.5 px-2 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800/60 rounded-lg transition-all flex items-center gap-1 text-xs font-semibold shadow-sm hover:scale-105"
+                            title="Open Winbox Access (Auto Port-Forward & Sync)"
+                          >
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                            <span>Winbox</span>
+                          </button>
+
                           {/* Live Diagnostics Button */}
                           <button
                             onClick={() => handleOpenDiagnostics(device)}
@@ -2495,7 +2582,7 @@ export default function MikroTikPage() {
                   </div>
                 ) : (
                   <>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
                       <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800">
                         <span className="text-[10px] font-semibold text-slate-400 block">VPN Hostname</span>
                         <span className="font-mono font-bold text-slate-900 dark:text-slate-100 truncate block mt-0.5">
@@ -2506,6 +2593,12 @@ export default function MikroTikPage() {
                         <span className="text-[10px] font-semibold text-slate-400 block">Static Tunnel IP</span>
                         <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 block mt-0.5">
                           {vpnScriptData.vpnIp}
+                        </span>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800">
+                        <span className="text-[10px] font-semibold text-slate-400 block">API Port (Auto)</span>
+                        <span className="font-mono font-bold text-blue-600 dark:text-blue-400 block mt-0.5">
+                          {vpnScriptData.apiPort || 'Auto'}
                         </span>
                       </div>
                       <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800">
@@ -2603,6 +2696,16 @@ export default function MikroTikPage() {
             </div>
           </div>
         )}
+
+        <RemoteWinboxModal
+          isOpen={showWinboxModal}
+          isLoading={isOpeningWinbox}
+          isClosing={isClosingWinbox}
+          deviceName={winboxTargetDevice?.deviceName}
+          data={winboxModalData}
+          onClose={() => setShowWinboxModal(false)}
+          onCloseRemotePort={handleCloseRemoteWinbox}
+        />
       </div>
   );
 }

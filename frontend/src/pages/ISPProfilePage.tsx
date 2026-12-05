@@ -42,6 +42,8 @@ import {
   Wifi,
 } from 'lucide-react';
 import api from '@/lib/api';
+import { networkService, WinboxAccessResponse } from '@/services/network.service';
+import RemoteWinboxModal from '@/components/network/RemoteWinboxModal';
 import { getCustomerViewTemplate, setCustomerViewTemplate, CustomerViewTemplate } from '@/lib/customerViewTemplate';
 import { tenantProfileService } from '@/services/tenant-profile.service';
 import { useToastContext } from '@/contexts/ToastContext';
@@ -158,6 +160,11 @@ export default function ISPProfilePage() {
   const [viewModalShowPassword, setViewModalShowPassword] = useState(false);
   const [editingDevice, setEditingDevice] = useState<{ kind: 'router' | 'olt'; device: TenantDeviceItem } | null>(null);
   const [editModalShowPassword, setEditModalShowPassword] = useState(false);
+  const [showWinboxModal, setShowWinboxModal] = useState(false);
+  const [winboxTargetRouter, setWinboxTargetRouter] = useState<TenantDeviceItem | null>(null);
+  const [isOpeningWinbox, setIsOpeningWinbox] = useState(false);
+  const [isClosingWinbox, setIsClosingWinbox] = useState(false);
+  const [winboxModalData, setWinboxModalData] = useState<WinboxAccessResponse | null>(null);
   const [isSavingDevice, setIsSavingDevice] = useState(false);
   const [isTestingDevice, setIsTestingDevice] = useState(false);
   const [deviceTestResult, setDeviceTestResult] = useState<{ success: boolean; message: string } | null>(null);
@@ -681,8 +688,57 @@ export default function ISPProfilePage() {
     );
   };
 
+  const handleOpenWinboxDevice = async (device: TenantDeviceItem) => {
+    if (!profile) return;
+    setWinboxTargetRouter(device);
+    setShowWinboxModal(true);
+    setIsOpeningWinbox(true);
+    setWinboxModalData(null);
+    try {
+      const res = await networkService.winboxAccess(device.networkDeviceId, 'open', profile.tenant.tenantId);
+      setWinboxModalData(res);
+      if (res.success && res.routerWinboxPort) {
+        loadProfile(true).catch(() => {});
+      }
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || err?.message || 'Unable to open Winbox access';
+      setWinboxModalData({ success: false, message: msg });
+      toast.error(msg);
+    } finally {
+      setIsOpeningWinbox(false);
+    }
+  };
+
+  const handleCloseWinboxDevice = async () => {
+    if (!winboxTargetRouter || !profile) return;
+    setIsClosingWinbox(true);
+    try {
+      const res = await networkService.winboxAccess(winboxTargetRouter.networkDeviceId, 'close', profile.tenant.tenantId);
+      if (res.success) {
+        toast.success(res.message || 'Remote Winbox port closed');
+        setShowWinboxModal(false);
+        setWinboxModalData(null);
+      }
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Failed to close Winbox port');
+    } finally {
+      setIsClosingWinbox(false);
+    }
+  };
+
   const renderDeviceActionsCell = (kind: 'router' | 'olt', d: TenantDeviceItem) => (
     <div className="flex items-center justify-end gap-1.5">
+      {kind === 'router' && (
+        <button
+          type="button"
+          onClick={() => handleOpenWinboxDevice(d)}
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50/70 dark:bg-indigo-900/20 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/40 transition-colors"
+          title="Open Winbox Access"
+        >
+          <ShieldCheck className="w-3.5 h-3.5" />
+          <span>Winbox</span>
+        </button>
+      )}
       <button
         type="button"
         onClick={() => handleOpenViewDevice(kind, d)}
@@ -2999,6 +3055,16 @@ Domain / Host:       ${window.location.origin}
           </div>
         )}
       </AnimatePresence>
+
+      <RemoteWinboxModal
+        isOpen={showWinboxModal}
+        isLoading={isOpeningWinbox}
+        isClosing={isClosingWinbox}
+        deviceName={winboxTargetRouter?.deviceName}
+        data={winboxModalData}
+        onClose={() => setShowWinboxModal(false)}
+        onCloseRemotePort={handleCloseWinboxDevice}
+      />
     </div>
   );
 }

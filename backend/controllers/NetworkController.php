@@ -118,6 +118,7 @@ class NetworkController {
                 'dnsName' => $r['dns_name'] ?? null,
                 'managementPort' => (int)$r['management_port'],
                 'winboxPort' => $r['winbox_port'] ? (int)$r['winbox_port'] : null,
+                'remoteWinboxPort' => !empty($r['remote_winbox_port']) ? (int)$r['remote_winbox_port'] : null,
                 'webPort' => $r['web_port'] ? (int)$r['web_port'] : null,
                 'apiType' => $r['api_type'] ?? null,
                 'useSsl' => (($r['api_type'] ?? '') === 'api-ssl' || (int)$r['management_port'] === 8729),
@@ -184,6 +185,7 @@ class NetworkController {
             'dnsName' => $r['dns_name'] ?? null,
             'managementPort' => (int)$r['management_port'],
             'winboxPort' => $r['winbox_port'] ? (int)$r['winbox_port'] : null,
+            'remoteWinboxPort' => !empty($r['remote_winbox_port']) ? (int)$r['remote_winbox_port'] : null,
             'webPort' => $r['web_port'] ? (int)$r['web_port'] : null,
             'apiType' => $r['api_type'] ?? null,
             'useSsl' => (($r['api_type'] ?? '') === 'api-ssl' || (int)$r['management_port'] === 8729),
@@ -338,6 +340,8 @@ class NetworkController {
         $vpnPasswordEnc = null;
         $dnsName = !empty($data['dnsName']) ? trim((string)$data['dnsName']) : null;
         $hubCfg = null;
+        $autoApiUsername = null;
+        $autoApiPassword = null;
         if ($connectionMode === 'vpn_tunnel') {
             $hubCfg = VpnHubService::getHubConfig($db, false);
             $vpnIp = VpnHubService::allocateStaticVpnIp($db);
@@ -348,17 +352,23 @@ class NetworkController {
             if (!$dnsName) {
                 $dnsName = $hubCfg['vpnPublicDomain'];
             }
+            $autoApiUsername = 'mugdho_api_' . $code;
+            $autoApiPassword = substr(str_replace(['+', '/', '='], ['A', '9', 'x'], base64_encode(random_bytes(15))), 0, 16);
         }
         $vendor = $data['vendor'] ?? ($deviceType === 'olt' ? 'olt' : ($deviceType === 'router' ? 'mikrotik' : 'other'));
         $defaultPort = $deviceType === 'olt' ? 23 : ($deviceType === 'router' ? 8728 : 80);
-        $port = isset($data['managementPort']) ? (int)$data['managementPort'] : $defaultPort;
+        $port = ($connectionMode === 'vpn_tunnel')
+            ? VpnHubService::allocateUniquePort($db, 18000, 34999)
+            : (isset($data['managementPort']) ? (int)$data['managementPort'] : $defaultPort);
         $rawWinbox = isset($data['winboxPort']) && $data['winboxPort'] !== '' ? (int)$data['winboxPort'] : null;
         $winbox = ($rawWinbox !== null && $rawWinbox >= 1 && $rawWinbox <= 65535)
             ? $rawWinbox
             : ($deviceType === 'router' ? 8291 : null);
         $webPort = isset($data['webPort']) ? (int)$data['webPort'] : 80;
         $rawApiType = strtolower(trim((string)($data['apiType'] ?? '')));
-        if (in_array($rawApiType, ['api', 'api-ssl', 'rest'], true)) {
+        if ($connectionMode === 'vpn_tunnel') {
+            $apiType = 'api';
+        } elseif (in_array($rawApiType, ['api', 'api-ssl', 'rest'], true)) {
             $apiType = $rawApiType;
         } elseif ($deviceType === 'router' || $vendor === 'mikrotik') {
             if ($port === 8729 || !empty($data['useSsl'])) {
@@ -370,6 +380,14 @@ class NetworkController {
             }
         } else {
             $apiType = null;
+        }
+        $effectiveApiUsername = trim((string)($data['apiUsername'] ?? ''));
+        if ($effectiveApiUsername === '') {
+            $effectiveApiUsername = $autoApiUsername ?: 'admin';
+        }
+        $effectiveApiPassword = (string)($data['apiPassword'] ?? '');
+        if ($effectiveApiPassword === '' && $autoApiPassword !== null) {
+            $effectiveApiPassword = $autoApiPassword;
         }
         $snmpCommunity = $data['snmpCommunity'] ?? 'public';
         $snmpPort = isset($data['snmpPort']) ? (int)$data['snmpPort'] : 161;
@@ -396,8 +414,8 @@ class NetworkController {
                 'winbox' => $winbox,
                 'web' => $webPort,
                 'api_type' => $apiType,
-                'user' => $data['apiUsername'] ?? 'admin',
-                'pwd' => $data['apiPassword'] ?? '',
+                'user' => $effectiveApiUsername,
+                'pwd' => $effectiveApiPassword,
                 'snmp_comm' => $snmpCommunity,
                 'snmp_port' => $snmpPort,
                 'pon_type' => $ponType,
@@ -451,6 +469,7 @@ class NetworkController {
                     'deviceName' => $deviceName,
                     'connectionMode' => $connectionMode,
                     'managementIp' => $ip,
+                    'managementPort' => $port,
                     'winboxPort' => $winbox,
                     'vpnIp' => $vpnIp,
                     'vpnUsername' => $vpnUsername,
@@ -2768,8 +2787,8 @@ class NetworkController {
             $chk->execute(['id' => $id]);
         }
         $existingDev = $chk->fetch(PDO::FETCH_ASSOC);
-        if ($existingDev && ($existingDev['connection_mode'] ?? 'direct') === 'vpn_tunnel' && !empty($existingDev['vpn_username'])) {
-            VpnHubService::removeSecretFromHub($db, $existingDev['vpn_username']);
+        if ($existingDev && ($existingDev['connection_mode'] ?? 'direct') === 'vpn_tunnel') {
+            VpnHubService::removeSecretFromHub($db, $existingDev['vpn_username'] ?? null, (int)$id);
         }
 
         // Unlink or nullify any access profiles tied to this router so deletion succeeds smoothly
@@ -3908,6 +3927,7 @@ class NetworkController {
                 'dnsName' => $r['dns_name'] ?? null,
                 'managementPort' => (int)$r['management_port'],
                 'winboxPort' => $r['winbox_port'] ? (int)$r['winbox_port'] : null,
+                'remoteWinboxPort' => !empty($r['remote_winbox_port']) ? (int)$r['remote_winbox_port'] : null,
                 'webPort' => $r['web_port'] ? (int)$r['web_port'] : null,
                 'apiType' => $r['api_type'] ?? null,
                 'useSsl' => (($r['api_type'] ?? '') === 'api-ssl' || (int)$r['management_port'] === 8729),
@@ -4029,6 +4049,8 @@ class NetworkController {
                 'deviceName' => $router['device_name'],
                 'vpnIp' => $router['vpn_ip'],
                 'vpnUsername' => $router['vpn_username'],
+                'apiPort' => (int)($router['management_port'] ?: 8728),
+                'apiUsername' => $router['api_username'] ?? 'mugdho_api',
                 'vpnPublicDomain' => $cfg['vpnPublicDomain'],
                 'vpnSstpPort' => (int)$cfg['vpnSstpPort'],
                 'vpnGatewayIp' => $cfg['vpnGatewayIp'],
@@ -4037,6 +4059,41 @@ class NetworkController {
                 'tunnel' => $status,
             ],
         ]);
+    }
+
+    /**
+     * POST /network/devices/{id}/winbox-access
+     */
+    public static function winboxAccess(string $id): void {
+        $user = AuthMiddleware::requireAuth();
+        self::requireAdminOrCompanyRole($user);
+        $tenantId = AuthMiddleware::getTenantId();
+        $body = json_decode(file_get_contents('php://input'), true) ?: [];
+        $action = strtolower(trim((string)($body['action'] ?? 'open')));
+
+        $db = Database::getConnection();
+        $router = self::fetchAuthorizedRouter($db, $user, $tenantId ? (string)$tenantId : null, $id);
+        if (!$router) {
+            Response::error('Router not found', 404);
+            return;
+        }
+        if (($router['device_type'] ?? 'router') !== 'router') {
+            Response::error('Winbox access is only available for MikroTik routers.', 400);
+            return;
+        }
+
+        if ($action === 'close') {
+            $res = VpnHubService::closeRemoteWinbox($db, $router);
+            Response::json($res);
+            return;
+        }
+
+        $res = VpnHubService::openRemoteWinbox($db, $router);
+        if (!empty($res['success'])) {
+            Response::json($res);
+        } else {
+            Response::json($res, 400);
+        }
     }
 
     /**

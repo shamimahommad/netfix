@@ -12,6 +12,7 @@ export interface NetworkDevice {
   dnsName: string | null;
   managementPort: number;
   winboxPort: number | null;
+  remoteWinboxPort?: number | null;
   webPort: number | null;
   apiType?: 'api' | 'api-ssl' | 'rest' | string | null;
   useSsl?: boolean;
