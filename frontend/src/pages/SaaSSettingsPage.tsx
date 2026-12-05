@@ -179,6 +179,8 @@ export const SaaSSettingsPage: React.FC = () => {
   const [isLoadingVpnHub, setIsLoadingVpnHub] = useState(true);
   const [isSavingVpnHub, setIsSavingVpnHub] = useState(false);
   const [isTestingVpnHub, setIsTestingVpnHub] = useState(false);
+  const [isAutoSettingUpHub, setIsAutoSettingUpHub] = useState(false);
+  const [hubSetupSteps, setHubSetupSteps] = useState<Array<{ key: string; label: string; ok: boolean; detail: string }>>([]);
   const [hubTestResult, setHubTestResult] = useState<{
     success: boolean;
     message: string;
@@ -388,6 +390,71 @@ export const SaaSSettingsPage: React.FC = () => {
       toast.error(msg);
     } finally {
       setIsTestingVpnHub(false);
+    }
+  };
+
+  const handleAutoSetupVpnHub = async () => {
+    if (!hubHost.trim() || !hubUsername.trim()) {
+      toast.error('Please enter Main Hub Host/IP and API Username first');
+      return;
+    }
+    setIsAutoSettingUpHub(true);
+    setHubSetupSteps([]);
+    try {
+      const res = await api.post<{
+        success: boolean;
+        message: string;
+        steps?: Array<{ key: string; label: string; ok: boolean; detail: string }>;
+        setupScript?: string;
+        config?: any;
+        data?: any;
+      }>('/saas/vpn-hub/auto-setup', {
+        enabled: true,
+        hubHost: hubHost.trim(),
+        hubPort: parseInt(hubPort, 10) || 8728,
+        hubApiType,
+        hubUsername: hubUsername.trim(),
+        ...(hubPassword ? { hubPassword } : {}),
+        vpnPublicDomain: vpnPublicDomain.trim() || 'vpn.mugdho.net',
+        vpnSstpPort: parseInt(vpnSstpPort, 10) || 8443,
+        vpnGatewayIp: vpnGatewayIp.trim() || '10.99.0.1',
+        vpnSubnetCidr: vpnSubnetCidr.trim() || '10.99.0.0/16',
+        serverLanIp: serverLanIp.trim(),
+      });
+      if (Array.isArray(res.data?.steps)) {
+        setHubSetupSteps(res.data.steps);
+      }
+      if (res.data?.setupScript) {
+        setHubSetupScript(res.data.setupScript);
+      }
+      if (res.data?.config) {
+        setVpnHubEnabled(Boolean(res.data.config.enabled));
+        setHubHasPassword(Boolean(res.data.config.hasPassword));
+        setHubPassword('');
+      }
+      if (res.data?.data) {
+        setHubTestResult({
+          success: Boolean(res.data.success),
+          message: res.data.message,
+          data: res.data.data,
+        });
+      }
+      if (res.data?.success) {
+        setVpnHubEnabled(true);
+        toast.success(res.data.message || 'Main MikroTik Hub auto-configured!');
+      } else {
+        toast.error(res.data?.message || 'Auto-setup encountered issues');
+      }
+    } catch (err: any) {
+      const errData = err?.response?.data;
+      if (Array.isArray(errData?.steps)) {
+        setHubSetupSteps(errData.steps);
+      }
+      const msg = errData?.message || err?.message || 'Auto-setup failed';
+      setHubTestResult({ success: false, message: msg });
+      toast.error(msg);
+    } finally {
+      setIsAutoSettingUpHub(false);
     }
   };
 
@@ -1119,14 +1186,14 @@ export const SaaSSettingsPage: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Main MikroTik LAN IP *
+                  Main MikroTik Host / IP *
                 </label>
                 <input
                   type="text"
                   value={hubHost}
                   onChange={(e) => setHubHost(e.target.value)}
                   disabled={isLoadingVpnHub}
-                  placeholder="e.g. 192.168.88.1"
+                  placeholder="e.g. 192.168.88.1 or Real IP"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
                 />
               </div>
@@ -1245,17 +1312,17 @@ export const SaaSSettingsPage: React.FC = () => {
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Mugdho Server Static LAN IP
+                  Mugdho Server LAN / Tunnel IP (Optional)
                 </label>
                 <input
                   type="text"
                   value={serverLanIp}
                   onChange={(e) => setServerLanIp(e.target.value)}
                   disabled={isLoadingVpnHub}
-                  placeholder="e.g. 192.168.88.10"
+                  placeholder="e.g. 192.168.88.10 or 10.99.0.254"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
                 />
-                <p className="text-[11px] text-slate-400 mt-1">Used in Hub NAT rules for API &amp; Syslog.</p>
+                <p className="text-[11px] text-slate-400 mt-1">Server LAN IP or Tunnel IP for NAT &amp; Syslog forwarding.</p>
               </div>
             </div>
 
@@ -1289,16 +1356,61 @@ export const SaaSSettingsPage: React.FC = () => {
               </div>
             )}
 
+            {hubSetupSteps.length > 0 && (
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
+                <div className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                  Auto-Setup Execution Summary
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                  {hubSetupSteps.map((step) => (
+                    <div
+                      key={step.key}
+                      className={`flex items-start gap-2 p-2.5 rounded-lg border ${
+                        step.ok
+                          ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200/80 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200'
+                          : 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-200/80 dark:border-rose-800/60 text-rose-800 dark:text-rose-200'
+                      }`}
+                    >
+                      {step.ok ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                      ) : (
+                        <XCircle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-semibold">{step.label}</div>
+                        {step.detail && (
+                          <div className="text-[11px] opacity-80 font-mono break-all">
+                            {step.detail}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <div className="flex flex-wrap items-center gap-2.5">
                 <button
                   type="button"
                   onClick={handleTestVpnHub}
-                  disabled={isTestingVpnHub || !hubHost || !hubUsername}
+                  disabled={isTestingVpnHub || isAutoSettingUpHub || !hubHost || !hubUsername}
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors disabled:opacity-50"
                 >
                   {isTestingVpnHub ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Key className="w-3.5 h-3.5" />}
                   <span>{isTestingVpnHub ? 'Testing Hub...' : 'Test Hub Connection'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleAutoSetupVpnHub}
+                  disabled={isAutoSettingUpHub || isTestingVpnHub || !hubHost || !hubUsername}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border border-indigo-200 dark:border-indigo-800 bg-indigo-50/80 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors disabled:opacity-50"
+                  title="Saves settings and pushes DDNS, SSTP Certificates, PPP Profile, SSTP Server, Firewall Isolation, and NAT rules to Main MikroTik via API"
+                >
+                  {isAutoSettingUpHub ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
+                  <span>{isAutoSettingUpHub ? 'Configuring Hub...' : 'Auto-Setup Main MikroTik'}</span>
                 </button>
 
                 <button
@@ -1644,14 +1756,14 @@ export const SaaSSettingsPage: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Main MikroTik LAN IP *
+                  Main MikroTik Host / IP *
                 </label>
                 <input
                   type="text"
                   value={hubHost}
                   onChange={(e) => setHubHost(e.target.value)}
                   disabled={isLoadingVpnHub}
-                  placeholder="e.g. 192.168.88.1"
+                  placeholder="e.g. 192.168.88.1 or Real IP"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
                 />
               </div>
@@ -1770,17 +1882,17 @@ export const SaaSSettingsPage: React.FC = () => {
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Mugdho Server Static LAN IP
+                  Mugdho Server LAN / Tunnel IP (Optional)
                 </label>
                 <input
                   type="text"
                   value={serverLanIp}
                   onChange={(e) => setServerLanIp(e.target.value)}
                   disabled={isLoadingVpnHub}
-                  placeholder="e.g. 192.168.88.10"
+                  placeholder="e.g. 192.168.88.10 or 10.99.0.254"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
                 />
-                <p className="text-[11px] text-slate-400 mt-1">Used in Hub NAT rules for API &amp; Syslog.</p>
+                <p className="text-[11px] text-slate-400 mt-1">Server LAN IP or Tunnel IP for NAT &amp; Syslog forwarding.</p>
               </div>
             </div>
 
@@ -1814,16 +1926,61 @@ export const SaaSSettingsPage: React.FC = () => {
               </div>
             )}
 
+            {hubSetupSteps.length > 0 && (
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
+                <div className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                  Auto-Setup Execution Summary
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                  {hubSetupSteps.map((step) => (
+                    <div
+                      key={step.key}
+                      className={`flex items-start gap-2 p-2.5 rounded-lg border ${
+                        step.ok
+                          ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200/80 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200'
+                          : 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-200/80 dark:border-rose-800/60 text-rose-800 dark:text-rose-200'
+                      }`}
+                    >
+                      {step.ok ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                      ) : (
+                        <XCircle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-semibold">{step.label}</div>
+                        {step.detail && (
+                          <div className="text-[11px] opacity-80 font-mono break-all">
+                            {step.detail}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <div className="flex flex-wrap items-center gap-2.5">
                 <button
                   type="button"
                   onClick={handleTestVpnHub}
-                  disabled={isTestingVpnHub || !hubHost || !hubUsername}
+                  disabled={isTestingVpnHub || isAutoSettingUpHub || !hubHost || !hubUsername}
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors disabled:opacity-50"
                 >
                   {isTestingVpnHub ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Key className="w-3.5 h-3.5" />}
                   <span>{isTestingVpnHub ? 'Testing Hub...' : 'Test Hub Connection'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleAutoSetupVpnHub}
+                  disabled={isAutoSettingUpHub || isTestingVpnHub || !hubHost || !hubUsername}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border border-indigo-200 dark:border-indigo-800 bg-indigo-50/80 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors disabled:opacity-50"
+                  title="Saves settings and pushes DDNS, SSTP Certificates, PPP Profile, SSTP Server, Firewall Isolation, and NAT rules to Main MikroTik via API"
+                >
+                  {isAutoSettingUpHub ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
+                  <span>{isAutoSettingUpHub ? 'Configuring Hub...' : 'Auto-Setup Main MikroTik'}</span>
                 </button>
 
                 <button
@@ -2106,14 +2263,14 @@ export const SaaSSettingsPage: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Main MikroTik LAN IP *
+                  Main MikroTik Host / IP *
                 </label>
                 <input
                   type="text"
                   value={hubHost}
                   onChange={(e) => setHubHost(e.target.value)}
                   disabled={isLoadingVpnHub}
-                  placeholder="e.g. 192.168.88.1"
+                  placeholder="e.g. 192.168.88.1 or Real IP"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
                 />
               </div>
@@ -2232,17 +2389,17 @@ export const SaaSSettingsPage: React.FC = () => {
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Mugdho Server Static LAN IP
+                  Mugdho Server LAN / Tunnel IP (Optional)
                 </label>
                 <input
                   type="text"
                   value={serverLanIp}
                   onChange={(e) => setServerLanIp(e.target.value)}
                   disabled={isLoadingVpnHub}
-                  placeholder="e.g. 192.168.88.10"
+                  placeholder="e.g. 192.168.88.10 or 10.99.0.254"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
                 />
-                <p className="text-[11px] text-slate-400 mt-1">Used in Hub NAT rules for API &amp; Syslog.</p>
+                <p className="text-[11px] text-slate-400 mt-1">Server LAN IP or Tunnel IP for NAT &amp; Syslog forwarding.</p>
               </div>
             </div>
 
@@ -2276,16 +2433,61 @@ export const SaaSSettingsPage: React.FC = () => {
               </div>
             )}
 
+            {hubSetupSteps.length > 0 && (
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
+                <div className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                  Auto-Setup Execution Summary
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                  {hubSetupSteps.map((step) => (
+                    <div
+                      key={step.key}
+                      className={`flex items-start gap-2 p-2.5 rounded-lg border ${
+                        step.ok
+                          ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200/80 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200'
+                          : 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-200/80 dark:border-rose-800/60 text-rose-800 dark:text-rose-200'
+                      }`}
+                    >
+                      {step.ok ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                      ) : (
+                        <XCircle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-semibold">{step.label}</div>
+                        {step.detail && (
+                          <div className="text-[11px] opacity-80 font-mono break-all">
+                            {step.detail}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <div className="flex flex-wrap items-center gap-2.5">
                 <button
                   type="button"
                   onClick={handleTestVpnHub}
-                  disabled={isTestingVpnHub || !hubHost || !hubUsername}
+                  disabled={isTestingVpnHub || isAutoSettingUpHub || !hubHost || !hubUsername}
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors disabled:opacity-50"
                 >
                   {isTestingVpnHub ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Key className="w-3.5 h-3.5" />}
                   <span>{isTestingVpnHub ? 'Testing Hub...' : 'Test Hub Connection'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleAutoSetupVpnHub}
+                  disabled={isAutoSettingUpHub || isTestingVpnHub || !hubHost || !hubUsername}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border border-indigo-200 dark:border-indigo-800 bg-indigo-50/80 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors disabled:opacity-50"
+                  title="Saves settings and pushes DDNS, SSTP Certificates, PPP Profile, SSTP Server, Firewall Isolation, and NAT rules to Main MikroTik via API"
+                >
+                  {isAutoSettingUpHub ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
+                  <span>{isAutoSettingUpHub ? 'Configuring Hub...' : 'Auto-Setup Main MikroTik'}</span>
                 </button>
 
                 <button

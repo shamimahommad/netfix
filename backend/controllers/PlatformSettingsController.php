@@ -517,4 +517,25 @@ class PlatformSettingsController {
             Response::error('Service temporarily unavailable. Please try again later.', 500);
         }
     }
+
+    /**
+     * POST /saas/vpn-hub/auto-setup
+     */
+    public static function autoSetupVpnHub(): void {
+        self::requireSaasAdmin();
+        require_once __DIR__ . '/../lib/VpnHubService.php';
+        $body = json_decode(file_get_contents('php://input'), true) ?: [];
+        try {
+            $db = Database::getConnection();
+            $res = VpnHubService::autoConfigureHub($db, $body);
+            if (!empty($res['success']) || !empty($res['steps'])) {
+                Response::json($res);
+            } else {
+                Response::json($res, 400);
+            }
+        } catch (\Throwable $e) {
+            error_log('PlatformSettingsController::autoSetupVpnHub error: ' . $e->getMessage());
+            Response::error('Service temporarily unavailable. Please try again later.', 500);
+        }
+    }
 }

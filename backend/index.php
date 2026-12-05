@@ -364,6 +364,9 @@ if ($method === 'POST' && in_array($uri, ['/saas/vpn-hub', '/api/saas/vpn-hub'],
 if ($method === 'POST' && in_array($uri, ['/saas/vpn-hub/test', '/api/saas/vpn-hub/test'], true)) {
     PlatformSettingsController::testVpnHub();
 }
+if ($method === 'POST' && in_array($uri, ['/saas/vpn-hub/auto-setup', '/api/saas/vpn-hub/auto-setup'], true)) {
+    PlatformSettingsController::autoSetupVpnHub();
+}
 
 // ---------------------------------------------------------------------
 // PAYMENTS & ONLINE TRANSACTIONS

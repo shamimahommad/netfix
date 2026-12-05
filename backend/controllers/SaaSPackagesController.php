@@ -356,6 +356,53 @@ class SaaSPackagesController {
     }
 
     /**
+     * Sync saas_package_id, tenant_limits, and module permissions for a tenant.
+     */
+    public static function syncTenantPackageQuotas(PDO $db, int $tenantId, array $pkg, array $limitOverrides = []): void {
+        $db->prepare("UPDATE tenants SET saas_package_id = :pid WHERE tenant_id = :tid")
+           ->execute(['pid' => (int)$pkg['id'], 'tid' => $tenantId]);
+
+        $maxCustomers = isset($limitOverrides['maxCustomers']) ? (int)$limitOverrides['maxCustomers'] : (int)($pkg['max_customers'] ?? 5000);
+        $maxRouters = isset($limitOverrides['maxRouters']) ? (int)$limitOverrides['maxRouters'] : (int)($pkg['max_routers'] ?? 10);
+        $maxUsers = isset($limitOverrides['maxUsers']) ? (int)$limitOverrides['maxUsers'] : (int)($pkg['max_users'] ?? 50);
+
+        $limStmt = $db->prepare("INSERT INTO tenant_limits 
+            (tenant_id, max_customers, max_routers, max_resellers)
+            VALUES (:tid, :mc, :mr, :mu)
+            ON DUPLICATE KEY UPDATE 
+            max_customers = VALUES(max_customers),
+            max_routers = VALUES(max_routers),
+            max_resellers = VALUES(max_resellers)");
+        $limStmt->execute([
+            'tid' => $tenantId,
+            'mc' => $maxCustomers,
+            'mr' => $maxRouters,
+            'mu' => $maxUsers,
+        ]);
+
+        $flagVal = static function (string $overrideKey, string $pkgCol, bool $default = false) use ($limitOverrides, $pkg): string {
+            if (array_key_exists($overrideKey, $limitOverrides)) {
+                return !empty($limitOverrides[$overrideKey]) ? '1' : '0';
+            }
+            return array_key_exists($pkgCol, $pkg) ? (!empty($pkg[$pkgCol]) ? '1' : '0') : ($default ? '1' : '0');
+        };
+
+        $setStmt = $db->prepare("INSERT INTO tenant_settings (tenant_id, setting_key, setting_value)
+            VALUES (:tid, :key, :val)
+            ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)");
+        $pkgFeatureMap = [
+            'map_enabled'             => $flagVal('mapEnabled', 'map_enabled', true),
+            'monitoring_enabled'      => '1',
+            'sms_enabled'             => $flagVal('smsEnabled', 'sms_enabled', true),
+            'customer_portal_enabled' => $flagVal('customerPortalEnabled', 'customer_portal_enabled', true),
+            'reseller_enabled'        => $flagVal('resellerEnabled', 'reseller_enabled', true),
+        ];
+        foreach ($pkgFeatureMap as $sKey => $sVal) {
+            $setStmt->execute(['tid' => $tenantId, 'key' => $sKey, 'val' => $sVal]);
+        }
+    }
+
+    /**
      * POST /saas/packages/assign
      * Assign / Change package for a tenant and sync quotas/permissions
      */
@@ -382,39 +429,7 @@ class SaaSPackagesController {
             return;
         }
 
-        // Update tenant
-        $db->prepare("UPDATE tenants SET saas_package_id = :pid WHERE tenant_id = :tid")
-           ->execute(['pid' => $packageId, 'tid' => $tenantId]);
-
-        // Sync tenant_limits
-        $limStmt = $db->prepare("INSERT INTO tenant_limits 
-            (tenant_id, max_customers, max_routers, max_resellers)
-            VALUES (:tid, :mc, :mr, :mu)
-            ON DUPLICATE KEY UPDATE 
-            max_customers = VALUES(max_customers),
-            max_routers = VALUES(max_routers),
-            max_resellers = VALUES(max_resellers)");
-        $limStmt->execute([
-            'tid' => $tenantId,
-            'mc' => (int)$pkg['max_customers'],
-            'mr' => (int)$pkg['max_routers'],
-            'mu' => (int)$pkg['max_users']
-        ]);
-
-        // Sync package module permissions into tenant_settings
-        $setStmt = $db->prepare("INSERT INTO tenant_settings (tenant_id, setting_key, setting_value)
-            VALUES (:tid, :key, :val)
-            ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)");
-        $pkgFeatureMap = [
-            'map_enabled'             => !empty($pkg['map_enabled']) ? '1' : '0',
-            'monitoring_enabled'      => '1',
-            'sms_enabled'             => !empty($pkg['sms_enabled']) ? '1' : '0',
-            'customer_portal_enabled' => !empty($pkg['customer_portal_enabled']) ? '1' : '0',
-            'reseller_enabled'        => !empty($pkg['reseller_enabled']) ? '1' : '0',
-        ];
-        foreach ($pkgFeatureMap as $sKey => $sVal) {
-            $setStmt->execute(['tid' => $tenantId, 'key' => $sKey, 'val' => $sVal]);
-        }
+        self::syncTenantPackageQuotas($db, $tenantId, $pkg);
 
         Response::json([
             'success' => true,

@@ -429,10 +429,15 @@ class TenantsController {
             ];
         }, $smsRows);
 
-        // Fetch MikroTik Routers
+        require_once __DIR__ . '/../lib/VpnHubService.php';
+        VpnHubService::ensureSchema($db);
+
+        // Fetch MikroTik Routers (includes credentials strictly for saas_admin view/edit)
         $stmtRouters = $db->prepare("SELECT 
             nd.network_device_id, nd.device_code, nd.device_name, nd.device_type, nd.vendor,
-            nd.management_ip, nd.management_port, nd.winbox_port, nd.web_port, nd.status,
+            nd.connection_mode, nd.management_ip, nd.vpn_ip, nd.vpn_username, nd.dns_name,
+            nd.management_port, nd.winbox_port, nd.web_port, nd.api_type,
+            nd.api_username, nd.api_password, nd.status,
             nd.last_sync_at, nd.created_at,
             (SELECT COUNT(*) FROM customer_network_accounts cna WHERE cna.network_device_id = nd.network_device_id) as total_customers
             FROM network_devices nd 
@@ -447,10 +452,17 @@ class TenantsController {
                 'deviceName' => $r['device_name'],
                 'deviceType' => $r['device_type'],
                 'vendor' => $r['vendor'],
+                'connectionMode' => $r['connection_mode'] ?? 'direct',
                 'managementIp' => $r['management_ip'],
+                'vpnIp' => $r['vpn_ip'] ?? null,
+                'vpnUsername' => $r['vpn_username'] ?? null,
+                'dnsName' => $r['dns_name'] ?? null,
                 'managementPort' => (int)$r['management_port'],
                 'winboxPort' => (int)($r['winbox_port'] ?? 8291),
                 'webPort' => (int)($r['web_port'] ?? 80),
+                'apiType' => $r['api_type'] ?? 'api',
+                'apiUsername' => $r['api_username'] ?? '',
+                'apiPassword' => $r['api_password'] ?? '',
                 'status' => $r['status'],
                 'lastSyncAt' => $r['last_sync_at'],
                 'totalCustomers' => (int)($r['total_customers'] ?? 0),
@@ -458,10 +470,12 @@ class TenantsController {
             ];
         }, $routersRows);
 
-        // Fetch OLT Devices
+        // Fetch OLT Devices (includes credentials strictly for saas_admin view/edit)
         $stmtOlts = $db->prepare("SELECT 
             nd.network_device_id, nd.device_code, nd.device_name, nd.device_type, nd.vendor,
-            nd.management_ip, nd.management_port, nd.pon_type, nd.total_pon_ports, nd.status,
+            nd.management_ip, nd.dns_name, nd.management_port, nd.web_port,
+            nd.api_username, nd.api_password, nd.snmp_community, nd.snmp_port,
+            nd.pon_type, nd.total_pon_ports, nd.status,
             nd.last_sync_at, nd.created_at,
             (SELECT COUNT(*) FROM olt_onus o WHERE o.network_device_id = nd.network_device_id) as total_onus
             FROM network_devices nd 
@@ -477,7 +491,13 @@ class TenantsController {
                 'deviceType' => $o['device_type'],
                 'vendor' => $o['vendor'],
                 'managementIp' => $o['management_ip'],
+                'dnsName' => $o['dns_name'] ?? null,
                 'managementPort' => (int)$o['management_port'],
+                'webPort' => (int)($o['web_port'] ?? 80),
+                'apiUsername' => $o['api_username'] ?? '',
+                'apiPassword' => $o['api_password'] ?? '',
+                'snmpCommunity' => $o['snmp_community'] ?? 'public',
+                'snmpPort' => (int)($o['snmp_port'] ?? 161),
                 'ponType' => $o['pon_type'] ?? 'gpon',
                 'totalPonPorts' => (int)($o['total_pon_ports'] ?? 8),
                 'totalOnus' => (int)($o['total_onus'] ?? 0),
@@ -592,7 +612,7 @@ class TenantsController {
                     'tenantId' => (string)$tenantId,
                     'currency' => 'BDT',
                     'timezone' => 'Asia/Dhaka',
-                    'companyName' => $tInfo['tenant_name'] ?? 'Star Network',
+                    'companyName' => $tInfo['tenant_name'] ?? '',
                     'logoUrl' => $tInfo['logo_url'] ?? null,
                     'companyEmail' => $tInfo['business_email'] ?? '',
                     'ownerPhone' => $tInfo['business_phone'] ?? '',
@@ -747,6 +767,8 @@ class TenantsController {
         }
 
         $db = Database::getConnection();
+        require_once __DIR__ . '/../lib/SaaSSchemaHelper.php';
+        SaaSSchemaHelper::ensureTables($db);
 
         // Unique ISP ID Number verification & generation (Digits Only)
         $rawCode = trim($data['tenantCode'] ?? $data['tenant_code'] ?? '');
@@ -773,10 +795,23 @@ class TenantsController {
         $phone = $data['businessPhone'] ?? $data['business_phone'] ?? null;
         $address = $data['businessAddress'] ?? $data['business_address'] ?? null;
 
-        $db = Database::getConnection();
+        $saasPackageId = !empty($data['saasPackageId'])
+            ? (int)$data['saasPackageId']
+            : (!empty($data['saas_package_id']) ? (int)$data['saas_package_id'] : null);
+        $selectedPkg = null;
+        if ($saasPackageId) {
+            $pkgStmt = $db->prepare("SELECT * FROM saas_packages WHERE id = :pid LIMIT 1");
+            $pkgStmt->execute(['pid' => $saasPackageId]);
+            $selectedPkg = $pkgStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+            if (!$selectedPkg) {
+                Response::error('Selected SaaS package not found', 400);
+                return;
+            }
+        }
+
         $stmt = $db->prepare("INSERT INTO tenants 
-            (tenant_code, tenant_name, tenant_slug, business_email, business_phone, business_address, country_code, status)
-            VALUES (:code, :name, :slug, :email, :phone, :addr, :country, :status)");
+            (tenant_code, tenant_name, tenant_slug, business_email, business_phone, business_address, country_code, status, saas_package_id)
+            VALUES (:code, :name, :slug, :email, :phone, :addr, :country, :status, :pkg_id)");
         $stmt->execute([
             'code' => $code,
             'name' => $name,
@@ -786,24 +821,44 @@ class TenantsController {
             'addr' => $address,
             'country' => $countryCode,
             'status' => $status,
+            'pkg_id' => $selectedPkg ? (int)$selectedPkg['id'] : null,
         ]);
 
         $id = (int)$db->lastInsertId();
 
-        // Create default limits
-        $limits = $data['limits'] ?? [];
-        $maxCustomers = (int)($limits['maxCustomers'] ?? $limits['max_customers'] ?? 5000);
-        $maxRouters = (int)($limits['maxRouters'] ?? $limits['max_routers'] ?? 10);
-        $maxUsers = (int)($limits['maxUsers'] ?? $limits['max_resellers'] ?? 50);
+        // Sync quotas & feature permissions (from selected SaaS package or custom limits)
+        $limits = is_array($data['limits'] ?? null) ? $data['limits'] : [];
+        if ($selectedPkg) {
+            require_once __DIR__ . '/SaaSPackagesController.php';
+            SaaSPackagesController::syncTenantPackageQuotas($db, $id, $selectedPkg, $limits);
+        } else {
+            $maxCustomers = (int)($limits['maxCustomers'] ?? $limits['max_customers'] ?? 5000);
+            $maxRouters = (int)($limits['maxRouters'] ?? $limits['max_routers'] ?? 10);
+            $maxUsers = (int)($limits['maxUsers'] ?? $limits['max_resellers'] ?? 50);
 
-        $stmtLim = $db->prepare("INSERT INTO tenant_limits (tenant_id, max_customers, max_routers, max_resellers)
-            VALUES (:id, :mc, :mr, :mres)");
-        $stmtLim->execute([
-            'id' => $id,
-            'mc' => $maxCustomers,
-            'mr' => $maxRouters,
-            'mres' => $maxUsers,
-        ]);
+            $stmtLim = $db->prepare("INSERT INTO tenant_limits (tenant_id, max_customers, max_routers, max_resellers)
+                VALUES (:id, :mc, :mr, :mres)");
+            $stmtLim->execute([
+                'id' => $id,
+                'mc' => $maxCustomers,
+                'mr' => $maxRouters,
+                'mres' => $maxUsers,
+            ]);
+
+            $setFeature = $db->prepare("INSERT INTO tenant_settings (tenant_id, setting_key, setting_value, created_at, updated_at)
+                VALUES (:tid, :k, :v, NOW(), NOW())
+                ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_at = NOW()");
+            $defaultFeatures = [
+                'map_enabled'             => !empty($limits['mapEnabled']) ? '1' : '0',
+                'monitoring_enabled'      => '1',
+                'sms_enabled'             => array_key_exists('smsEnabled', $limits) ? (!empty($limits['smsEnabled']) ? '1' : '0') : '1',
+                'customer_portal_enabled' => array_key_exists('customerPortalEnabled', $limits) ? (!empty($limits['customerPortalEnabled']) ? '1' : '0') : '1',
+                'reseller_enabled'        => array_key_exists('resellerEnabled', $limits) ? (!empty($limits['resellerEnabled']) ? '1' : '0') : '1',
+            ];
+            foreach ($defaultFeatures as $fk => $fv) {
+                $setFeature->execute(['tid' => $id, 'k' => $fk, 'v' => $fv]);
+            }
+        }
 
         // Ensure ALL payment gateways start DISABLED for every newly created ISP
         $stmtInitGw = $db->prepare("INSERT INTO payment_gateway_settings

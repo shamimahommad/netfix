@@ -89,6 +89,78 @@ class MikrotikSyncService {
     }
 
     /**
+     * Detect configured Winbox service port from connected RouterOS (/ip/service/print).
+     */
+    public static function detectWinboxPort(object $api): ?int {
+        try {
+            $services = $api->comm('/ip/service/print');
+            if (!is_array($services)) {
+                return null;
+            }
+            foreach ($services as $svc) {
+                if (!is_array($svc)) continue;
+                if (strtolower(trim((string)($svc['name'] ?? ''))) === 'winbox') {
+                    $port = (int)($svc['port'] ?? 0);
+                    if ($port >= 1 && $port <= 65535) {
+                        return $port;
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            // Non-fatal: router user may lack read policy or transient timeout
+        }
+        return null;
+    }
+
+    /**
+     * Auto-update network_devices.winbox_port whenever we log into a MikroTik router
+     * if winbox_port is missing or differs from the router's actual /ip/service config.
+     */
+    public static function syncWinboxPort(object $api, array $router, bool $forceCheck = false): ?int {
+        $deviceType = strtolower(trim((string)($router['device_type'] ?? 'router')));
+        $vendor = strtolower(trim((string)($router['vendor'] ?? 'mikrotik')));
+        if ($deviceType !== 'router' && $vendor !== 'mikrotik') {
+            return null;
+        }
+
+        $routerId = (int)($router['network_device_id'] ?? $router['id'] ?? 0);
+        $currentPort = (int)($router['winbox_port'] ?? 0);
+
+        $cacheDir = __DIR__ . '/../cache';
+        $cacheFile = $routerId > 0 ? ($cacheDir . '/router_' . $routerId . '_winbox_checked.txt') : null;
+
+        if (!$forceCheck && $cacheFile && $currentPort > 0 && file_exists($cacheFile) && (time() - filemtime($cacheFile) < 600)) {
+            return $currentPort;
+        }
+
+        $detected = self::detectWinboxPort($api);
+        if ($cacheFile) {
+            if (!is_dir($cacheDir)) {
+                @mkdir($cacheDir, 0777, true);
+            }
+            @file_put_contents($cacheFile, (string)($detected ?? $currentPort));
+        }
+
+        if ($detected !== null && $detected !== $currentPort && $routerId > 0) {
+            try {
+                require_once __DIR__ . '/../config/database.php';
+                $db = Database::getConnection();
+                $stmt = $db->prepare("UPDATE network_devices SET winbox_port = :wp WHERE network_device_id = :id");
+                $stmt->execute(['wp' => $detected, 'id' => $routerId]);
+            } catch (\Throwable $e) {
+                // Non-fatal
+            }
+        }
+
+        return $detected ?? ($currentPort > 0 ? $currentPort : null);
+    }
+
+    private static function finalizeConnectedClient(object $client, array $router, bool $force = false): object {
+        self::syncWinboxPort($client, $router, $force);
+        return $client;
+    }
+
+    /**
      * Connect to a MikroTik router using RouterosAPI with real validation
      */
     public static function connect(array $router, int $timeout = 2, bool $force = false): ?object {
@@ -134,7 +206,9 @@ class MikrotikSyncService {
 
             $client = new MikrotikRestClient();
             $client->timeout = $effectiveTimeout;
-            return $client->connect($ip, $user, $pass, $restPort) ? $client : null;
+            return $client->connect($ip, $user, $pass, $restPort)
+                ? self::finalizeConnectedClient($client, $router, $force)
+                : null;
         }
 
         if ($explicitApiType === 'api' || $explicitApiType === 'api-ssl') {
@@ -152,7 +226,9 @@ class MikrotikSyncService {
             $api->ssl = ($explicitApiType === 'api-ssl' || $apiPort === 8729 || !empty($router['use_ssl']));
             $api->timeout = $effectiveTimeout;
             $api->attempts = 1;
-            return $api->connect($ip, $user, $pass, $apiPort) ? $api : null;
+            return $api->connect($ip, $user, $pass, $apiPort)
+                ? self::finalizeConnectedClient($api, $router, $force)
+                : null;
         }
 
         // Legacy fallback when api_type is unset
@@ -193,7 +269,7 @@ class MikrotikSyncService {
             $client = new MikrotikRestClient();
             $client->timeout = $effectiveTimeout;
             if ($client->connect($ip, $user, $pass, $restPort)) {
-                return $client;
+                return self::finalizeConnectedClient($client, $router, $force);
             }
         }
 
@@ -206,7 +282,7 @@ class MikrotikSyncService {
             $api->attempts = 1;
 
             if ($api->connect($ip, $user, $pass, $port)) {
-                return $api;
+                return self::finalizeConnectedClient($api, $router, $force);
             }
         }
 
@@ -215,7 +291,7 @@ class MikrotikSyncService {
             $client = new MikrotikRestClient();
             $client->timeout = $effectiveTimeout;
             if ($client->connect($ip, $user, $pass, $webPort)) {
-                return $client;
+                return self::finalizeConnectedClient($client, $router, $force);
             }
         }
 

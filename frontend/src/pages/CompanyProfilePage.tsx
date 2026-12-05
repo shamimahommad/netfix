@@ -45,11 +45,11 @@ export default function CompanyProfilePage() {
   const [companyProfile, setCompanyProfile] = useState<CompanyProfile | null>(null);
 
   // Company Form Fields
-  const [companyName, setCompanyName] = useState('Star Network');
-  const [companyEmail, setCompanyEmail] = useState('shamimahommad@gmail.com');
-  const [ownerPhone, setOwnerPhone] = useState('01774581701');
-  const [supportPhone, setSupportPhone] = useState('01771119070');
-  const [address, setAddress] = useState('Kutubpur, Sariyakandi, Bogura');
+  const [companyName, setCompanyName] = useState('');
+  const [companyEmail, setCompanyEmail] = useState('');
+  const [ownerPhone, setOwnerPhone] = useState('');
+  const [supportPhone, setSupportPhone] = useState('');
+  const [address, setAddress] = useState('');
   const [canEditName, setCanEditName] = useState(false);
 
   // Administrator Personal Form Fields
@@ -81,11 +81,11 @@ export default function CompanyProfilePage() {
       if (compRes.success && compRes.data) {
         const d = compRes.data;
         setCompanyProfile(d);
-        setCompanyName(d.company_name || 'Star Network');
-        setCompanyEmail(d.company_email || 'shamimahommad@gmail.com');
-        setOwnerPhone(d.owner_phone || '01774581701');
-        setSupportPhone(d.support_phone || '01771119070');
-        setAddress(d.address || 'Kutubpur, Sariyakandi, Bogura');
+        setCompanyName(d.company_name || '');
+        setCompanyEmail(d.company_email || '');
+        setOwnerPhone(d.owner_phone || '');
+        setSupportPhone(d.support_phone || '');
+        setAddress(d.address || '');
         setCanEditName(Boolean(d.can_edit_name));
       }
 
@@ -352,7 +352,7 @@ export default function CompanyProfilePage() {
                       value={companyName}
                       disabled={!canEditName}
                       onChange={(e) => setCompanyName(e.target.value)}
-                      placeholder="Star Network"
+                      placeholder="e.g. Your ISP Name"
                       className={`w-full px-3.5 py-2.5 rounded-xl border text-sm transition-all ${
                         !canEditName
                           ? 'bg-slate-100/70 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 cursor-not-allowed font-medium'
@@ -384,7 +384,7 @@ export default function CompanyProfilePage() {
                       type="email"
                       value={companyEmail}
                       onChange={(e) => setCompanyEmail(e.target.value)}
-                      placeholder="shamimahommad@gmail.com"
+                      placeholder="info@yourisp.com"
                       className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
                       required
                     />
@@ -406,7 +406,7 @@ export default function CompanyProfilePage() {
                         type="tel"
                         value={ownerPhone}
                         onChange={(e) => setOwnerPhone(e.target.value)}
-                        placeholder="01774581701"
+                        placeholder="01XXXXXXXXX"
                         className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
                       />
                     </div>
@@ -425,7 +425,7 @@ export default function CompanyProfilePage() {
                         type="tel"
                         value={supportPhone}
                         onChange={(e) => setSupportPhone(e.target.value)}
-                        placeholder="01771119070"
+                        placeholder="01XXXXXXXXX"
                         className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
                       />
                     </div>
@@ -445,7 +445,7 @@ export default function CompanyProfilePage() {
                       rows={3}
                       value={address}
                       onChange={(e) => setAddress(e.target.value)}
-                      placeholder="Kutubpur, Sariyakandi, Bogura"
+                      placeholder="Enter office address"
                       className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium resize-none"
                     />
                   </div>

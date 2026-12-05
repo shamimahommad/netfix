@@ -36,7 +36,12 @@ import {
   Hash,
   Share2,
   Sparkles,
+  Eye,
+  EyeOff,
+  X,
+  Wifi,
 } from 'lucide-react';
+import api from '@/lib/api';
 import { getCustomerViewTemplate, setCustomerViewTemplate, CustomerViewTemplate } from '@/lib/customerViewTemplate';
 import { tenantProfileService } from '@/services/tenant-profile.service';
 import { useToastContext } from '@/contexts/ToastContext';
@@ -146,6 +151,33 @@ export default function ISPProfilePage() {
     pppoeSyncMode: 'polling_5m',
   });
   const [isSavingLogPolicy, setIsSavingLogPolicy] = useState(false);
+
+  // Network Device (Router / OLT) Credentials, View & Edit Modal State (SaaS Admin Only)
+  const [revealedPasswords, setRevealedPasswords] = useState<Record<number, boolean>>({});
+  const [viewingDevice, setViewingDevice] = useState<{ kind: 'router' | 'olt'; device: TenantDeviceItem } | null>(null);
+  const [viewModalShowPassword, setViewModalShowPassword] = useState(false);
+  const [editingDevice, setEditingDevice] = useState<{ kind: 'router' | 'olt'; device: TenantDeviceItem } | null>(null);
+  const [editModalShowPassword, setEditModalShowPassword] = useState(false);
+  const [isSavingDevice, setIsSavingDevice] = useState(false);
+  const [isTestingDevice, setIsTestingDevice] = useState(false);
+  const [deviceTestResult, setDeviceTestResult] = useState<{ success: boolean; message: string } | null>(null);
+  const [editDeviceForm, setEditDeviceForm] = useState({
+    deviceName: '',
+    vendor: 'mikrotik',
+    connectionMode: 'direct' as 'direct' | 'vpn_tunnel',
+    managementIp: '',
+    dnsName: '',
+    managementPort: '8728',
+    winboxPort: '8291',
+    webPort: '80',
+    apiType: 'api' as 'api' | 'api-ssl' | 'rest',
+    apiUsername: '',
+    apiPassword: '',
+    snmpCommunity: 'public',
+    snmpPort: '161',
+    ponType: 'GPON',
+    totalPonPorts: '8',
+  });
 
   const {
     sortConfig: routerSort,
@@ -472,6 +504,205 @@ export default function ISPProfilePage() {
       setTestProcessingGateway(null);
     }
   };
+
+  const toggleRevealPassword = (deviceId: number) => {
+    setRevealedPasswords((prev) => ({ ...prev, [deviceId]: !prev[deviceId] }));
+  };
+
+  const handleCopyCredential = async (value: string, label: string) => {
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      toast.success(`${label} copied`);
+    } catch {
+      toast.error('Failed to copy to clipboard');
+    }
+  };
+
+  const handleOpenViewDevice = (kind: 'router' | 'olt', device: TenantDeviceItem) => {
+    setViewingDevice({ kind, device });
+    setViewModalShowPassword(false);
+  };
+
+  const handleOpenEditDevice = (kind: 'router' | 'olt', device: TenantDeviceItem) => {
+    setEditingDevice({ kind, device });
+    setEditModalShowPassword(false);
+    setDeviceTestResult(null);
+    setEditDeviceForm({
+      deviceName: device.deviceName || '',
+      vendor: device.vendor || (kind === 'router' ? 'mikrotik' : 'vsol'),
+      connectionMode: device.connectionMode === 'vpn_tunnel' ? 'vpn_tunnel' : 'direct',
+      managementIp: device.managementIp || '',
+      dnsName: device.dnsName || '',
+      managementPort: String(device.managementPort ?? (kind === 'router' ? 8728 : 80)),
+      winboxPort: String(device.winboxPort ?? 8291),
+      webPort: String(device.webPort ?? 80),
+      apiType: (device.apiType as 'api' | 'api-ssl' | 'rest') || 'api',
+      apiUsername: device.apiUsername || '',
+      apiPassword: device.apiPassword || '',
+      snmpCommunity: device.snmpCommunity || 'public',
+      snmpPort: String(device.snmpPort ?? 161),
+      ponType: device.ponType || 'GPON',
+      totalPonPorts: String(device.totalPonPorts ?? 8),
+    });
+  };
+
+  const handleTestDevicePing = async () => {
+    if (!editingDevice || !profile) return;
+    const host = editDeviceForm.managementIp.trim();
+    if (!host) {
+      toast.error('Management IP / Host is required to test');
+      return;
+    }
+    setIsTestingDevice(true);
+    setDeviceTestResult(null);
+    try {
+      const res = await api.post(
+        '/network/devices/test-connection',
+        {
+          testType: 'ping',
+          deviceType: editingDevice.kind,
+          vendor: editDeviceForm.vendor,
+          managementIp: host,
+          managementPort: parseInt(editDeviceForm.managementPort, 10) || undefined,
+          winboxPort: editingDevice.kind === 'router' ? parseInt(editDeviceForm.winboxPort, 10) || undefined : undefined,
+          webPort: parseInt(editDeviceForm.webPort, 10) || undefined,
+          apiType: editingDevice.kind === 'router' ? editDeviceForm.apiType : undefined,
+          apiUsername: editDeviceForm.apiUsername,
+          apiPassword: editDeviceForm.apiPassword,
+        },
+        { params: { tenant_id: profile.tenant.tenantId } }
+      );
+      const data = res.data || {};
+      const ok = Boolean(data.success);
+      const msg = data.message || (ok ? 'Device reachable' : 'Device unreachable');
+      setDeviceTestResult({ success: ok, message: msg });
+      if (ok) toast.success(msg);
+      else toast.error(msg);
+    } catch (err: any) {
+      const msg = err.response?.data?.message || 'Connection test failed';
+      setDeviceTestResult({ success: false, message: msg });
+      toast.error(msg);
+    } finally {
+      setIsTestingDevice(false);
+    }
+  };
+
+  const handleSaveDevice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingDevice || !profile) return;
+    if (!editDeviceForm.deviceName.trim()) {
+      toast.error('Device name is required');
+      return;
+    }
+
+    setIsSavingDevice(true);
+    try {
+      const isRouter = editingDevice.kind === 'router';
+      const payload: Record<string, any> = {
+        deviceName: editDeviceForm.deviceName.trim(),
+        vendor: editDeviceForm.vendor.trim(),
+        dnsName: editDeviceForm.dnsName.trim(),
+        managementPort: parseInt(editDeviceForm.managementPort, 10) || (isRouter ? 8728 : 80),
+        webPort: parseInt(editDeviceForm.webPort, 10) || 80,
+        apiUsername: editDeviceForm.apiUsername.trim(),
+        apiPassword: editDeviceForm.apiPassword,
+      };
+
+      if (isRouter) {
+        payload.connectionMode = editDeviceForm.connectionMode;
+        if (editDeviceForm.connectionMode === 'direct') {
+          payload.managementIp = editDeviceForm.managementIp.trim();
+        }
+        const parsedWp = parseInt(editDeviceForm.winboxPort, 10);
+        payload.winboxPort = Number.isFinite(parsedWp) && parsedWp >= 1 && parsedWp <= 65535 ? parsedWp : null;
+        payload.apiType = editDeviceForm.apiType;
+      } else {
+        payload.managementIp = editDeviceForm.managementIp.trim();
+        payload.snmpCommunity = editDeviceForm.snmpCommunity.trim() || 'public';
+        payload.snmpPort = parseInt(editDeviceForm.snmpPort, 10) || 161;
+        payload.ponType = editDeviceForm.ponType || 'GPON';
+        payload.totalPonPorts = parseInt(editDeviceForm.totalPonPorts, 10) || 8;
+      }
+
+      await api.put(
+        `/network/devices/${editingDevice.device.networkDeviceId}`,
+        payload,
+        { params: { tenant_id: profile.tenant.tenantId } }
+      );
+      toast.success(`${isRouter ? 'Router' : 'OLT'} updated successfully`);
+      setEditingDevice(null);
+      await loadProfile(true);
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Failed to update device');
+    } finally {
+      setIsSavingDevice(false);
+    }
+  };
+
+  const renderCredentialCell = (d: TenantDeviceItem) => {
+    const isShown = !!revealedPasswords[d.networkDeviceId];
+    const hasPassword = Boolean(d.apiPassword);
+    return (
+      <div className="flex flex-col gap-1 min-w-[160px]">
+        <div className="flex items-center gap-1.5 text-xs">
+          <span className="text-slate-400">User:</span>
+          <span className="font-mono font-semibold text-slate-700 dark:text-slate-200 truncate max-w-[115px]" title={d.apiUsername || ''}>
+            {d.apiUsername || '—'}
+          </span>
+        </div>
+        <div className="flex items-center gap-1 text-xs">
+          <span className="text-slate-400">Pass:</span>
+          <span className="font-mono text-slate-800 dark:text-slate-100 select-all truncate max-w-[100px]" title={isShown ? (d.apiPassword || '') : 'Hidden'}>
+            {hasPassword ? (isShown ? d.apiPassword : '••••••••') : '—'}
+          </span>
+          {hasPassword && (
+            <>
+              <button
+                type="button"
+                onClick={() => toggleRevealPassword(d.networkDeviceId)}
+                className="p-1 rounded-md text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                title={isShown ? 'Hide Password' : 'Show Password'}
+              >
+                {isShown ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCopyCredential(d.apiPassword || '', `${d.deviceName} password`)}
+                className="p-1 rounded-md text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                title="Copy Password"
+              >
+                <Copy className="w-3.5 h-3.5" />
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const renderDeviceActionsCell = (kind: 'router' | 'olt', d: TenantDeviceItem) => (
+    <div className="flex items-center justify-end gap-1.5">
+      <button
+        type="button"
+        onClick={() => handleOpenViewDevice(kind, d)}
+        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/70 transition-colors"
+        title="View Device Details"
+      >
+        <Eye className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+        <span>View</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => handleOpenEditDevice(kind, d)}
+        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-blue-200 dark:border-blue-800/70 bg-blue-50/70 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors"
+        title="Edit Device"
+      >
+        <Edit className="w-3.5 h-3.5" />
+        <span>Edit</span>
+      </button>
+    </div>
+  );
 
   if (isLoading) {
     return (
@@ -808,7 +1039,9 @@ export default function ISPProfilePage() {
                       <SortableTableHeader label="API Port" sortKey="managementPort" currentSort={routerSort} onSort={handleRouterSort} className="py-3 px-4" />
                       <SortableTableHeader label="Winbox Port" sortKey="winboxPort" currentSort={routerSort} onSort={handleRouterSort} className="py-3 px-4" />
                       <SortableTableHeader label="Customers" sortKey="totalCustomers" currentSort={routerSort} onSort={handleRouterSort} className="py-3 px-4" />
+                      <th className="py-3 px-4">API Credentials</th>
                       <SortableTableHeader label="Status" sortKey="status" currentSort={routerSort} onSort={handleRouterSort} className="py-3 px-4" />
+                      <th className="py-3 px-4 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200/80 dark:divide-slate-700/80">
@@ -836,6 +1069,9 @@ export default function ISPProfilePage() {
                           {r.totalCustomers || 0}
                         </td>
                         <td className="py-3 px-4">
+                          {renderCredentialCell(r)}
+                        </td>
+                        <td className="py-3 px-4">
                           <span
                             className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold capitalize ${
                               r.status === 'active'
@@ -845,6 +1081,9 @@ export default function ISPProfilePage() {
                           >
                             {r.status}
                           </span>
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          {renderDeviceActionsCell('router', r)}
                         </td>
                       </tr>
                     ))}
@@ -891,7 +1130,9 @@ export default function ISPProfilePage() {
                       <SortableTableHeader label="PON Standard" sortKey="ponType" currentSort={oltSort} onSort={handleOltSort} className="py-3 px-4" />
                       <SortableTableHeader label="PON Ports" sortKey="totalPonPorts" currentSort={oltSort} onSort={handleOltSort} className="py-3 px-4" />
                       <SortableTableHeader label="Cached ONUs" sortKey="totalOnus" currentSort={oltSort} onSort={handleOltSort} className="py-3 px-4" />
+                      <th className="py-3 px-4">API Credentials</th>
                       <SortableTableHeader label="Status" sortKey="status" currentSort={oltSort} onSort={handleOltSort} className="py-3 px-4" />
+                      <th className="py-3 px-4 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200/80 dark:divide-slate-700/80">
@@ -919,6 +1160,9 @@ export default function ISPProfilePage() {
                           {o.totalOnus || 0} ONUs
                         </td>
                         <td className="py-3 px-4">
+                          {renderCredentialCell(o)}
+                        </td>
+                        <td className="py-3 px-4">
                           <span
                             className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold capitalize ${
                               o.status === 'active'
@@ -928,6 +1172,9 @@ export default function ISPProfilePage() {
                           >
                             {o.status}
                           </span>
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          {renderDeviceActionsCell('olt', o)}
                         </td>
                       </tr>
                     ))}
@@ -2248,6 +2495,506 @@ Domain / Host:       ${window.location.origin}
                   {isSendingTestSms ? 'Sending...' : 'Send SMS'}
                 </button>
               </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* View Network Device Modal (Router / OLT) */}
+      <AnimatePresence>
+        {viewingDevice && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-800 p-6 w-full max-w-2xl max-h-[90vh] overflow-y-auto space-y-5"
+            >
+              <div className="flex items-start justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 rounded-xl bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400">
+                    {viewingDevice.kind === 'router' ? <Server className="w-5 h-5" /> : <Radio className="w-5 h-5" />}
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                      {viewingDevice.device.deviceName}
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">
+                      {viewingDevice.kind === 'router' ? 'MikroTik Router' : 'OLT Device'} · {viewingDevice.device.deviceCode}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setViewingDevice(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/70">
+                  <span className="text-slate-500 dark:text-slate-400 block mb-0.5">Vendor &amp; Status</span>
+                  <div className="flex items-center gap-2 font-semibold text-slate-900 dark:text-slate-100 uppercase">
+                    <span>{viewingDevice.device.vendor}</span>
+                    <span className={`px-2 py-0.5 rounded-full text-[11px] capitalize ${viewingDevice.device.status === 'active' ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400' : 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400'}`}>
+                      {viewingDevice.device.status}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/70">
+                  <span className="text-slate-500 dark:text-slate-400 block mb-0.5">Management Host / IP</span>
+                  <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                    {viewingDevice.device.managementIp || '—'}
+                  </span>
+                </div>
+
+                {viewingDevice.kind === 'router' ? (
+                  <>
+                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/70">
+                      <span className="text-slate-500 dark:text-slate-400 block mb-0.5">Connection &amp; API Protocol</span>
+                      <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                        {viewingDevice.device.connectionMode === 'vpn_tunnel' ? 'VPN Tunnel' : 'Direct'} · {(viewingDevice.device.apiType || 'api').toUpperCase()}
+                      </span>
+                    </div>
+                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/70">
+                      <span className="text-slate-500 dark:text-slate-400 block mb-0.5">API / Winbox / Web Ports</span>
+                      <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                        {viewingDevice.device.managementPort} / {viewingDevice.device.winboxPort || 8291} / {viewingDevice.device.webPort || 80}
+                      </span>
+                    </div>
+                    {viewingDevice.device.vpnIp && (
+                      <div className="p-3 rounded-xl bg-blue-50/60 dark:bg-blue-900/20 border border-blue-200/70 dark:border-blue-800/60">
+                        <span className="text-blue-600 dark:text-blue-400 block mb-0.5">Static VPN IP</span>
+                        <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                          {viewingDevice.device.vpnIp} ({viewingDevice.device.vpnUsername || '—'})
+                        </span>
+                      </div>
+                    )}
+                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/70">
+                      <span className="text-slate-500 dark:text-slate-400 block mb-0.5">Customers / DNS Name</span>
+                      <span className="font-semibold text-slate-900 dark:text-slate-100">
+                        {viewingDevice.device.totalCustomers || 0} · {viewingDevice.device.dnsName || '—'}
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/70">
+                      <span className="text-slate-500 dark:text-slate-400 block mb-0.5">PON Standard &amp; Ports</span>
+                      <span className="font-semibold text-slate-900 dark:text-slate-100">
+                        {viewingDevice.device.ponType || 'GPON'} · {viewingDevice.device.totalPonPorts || 8} PON ({viewingDevice.device.totalOnus || 0} ONUs)
+                      </span>
+                    </div>
+                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/70">
+                      <span className="text-slate-500 dark:text-slate-400 block mb-0.5">Mgmt / Web / SNMP Port</span>
+                      <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                        {viewingDevice.device.managementPort} / {viewingDevice.device.webPort || 80} / {viewingDevice.device.snmpPort || 161} ({viewingDevice.device.snmpCommunity || 'public'})
+                      </span>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {/* SaaS Admin Credentials Section */}
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
+                <div className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wide">
+                  <Key className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                  <span>SaaS Admin Device Credentials</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <span className="text-slate-500 dark:text-slate-400 block mb-1">API Username</span>
+                    <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                      <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                        {viewingDevice.device.apiUsername || '—'}
+                      </span>
+                      {viewingDevice.device.apiUsername && (
+                        <button
+                          type="button"
+                          onClick={() => handleCopyCredential(viewingDevice.device.apiUsername || '', 'API username')}
+                          className="p-1 rounded text-slate-400 hover:text-blue-600 dark:hover:text-blue-400"
+                          title="Copy Username"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 dark:text-slate-400 block mb-1">API Password</span>
+                    <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                      <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 select-all">
+                        {viewingDevice.device.apiPassword
+                          ? (viewModalShowPassword ? viewingDevice.device.apiPassword : '••••••••••••')
+                          : '—'}
+                      </span>
+                      {viewingDevice.device.apiPassword && (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setViewModalShowPassword((v) => !v)}
+                            className="p-1 rounded text-slate-400 hover:text-blue-600 dark:hover:text-blue-400"
+                            title={viewModalShowPassword ? 'Hide Password' : 'Show Password'}
+                          >
+                            {viewModalShowPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyCredential(viewingDevice.device.apiPassword || '', 'API password')}
+                            className="p-1 rounded text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400"
+                            title="Copy Password"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
+                <span>Last Synced: {viewingDevice.device.lastSyncAt || 'Never'}</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setViewingDevice(null)}
+                    className="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors"
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const current = viewingDevice;
+                      setViewingDevice(null);
+                      handleOpenEditDevice(current.kind, current.device);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-sm transition-all"
+                  >
+                    <Edit className="w-4 h-4" />
+                    <span>Edit Device</span>
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Edit Network Device Modal (Router / OLT) */}
+      <AnimatePresence>
+        {editingDevice && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-800 p-6 w-full max-w-2xl max-h-[90vh] overflow-y-auto"
+            >
+              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 mb-4">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                    <Edit className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                    Edit {editingDevice.kind === 'router' ? 'MikroTik Router' : 'OLT Device'}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 font-mono mt-0.5">
+                    {editingDevice.device.deviceCode}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingDevice(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveDevice} className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Device Name
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={editDeviceForm.deviceName}
+                      onChange={(e) => setEditDeviceForm({ ...editDeviceForm, deviceName: e.target.value })}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                    />
+                  </div>
+
+                  {editingDevice.kind === 'router' ? (
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                        Connection Mode
+                      </label>
+                      <select
+                        value={editDeviceForm.connectionMode}
+                        onChange={(e) => setEditDeviceForm({ ...editDeviceForm, connectionMode: e.target.value as 'direct' | 'vpn_tunnel' })}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                      >
+                        <option value="direct">Direct Public IP / Host</option>
+                        <option value="vpn_tunnel">VPN Tunnel</option>
+                      </select>
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                        Vendor
+                      </label>
+                      <select
+                        value={editDeviceForm.vendor}
+                        onChange={(e) => setEditDeviceForm({ ...editDeviceForm, vendor: e.target.value })}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium uppercase"
+                      >
+                        <option value="vsol">VSOL</option>
+                        <option value="bdcom">BDCOM</option>
+                        <option value="cdata">C-DATA</option>
+                        <option value="huawei">Huawei</option>
+                        <option value="zte">ZTE</option>
+                        <option value="itlink">IT-LINK</option>
+                        <option value="itcom">ITCOM</option>
+                        <option value="syrotech">Syrotech</option>
+                        <option value="focuscom">Focuscom</option>
+                        <option value="btpon">BTPON</option>
+                        <option value="atop">ATOP</option>
+                      </select>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Management IP / Host
+                    </label>
+                    <input
+                      type="text"
+                      value={editDeviceForm.managementIp}
+                      disabled={editingDevice.kind === 'router' && editDeviceForm.connectionMode === 'vpn_tunnel'}
+                      onChange={(e) => setEditDeviceForm({ ...editDeviceForm, managementIp: e.target.value })}
+                      className={
+                        editingDevice.kind === 'router' && editDeviceForm.connectionMode === 'vpn_tunnel'
+                          ? 'w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100/70 dark:bg-slate-800/50 text-slate-700 dark:text-slate-300 cursor-not-allowed font-mono text-sm'
+                          : 'w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all'
+                      }
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      DNS Name (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={editDeviceForm.dnsName}
+                      onChange={(e) => setEditDeviceForm({ ...editDeviceForm, dnsName: e.target.value })}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                    />
+                  </div>
+                </div>
+
+                {editingDevice.kind === 'router' ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                        API Protocol
+                      </label>
+                      <select
+                        value={editDeviceForm.apiType}
+                        onChange={(e) => setEditDeviceForm({ ...editDeviceForm, apiType: e.target.value as 'api' | 'api-ssl' | 'rest' })}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium uppercase"
+                      >
+                        <option value="api">API (8728)</option>
+                        <option value="api-ssl">API-SSL (8729)</option>
+                        <option value="rest">REST (80/443)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                        API Port
+                      </label>
+                      <input
+                        type="number"
+                        value={editDeviceForm.managementPort}
+                        onChange={(e) => setEditDeviceForm({ ...editDeviceForm, managementPort: e.target.value })}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                        Winbox Port
+                      </label>
+                      <input
+                        type="number"
+                        value={editDeviceForm.winboxPort}
+                        onChange={(e) => setEditDeviceForm({ ...editDeviceForm, winboxPort: e.target.value })}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                        Mgmt Port
+                      </label>
+                      <input
+                        type="number"
+                        value={editDeviceForm.managementPort}
+                        onChange={(e) => setEditDeviceForm({ ...editDeviceForm, managementPort: e.target.value })}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                        Web Port
+                      </label>
+                      <input
+                        type="number"
+                        value={editDeviceForm.webPort}
+                        onChange={(e) => setEditDeviceForm({ ...editDeviceForm, webPort: e.target.value })}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                        PON Standard
+                      </label>
+                      <select
+                        value={editDeviceForm.ponType}
+                        onChange={(e) => setEditDeviceForm({ ...editDeviceForm, ponType: e.target.value })}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                      >
+                        <option value="GPON">GPON</option>
+                        <option value="EPON">EPON</option>
+                        <option value="XGPON">XGPON</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                        PON Ports
+                      </label>
+                      <input
+                        type="number"
+                        value={editDeviceForm.totalPonPorts}
+                        onChange={(e) => setEditDeviceForm({ ...editDeviceForm, totalPonPorts: e.target.value })}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      API Username
+                    </label>
+                    <input
+                      type="text"
+                      value={editDeviceForm.apiUsername}
+                      onChange={(e) => setEditDeviceForm({ ...editDeviceForm, apiUsername: e.target.value })}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      API Password
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={editModalShowPassword ? 'text' : 'password'}
+                        value={editDeviceForm.apiPassword}
+                        onChange={(e) => setEditDeviceForm({ ...editDeviceForm, apiPassword: e.target.value })}
+                        className="w-full pl-3.5 pr-10 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setEditModalShowPassword((v) => !v)}
+                        className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-blue-600 dark:hover:text-blue-400"
+                        title={editModalShowPassword ? 'Hide Password' : 'Show Password'}
+                      >
+                        {editModalShowPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {editingDevice.kind === 'olt' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                        SNMP Community
+                      </label>
+                      <input
+                        type="text"
+                        value={editDeviceForm.snmpCommunity}
+                        onChange={(e) => setEditDeviceForm({ ...editDeviceForm, snmpCommunity: e.target.value })}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                        SNMP Port
+                      </label>
+                      <input
+                        type="number"
+                        value={editDeviceForm.snmpPort}
+                        onChange={(e) => setEditDeviceForm({ ...editDeviceForm, snmpPort: e.target.value })}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {deviceTestResult && (
+                  <div
+                    className={`p-3 rounded-xl text-xs font-medium border ${
+                      deviceTestResult.success
+                        ? 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300'
+                        : 'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800/60 text-red-700 dark:text-red-300'
+                    }`}
+                  >
+                    {deviceTestResult.message}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={handleTestDevicePing}
+                    disabled={isTestingDevice}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors disabled:opacity-50"
+                  >
+                    {isTestingDevice ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wifi className="w-4 h-4 text-blue-600 dark:text-blue-400" />}
+                    <span>{isTestingDevice ? 'Testing...' : 'Test Ping'}</span>
+                  </button>
+
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setEditingDevice(null)}
+                      disabled={isSavingDevice}
+                      className="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors disabled:opacity-50"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isSavingDevice}
+                      className="inline-flex items-center gap-2 px-6 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-sm transition-all active:scale-95 disabled:opacity-50"
+                    >
+                      {isSavingDevice ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                      <span>{isSavingDevice ? 'Saving...' : 'Save'}</span>
+                    </button>
+                  </div>
+                </div>
+              </form>
             </motion.div>
           </div>
         )}

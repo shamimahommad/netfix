@@ -17,6 +17,7 @@ import {
 export interface TestDeviceConnectionPayload {
   testType: 'ping' | 'login';
   deviceType: 'router' | 'olt';
+  deviceId?: string | number;
   vendor?: string;
   managementIp: string;
   managementPort?: number;

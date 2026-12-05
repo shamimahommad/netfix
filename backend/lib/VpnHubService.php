@@ -273,7 +273,7 @@ class VpnHubService {
     /**
      * Connect to Main MikroTik Hub using existing MikrotikSyncService client adapters.
      */
-    public static function connectToHub(PDO $db, ?array $overrideInput = null): array {
+    public static function connectToHub(PDO $db, ?array $overrideInput = null, int $timeout = 4): array {
         $cfg = self::getHubConfig($db, true);
 
         $host = trim((string)($overrideInput['hubHost'] ?? $cfg['hubHost']));
@@ -298,7 +298,7 @@ class VpnHubService {
             'api_password' => $password,
         ];
 
-        $api = MikrotikSyncService::connect($pseudoRouter, 4, true);
+        $api = MikrotikSyncService::connect($pseudoRouter, $timeout, true);
         if (!$api) {
             return [
                 'success' => false,
@@ -351,6 +351,431 @@ class VpnHubService {
         } catch (\Throwable $e) {
             error_log('VpnHubService::testHubConnection error: ' . $e->getMessage());
             return ['success' => false, 'message' => 'Connected to Main MikroTik, but failed reading status. Verify full/write API permissions.'];
+        } finally {
+            if (method_exists($api, 'disconnect')) {
+                try { $api->disconnect(); } catch (\Throwable $ignored) {}
+            }
+        }
+    }
+
+    /**
+     * Remove previously tagged Mugdho rules from a firewall table (filter or nat) cleanly.
+     */
+    private static function removeMugdhoFirewallRules(object $api, string $tablePath, array $prefixes): ?string {
+        $rows = $api->comm("{$tablePath}/print");
+        if (!is_array($rows)) {
+            return null;
+        }
+        $firstRemainingId = null;
+        foreach ($rows as $row) {
+            if (!is_array($row) || empty($row['.id'])) continue;
+            $comment = (string)($row['comment'] ?? '');
+            $matched = false;
+            foreach ($prefixes as $prefix) {
+                if (stripos($comment, $prefix) === 0) {
+                    $matched = true;
+                    break;
+                }
+            }
+            if ($matched) {
+                try {
+                    $api->comm("{$tablePath}/remove", ['=.id=' . $row['.id']]);
+                } catch (\Throwable $ignored) {}
+            } elseif ($firstRemainingId === null) {
+                $firstRemainingId = (string)$row['.id'];
+            }
+        }
+        return $firstRemainingId;
+    }
+
+    /**
+     * Move a newly added firewall filter rule by exact comment above $beforeId (if any).
+     */
+    private static function moveRuleToTopByComment(object $api, string $tablePath, string $comment, ?string $beforeId): void {
+        if ($beforeId === null || $beforeId === '') return;
+        try {
+            $found = $api->comm("{$tablePath}/print", ['?comment' => $comment]);
+            if (!empty($found[0]['.id']) && $found[0]['.id'] !== $beforeId) {
+                $api->comm("{$tablePath}/move", [
+                    '=numbers=' . $found[0]['.id'],
+                    '=destination=' . $beforeId,
+                ]);
+            }
+        } catch (\Throwable $ignored) {}
+    }
+
+    /**
+     * Execute a RouterOS API / REST command and throw cleanly if RouterOS returns an error or !trap.
+     */
+    private static function execRouterCmd(object $api, string $command, array $params = []): array {
+        $res = $api->comm($command, $params);
+        if (!empty($api->error_str)) {
+            $errText = (string)$api->error_str;
+            // Ignore empty read on connect-less /print calls only when comm returned rows
+            if (is_array($res) && (isset($res['error']) || empty($res))) {
+                throw new \RuntimeException($errText);
+            }
+        }
+        if (is_array($res)) {
+            if (isset($res['error']) && (is_numeric($res['error']) || !empty($res['detail']) || !empty($res['message']))) {
+                $detail = trim((string)($res['detail'] ?? $res['message'] ?? 'RouterOS REST error'));
+                throw new \RuntimeException($detail !== '' ? $detail : 'RouterOS command failed');
+            }
+            if (isset($res[0]) && is_array($res[0]) && isset($res[0]['error'])) {
+                $detail = trim((string)($res[0]['detail'] ?? $res[0]['message'] ?? 'RouterOS REST error'));
+                throw new \RuntimeException($detail !== '' ? $detail : 'RouterOS command failed');
+            }
+            if (!empty($res['!trap'][0]['message'])) {
+                throw new \RuntimeException((string)$res['!trap'][0]['message']);
+            }
+        }
+        return is_array($res) ? $res : [];
+    }
+
+    /**
+     * Ensure a RouterOS certificate exists AND is signed (recovers unsigned leftover certs cleanly).
+     */
+    private static function ensureSignedCertificate(object $api, string $certName, string $commonName, ?string $keyUsage, ?string $caName = null): void {
+        $certs = $api->comm('/certificate/print', ['?name' => $certName]);
+        $existing = (!empty($certs[0]) && is_array($certs[0])) ? $certs[0] : null;
+        if ($existing && !empty($existing['fingerprint'])) {
+            return;
+        }
+
+        if ($existing && !empty($existing['.id']) && empty($existing['fingerprint'])) {
+            try {
+                $api->comm('/certificate/remove', ['=.id=' . $existing['.id']]);
+            } catch (\Throwable $ignored) {}
+        }
+
+        $addParams = [
+            '=name=' . $certName,
+            '=common-name=' . $commonName,
+            '=days-valid=3650',
+        ];
+        if ($keyUsage !== null && $keyUsage !== '') {
+            $addParams[] = '=key-usage=' . $keyUsage;
+        }
+
+        try {
+            self::execRouterCmd($api, '/certificate/add', $addParams);
+        } catch (\Throwable $e) {
+            if ($keyUsage !== null) {
+                $fallbackParams = [
+                    '=name=' . $certName,
+                    '=common-name=' . $commonName,
+                    '=days-valid=3650',
+                ];
+                self::execRouterCmd($api, '/certificate/add', $fallbackParams);
+            } else {
+                throw $e;
+            }
+        }
+
+        $created = $api->comm('/certificate/print', ['?name' => $certName]);
+        $certId = (string)($created[0]['.id'] ?? $certName);
+
+        $caArgs = $caName ? ['=ca=' . $caName] : [];
+        $signAttempts = [
+            array_merge(['=numbers=' . $certId], $caArgs),
+            array_merge(['=numbers=' . $certName], $caArgs),
+            array_merge(['=number=' . $certId], $caArgs),
+        ];
+
+        $lastErr = null;
+        foreach ($signAttempts as $attemptParams) {
+            try {
+                self::execRouterCmd($api, '/certificate/sign', $attemptParams);
+                $lastErr = null;
+                break;
+            } catch (\Throwable $e) {
+                $lastErr = $e;
+            }
+        }
+        if ($lastErr !== null) {
+            throw $lastErr;
+        }
+
+        for ($i = 0; $i < 16; $i++) {
+            usleep(500000);
+            $chk = $api->comm('/certificate/print', ['?name' => $certName]);
+            if (!empty($chk[0]['fingerprint'])) {
+                return;
+            }
+        }
+    }
+
+    /**
+     * 1-Click Auto-Setup on Main MikroTik Hub via RouterOS API/REST.
+     * Saves Hub settings (enabling VPN Hub) and pushes Cloud DDNS, Certificates,
+     * Gateway Loopback IP, PPP Profile, SSTP Server, Tenant Isolation Firewall, and NAT rules.
+     */
+    public static function autoConfigureHub(PDO $db, array $input = []): array {
+        self::ensureSchema($db);
+        if (!empty($input)) {
+            $saveRes = self::saveHubConfig($db, array_merge($input, ['enabled' => true]));
+            if (empty($saveRes['success'])) {
+                return $saveRes;
+            }
+        }
+
+        $cfg = self::getHubConfig($db, true);
+        $syslogCfg = PlatformSettingsController::getSyslogConfig($db);
+
+        $domain = trim((string)($cfg['vpnPublicDomain'] ?: self::DEFAULT_VPN_DOMAIN));
+        $sstpPort = (int)($cfg['vpnSstpPort'] ?: self::DEFAULT_SSTP_PORT);
+        $gatewayIp = trim((string)($cfg['vpnGatewayIp'] ?: self::DEFAULT_GATEWAY_IP));
+        $subnetCidr = trim((string)($cfg['vpnSubnetCidr'] ?: self::DEFAULT_SUBNET_CIDR));
+        $serverLanIp = trim((string)($cfg['serverLanIp'] ?? ''));
+        $hasServerLanIp = ($serverLanIp !== '' && filter_var($serverLanIp, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false);
+        $syslogPort = (int)($syslogCfg['syslogServerPort'] ?? 514) ?: 514;
+        $profileName = self::DEFAULT_PPP_PROFILE;
+
+        $conn = self::connectToHub($db, $input, 10);
+        if (empty($conn['success'])) {
+            return $conn;
+        }
+
+        $api = $conn['client'];
+        $steps = [];
+        try {
+            // 1. Enable MikroTik Cloud DDNS
+            $cloudDns = '';
+            try {
+                self::execRouterCmd($api, '/ip/cloud/set', ['=ddns-enabled=yes', '=update-time=yes']);
+                $cloudRes = $api->comm('/ip/cloud/print');
+                $cloudDns = trim((string)($cloudRes[0]['dns-name'] ?? ''));
+                $steps[] = [
+                    'key' => 'ddns',
+                    'label' => 'MikroTik Cloud DDNS Enabled',
+                    'ok' => true,
+                    'detail' => $cloudDns !== '' ? $cloudDns : 'DDNS active (DNS propagation in progress)',
+                ];
+            } catch (\Throwable $e) {
+                $steps[] = ['key' => 'ddns', 'label' => 'MikroTik Cloud DDNS', 'ok' => false, 'detail' => $e->getMessage()];
+            }
+
+            // 2. Certificates (mugdho-vpn-ca + mugdho-vpn-srv)
+            try {
+                self::ensureSignedCertificate($api, 'mugdho-vpn-ca', $domain, 'key-cert-sign,crl-sign', null);
+                self::ensureSignedCertificate($api, 'mugdho-vpn-srv', $domain, 'tls-server', 'mugdho-vpn-ca');
+                $steps[] = ['key' => 'certificates', 'label' => 'SSTP TLS Certificates (CA + Server)', 'ok' => true, 'detail' => $domain];
+            } catch (\Throwable $e) {
+                $steps[] = ['key' => 'certificates', 'label' => 'SSTP TLS Certificates', 'ok' => false, 'detail' => $e->getMessage()];
+            }
+
+            // 3. Dedicated VPN Gateway Loopback Bridge + IP (/32 avoids breaking PPP /32 routes)
+            try {
+                $bridgeName = 'mugdho-vpn-lo';
+                $bridges = $api->comm('/interface/bridge/print', ['?name' => $bridgeName]);
+                if (empty($bridges[0]['.id'])) {
+                    self::execRouterCmd($api, '/interface/bridge/add', [
+                        '=name=' . $bridgeName,
+                        '=comment=Mugdho VPN Gateway Loopback',
+                    ]);
+                }
+                self::removeMugdhoFirewallRules($api, '/ip/address', ['Mugdho VPN Gateway IP']);
+                $existingAddrs = $api->comm('/ip/address/print', ['?address' => $gatewayIp . '/32']);
+                if (empty($existingAddrs[0]['.id'])) {
+                    self::execRouterCmd($api, '/ip/address/add', [
+                        '=address=' . $gatewayIp . '/32',
+                        '=interface=' . $bridgeName,
+                        '=comment=Mugdho VPN Gateway IP',
+                    ]);
+                }
+                $steps[] = ['key' => 'gateway_ip', 'label' => "VPN Gateway IP ({$gatewayIp}/32)", 'ok' => true, 'detail' => "Assigned on {$bridgeName}"];
+            } catch (\Throwable $e) {
+                $steps[] = ['key' => 'gateway_ip', 'label' => 'VPN Gateway IP', 'ok' => false, 'detail' => $e->getMessage()];
+            }
+
+            // 4. PPP Profile (mugdho-vpn)
+            try {
+                $profiles = $api->comm('/ppp/profile/print', ['?name' => $profileName]);
+                if (!empty($profiles[0]['.id'])) {
+                    self::execRouterCmd($api, '/ppp/profile/set', [
+                        '=.id=' . $profiles[0]['.id'],
+                        '=local-address=' . $gatewayIp,
+                        '=only-one=yes',
+                        '=use-encryption=yes',
+                        '=change-tcp-mss=yes',
+                    ]);
+                } else {
+                    self::execRouterCmd($api, '/ppp/profile/add', [
+                        '=name=' . $profileName,
+                        '=local-address=' . $gatewayIp,
+                        '=only-one=yes',
+                        '=use-encryption=yes',
+                        '=change-tcp-mss=yes',
+                    ]);
+                }
+                $steps[] = ['key' => 'profile', 'label' => "PPP Profile ({$profileName})", 'ok' => true, 'detail' => "Gateway {$gatewayIp}"];
+            } catch (\Throwable $e) {
+                $steps[] = ['key' => 'profile', 'label' => 'PPP Profile', 'ok' => false, 'detail' => $e->getMessage()];
+            }
+
+            // 5. SSTP Server
+            $sstpOk = false;
+            try {
+                try {
+                    self::execRouterCmd($api, '/interface/sstp-server/server/set', [
+                        '=enabled=yes',
+                        '=port=' . $sstpPort,
+                        '=certificate=mugdho-vpn-srv',
+                        '=tls-version=any',
+                        '=authentication=mschap2',
+                        '=default-profile=' . $profileName,
+                        '=pfs=yes',
+                        '=keepalive-timeout=15',
+                    ]);
+                } catch (\Throwable $inner) {
+                    self::execRouterCmd($api, '/interface/sstp-server/server/set', [
+                        '=enabled=yes',
+                        '=port=' . $sstpPort,
+                        '=certificate=mugdho-vpn-srv',
+                        '=authentication=mschap2',
+                        '=default-profile=' . $profileName,
+                    ]);
+                }
+                $chkSstp = $api->comm('/interface/sstp-server/server/print');
+                $sstpOk = (($chkSstp[0]['enabled'] ?? 'false') === 'true');
+                $steps[] = ['key' => 'sstp', 'label' => "SSTP Server Enabled (:{$sstpPort})", 'ok' => $sstpOk, 'detail' => $sstpOk ? "Port {$sstpPort} active" : 'Verify certificate/permissions'];
+            } catch (\Throwable $e) {
+                $steps[] = ['key' => 'sstp', 'label' => 'SSTP Server', 'ok' => false, 'detail' => $e->getMessage()];
+            }
+
+            // 5. Firewall Filter Rules (SSTP WAN + Tenant Isolation + Optional Server <-> VPN)
+            try {
+                $firstFilterId = self::removeMugdhoFirewallRules($api, '/ip/firewall/filter', [
+                    'Mugdho SSTP VPN',
+                    'Mugdho Tenant Isolation',
+                    'Mugdho Server to VPN',
+                    'Mugdho VPN Routers',
+                    'Mugdho Block remote ISP',
+                ]);
+
+                $cIsolation = 'Mugdho Tenant Isolation: Block ISP-to-ISP tunnel traffic';
+                $cSstpPort = 'Mugdho SSTP VPN Server Port';
+                self::execRouterCmd($api, '/ip/firewall/filter/add', [
+                    '=chain=input',
+                    '=protocol=tcp',
+                    '=dst-port=' . $sstpPort,
+                    '=action=accept',
+                    '=comment=' . $cSstpPort,
+                ]);
+                self::execRouterCmd($api, '/ip/firewall/filter/add', [
+                    '=chain=forward',
+                    '=in-interface=all-ppp',
+                    '=out-interface=all-ppp',
+                    '=action=drop',
+                    '=comment=' . $cIsolation,
+                ]);
+                self::moveRuleToTopByComment($api, '/ip/firewall/filter', $cIsolation, $firstFilterId);
+                self::moveRuleToTopByComment($api, '/ip/firewall/filter', $cSstpPort, $firstFilterId);
+
+                $ruleCount = 2;
+                if ($hasServerLanIp) {
+                    self::execRouterCmd($api, '/ip/firewall/filter/add', [
+                        '=chain=forward',
+                        '=src-address=' . $serverLanIp,
+                        '=dst-address=' . $subnetCidr,
+                        '=action=accept',
+                        '=comment=Mugdho Server to VPN Routers',
+                    ]);
+                    self::execRouterCmd($api, '/ip/firewall/filter/add', [
+                        '=chain=forward',
+                        '=src-address=' . $subnetCidr,
+                        '=dst-address=' . $serverLanIp,
+                        '=action=accept',
+                        '=comment=Mugdho VPN Routers Syslog/Reply to Server',
+                    ]);
+                    self::execRouterCmd($api, '/ip/firewall/filter/add', [
+                        '=chain=forward',
+                        '=in-interface=all-ppp',
+                        '=dst-address=!' . $serverLanIp,
+                        '=action=drop',
+                        '=comment=Mugdho Block remote ISP tunnels from accessing Hub LAN',
+                    ]);
+                    $ruleCount = 5;
+                }
+                $steps[] = ['key' => 'firewall', 'label' => 'Firewall Isolation & SSTP Rules', 'ok' => true, 'detail' => "{$ruleCount} filter rules applied"];
+            } catch (\Throwable $e) {
+                $steps[] = ['key' => 'firewall', 'label' => 'Firewall Rules', 'ok' => false, 'detail' => $e->getMessage()];
+            }
+
+            // 6. NAT Rules (Anti-Conflict API src-nat + Tunnel Syslog dst-nat — requires Server LAN/Tunnel IP)
+            if ($hasServerLanIp) {
+                try {
+                    self::removeMugdhoFirewallRules($api, '/ip/firewall/nat', [
+                        'Mugdho API NAT',
+                        'Mugdho Tunnel Syslog',
+                    ]);
+                    self::execRouterCmd($api, '/ip/firewall/nat/add', [
+                        '=chain=srcnat',
+                        '=src-address=' . $serverLanIp,
+                        '=dst-address=' . $subnetCidr,
+                        '=action=src-nat',
+                        '=to-addresses=' . $gatewayIp,
+                        '=comment=Mugdho API NAT: Avoids ISP LAN subnet collisions',
+                    ]);
+                    self::execRouterCmd($api, '/ip/firewall/nat/add', [
+                        '=chain=dstnat',
+                        '=protocol=udp',
+                        '=dst-address=' . $gatewayIp,
+                        '=dst-port=' . $syslogPort,
+                        '=action=dst-nat',
+                        '=to-addresses=' . $serverLanIp,
+                        '=to-ports=' . $syslogPort,
+                        '=comment=Mugdho Tunnel Syslog -> Server',
+                    ]);
+                    $steps[] = ['key' => 'nat', 'label' => 'Anti-Conflict NAT & Syslog Forwarding', 'ok' => true, 'detail' => "{$gatewayIp}:{$syslogPort} -> {$serverLanIp}"];
+                } catch (\Throwable $e) {
+                    $steps[] = ['key' => 'nat', 'label' => 'NAT & Syslog Rules', 'ok' => false, 'detail' => $e->getMessage()];
+                }
+            } else {
+                $steps[] = [
+                    'key' => 'nat',
+                    'label' => 'Server LAN / Tunnel NAT Rules',
+                    'ok' => true,
+                    'detail' => 'Skipped (add Mugdho Server Static IP if using LAN/Tunnel IP)',
+                ];
+            }
+
+            // Final status inspection
+            $identityRes = $api->comm('/system/identity/print');
+            $resourceRes = $api->comm('/system/resource/print');
+            $sstpSrvRes = $api->comm('/interface/sstp-server/server/print');
+            $activeRes = $api->comm('/ppp/active/print', ['?service' => 'sstp']);
+
+            $allOk = !in_array(false, array_column($steps, 'ok'), true);
+            $identity = $identityRes[0]['name'] ?? 'MikroTik Hub';
+            $version = $resourceRes[0]['version'] ?? 'Unknown';
+            $sstpRow = $sstpSrvRes[0] ?? [];
+
+            return [
+                'success' => $allOk,
+                'message' => $allOk
+                    ? "Main MikroTik Hub '{$identity}' auto-configured successfully!"
+                    : "Hub partially configured on '{$identity}'. Check failed steps below.",
+                'steps' => $steps,
+                'setupScript' => self::generateMainHubSetupScript($db),
+                'config' => self::getHubConfig($db, false),
+                'data' => [
+                    'identity' => $identity,
+                    'version' => $version,
+                    'board' => $resourceRes[0]['board-name'] ?? '',
+                    'sstpEnabled' => ($sstpRow['enabled'] ?? 'false') === 'true',
+                    'sstpPort' => (int)($sstpRow['port'] ?? $sstpPort),
+                    'cloudDnsName' => $cloudDns,
+                    'activeTunnels' => is_array($activeRes) ? count($activeRes) : 0,
+                ],
+            ];
+        } catch (\Throwable $e) {
+            error_log('VpnHubService::autoConfigureHub error: ' . $e->getMessage());
+            return [
+                'success' => false,
+                'message' => 'Failed to auto-configure Main MikroTik Hub. Ensure API user has full write permissions.',
+                'steps' => $steps,
+            ];
         } finally {
             if (method_exists($api, 'disconnect')) {
                 try { $api->disconnect(); } catch (\Throwable $ignored) {}

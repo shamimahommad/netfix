@@ -108,10 +108,13 @@ class MikrotikRestClient {
             $method = 'PUT';
             $path = substr($cleanCmd, 0, -4);
         } elseif (str_ends_with($cleanCmd, '/set')) {
-            $method = 'PATCH';
-            $path = substr($cleanCmd, 0, -4);
             if ($targetId) {
-                $path .= '/' . urlencode($targetId);
+                $method = 'PATCH';
+                $path = substr($cleanCmd, 0, -4) . '/' . urlencode($targetId);
+            } else {
+                // Singleton menus (e.g. /ip/cloud/set, /interface/sstp-server/server/set) use POST .../set in RouterOS REST
+                $method = 'POST';
+                $path = $cleanCmd;
             }
         } elseif (str_ends_with($cleanCmd, '/remove')) {
             $method = 'DELETE';
@@ -125,8 +128,24 @@ class MikrotikRestClient {
             $method = 'GET';
         }
 
+        $this->error_str = '';
         $res = $this->request($method, $path, $queryParams, $postData);
+        if (str_ends_with($cleanCmd, '/set') && $targetId === null && in_array((int)$res['code'], [400, 404, 405], true)) {
+            $res = $this->request('PATCH', substr($cleanCmd, 0, -4), $queryParams, $postData);
+        }
         $data = $res['data'];
+
+        if ($res['code'] >= 400 || !empty($res['error']) || (is_array($data) && isset($data['error']))) {
+            $errMsg = '';
+            if (is_array($data)) {
+                $errMsg = trim((string)($data['detail'] ?? $data['message'] ?? ''));
+            }
+            if ($errMsg === '') {
+                $errMsg = !empty($res['error']) ? $res['error'] : ('HTTP ' . $res['code']);
+            }
+            $this->error_str = $errMsg;
+            return $isPrint ? [] : ['error' => $res['code'] ?: 400, 'detail' => $errMsg];
+        }
 
         if (!is_array($data)) {
             return [];

@@ -279,6 +279,7 @@ export default function MikroTikPage() {
       const res = await networkService.testDeviceConnection({
         testType: 'login',
         deviceType: 'router',
+        deviceId: editingDevice?.networkDeviceId,
         vendor: 'mikrotik',
         managementIp: targetForm.managementIp,
         managementPort: resolvedPort,
@@ -294,6 +295,10 @@ export default function MikroTikPage() {
         message: res.message,
       });
       if (res.success) {
+        const detectedWinbox = Number(res.data?.winboxPort);
+        if (detectedWinbox >= 1 && detectedWinbox <= 65535) {
+          setFormData((prev) => ({ ...prev, winboxPort: detectedWinbox }));
+        }
         toast.success(res.message);
       } else {
         toast.error(res.message || 'Login test failed');
@@ -595,7 +600,7 @@ export default function MikroTikPage() {
         connectionMode: networkTopology,
         managementIp: networkTopology === 'vpn_tunnel' ? '' : formData.managementIp,
         managementPort: resolvedManagementPort,
-        winboxPort: formData.winboxPort || 8291,
+        winboxPort: formData.winboxPort || undefined,
         webPort: resolvedWebPort,
         deviceType: 'router',
         vendor: 'mikrotik',
@@ -648,7 +653,7 @@ export default function MikroTikPage() {
         ...(networkTopology === 'direct' ? { managementIp: formData.managementIp } : {}),
         dnsName: formData.dnsName,
         managementPort: resolvedManagementPort,
-        winboxPort: formData.winboxPort || 8291,
+        winboxPort: formData.winboxPort || undefined,
         webPort: resolvedWebPort,
         apiType: connMode === 'rest' ? 'rest' : (connMode === 'ssl' ? 'api-ssl' : 'api'),
         useSsl: connMode === 'ssl',

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
-import { Building2, CheckCircle2, AlertCircle, Sliders, Hash } from 'lucide-react';
+import { Building2, CheckCircle2, AlertCircle, Sliders, Hash, Package } from 'lucide-react';
 import { tenantsService } from '@/services/tenants.service';
+import { saasBillingService, SaaSPackage } from '@/services/saas-billing.service';
 import { CreateTenantPayload, TenantStatus } from '@/types/tenant.types';
 import { useToastContext } from '@/contexts/ToastContext';
 
@@ -10,8 +11,23 @@ export interface AddISPModalProps {
   onSuccess: () => void;
 }
 
+const DEFAULT_LIMITS = {
+  maxRouters: 10,
+  maxOlts: 5,
+  maxUsers: 25,
+  maxCustomers: 2000,
+  mapEnabled: true,
+  monitoringEnabled: true,
+  smsEnabled: true,
+  customerPortalEnabled: true,
+  resellerEnabled: true,
+};
+
 export default function AddISPModal({ isOpen, onClose, onSuccess }: AddISPModalProps) {
   const toast = useToastContext();
+  const [packages, setPackages] = useState<SaaSPackage[]>([]);
+  const [loadingPackages, setLoadingPackages] = useState(false);
+  const [selectedPackageId, setSelectedPackageId] = useState<string>('');
   const [formData, setFormData] = useState({
     tenantCode: '',
     tenantName: '',
@@ -22,20 +38,34 @@ export default function AddISPModal({ isOpen, onClose, onSuccess }: AddISPModalP
     countryCode: 'BD',
     status: 'active' as TenantStatus,
     adminPassword: '',
-    limits: {
-      maxRouters: 10,
-      maxOlts: 5,
-      maxUsers: 25,
-      maxCustomers: 2000,
-      mapEnabled: true,
-      monitoringEnabled: true,
-    },
+    limits: { ...DEFAULT_LIMITS },
   });
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showConfirmation, setShowConfirmation] = useState(false);
 
-  // Auto-fetch guaranteed next unique ISP ID number
+  const applyPackageSelection = (pkgIdStr: string, pkgList: SaaSPackage[] = packages) => {
+    setSelectedPackageId(pkgIdStr);
+    if (!pkgIdStr) return;
+    const pkg = pkgList.find((p) => String(p.id) === pkgIdStr);
+    if (!pkg) return;
+    setFormData((p) => ({
+      ...p,
+      limits: {
+        maxCustomers: pkg.limits.maxCustomers,
+        maxRouters: pkg.limits.maxRouters,
+        maxOlts: pkg.limits.maxOlts,
+        maxUsers: pkg.limits.maxUsers,
+        mapEnabled: pkg.permissions.mapEnabled,
+        monitoringEnabled: pkg.permissions.monitoringEnabled,
+        smsEnabled: pkg.permissions.smsEnabled,
+        customerPortalEnabled: pkg.permissions.customerPortalEnabled,
+        resellerEnabled: pkg.permissions.resellerEnabled,
+      },
+    }));
+  };
+
+  // Auto-fetch guaranteed next unique ISP ID number and SaaS Packages
   useEffect(() => {
     if (isOpen) {
       tenantsService.getNextTenantCode().then((res) => {
@@ -51,6 +81,21 @@ export default function AddISPModal({ isOpen, onClose, onSuccess }: AddISPModalP
           ...p,
           tenantCode: p.tenantCode || String(Math.floor(1000 + Math.random() * 9000)),
         }));
+      });
+
+      setLoadingPackages(true);
+      saasBillingService.getPackages().then((res) => {
+        const list = (res?.data || []).filter((pkg) => pkg.status === 'active');
+        const allList = list.length > 0 ? list : (res?.data || []);
+        setPackages(allList);
+        if (allList.length > 0) {
+          const defaultPkg = allList.find((pkg) => pkg.isPopular) || allList[0];
+          applyPackageSelection(String(defaultPkg.id), allList);
+        }
+      }).catch(() => {
+        setPackages([]);
+      }).finally(() => {
+        setLoadingPackages(false);
       });
     }
   }, [isOpen]);
@@ -89,6 +134,7 @@ export default function AddISPModal({ isOpen, onClose, onSuccess }: AddISPModalP
         businessEmail: formData.businessEmail.trim().toLowerCase(),
         countryCode: formData.countryCode.trim().toUpperCase(),
         status: formData.status,
+        saasPackageId: selectedPackageId ? Number(selectedPackageId) : null,
         limits: formData.limits,
       };
 
@@ -106,6 +152,7 @@ export default function AddISPModal({ isOpen, onClose, onSuccess }: AddISPModalP
       toast.success('ISP Tenant created successfully!');
       onSuccess();
       onClose();
+      setSelectedPackageId('');
       setFormData({
         tenantCode: '',
         tenantName: '',
@@ -116,14 +163,7 @@ export default function AddISPModal({ isOpen, onClose, onSuccess }: AddISPModalP
         countryCode: 'BD',
         status: 'active',
         adminPassword: '',
-        limits: {
-          maxRouters: 10,
-          maxOlts: 5,
-          maxUsers: 25,
-          maxCustomers: 2000,
-          mapEnabled: true,
-          monitoringEnabled: true,
-        },
+        limits: { ...DEFAULT_LIMITS },
       });
     } catch (err: any) {
       console.error('Error creating ISP:', err);
@@ -183,6 +223,12 @@ export default function AddISPModal({ isOpen, onClose, onSuccess }: AddISPModalP
                 <div className="flex justify-between items-center">
                   <span className="text-slate-500">Initial Status:</span>
                   <span className="font-semibold uppercase text-emerald-600">{formData.status}</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-500">SaaS Package:</span>
+                  <span className="font-bold text-slate-900 dark:text-slate-100">
+                    {packages.find((p) => String(p.id) === selectedPackageId)?.name || 'Custom Quotas'}
+                  </span>
                 </div>
                 <div className="flex justify-between items-center">
                   <span className="text-slate-500">Customers Quota:</span>
@@ -381,6 +427,38 @@ export default function AddISPModal({ isOpen, onClose, onSuccess }: AddISPModalP
               <p className="mt-1 text-[11px] text-slate-400">If provided, an administrator account is generated immediately.</p>
             </div>
 
+            {/* SaaS Package Selection */}
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-700 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <Package className="w-4 h-4 text-blue-600" />
+                  SaaS Subscription Package
+                </h3>
+                {loadingPackages && (
+                  <span className="text-[11px] text-slate-400">Loading packages...</span>
+                )}
+              </div>
+
+              <select
+                value={selectedPackageId}
+                onChange={(e) => applyPackageSelection(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-slate-900 dark:text-slate-100 font-medium"
+              >
+                <option value="">Custom Quotas (No Package)</option>
+                {packages.map((pkg) => (
+                  <option key={pkg.id} value={String(pkg.id)}>
+                    {pkg.name} — ৳{pkg.price.toLocaleString()}/{pkg.billingCycle} ({pkg.limits.maxCustomers.toLocaleString()} customers, {pkg.limits.maxRouters} routers, {pkg.limits.maxOlts} OLTs)
+                  </option>
+                ))}
+              </select>
+
+              {packages.length === 0 && !loadingPackages && (
+                <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                  No SaaS packages found. Configure packages under SaaS Packages or use custom quotas below.
+                </p>
+              )}
+            </div>
+
             {/* Quota Limits */}
             <div className="pt-4 border-t border-slate-200 dark:border-slate-700">
               <h3 className="font-bold text-slate-900 dark:text-slate-100 mb-3 flex items-center gap-2">
@@ -438,7 +516,7 @@ export default function AddISPModal({ isOpen, onClose, onSuccess }: AddISPModalP
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 mt-3">
+              <div className="grid grid-cols-2 gap-3 mt-3">
                 <label className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 cursor-pointer">
                   <input
                     type="checkbox"
@@ -448,7 +526,40 @@ export default function AddISPModal({ isOpen, onClose, onSuccess }: AddISPModalP
                     }
                     className="w-4 h-4 text-blue-600 rounded"
                   />
-                  <span className="font-semibold text-slate-700 dark:text-slate-300">Map / GIS Coverage Active</span>
+                  <span className="font-semibold text-slate-700 dark:text-slate-300 text-xs">Map / GIS Coverage</span>
+                </label>
+                <label className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(formData.limits.smsEnabled)}
+                    onChange={(e) =>
+                      setFormData((p) => ({ ...p, limits: { ...p.limits, smsEnabled: e.target.checked } }))
+                    }
+                    className="w-4 h-4 text-blue-600 rounded"
+                  />
+                  <span className="font-semibold text-slate-700 dark:text-slate-300 text-xs">SMS Gateway</span>
+                </label>
+                <label className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(formData.limits.customerPortalEnabled)}
+                    onChange={(e) =>
+                      setFormData((p) => ({ ...p, limits: { ...p.limits, customerPortalEnabled: e.target.checked } }))
+                    }
+                    className="w-4 h-4 text-blue-600 rounded"
+                  />
+                  <span className="font-semibold text-slate-700 dark:text-slate-300 text-xs">Customer Self-Care Portal</span>
+                </label>
+                <label className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(formData.limits.resellerEnabled)}
+                    onChange={(e) =>
+                      setFormData((p) => ({ ...p, limits: { ...p.limits, resellerEnabled: e.target.checked } }))
+                    }
+                    className="w-4 h-4 text-blue-600 rounded"
+                  />
+                  <span className="font-semibold text-slate-700 dark:text-slate-300 text-xs">Reseller Engine</span>
                 </label>
               </div>
             </div>

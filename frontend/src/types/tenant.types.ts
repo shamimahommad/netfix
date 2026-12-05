@@ -35,6 +35,8 @@ export interface Tenant {
   logRetentionDays?: number;
   maxLiveLogs?: number;
   pppoeSyncMode?: PppoeSyncMode;
+  saasPackageId?: number | null;
+  saasPackageName?: string | null;
 }
 
 export interface TenantsResponse {
@@ -49,6 +51,9 @@ export interface TenantLimits {
   maxCustomers: number;
   mapEnabled: boolean;
   monitoringEnabled: boolean;
+  smsEnabled?: boolean;
+  customerPortalEnabled?: boolean;
+  resellerEnabled?: boolean;
 }
 
 export interface CreateTenantPayload {
@@ -62,6 +67,7 @@ export interface CreateTenantPayload {
   timezone?: string;
   currencyCode?: string;
   status?: TenantStatus;
+  saasPackageId?: number | null;
   limits: TenantLimits;
   adminPassword?: string; // Optional - admin user password
 }

@@ -352,7 +352,10 @@ class NetworkController {
         $vendor = $data['vendor'] ?? ($deviceType === 'olt' ? 'olt' : ($deviceType === 'router' ? 'mikrotik' : 'other'));
         $defaultPort = $deviceType === 'olt' ? 23 : ($deviceType === 'router' ? 8728 : 80);
         $port = isset($data['managementPort']) ? (int)$data['managementPort'] : $defaultPort;
-        $winbox = isset($data['winboxPort']) ? (int)$data['winboxPort'] : ($deviceType === 'router' ? 8291 : null);
+        $rawWinbox = isset($data['winboxPort']) && $data['winboxPort'] !== '' ? (int)$data['winboxPort'] : null;
+        $winbox = ($rawWinbox !== null && $rawWinbox >= 1 && $rawWinbox <= 65535)
+            ? $rawWinbox
+            : ($deviceType === 'router' ? 8291 : null);
         $webPort = isset($data['webPort']) ? (int)$data['webPort'] : 80;
         $rawApiType = strtolower(trim((string)($data['apiType'] ?? '')));
         if (in_array($rawApiType, ['api', 'api-ssl', 'rest'], true)) {
@@ -404,14 +407,30 @@ class NetworkController {
             $id = $db->lastInsertId();
             $vpnResult = null;
             $vpnScript = null;
-            if ($connectionMode === 'vpn_tunnel' && $id) {
+            $savedRow = null;
+            $isRouterDevice = ($deviceType === 'router' || strtolower($vendor) === 'mikrotik');
+            if ($id && ($connectionMode === 'vpn_tunnel' || $isRouterDevice)) {
                 $rStmt = $db->prepare("SELECT * FROM network_devices WHERE network_device_id = :id LIMIT 1");
                 $rStmt->execute(['id' => $id]);
-                $savedRow = $rStmt->fetch(PDO::FETCH_ASSOC);
-                if ($savedRow) {
-                    $vpnResult = VpnHubService::provisionSecretOnHub($db, $savedRow);
-                    $vpnScript = VpnHubService::generateRemoteRouterVpnScript($db, $savedRow);
-                }
+                $savedRow = $rStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+            }
+            if ($connectionMode === 'vpn_tunnel' && $savedRow) {
+                $vpnResult = VpnHubService::provisionSecretOnHub($db, $savedRow);
+                $vpnScript = VpnHubService::generateRemoteRouterVpnScript($db, $savedRow);
+            } elseif ($isRouterDevice && $connectionMode === 'direct' && $savedRow && !empty($savedRow['management_ip']) && !empty($savedRow['api_username'])) {
+                try {
+                    require_once __DIR__ . '/../lib/MikrotikSyncService.php';
+                    $api = MikrotikSyncService::connect($savedRow, 2, true);
+                    if ($api) {
+                        $api->disconnect();
+                        $rStmt = $db->prepare("SELECT winbox_port FROM network_devices WHERE network_device_id = :id LIMIT 1");
+                        $rStmt->execute(['id' => $id]);
+                        $refreshedWp = $rStmt->fetchColumn();
+                        if ($refreshedWp) {
+                            $winbox = (int)$refreshedWp;
+                        }
+                    }
+                } catch (\Throwable $e) {}
             }
 
             $isOlt = ($deviceType === 'olt') || in_array(strtolower($vendor), [
@@ -432,6 +451,7 @@ class NetworkController {
                     'deviceName' => $deviceName,
                     'connectionMode' => $connectionMode,
                     'managementIp' => $ip,
+                    'winboxPort' => $winbox,
                     'vpnIp' => $vpnIp,
                     'vpnUsername' => $vpnUsername,
                     'vpnPublicDomain' => $hubCfg ? $hubCfg['vpnPublicDomain'] : null,
@@ -555,9 +575,10 @@ class NetworkController {
             $fields[] = "management_port = :port";
             $params['port'] = (int)$data['managementPort'];
         }
-        if (isset($data['winboxPort'])) {
+        if (array_key_exists('winboxPort', $data)) {
+            $wpVal = ($data['winboxPort'] !== null && $data['winboxPort'] !== '') ? (int)$data['winboxPort'] : 0;
             $fields[] = "winbox_port = :winbox";
-            $params['winbox'] = (int)$data['winboxPort'];
+            $params['winbox'] = ($wpVal >= 1 && $wpVal <= 65535) ? $wpVal : null;
         }
         if (isset($data['webPort'])) {
             $fields[] = "web_port = :web";
@@ -614,6 +635,10 @@ class NetworkController {
             if (file_exists($unreachableFile)) {
                 @unlink($unreachableFile);
             }
+            $winboxCacheFile = __DIR__ . '/../cache/router_' . (int)$id . '_winbox_checked.txt';
+            if (file_exists($winboxCacheFile)) {
+                @unlink($winboxCacheFile);
+            }
 
             if ($vpnActionNeeded === 'remove' && !empty($existingDevice['vpn_username'])) {
                 VpnHubService::removeSecretFromHub($db, $existingDevice['vpn_username']);
@@ -631,6 +656,19 @@ class NetworkController {
         $rStmt->execute(['id' => $id]);
         $finalRow = $rStmt->fetch(PDO::FETCH_ASSOC);
 
+        if ($finalRow && (strtolower((string)($finalRow['device_type'] ?? '')) === 'router' || strtolower((string)($finalRow['vendor'] ?? '')) === 'mikrotik')
+            && !empty($finalRow['management_ip']) && !empty($finalRow['api_username'])) {
+            try {
+                require_once __DIR__ . '/../lib/MikrotikSyncService.php';
+                $api = MikrotikSyncService::connect($finalRow, 2, true);
+                if ($api) {
+                    $api->disconnect();
+                    $rStmt->execute(['id' => $id]);
+                    $finalRow = $rStmt->fetch(PDO::FETCH_ASSOC) ?: $finalRow;
+                }
+            } catch (\Throwable $e) {}
+        }
+
         Response::json([
             'success' => true,
             'message' => 'Device updated successfully',
@@ -638,6 +676,7 @@ class NetworkController {
                 'deviceId' => $id,
                 'connectionMode' => $finalRow['connection_mode'] ?? 'direct',
                 'managementIp' => $finalRow['management_ip'] ?? null,
+                'winboxPort' => !empty($finalRow['winbox_port']) ? (int)$finalRow['winbox_port'] : null,
                 'vpnIp' => $finalRow['vpn_ip'] ?? null,
                 'vpnUsername' => $finalRow['vpn_username'] ?? null,
             ],
@@ -892,6 +931,62 @@ class NetworkController {
         ]);
     }
 
+    private static function inspectMikrotikSession(object $client): array {
+        require_once __DIR__ . '/../lib/MikrotikSyncService.php';
+        $identity = 'MikroTik';
+        try {
+            $idRes = $client->comm('/system/identity/print');
+            if (!empty($idRes[0]['name'])) {
+                $identity = $idRes[0]['name'];
+            }
+        } catch (\Throwable $e) {}
+
+        $version = '';
+        $board = '';
+        try {
+            $res = $client->comm('/system/resource/print');
+            if (!empty($res[0]['version'])) $version = $res[0]['version'];
+            if (!empty($res[0]['board-name'])) $board = $res[0]['board-name'];
+        } catch (\Throwable $e) {}
+
+        $winboxPort = MikrotikSyncService::detectWinboxPort($client);
+
+        $details = [];
+        if ($version) $details[] = "v{$version}";
+        if ($board) $details[] = $board;
+        $detailStr = !empty($details) ? ' (' . implode(', ', $details) . ')' : '';
+
+        return [
+            'identity' => $identity,
+            'version' => $version,
+            'board' => $board,
+            'winboxPort' => $winboxPort,
+            'detailStr' => $detailStr,
+        ];
+    }
+
+    private static function persistDetectedWinboxPort(PDO $db, ?int $winboxPort, array $input, array $user, string $ip): void {
+        if ($winboxPort === null || $winboxPort < 1 || $winboxPort > 65535) {
+            return;
+        }
+        try {
+            $tenantId = AuthMiddleware::getTenantId();
+            $deviceId = $input['deviceId'] ?? $input['networkDeviceId'] ?? null;
+            if (!empty($deviceId)) {
+                $sql = "UPDATE network_devices SET winbox_port = :wp WHERE network_device_id = :id";
+                $params = ['wp' => $winboxPort, 'id' => $deviceId];
+                if (($user['role'] ?? '') !== 'saas_admin' || $tenantId !== null) {
+                    $sql .= " AND tenant_id = :tid";
+                    $params['tid'] = $tenantId;
+                }
+                $db->prepare($sql)->execute($params);
+            } elseif (!empty($ip) && $tenantId !== null) {
+                $db->prepare("UPDATE network_devices SET winbox_port = :wp WHERE tenant_id = :tid AND management_ip = :ip AND (device_type = 'router' OR vendor = 'mikrotik')")
+                   ->execute(['wp' => $winboxPort, 'tid' => $tenantId, 'ip' => $ip]);
+            }
+        } catch (\Throwable $e) {}
+    }
+
     public static function testConnection(): void {
         $user = AuthMiddleware::requireAuth();
         self::requireAdminOrCompanyRole($user);
@@ -1009,31 +1104,20 @@ class NetworkController {
                         $restClient = new MikrotikRestClient();
                         $restClient->timeout = 5;
                         if ($restClient->connect($ip, $username, $password, $targetPort)) {
-                            $identity = 'MikroTik';
-                            $idRes = $restClient->comm('/system/identity/print');
-                            if (!empty($idRes[0]['name'])) $identity = $idRes[0]['name'];
-
-                            $version = '';
-                            $board = '';
-                            $res = $restClient->comm('/system/resource/print');
-                            if (!empty($res[0]['version'])) $version = $res[0]['version'];
-                            if (!empty($res[0]['board-name'])) $board = $res[0]['board-name'];
+                            $info = self::inspectMikrotikSession($restClient);
                             $restClient->disconnect();
-
-                            $details = [];
-                            if ($version) $details[] = "v{$version}";
-                            if ($board) $details[] = $board;
-                            $detailStr = !empty($details) ? ' (' . implode(', ', $details) . ')' : '';
+                            self::persistDetectedWinboxPort($db, $info['winboxPort'], $input, $user, $ip);
 
                             Response::json([
                                 'success' => true,
                                 'status' => 'authenticated',
-                                'message' => "Login Successful via REST API (port {$targetPort})! Connected to '{$identity}'{$detailStr}.",
+                                'message' => "Login Successful via REST API (port {$targetPort})! Connected to '{$info['identity']}'{$info['detailStr']}.",
                                 'data' => [
-                                    'identity' => $identity,
-                                    'version' => $version,
-                                    'board' => $board,
+                                    'identity' => $info['identity'],
+                                    'version' => $info['version'],
+                                    'board' => $info['board'],
                                     'protocol' => 'REST / www',
+                                    'winboxPort' => $info['winboxPort'],
                                 ],
                             ]);
                             return;
@@ -1056,37 +1140,21 @@ class NetworkController {
 
                     $connected = @$api->connect($ip, $username, $password);
                     if ($connected) {
-                        $identity = 'MikroTik';
-                        try {
-                            $idRes = $api->comm('/system/identity/print');
-                            if (!empty($idRes[0]['name'])) $identity = $idRes[0]['name'];
-                        } catch (\Throwable $e) {}
-
-                        $version = '';
-                        $board = '';
-                        try {
-                            $res = $api->comm('/system/resource/print');
-                            if (!empty($res[0]['version'])) $version = $res[0]['version'];
-                            if (!empty($res[0]['board-name'])) $board = $res[0]['board-name'];
-                        } catch (\Throwable $e) {}
-
+                        $info = self::inspectMikrotikSession($api);
                         $api->disconnect();
-
-                        $details = [];
-                        if ($version) $details[] = "v{$version}";
-                        if ($board) $details[] = $board;
-                        $detailStr = !empty($details) ? ' (' . implode(', ', $details) . ')' : '';
+                        self::persistDetectedWinboxPort($db, $info['winboxPort'], $input, $user, $ip);
                         $protoLabel = $api->ssl ? 'API-SSL' : 'RouterOS API';
 
                         Response::json([
                             'success' => true,
                             'status' => 'authenticated',
-                            'message' => "Login Successful via {$protoLabel} (port {$api->port})! Connected to '{$identity}'{$detailStr}.",
+                            'message' => "Login Successful via {$protoLabel} (port {$api->port})! Connected to '{$info['identity']}'{$info['detailStr']}.",
                             'data' => [
-                                'identity' => $identity,
-                                'version' => $version,
-                                'board' => $board,
+                                'identity' => $info['identity'],
+                                'version' => $info['version'],
+                                'board' => $info['board'],
                                 'protocol' => $protoLabel,
+                                'winboxPort' => $info['winboxPort'],
                             ],
                         ]);
                         return;
@@ -1098,31 +1166,20 @@ class NetworkController {
                         $restClient = new MikrotikRestClient();
                         $restClient->timeout = 5;
                         if ($restClient->connect($ip, $username, $password, $webPort)) {
-                            $identity = 'MikroTik';
-                            $idRes = $restClient->comm('/system/identity/print');
-                            if (!empty($idRes[0]['name'])) $identity = $idRes[0]['name'];
-
-                            $version = '';
-                            $board = '';
-                            $res = $restClient->comm('/system/resource/print');
-                            if (!empty($res[0]['version'])) $version = $res[0]['version'];
-                            if (!empty($res[0]['board-name'])) $board = $res[0]['board-name'];
+                            $info = self::inspectMikrotikSession($restClient);
                             $restClient->disconnect();
-
-                            $details = [];
-                            if ($version) $details[] = "v{$version}";
-                            if ($board) $details[] = $board;
-                            $detailStr = !empty($details) ? ' (' . implode(', ', $details) . ')' : '';
+                            self::persistDetectedWinboxPort($db, $info['winboxPort'], $input, $user, $ip);
 
                             Response::json([
                                 'success' => true,
                                 'status' => 'authenticated',
-                                'message' => "Login Successful via REST API (port {$webPort})! Connected to '{$identity}'{$detailStr}.",
+                                'message' => "Login Successful via REST API (port {$webPort})! Connected to '{$info['identity']}'{$info['detailStr']}.",
                                 'data' => [
-                                    'identity' => $identity,
-                                    'version' => $version,
-                                    'board' => $board,
+                                    'identity' => $info['identity'],
+                                    'version' => $info['version'],
+                                    'board' => $info['board'],
                                     'protocol' => 'REST / www',
+                                    'winboxPort' => $info['winboxPort'],
                                 ],
                             ]);
                             return;
