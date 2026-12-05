@@ -310,7 +310,83 @@ class VpnHubService {
     }
 
     /**
-     * Inspect live Main MikroTik Hub health, RouterOS version, DDNS status, and active SSTP tunnels.
+     * Check live Hub readiness across SSTP, Certificate, PPP Profile, Gateway IP, Firewall, and all DB VPN router secrets.
+     */
+    private static function inspectHubReadiness(PDO $db, object $api, array $cfg): array {
+        $missing = [];
+        $gatewayIp = trim((string)($cfg['vpnGatewayIp'] ?? self::DEFAULT_GATEWAY_IP));
+        $sstpPort = (int)($cfg['vpnSstpPort'] ?? self::DEFAULT_SSTP_PORT);
+
+        $sstpRows = $api->comm('/interface/sstp-server/server/print');
+        $sstpRow = is_array($sstpRows) ? ($sstpRows[0] ?? []) : [];
+        if (($sstpRow['enabled'] ?? 'false') !== 'true' || (int)($sstpRow['port'] ?? 0) !== $sstpPort) {
+            $missing[] = 'SSTP Server';
+        }
+
+        $srvCert = self::findNamedRow($api, '/certificate/print', 'mugdho-vpn-srv');
+        if (!$srvCert || empty($srvCert['fingerprint'])) {
+            $missing[] = 'SSTP Certificate';
+        }
+
+        $profile = self::findNamedRow($api, '/ppp/profile/print', self::DEFAULT_PPP_PROFILE);
+        if (!$profile) {
+            $missing[] = 'PPP Profile';
+        }
+
+        $addrs = $api->comm('/ip/address/print');
+        $hasGwIp = false;
+        foreach (is_array($addrs) ? $addrs : [] as $ar) {
+            if (is_array($ar) && ($ar['address'] ?? '') === ($gatewayIp . '/32')) {
+                $hasGwIp = true;
+                break;
+            }
+        }
+        if (!$hasGwIp) {
+            $missing[] = 'VPN Gateway IP';
+        }
+
+        $filters = $api->comm('/ip/firewall/filter/print');
+        $hasIsolation = false;
+        foreach (is_array($filters) ? $filters : [] as $fr) {
+            if (is_array($fr) && stripos((string)($fr['comment'] ?? ''), 'Mugdho Tenant Isolation') === 0) {
+                $hasIsolation = true;
+                break;
+            }
+        }
+        if (!$hasIsolation) {
+            $missing[] = 'Firewall Rules';
+        }
+
+        // Check if any DB VPN tunnel routers are missing from Hub /ppp/secret (e.g. after router reset/replacement)
+        try {
+            self::ensureSchema($db);
+            $rStmt = $db->query("SELECT vpn_username FROM network_devices WHERE connection_mode = 'vpn_tunnel' AND vpn_username IS NOT NULL AND vpn_username != ''");
+            $expectedUsers = $rStmt ? $rStmt->fetchAll(PDO::FETCH_COLUMN) : [];
+            if (!empty($expectedUsers)) {
+                $hubSecrets = $api->comm('/ppp/secret/print');
+                $hubNames = [];
+                foreach (is_array($hubSecrets) ? $hubSecrets : [] as $sec) {
+                    if (is_array($sec) && !empty($sec['name'])) {
+                        $hubNames[(string)$sec['name']] = true;
+                    }
+                }
+                foreach ($expectedUsers as $u) {
+                    if (!isset($hubNames[(string)$u])) {
+                        $missing[] = 'ISP VPN Secrets';
+                        break;
+                    }
+                }
+            }
+        } catch (\Throwable $ignored) {}
+
+        return [
+            'isFullyConfigured' => empty($missing),
+            'missing' => $missing,
+        ];
+    }
+
+    /**
+     * Inspect live Main MikroTik Hub health, RouterOS version, DDNS status, readiness, and active SSTP tunnels.
      */
     public static function testHubConnection(PDO $db, ?array $overrideInput = null): array {
         $conn = self::connectToHub($db, $overrideInput);
@@ -319,12 +395,14 @@ class VpnHubService {
         }
 
         $api = $conn['client'];
+        $cfg = $conn['config'] ?? self::getHubConfig($db, false);
         try {
             $identityRes = $api->comm('/system/identity/print');
             $resourceRes = $api->comm('/system/resource/print');
             $sstpSrvRes = $api->comm('/interface/sstp-server/server/print');
             $activeRes = $api->comm('/ppp/active/print', ['?service' => 'sstp']);
             $cloudRes = $api->comm('/ip/cloud/print');
+            $readiness = self::inspectHubReadiness($db, $api, $cfg);
 
             $identity = $identityRes[0]['name'] ?? 'MikroTik Hub';
             $version = $resourceRes[0]['version'] ?? 'Unknown';
@@ -346,6 +424,8 @@ class VpnHubService {
                     'sstpPort' => $sstpPort,
                     'cloudDnsName' => $cloudDns,
                     'activeTunnels' => $activeTunnels,
+                    'isFullyConfigured' => $readiness['isFullyConfigured'],
+                    'missingComponents' => $readiness['missing'],
                 ],
             ];
         } catch (\Throwable $e) {
@@ -786,11 +866,44 @@ class VpnHubService {
                 ];
             }
 
+            // 7. Disaster-Recovery Sync: Restore ALL existing VPN Tunnel ISP router secrets onto Hub
+            try {
+                $rStmt = $db->query("SELECT * FROM network_devices WHERE connection_mode = 'vpn_tunnel' AND vpn_ip IS NOT NULL AND vpn_username IS NOT NULL AND vpn_username != ''");
+                $vpnRouters = $rStmt ? $rStmt->fetchAll(PDO::FETCH_ASSOC) : [];
+                $totalVpn = count($vpnRouters);
+                if ($totalVpn > 0) {
+                    $syncedVpn = 0;
+                    foreach ($vpnRouters as $vr) {
+                        if (self::upsertRouterSecretOnClient($api, $vr, $gatewayIp)) {
+                            $syncedVpn++;
+                        }
+                    }
+                    $steps[] = [
+                        'key' => 'secrets',
+                        'label' => "ISP VPN Tunnel Secrets Synced ({$syncedVpn}/{$totalVpn})",
+                        'ok' => ($syncedVpn === $totalVpn),
+                        'detail' => $syncedVpn === $totalVpn
+                            ? "All {$totalVpn} ISP router tunnel(s) restored"
+                            : "Some router secrets failed to push",
+                    ];
+                } else {
+                    $steps[] = [
+                        'key' => 'secrets',
+                        'label' => 'ISP VPN Tunnel Secrets Ready',
+                        'ok' => true,
+                        'detail' => 'Ready to auto-provision new ISP VPN tunnels',
+                    ];
+                }
+            } catch (\Throwable $e) {
+                $steps[] = ['key' => 'secrets', 'label' => 'ISP VPN Tunnel Secrets Sync', 'ok' => false, 'detail' => $e->getMessage()];
+            }
+
             // Final status inspection
             $identityRes = $api->comm('/system/identity/print');
             $resourceRes = $api->comm('/system/resource/print');
             $sstpSrvRes = $api->comm('/interface/sstp-server/server/print');
             $activeRes = $api->comm('/ppp/active/print', ['?service' => 'sstp']);
+            $readiness = self::inspectHubReadiness($db, $api, $cfg);
 
             $allOk = !in_array(false, array_column($steps, 'ok'), true);
             $identity = $identityRes[0]['name'] ?? 'MikroTik Hub';
@@ -813,6 +926,8 @@ class VpnHubService {
                     'sstpPort' => (int)($sstpRow['port'] ?? $sstpPort),
                     'cloudDnsName' => $cloudDns,
                     'activeTunnels' => is_array($activeRes) ? count($activeRes) : 0,
+                    'isFullyConfigured' => $allOk && $readiness['isFullyConfigured'],
+                    'missingComponents' => $readiness['missing'],
                 ],
             ];
         } catch (\Throwable $e) {
@@ -893,6 +1008,50 @@ class VpnHubService {
     }
 
     /**
+     * Push or update a single ISP router's PPP secret onto an active Main Hub client connection.
+     */
+    private static function upsertRouterSecretOnClient(object $api, array $router, string $gatewayIp): bool {
+        $vpnIp = trim((string)($router['vpn_ip'] ?? ''));
+        $vpnUser = trim((string)($router['vpn_username'] ?? ''));
+        $vpnPass = self::decryptSecret($router['vpn_password'] ?? '');
+        if ($vpnIp === '' || $vpnUser === '' || $vpnPass === '') {
+            return false;
+        }
+
+        $profileName = self::DEFAULT_PPP_PROFILE;
+        $tenantId = (int)($router['tenant_id'] ?? 0);
+        $deviceId = (int)($router['network_device_id'] ?? 0);
+        $deviceName = preg_replace('/[^\w\s\-#.]/u', '', (string)($router['device_name'] ?? 'Router'));
+        $comment = "Mugdho ISP #{$tenantId} | {$deviceName} (#{$deviceId})";
+
+        $existing = self::findNamedRow($api, '/ppp/secret/print', $vpnUser);
+        if ($existing && !empty($existing['.id'])) {
+            self::execRouterCmd($api, '/ppp/secret/set', [
+                '=.id=' . $existing['.id'],
+                '=password=' . $vpnPass,
+                '=service=sstp',
+                '=profile=' . $profileName,
+                '=local-address=' . $gatewayIp,
+                '=remote-address=' . $vpnIp,
+                '=disabled=no',
+                '=comment=' . $comment,
+            ]);
+        } else {
+            self::execRouterCmd($api, '/ppp/secret/add', [
+                '=name=' . $vpnUser,
+                '=password=' . $vpnPass,
+                '=service=sstp',
+                '=profile=' . $profileName,
+                '=local-address=' . $gatewayIp,
+                '=remote-address=' . $vpnIp,
+                '=disabled=no',
+                '=comment=' . $comment,
+            ]);
+        }
+        return true;
+    }
+
+    /**
      * Create or update a /ppp/secret entry with static remote-address on the Main MikroTik Hub.
      */
     public static function provisionSecretOnHub(PDO $db, array $router): array {
@@ -920,16 +1079,11 @@ class VpnHubService {
         $api = $conn['client'];
         $gatewayIp = $cfg['vpnGatewayIp'];
         $profileName = self::DEFAULT_PPP_PROFILE;
-        $tenantId = (int)($router['tenant_id'] ?? 0);
-        $deviceId = (int)($router['network_device_id'] ?? 0);
-        $deviceName = preg_replace('/[^\w\s\-#.]/u', '', (string)($router['device_name'] ?? 'Router'));
-        $comment = "Mugdho ISP #{$tenantId} | {$deviceName} (#{$deviceId})";
 
         try {
-            // Ensure profile mugdho-vpn exists with only-one=yes so reconnects immediately clear ghost sessions
-            $profiles = $api->comm('/ppp/profile/print', ['?name' => $profileName]);
-            if (empty($profiles) || !isset($profiles[0]['.id'])) {
-                $api->comm('/ppp/profile/add', [
+            $existingProfile = self::findNamedRow($api, '/ppp/profile/print', $profileName);
+            if (!$existingProfile) {
+                self::execRouterCmd($api, '/ppp/profile/add', [
                     '=name=' . $profileName,
                     '=local-address=' . $gatewayIp,
                     '=only-one=yes',
@@ -938,30 +1092,7 @@ class VpnHubService {
                 ]);
             }
 
-            $existing = $api->comm('/ppp/secret/print', ['?name' => $vpnUser]);
-            if (!empty($existing) && isset($existing[0]['.id'])) {
-                $api->comm('/ppp/secret/set', [
-                    '=.id=' . $existing[0]['.id'],
-                    '=password=' . $vpnPass,
-                    '=service=sstp',
-                    '=profile=' . $profileName,
-                    '=local-address=' . $gatewayIp,
-                    '=remote-address=' . $vpnIp,
-                    '=disabled=no',
-                    '=comment=' . $comment,
-                ]);
-            } else {
-                $api->comm('/ppp/secret/add', [
-                    '=name=' . $vpnUser,
-                    '=password=' . $vpnPass,
-                    '=service=sstp',
-                    '=profile=' . $profileName,
-                    '=local-address=' . $gatewayIp,
-                    '=remote-address=' . $vpnIp,
-                    '=disabled=no',
-                    '=comment=' . $comment,
-                ]);
-            }
+            self::upsertRouterSecretOnClient($api, $router, $gatewayIp);
 
             return [
                 'provisioned' => true,

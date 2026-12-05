@@ -191,6 +191,8 @@ export const SaaSSettingsPage: React.FC = () => {
       sstpPort?: number;
       cloudDnsName?: string;
       activeTunnels?: number;
+      isFullyConfigured?: boolean;
+      missingComponents?: string[];
     };
   } | null>(null);
 
@@ -316,6 +318,15 @@ export const SaaSSettingsPage: React.FC = () => {
       }
       if (res.data?.setupScript) {
         setHubSetupScript(res.data.setupScript);
+      }
+      if (res.data?.data?.enabled && res.data.data.hubHost && res.data.data.hubUsername) {
+        api.post<{ success: boolean; message: string; data?: any }>('/saas/vpn-hub/test', {})
+          .then((testRes) => {
+            if (testRes.data) {
+              setHubTestResult(testRes.data);
+            }
+          })
+          .catch(() => {});
       }
     } catch {
       // Non-fatal
@@ -1402,16 +1413,23 @@ export const SaaSSettingsPage: React.FC = () => {
                   <span>{isTestingVpnHub ? 'Testing Hub...' : 'Test Hub Connection'}</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={handleAutoSetupVpnHub}
-                  disabled={isAutoSettingUpHub || isTestingVpnHub || !hubHost || !hubUsername}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border border-indigo-200 dark:border-indigo-800 bg-indigo-50/80 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors disabled:opacity-50"
-                  title="Saves settings and pushes DDNS, SSTP Certificates, PPP Profile, SSTP Server, Firewall Isolation, and NAT rules to Main MikroTik via API"
-                >
-                  {isAutoSettingUpHub ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
-                  <span>{isAutoSettingUpHub ? 'Configuring Hub...' : 'Auto-Setup Main MikroTik'}</span>
-                </button>
+                {!(hubTestResult?.success && hubTestResult?.data?.isFullyConfigured) ? (
+                  <button
+                    type="button"
+                    onClick={handleAutoSetupVpnHub}
+                    disabled={isAutoSettingUpHub || isTestingVpnHub || !hubHost || !hubUsername}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border border-indigo-200 dark:border-indigo-800 bg-indigo-50/80 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors disabled:opacity-50"
+                    title="Saves settings and pushes DDNS, SSTP Certificates, PPP Profile, SSTP Server, Firewall Isolation, NAT rules, and all ISP VPN Secrets to Main MikroTik via API"
+                  >
+                    {isAutoSettingUpHub ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
+                    <span>{isAutoSettingUpHub ? 'Configuring Hub...' : 'Auto-Setup Main MikroTik'}</span>
+                  </button>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+                    <span>Hub Auto-Configured</span>
+                  </span>
+                )}
 
                 <button
                   type="button"
@@ -1972,16 +1990,23 @@ export const SaaSSettingsPage: React.FC = () => {
                   <span>{isTestingVpnHub ? 'Testing Hub...' : 'Test Hub Connection'}</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={handleAutoSetupVpnHub}
-                  disabled={isAutoSettingUpHub || isTestingVpnHub || !hubHost || !hubUsername}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border border-indigo-200 dark:border-indigo-800 bg-indigo-50/80 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors disabled:opacity-50"
-                  title="Saves settings and pushes DDNS, SSTP Certificates, PPP Profile, SSTP Server, Firewall Isolation, and NAT rules to Main MikroTik via API"
-                >
-                  {isAutoSettingUpHub ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
-                  <span>{isAutoSettingUpHub ? 'Configuring Hub...' : 'Auto-Setup Main MikroTik'}</span>
-                </button>
+                {!(hubTestResult?.success && hubTestResult?.data?.isFullyConfigured) ? (
+                  <button
+                    type="button"
+                    onClick={handleAutoSetupVpnHub}
+                    disabled={isAutoSettingUpHub || isTestingVpnHub || !hubHost || !hubUsername}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border border-indigo-200 dark:border-indigo-800 bg-indigo-50/80 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors disabled:opacity-50"
+                    title="Saves settings and pushes DDNS, SSTP Certificates, PPP Profile, SSTP Server, Firewall Isolation, NAT rules, and all ISP VPN Secrets to Main MikroTik via API"
+                  >
+                    {isAutoSettingUpHub ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
+                    <span>{isAutoSettingUpHub ? 'Configuring Hub...' : 'Auto-Setup Main MikroTik'}</span>
+                  </button>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+                    <span>Hub Auto-Configured</span>
+                  </span>
+                )}
 
                 <button
                   type="button"
@@ -2479,16 +2504,23 @@ export const SaaSSettingsPage: React.FC = () => {
                   <span>{isTestingVpnHub ? 'Testing Hub...' : 'Test Hub Connection'}</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={handleAutoSetupVpnHub}
-                  disabled={isAutoSettingUpHub || isTestingVpnHub || !hubHost || !hubUsername}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border border-indigo-200 dark:border-indigo-800 bg-indigo-50/80 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors disabled:opacity-50"
-                  title="Saves settings and pushes DDNS, SSTP Certificates, PPP Profile, SSTP Server, Firewall Isolation, and NAT rules to Main MikroTik via API"
-                >
-                  {isAutoSettingUpHub ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
-                  <span>{isAutoSettingUpHub ? 'Configuring Hub...' : 'Auto-Setup Main MikroTik'}</span>
-                </button>
+                {!(hubTestResult?.success && hubTestResult?.data?.isFullyConfigured) ? (
+                  <button
+                    type="button"
+                    onClick={handleAutoSetupVpnHub}
+                    disabled={isAutoSettingUpHub || isTestingVpnHub || !hubHost || !hubUsername}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border border-indigo-200 dark:border-indigo-800 bg-indigo-50/80 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors disabled:opacity-50"
+                    title="Saves settings and pushes DDNS, SSTP Certificates, PPP Profile, SSTP Server, Firewall Isolation, NAT rules, and all ISP VPN Secrets to Main MikroTik via API"
+                  >
+                    {isAutoSettingUpHub ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
+                    <span>{isAutoSettingUpHub ? 'Configuring Hub...' : 'Auto-Setup Main MikroTik'}</span>
+                  </button>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+                    <span>Hub Auto-Configured</span>
+                  </span>
+                )}
 
                 <button
                   type="button"
