@@ -104,7 +104,7 @@ $isWorkerAlive = file_exists($hbFile) && ((time() - filemtime($hbFile)) < 6);
 
 if (!$isWorkerAlive) {
     // Launch persistent worker in background (single login session)
-    $phpBin = PHP_BINARY;
+    $phpBin = Database::resolvePhpCliBinary();
     $workerScript = __DIR__ . '/../../services/RouterLiveSessionWorker.php';
     if (strtoupper(substr(PHP_OS, 0, 3)) === 'WIN') {
         pclose(popen("start /B \"\" \"$phpBin\" \"$workerScript\" " . (int)$routerId, "r"));

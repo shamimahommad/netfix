@@ -26,6 +26,42 @@ loadEnvFile(__DIR__ . '/../.env');
 class Database {
     private static ?PDO $instance = null;
 
+    /**
+     * Resolve the actual PHP CLI binary across Windows, Linux, and PHP-FPM containers
+     * (inside php-fpm, PHP_BINARY points to php-fpm daemon rather than cli php).
+     */
+    public static function resolvePhpCliBinary(): string {
+        if (PHP_OS_FAMILY === 'Windows') {
+            $binDir = PHP_BINDIR . DIRECTORY_SEPARATOR . 'php.exe';
+            if (@is_file($binDir)) {
+                return $binDir;
+            }
+            if (defined('PHP_BINARY') && PHP_BINARY !== '' && stripos(basename(PHP_BINARY), 'fpm') === false && stripos(basename(PHP_BINARY), 'cgi') === false) {
+                return PHP_BINARY;
+            }
+            return 'php';
+        }
+
+        $candidates = [];
+        if (defined('PHP_BINDIR') && PHP_BINDIR !== '') {
+            $candidates[] = rtrim(PHP_BINDIR, '/') . '/php';
+        }
+        if (defined('PHP_BINARY') && PHP_BINARY !== '' && !preg_match('/(php-fpm|cgi)/i', basename(PHP_BINARY))) {
+            $candidates[] = PHP_BINARY;
+        }
+        $candidates[] = '/usr/local/bin/php';
+        $candidates[] = '/usr/bin/php';
+
+        foreach (array_unique($candidates) as $cand) {
+            if ($cand !== '' && @is_file($cand) && @is_executable($cand)) {
+                return $cand;
+            }
+        }
+
+        $which = @trim((string)@shell_exec('command -v php 2>/dev/null'));
+        return ($which !== '' && @is_executable($which)) ? $which : 'php';
+    }
+
     public static function tryConnection(): ?PDO {
         if (self::$instance !== null) {
             return self::$instance;

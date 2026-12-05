@@ -2406,7 +2406,9 @@ class NetworkController {
 
         if (file_exists($statusFile)) {
             $existing = json_decode(@file_get_contents($statusFile), true) ?: [];
-            if (($existing['status'] ?? '') === 'running' && (time() - ($existing['startedAt'] ?? 0)) < 180) {
+            $startedAt = (int)($existing['startedAt'] ?? 0);
+            $updatedAt = (int)($existing['updatedAt'] ?? $startedAt);
+            if (($existing['status'] ?? '') === 'running' && (time() - $startedAt) < 180 && (time() - $updatedAt) < 45) {
                 return $existing;
             }
         }
@@ -2424,13 +2426,14 @@ class NetworkController {
         @file_put_contents($statusFile, json_encode($initialData, JSON_PRETTY_PRINT));
 
         $workerScript = str_replace('\\', '/', realpath(__DIR__ . '/../cron/sync_single_device.php'));
-        $phpBinary = PHP_BINARY ?: 'php';
+        $phpBinary = Database::resolvePhpCliBinary();
 
         if (PHP_OS_FAMILY === 'Windows') {
             $cmd = 'cmd /c start /B "" ' . escapeshellarg($phpBinary) . ' ' . escapeshellarg($workerScript) . ' ' . $realDeviceId;
             pclose(popen($cmd, 'r'));
         } else {
-            $cmd = escapeshellcmd($phpBinary) . ' ' . escapeshellarg($workerScript) . ' ' . $realDeviceId . ' > /dev/null 2>&1 &';
+            $workerLog = $cacheDir . '/olt_sync_worker_' . $realDeviceId . '.log';
+            $cmd = 'nohup ' . escapeshellcmd($phpBinary) . ' ' . escapeshellarg($workerScript) . ' ' . $realDeviceId . ' > ' . escapeshellarg($workerLog) . ' 2>&1 &';
             exec($cmd);
         }
 
@@ -2496,10 +2499,13 @@ class NetworkController {
 
         if (file_exists($statusFile)) {
             $statusData = json_decode(@file_get_contents($statusFile), true) ?: [];
-            // If running for more than 240s, treat as timed out
-            if (($statusData['status'] ?? '') === 'running' && (time() - ($statusData['startedAt'] ?? 0)) > 240) {
+            $startedAt = (int)($statusData['startedAt'] ?? 0);
+            $step = (string)($statusData['step'] ?? '');
+            // Fail fast if worker never even entered phase 1 within 20s, or timed out after 240s
+            $neverBooted = (($statusData['status'] ?? '') === 'running' && $step === 'Starting background hardware telemetry sync...' && (time() - $startedAt) > 20);
+            if ($neverBooted || (($statusData['status'] ?? '') === 'running' && (time() - $startedAt) > 240)) {
                 $statusData['status'] = 'failed';
-                $statusData['error'] = 'Hardware sync timed out.';
+                $statusData['error'] = $neverBooted ? 'Background sync worker failed to initialize.' : 'Hardware sync timed out.';
                 @file_put_contents($statusFile, json_encode($statusData, JSON_PRETTY_PRINT));
             }
             Response::json([

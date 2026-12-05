@@ -39,7 +39,7 @@ class VsolOltClient {
         return $this->protocol;
     }
 
-    private function getBaseUrl(string $proto = null): string {
+    private function getBaseUrl(?string $proto = null): string {
         $p = $proto ?: $this->protocol;
         return "{$p}://{$this->host}:{$this->port}/action";
     }
