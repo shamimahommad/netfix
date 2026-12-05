@@ -433,53 +433,31 @@ class VpnHubService {
     }
 
     /**
-     * Ensure a RouterOS certificate exists AND is signed (recovers unsigned leftover certs cleanly).
+     * Find an item row by exact name from a full /print list (works reliably across ROS v6/v7 API and REST).
      */
-    private static function ensureSignedCertificate(object $api, string $certName, string $commonName, ?string $keyUsage, ?string $caName = null): void {
-        $certs = $api->comm('/certificate/print', ['?name' => $certName]);
-        $existing = (!empty($certs[0]) && is_array($certs[0])) ? $certs[0] : null;
-        if ($existing && !empty($existing['fingerprint'])) {
-            return;
+    private static function findNamedRow(object $api, string $printPath, string $targetName): ?array {
+        $rows = $api->comm($printPath);
+        if (!is_array($rows)) {
+            return null;
         }
-
-        if ($existing && !empty($existing['.id']) && empty($existing['fingerprint'])) {
-            try {
-                $api->comm('/certificate/remove', ['=.id=' . $existing['.id']]);
-            } catch (\Throwable $ignored) {}
-        }
-
-        $addParams = [
-            '=name=' . $certName,
-            '=common-name=' . $commonName,
-            '=days-valid=3650',
-        ];
-        if ($keyUsage !== null && $keyUsage !== '') {
-            $addParams[] = '=key-usage=' . $keyUsage;
-        }
-
-        try {
-            self::execRouterCmd($api, '/certificate/add', $addParams);
-        } catch (\Throwable $e) {
-            if ($keyUsage !== null) {
-                $fallbackParams = [
-                    '=name=' . $certName,
-                    '=common-name=' . $commonName,
-                    '=days-valid=3650',
-                ];
-                self::execRouterCmd($api, '/certificate/add', $fallbackParams);
-            } else {
-                throw $e;
+        foreach ($rows as $row) {
+            if (is_array($row) && isset($row['name']) && (string)$row['name'] === $targetName) {
+                return $row;
             }
         }
+        return null;
+    }
 
-        $created = $api->comm('/certificate/print', ['?name' => $certName]);
-        $certId = (string)($created[0]['.id'] ?? $certName);
-
+    /**
+     * Try signing an existing certificate by .id or name across RouterOS v6/v7 parameter variants.
+     */
+    private static function signCertItem(object $api, string $certId, string $certName, ?string $caName = null): void {
         $caArgs = $caName ? ['=ca=' . $caName] : [];
         $signAttempts = [
             array_merge(['=numbers=' . $certId], $caArgs),
             array_merge(['=numbers=' . $certName], $caArgs),
             array_merge(['=number=' . $certId], $caArgs),
+            array_merge(['=number=' . $certName], $caArgs),
         ];
 
         $lastErr = null;
@@ -498,11 +476,62 @@ class VpnHubService {
 
         for ($i = 0; $i < 16; $i++) {
             usleep(500000);
-            $chk = $api->comm('/certificate/print', ['?name' => $certName]);
-            if (!empty($chk[0]['fingerprint'])) {
+            $chk = self::findNamedRow($api, '/certificate/print', $certName);
+            if ($chk && (!empty($chk['fingerprint']) || ($chk['trusted'] ?? '') === 'true')) {
                 return;
             }
         }
+    }
+
+    /**
+     * Ensure a RouterOS certificate exists AND is signed (recovers unsigned leftover certs cleanly).
+     */
+    private static function ensureSignedCertificate(object $api, string $certName, string $commonName, ?string $keyUsage, ?string $caName = null): void {
+        $existing = self::findNamedRow($api, '/certificate/print', $certName);
+        if ($existing && !empty($existing['fingerprint'])) {
+            return;
+        }
+
+        if ($existing && !empty($existing['.id'])) {
+            // Try signing existing unsigned certificate in-place first
+            try {
+                self::signCertItem($api, (string)$existing['.id'], $certName, $caName);
+                $afterSign = self::findNamedRow($api, '/certificate/print', $certName);
+                if ($afterSign && !empty($afterSign['fingerprint'])) {
+                    return;
+                }
+            } catch (\Throwable $ignored) {}
+
+            // Remove unrecoverable unsigned certificate before creating fresh
+            self::execRouterCmd($api, '/certificate/remove', ['=.id=' . $existing['.id']]);
+        }
+
+        $addParams = [
+            '=name=' . $certName,
+            '=common-name=' . $commonName,
+            '=days-valid=3650',
+        ];
+        if ($keyUsage !== null && $keyUsage !== '') {
+            $addParams[] = '=key-usage=' . $keyUsage;
+        }
+
+        try {
+            self::execRouterCmd($api, '/certificate/add', $addParams);
+        } catch (\Throwable $e) {
+            if ($keyUsage !== null) {
+                self::execRouterCmd($api, '/certificate/add', [
+                    '=name=' . $certName,
+                    '=common-name=' . $commonName,
+                    '=days-valid=3650',
+                ]);
+            } else {
+                throw $e;
+            }
+        }
+
+        $created = self::findNamedRow($api, '/certificate/print', $certName);
+        $certId = (string)($created['.id'] ?? $certName);
+        self::signCertItem($api, $certId, $certName, $caName);
     }
 
     /**
@@ -567,16 +596,23 @@ class VpnHubService {
             // 3. Dedicated VPN Gateway Loopback Bridge + IP (/32 avoids breaking PPP /32 routes)
             try {
                 $bridgeName = 'mugdho-vpn-lo';
-                $bridges = $api->comm('/interface/bridge/print', ['?name' => $bridgeName]);
-                if (empty($bridges[0]['.id'])) {
+                $existingBridge = self::findNamedRow($api, '/interface/bridge/print', $bridgeName);
+                if (!$existingBridge) {
                     self::execRouterCmd($api, '/interface/bridge/add', [
                         '=name=' . $bridgeName,
                         '=comment=Mugdho VPN Gateway Loopback',
                     ]);
                 }
                 self::removeMugdhoFirewallRules($api, '/ip/address', ['Mugdho VPN Gateway IP']);
-                $existingAddrs = $api->comm('/ip/address/print', ['?address' => $gatewayIp . '/32']);
-                if (empty($existingAddrs[0]['.id'])) {
+                $addrRows = $api->comm('/ip/address/print');
+                $addrExists = false;
+                foreach (is_array($addrRows) ? $addrRows : [] as $ar) {
+                    if (is_array($ar) && ($ar['address'] ?? '') === ($gatewayIp . '/32')) {
+                        $addrExists = true;
+                        break;
+                    }
+                }
+                if (!$addrExists) {
                     self::execRouterCmd($api, '/ip/address/add', [
                         '=address=' . $gatewayIp . '/32',
                         '=interface=' . $bridgeName,
@@ -590,23 +626,33 @@ class VpnHubService {
 
             // 4. PPP Profile (mugdho-vpn)
             try {
-                $profiles = $api->comm('/ppp/profile/print', ['?name' => $profileName]);
-                if (!empty($profiles[0]['.id'])) {
-                    self::execRouterCmd($api, '/ppp/profile/set', [
-                        '=.id=' . $profiles[0]['.id'],
-                        '=local-address=' . $gatewayIp,
-                        '=only-one=yes',
-                        '=use-encryption=yes',
-                        '=change-tcp-mss=yes',
-                    ]);
+                $existingProfile = self::findNamedRow($api, '/ppp/profile/print', $profileName);
+                $profileFields = [
+                    '=local-address=' . $gatewayIp,
+                    '=only-one=yes',
+                    '=use-encryption=yes',
+                    '=change-tcp-mss=yes',
+                ];
+                if ($existingProfile && !empty($existingProfile['.id'])) {
+                    try {
+                        self::execRouterCmd($api, '/ppp/profile/set', array_merge(['=.id=' . $existingProfile['.id']], $profileFields));
+                    } catch (\Throwable $inner) {
+                        self::execRouterCmd($api, '/ppp/profile/set', [
+                            '=.id=' . $existingProfile['.id'],
+                            '=local-address=' . $gatewayIp,
+                            '=only-one=yes',
+                        ]);
+                    }
                 } else {
-                    self::execRouterCmd($api, '/ppp/profile/add', [
-                        '=name=' . $profileName,
-                        '=local-address=' . $gatewayIp,
-                        '=only-one=yes',
-                        '=use-encryption=yes',
-                        '=change-tcp-mss=yes',
-                    ]);
+                    try {
+                        self::execRouterCmd($api, '/ppp/profile/add', array_merge(['=name=' . $profileName], $profileFields));
+                    } catch (\Throwable $inner) {
+                        self::execRouterCmd($api, '/ppp/profile/add', [
+                            '=name=' . $profileName,
+                            '=local-address=' . $gatewayIp,
+                            '=only-one=yes',
+                        ]);
+                    }
                 }
                 $steps[] = ['key' => 'profile', 'label' => "PPP Profile ({$profileName})", 'ok' => true, 'detail' => "Gateway {$gatewayIp}"];
             } catch (\Throwable $e) {

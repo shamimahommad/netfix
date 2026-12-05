@@ -110,17 +110,19 @@ class MikrotikRestClient {
         } elseif (str_ends_with($cleanCmd, '/set')) {
             if ($targetId) {
                 $method = 'PATCH';
-                $path = substr($cleanCmd, 0, -4) . '/' . urlencode($targetId);
+                $safeId = str_replace('%2A', '*', rawurlencode($targetId));
+                $path = substr($cleanCmd, 0, -4) . '/' . $safeId;
             } else {
-                // Singleton menus (e.g. /ip/cloud/set, /interface/sstp-server/server/set) use POST .../set in RouterOS REST
-                $method = 'POST';
-                $path = $cleanCmd;
+                // Singleton menus (e.g. /ip/cloud, /interface/sstp-server/server) use PATCH on RouterOS 7.x REST
+                $method = 'PATCH';
+                $path = substr($cleanCmd, 0, -4);
             }
         } elseif (str_ends_with($cleanCmd, '/remove')) {
             $method = 'DELETE';
             $path = substr($cleanCmd, 0, -7);
             if ($targetId) {
-                $path .= '/' . urlencode($targetId);
+                $safeId = str_replace('%2A', '*', rawurlencode($targetId));
+                $path .= '/' . $safeId;
             }
         } elseif (!$isPrint && !empty($postData)) {
             $method = 'POST';
@@ -130,8 +132,24 @@ class MikrotikRestClient {
 
         $this->error_str = '';
         $res = $this->request($method, $path, $queryParams, $postData);
-        if (str_ends_with($cleanCmd, '/set') && $targetId === null && in_array((int)$res['code'], [400, 404, 405], true)) {
-            $res = $this->request('PATCH', substr($cleanCmd, 0, -4), $queryParams, $postData);
+        if ((int)$res['code'] >= 400) {
+            if (str_ends_with($cleanCmd, '/set')) {
+                $fallbackBody = $targetId ? array_merge(['.id' => $targetId], $postData) : $postData;
+                $alt = $this->request('POST', $cleanCmd, $queryParams, $fallbackBody);
+                if ((int)$alt['code'] > 0 && (int)$alt['code'] < 400) {
+                    $res = $alt;
+                }
+            } elseif (str_ends_with($cleanCmd, '/add') && in_array((int)$res['code'], [404, 405, 500], true)) {
+                $alt = $this->request('POST', $cleanCmd, $queryParams, $postData);
+                if ((int)$alt['code'] > 0 && (int)$alt['code'] < 400) {
+                    $res = $alt;
+                }
+            } elseif (str_ends_with($cleanCmd, '/remove') && $targetId) {
+                $alt = $this->request('POST', $cleanCmd, $queryParams, ['numbers' => $targetId]);
+                if ((int)$alt['code'] > 0 && (int)$alt['code'] < 400) {
+                    $res = $alt;
+                }
+            }
         }
         $data = $res['data'];
 
