@@ -1550,9 +1550,23 @@ ROUTEROS;
             $syslogToken = 'RTR_' . ($router['tenant_id'] ?? 1) . '_' . $routerId . '_' . substr(bin2hex(random_bytes(4)), 0, 6);
         }
 
-        $safePass = str_replace(['\\', '"', '$'], ['\\\\', '\\"', '\\$'], $vpnPass);
-        $safeApiUser = str_replace(['\\', '"', '$'], ['\\\\', '\\"', '\\$'], $apiUser);
-        $safeApiPass = str_replace(['\\', '"', '$'], ['\\\\', '\\"', '\\$'], $apiPass);
+        $escRosStr = static function (string $val): string {
+            return str_replace(['\\', '"', '$'], ['\\\\', '\\"', '\\$'], $val);
+        };
+        $safePass = $escRosStr($vpnPass);
+        $safeApiUser = $escRosStr($apiUser);
+        $safeApiPass = $escRosStr($apiPass);
+
+        $sstpBaseV7 = "/interface sstp-client add name=\"mugdho-vpn-uplink\" connect-to=\"{$domain}\" port={$sstpPort} user=\"{$vpnUser}\" password=\"{$safePass}\" profile=default-encryption authentication=mschap2 add-default-route=no verify-server-address-from-certificate=no disabled=no comment=\"Mugdho Tunnel ({$vpnIp})\"";
+        $sstpBaseV6Domain = "/interface sstp-client add name=\"mugdho-vpn-uplink\" connect-to=\"{$domain}:{$sstpPort}\" user=\"{$vpnUser}\" password=\"{$safePass}\" profile=default-encryption authentication=mschap2 add-default-route=no verify-server-address-from-certificate=no disabled=no comment=\"Mugdho Tunnel ({$vpnIp})\"";
+        $sstpBaseV6Pre = "/interface sstp-client add name=\"mugdho-vpn-uplink\" connect-to=\"";
+        $sstpBaseV6Post = "\" user=\"{$vpnUser}\" password=\"{$safePass}\" profile=default-encryption authentication=mschap2 add-default-route=no disabled=no comment=\"Mugdho Tunnel ({$vpnIp})\"";
+
+        if ($sstpPort === 443) {
+            $sstpAddLine = "/interface sstp-client add name=\"mugdho-vpn-uplink\" connect-to=\"{$domain}\" user=\"{$vpnUser}\" password=\"{$safePass}\" profile=default-encryption authentication=mschap2 add-default-route=no verify-server-address-from-certificate=no disabled=no comment=\"Mugdho Tunnel ({$vpnIp})\"";
+        } else {
+            $sstpAddLine = ":if ([:pick [/system resource get version] 0 1] = \"6\") do={ :do { [[:parse \"" . $escRosStr($sstpBaseV6Domain) . "\"]] } on-error={ :local h ([:resolve \"{$domain}\"] . \":{$sstpPort}\"); [[:parse (\"" . $escRosStr($sstpBaseV6Pre) . "\" . \$h . \"" . $escRosStr($sstpBaseV6Post) . "\")]] } } else={ [[:parse \"" . $escRosStr($sstpBaseV7) . "\"]] }";
+        }
 
         $apiUserLine = ($apiPass !== '')
             ? ":if ([:len [/user find name=\"{$safeApiUser}\"]] > 0) do={ /user set [find name=\"{$safeApiUser}\"] password=\"{$safeApiPass}\" group=full disabled=no comment=\"Mugdho Auto-API\" } else={ /user add name=\"{$safeApiUser}\" password=\"{$safeApiPass}\" group=full disabled=no comment=\"Mugdho Auto-API\" }"
@@ -1560,7 +1574,7 @@ ROUTEROS;
 
         $lines = [
             ':do { /interface sstp-client remove [find name="mugdho-vpn-uplink"] } on-error={}',
-            "/interface sstp-client add name=\"mugdho-vpn-uplink\" connect-to=\"{$domain}\" port={$sstpPort} user=\"{$vpnUser}\" password=\"{$safePass}\" profile=default-encryption authentication=mschap2 add-default-route=no verify-server-address-from-certificate=no disabled=no comment=\"Mugdho Tunnel ({$vpnIp})\"",
+            $sstpAddLine,
         ];
         if ($apiUserLine !== '') {
             $lines[] = $apiUserLine;
