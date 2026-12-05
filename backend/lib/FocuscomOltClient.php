@@ -86,9 +86,9 @@ class FocuscomOltClient {
             // 302 redirect to routeManage/index.html or 200 without login failure
             $isRedirect = ($code === 302 || $code === 301);
             $hasRouteManage = (stripos($redirectUrl, 'routeManage') !== false || stripos($res, 'routeManage') !== false);
-            $hasFailure = (stripos($res, 'Login failed') !== false);
+            $hasFailure = (stripos($res, 'Login failed') !== false || stripos($res, 'SetLogin') !== false || preg_match('/<input[^>]+type\s*=\s*["\']?password["\']?/i', (string)$res));
 
-            if (($isRedirect || $hasRouteManage || $code === 200) && !$hasFailure) {
+            if (($isRedirect || $hasRouteManage || ($code === 200 && stripos((string)$res, 'routeManage') !== false)) && !$hasFailure) {
                 $this->protocol = $proto;
                 $this->isLoggedIn = true;
                 return true;

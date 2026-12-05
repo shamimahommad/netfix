@@ -215,8 +215,8 @@ export default function OltPage() {
         deviceType: 'olt',
         vendor: targetForm.vendor || 'vsol',
         managementIp: targetForm.managementIp,
-        managementPort: targetForm.vendor === 'bdcom' && bdcomMode === 'web' ? 0 : targetForm.managementPort,
-        webPort: targetForm.vendor === 'bdcom' && bdcomMode === 'telnet' ? 0 : (targetForm.vendor === 'bdcom' ? (targetForm.webPort || 2321) : targetForm.webPort),
+        managementPort: targetForm.vendor === 'bdcom' && bdcomMode === 'web' ? 0 : (targetForm.managementPort ?? 23),
+        webPort: targetForm.vendor === 'bdcom' && bdcomMode === 'telnet' ? 0 : (targetForm.webPort ?? getDefaultWebPort(targetForm.vendor, bdcomMode)),
       });
       setTestResult({
         type: 'ping',
@@ -243,8 +243,12 @@ export default function OltPage() {
       toast.error('Please enter Management IP address first');
       return;
     }
-    if (!targetForm.apiUsername) {
+    if (!targetForm.apiUsername?.trim()) {
       toast.error('Please enter CLI/API Username first');
+      return;
+    }
+    if (!editingDevice && !targetForm.apiPassword) {
+      toast.error('Please enter CLI/API Password first');
       return;
     }
     setIsTestingLogin(true);
@@ -253,10 +257,11 @@ export default function OltPage() {
       const res = await networkService.testDeviceConnection({
         testType: 'login',
         deviceType: 'olt',
+        deviceId: editingDevice?.networkDeviceId,
         vendor: targetForm.vendor || 'vsol',
         managementIp: targetForm.managementIp,
-        managementPort: targetForm.vendor === 'bdcom' && bdcomMode === 'web' ? 0 : targetForm.managementPort,
-        webPort: targetForm.vendor === 'bdcom' && bdcomMode === 'telnet' ? 0 : (targetForm.vendor === 'bdcom' ? (targetForm.webPort || 2321) : targetForm.webPort),
+        managementPort: targetForm.vendor === 'bdcom' && bdcomMode === 'web' ? 0 : (targetForm.managementPort ?? 23),
+        webPort: targetForm.vendor === 'bdcom' && bdcomMode === 'telnet' ? 0 : (targetForm.webPort ?? getDefaultWebPort(targetForm.vendor, bdcomMode)),
         apiUsername: targetForm.apiUsername,
         apiPassword: targetForm.apiPassword,
       });
@@ -422,7 +427,31 @@ export default function OltPage() {
     }
   };
 
-  const validateForm = (_isEdit = false): boolean => {
+  const parseOptionalPort = (raw: string): number | undefined => {
+    const trimmed = raw.trim();
+    if (!trimmed) return undefined;
+    const parsed = parseInt(trimmed, 10);
+    return Number.isNaN(parsed) ? undefined : parsed;
+  };
+
+  const getDefaultWebPort = (vendor?: string, mode: 'web' | 'telnet' = 'web'): number => {
+    switch (vendor) {
+      case 'atop':
+        return 2000;
+      case 'btpon':
+        return 16148;
+      case 'focuscom':
+        return 2322;
+      case 'cdata':
+        return 1014;
+      case 'bdcom':
+        return mode === 'web' ? 2321 : 0;
+      default:
+        return 80;
+    }
+  };
+
+  const validateForm = (isEdit = false): boolean => {
     const errors: Record<string, string> = {};
     if (!formData.deviceName.trim()) errors.deviceName = 'Device name is required';
     if (!formData.managementIp.trim()) {
@@ -430,8 +459,28 @@ export default function OltPage() {
     } else if (!/^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$/.test(formData.managementIp)) {
       errors.managementIp = 'Invalid IP address format';
     }
-    if (formData.managementPort != null && (formData.managementPort < 1 || formData.managementPort > 65535)) {
-      errors.managementPort = 'Port must be between 1 and 65535';
+    const isBdcomWeb = formData.vendor === 'bdcom' && bdcomMode === 'web';
+    const isBdcomTelnet = formData.vendor === 'bdcom' && bdcomMode === 'telnet';
+    if (!isBdcomWeb) {
+      if (!isEdit && formData.managementPort == null) {
+        errors.managementPort = 'Telnet / CLI port is required';
+      } else if (formData.managementPort != null && (formData.managementPort < 1 || formData.managementPort > 65535)) {
+        errors.managementPort = 'Port must be between 1 and 65535';
+      }
+    }
+    if (!isBdcomTelnet) {
+      if (!isEdit && formData.webPort == null) {
+        errors.webPort = 'Web API port is required';
+      } else if (formData.webPort != null && (formData.webPort < 1 || formData.webPort > 65535)) {
+        errors.webPort = 'Port must be between 1 and 65535';
+      }
+    }
+    if (!isEdit) {
+      if (!formData.apiUsername?.trim()) errors.apiUsername = 'Username is required';
+      if (!formData.apiPassword) errors.apiPassword = 'Password is required';
+    }
+    if (formData.snmpPort != null && (formData.snmpPort < 1 || formData.snmpPort > 65535)) {
+      errors.snmpPort = 'Port must be between 1 and 65535';
     }
     setFormErrors(errors);
     return Object.keys(errors).length === 0;
@@ -459,7 +508,7 @@ export default function OltPage() {
         managementIp: formData.managementIp.trim(),
         dnsName: formData.dnsName?.trim() || undefined,
         managementPort: formData.vendor === 'bdcom' && bdcomMode === 'web' ? 0 : (formData.managementPort ?? 23),
-        webPort: formData.vendor === 'bdcom' && bdcomMode === 'telnet' ? 0 : (formData.webPort ?? (formData.vendor === 'bdcom' ? 2321 : 80)),
+        webPort: formData.vendor === 'bdcom' && bdcomMode === 'telnet' ? 0 : (formData.webPort ?? getDefaultWebPort(formData.vendor, bdcomMode)),
         snmpCommunity: formData.snmpCommunity?.trim() || 'public',
         snmpPort: formData.snmpPort ?? 161,
         apiUsername: formData.apiUsername?.trim() || undefined,
@@ -498,7 +547,7 @@ export default function OltPage() {
         managementIp: formData.managementIp.trim(),
         dnsName: formData.dnsName?.trim() || undefined,
         managementPort: formData.vendor === 'bdcom' && bdcomMode === 'web' ? 0 : (formData.managementPort ?? 23),
-        webPort: formData.vendor === 'bdcom' && bdcomMode === 'telnet' ? 0 : (formData.webPort ?? (formData.vendor === 'bdcom' ? 2321 : 80)),
+        webPort: formData.vendor === 'bdcom' && bdcomMode === 'telnet' ? 0 : (formData.webPort ?? getDefaultWebPort(formData.vendor, bdcomMode)),
         snmpCommunity: formData.snmpCommunity?.trim() || 'public',
         snmpPort: formData.snmpPort ?? 161,
         apiUsername: formData.apiUsername?.trim() || undefined,
@@ -985,7 +1034,7 @@ export default function OltPage() {
                             setFormData((p) => ({
                               ...p,
                               vendor: v,
-                              webPort: v === 'atop' ? 2000 : (v === 'btpon' ? 16148 : (v === 'focuscom' ? 2322 : (v === 'cdata' ? 1014 : (v === 'bdcom' ? (bdcomMode === 'web' ? 2321 : 0) : 80)))),
+                              webPort: getDefaultWebPort(v, bdcomMode),
                               managementPort: v === 'bdcom' ? (bdcomMode === 'telnet' ? 23 : 0) : p.managementPort,
                               totalPonPorts: (v === 'cdata' || v === 'focuscom') ? 4 : (v === 'bdcom' ? 4 : p.totalPonPorts),
                               apiUsername: (v === 'atop' || v === 'cdata') && !p.apiUsername ? (v === 'atop' ? 'root' : 'admin') : p.apiUsername,
@@ -1117,13 +1166,15 @@ export default function OltPage() {
                             </label>
                             <input
                               type="number"
+                              required
                               min={1}
                               max={65535}
-                              value={formData.webPort ?? 2321}
-                              onChange={(e) => setFormData((p) => ({ ...p, webPort: parseInt(e.target.value) || 2321, managementPort: 0 }))}
-                              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                              value={formData.webPort ?? ''}
+                              onChange={(e) => setFormData((p) => ({ ...p, webPort: parseOptionalPort(e.target.value), managementPort: 0 }))}
+                              className={`w-full px-3.5 py-2.5 rounded-xl border bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium ${formErrors.webPort ? 'border-red-500' : 'border-slate-200 dark:border-slate-800'}`}
                               placeholder="2321"
                             />
+                            {formErrors.webPort && <p className="mt-1 text-xs text-red-500">{formErrors.webPort}</p>}
                           </div>
                         ) : (
                           <div>
@@ -1132,45 +1183,51 @@ export default function OltPage() {
                             </label>
                             <input
                               type="number"
+                              required
                               min={1}
                               max={65535}
-                              value={formData.managementPort ?? 23}
-                              onChange={(e) => setFormData((p) => ({ ...p, managementPort: parseInt(e.target.value) || 23, webPort: 0 }))}
-                              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                              value={formData.managementPort ?? ''}
+                              onChange={(e) => setFormData((p) => ({ ...p, managementPort: parseOptionalPort(e.target.value), webPort: 0 }))}
+                              className={`w-full px-3.5 py-2.5 rounded-xl border bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium ${formErrors.managementPort ? 'border-red-500' : 'border-slate-200 dark:border-slate-800'}`}
                               placeholder="23"
                             />
+                            {formErrors.managementPort && <p className="mt-1 text-xs text-red-500">{formErrors.managementPort}</p>}
                           </div>
                         )
                       ) : (
                         <>
                           <div>
                             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                              Web API Port
+                              Web API Port <span className="text-red-500">*</span>
                             </label>
                             <input
                               type="number"
+                              required
                               min={1}
                               max={65535}
-                              value={formData.webPort ?? (formData.vendor === 'cdata' ? 1014 : 80)}
-                              onChange={(e) => setFormData((p) => ({ ...p, webPort: parseInt(e.target.value) || (formData.vendor === 'cdata' ? 1014 : 80) }))}
-                              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
-                              placeholder={formData.vendor === 'cdata' ? '1014' : '80'}
+                              value={formData.webPort ?? ''}
+                              onChange={(e) => setFormData((p) => ({ ...p, webPort: parseOptionalPort(e.target.value) }))}
+                              className={`w-full px-3.5 py-2.5 rounded-xl border bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium ${formErrors.webPort ? 'border-red-500' : 'border-slate-200 dark:border-slate-800'}`}
+                              placeholder={String(getDefaultWebPort(formData.vendor))}
                             />
+                            {formErrors.webPort && <p className="mt-1 text-xs text-red-500">{formErrors.webPort}</p>}
                           </div>
 
                           <div>
                             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                              Telnet / CLI Port
+                              Telnet / CLI Port <span className="text-red-500">*</span>
                             </label>
                             <input
                               type="number"
+                              required
                               min={1}
                               max={65535}
-                              value={formData.managementPort ?? 23}
-                              onChange={(e) => setFormData((p) => ({ ...p, managementPort: parseInt(e.target.value) || 23 }))}
-                              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                              value={formData.managementPort ?? ''}
+                              onChange={(e) => setFormData((p) => ({ ...p, managementPort: parseOptionalPort(e.target.value) }))}
+                              className={`w-full px-3.5 py-2.5 rounded-xl border bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium ${formErrors.managementPort ? 'border-red-500' : 'border-slate-200 dark:border-slate-800'}`}
                               placeholder="23"
                             />
+                            {formErrors.managementPort && <p className="mt-1 text-xs text-red-500">{formErrors.managementPort}</p>}
                           </div>
                         </>
                       )}
@@ -1179,28 +1236,32 @@ export default function OltPage() {
                     <div className="grid grid-cols-1 sm:grid-cols-4 gap-3.5">
                       <div className="sm:col-span-1">
                         <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                          Username
+                          Username <span className="text-red-500">*</span>
                         </label>
                         <input
                           type="text"
+                          required
                           value={formData.apiUsername || ''}
                           onChange={(e) => setFormData((p) => ({ ...p, apiUsername: e.target.value }))}
-                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                          className={`w-full px-3.5 py-2.5 rounded-xl border bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium ${formErrors.apiUsername ? 'border-red-500' : 'border-slate-200 dark:border-slate-800'}`}
                           placeholder="admin"
                         />
+                        {formErrors.apiUsername && <p className="mt-1 text-xs text-red-500">{formErrors.apiUsername}</p>}
                       </div>
 
                       <div className="sm:col-span-1">
                         <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                          Password
+                          Password <span className="text-red-500">*</span>
                         </label>
                         <input
                           type="password"
+                          required
                           value={formData.apiPassword || ''}
                           onChange={(e) => setFormData((p) => ({ ...p, apiPassword: e.target.value }))}
-                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                          className={`w-full px-3.5 py-2.5 rounded-xl border bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium ${formErrors.apiPassword ? 'border-red-500' : 'border-slate-200 dark:border-slate-800'}`}
                           placeholder="Password"
                         />
+                        {formErrors.apiPassword && <p className="mt-1 text-xs text-red-500">{formErrors.apiPassword}</p>}
                       </div>
 
                       <div className="sm:col-span-1">
@@ -1209,7 +1270,7 @@ export default function OltPage() {
                         </label>
                         <input
                           type="text"
-                          value={formData.snmpCommunity || 'public'}
+                          value={formData.snmpCommunity ?? ''}
                           onChange={(e) => setFormData((p) => ({ ...p, snmpCommunity: e.target.value }))}
                           className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
                           placeholder="public"
@@ -1224,11 +1285,12 @@ export default function OltPage() {
                           type="number"
                           min={1}
                           max={65535}
-                          value={formData.snmpPort ?? 161}
-                          onChange={(e) => setFormData((p) => ({ ...p, snmpPort: parseInt(e.target.value) || 161 }))}
+                          value={formData.snmpPort ?? ''}
+                          onChange={(e) => setFormData((p) => ({ ...p, snmpPort: parseOptionalPort(e.target.value) }))}
                           className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-mono text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
                           placeholder="161"
                         />
+                        {formErrors.snmpPort && <p className="mt-1 text-xs text-red-500">{formErrors.snmpPort}</p>}
                       </div>
                     </div>
                   </div>
@@ -1408,7 +1470,7 @@ export default function OltPage() {
         {/* Edit OLT Modal */}
         {showEditModal && editingDevice && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xl w-full max-w-2xl overflow-hidden [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
               <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/60 dark:bg-slate-900/60">
                 <div className="flex items-center gap-3">
                   <div className="w-9 h-9 rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400 flex items-center justify-center">
@@ -1430,7 +1492,7 @@ export default function OltPage() {
                 </button>
               </div>
 
-              <form onSubmit={handleEditSubmit} className="p-5 space-y-3">
+              <form onSubmit={handleEditSubmit} className="p-5 space-y-3 overflow-y-auto flex-1">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
@@ -1542,7 +1604,7 @@ export default function OltPage() {
                         setFormData((p) => ({
                           ...p,
                           vendor: v,
-                          webPort: v === 'cdata' ? 1014 : (v === 'bdcom' ? (bdcomMode === 'web' ? 2321 : 0) : p.webPort),
+                          webPort: getDefaultWebPort(v, bdcomMode),
                           managementPort: v === 'bdcom' ? (bdcomMode === 'telnet' ? 23 : 0) : p.managementPort,
                         }));
                       }}
@@ -1570,10 +1632,14 @@ export default function OltPage() {
                         </label>
                         <input
                           type="number"
-                          value={formData.webPort ?? 2321}
-                          onChange={(e) => setFormData((p) => ({ ...p, webPort: parseInt(e.target.value) || 2321, managementPort: 0 }))}
+                          min={1}
+                          max={65535}
+                          value={formData.webPort ?? ''}
+                          onChange={(e) => setFormData((p) => ({ ...p, webPort: parseOptionalPort(e.target.value), managementPort: 0 }))}
+                          placeholder="2321"
                           className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl font-mono text-xs outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 text-slate-900 dark:text-slate-100"
                         />
+                        {formErrors.webPort && <p className="mt-0.5 text-[11px] text-red-500">{formErrors.webPort}</p>}
                       </div>
                     ) : (
                       <div>
@@ -1583,10 +1649,14 @@ export default function OltPage() {
                         </label>
                         <input
                           type="number"
-                          value={formData.managementPort ?? 23}
-                          onChange={(e) => setFormData((p) => ({ ...p, managementPort: parseInt(e.target.value) || 23, webPort: 0 }))}
+                          min={1}
+                          max={65535}
+                          value={formData.managementPort ?? ''}
+                          onChange={(e) => setFormData((p) => ({ ...p, managementPort: parseOptionalPort(e.target.value), webPort: 0 }))}
+                          placeholder="23"
                           className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl font-mono text-xs outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 text-slate-900 dark:text-slate-100"
                         />
+                        {formErrors.managementPort && <p className="mt-0.5 text-[11px] text-red-500">{formErrors.managementPort}</p>}
                       </div>
                     )
                   ) : (
@@ -1597,10 +1667,14 @@ export default function OltPage() {
                         </label>
                         <input
                           type="number"
-                          value={formData.webPort ?? 80}
-                          onChange={(e) => setFormData((p) => ({ ...p, webPort: parseInt(e.target.value) || 80 }))}
+                          min={1}
+                          max={65535}
+                          value={formData.webPort ?? ''}
+                          onChange={(e) => setFormData((p) => ({ ...p, webPort: parseOptionalPort(e.target.value) }))}
+                          placeholder={String(getDefaultWebPort(formData.vendor))}
                           className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl font-mono text-xs outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 text-slate-900 dark:text-slate-100"
                         />
+                        {formErrors.webPort && <p className="mt-0.5 text-[11px] text-red-500">{formErrors.webPort}</p>}
                       </div>
 
                       <div>
@@ -1609,13 +1683,79 @@ export default function OltPage() {
                         </label>
                         <input
                           type="number"
-                          value={formData.managementPort ?? 23}
-                          onChange={(e) => setFormData((p) => ({ ...p, managementPort: parseInt(e.target.value) || 23 }))}
+                          min={1}
+                          max={65535}
+                          value={formData.managementPort ?? ''}
+                          onChange={(e) => setFormData((p) => ({ ...p, managementPort: parseOptionalPort(e.target.value) }))}
+                          placeholder="23"
                           className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl font-mono text-xs outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 text-slate-900 dark:text-slate-100"
                         />
+                        {formErrors.managementPort && <p className="mt-0.5 text-[11px] text-red-500">{formErrors.managementPort}</p>}
                       </div>
                     </>
                   )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                      PON Technology
+                    </label>
+                    <select
+                      value={formData.ponType || 'epon'}
+                      onChange={(e) => setFormData((p) => ({ ...p, ponType: e.target.value }))}
+                      className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 text-slate-900 dark:text-slate-100"
+                    >
+                      <option value="epon">EPON (1.25G)</option>
+                      <option value="gpon">GPON (2.5G / 1.25G)</option>
+                      <option value="xgs-pon">XGS-PON (10G)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                      PON Ports
+                    </label>
+                    <select
+                      value={formData.totalPonPorts || 8}
+                      onChange={(e) => setFormData((p) => ({ ...p, totalPonPorts: parseInt(e.target.value, 10) || 8 }))}
+                      className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 text-slate-900 dark:text-slate-100"
+                    >
+                      <option value={4}>4 PON Ports</option>
+                      <option value={8}>8 PON Ports</option>
+                      <option value={16}>16 PON Ports</option>
+                      <option value={32}>32 PON Ports</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                      SNMP Community
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.snmpCommunity ?? ''}
+                      onChange={(e) => setFormData((p) => ({ ...p, snmpCommunity: e.target.value }))}
+                      placeholder="public"
+                      className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl font-mono text-xs outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                      SNMP Port
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={65535}
+                      value={formData.snmpPort ?? ''}
+                      onChange={(e) => setFormData((p) => ({ ...p, snmpPort: parseOptionalPort(e.target.value) }))}
+                      placeholder="161"
+                      className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl font-mono text-xs outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 text-slate-900 dark:text-slate-100"
+                    />
+                    {formErrors.snmpPort && <p className="mt-0.5 text-[11px] text-red-500">{formErrors.snmpPort}</p>}
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

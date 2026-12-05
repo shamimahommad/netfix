@@ -1019,6 +1019,7 @@ class NetworkController {
         $rawIp = trim($input['managementIp'] ?? '');
         $username = trim($input['apiUsername'] ?? '');
         $password = (string)($input['apiPassword'] ?? '');
+        $deviceId = !empty($input['deviceId']) ? (int)$input['deviceId'] : null;
 
         // Sanitize IP: strip http://, https://, and trailing slashes
         $ip = preg_replace('#^https?://#i', '', $rawIp);
@@ -1030,6 +1031,21 @@ class NetworkController {
         }
         $db = Database::getConnection();
         self::assertSafeTargetHost($ip, $db);
+
+        // On Edit OLT Login Test with blank password ("keep current"), reuse stored credential for authorized tenant
+        if ($testType === 'login' && $password === '' && $deviceId) {
+            if ($user['role'] === 'saas_admin' && $tenantId === null) {
+                $pStmt = $db->prepare("SELECT api_password FROM network_devices WHERE network_device_id = :did LIMIT 1");
+                $pStmt->execute(['did' => $deviceId]);
+            } else {
+                $pStmt = $db->prepare("SELECT api_password FROM network_devices WHERE network_device_id = :did AND tenant_id = :tid LIMIT 1");
+                $pStmt->execute(['did' => $deviceId, 'tid' => $tenantId]);
+            }
+            $savedPass = $pStmt->fetchColumn();
+            if (is_string($savedPass) && $savedPass !== '') {
+                $password = $savedPass;
+            }
+        }
 
         $managementPort = !empty($input['managementPort']) ? (int)$input['managementPort'] : null;
         $webPort = !empty($input['webPort']) ? (int)$input['webPort'] : null;
@@ -1386,8 +1402,8 @@ class NetworkController {
                         $proto = ($port == 443 || $port != 80) ? 'https' : 'http';
                         $client = new VsolOltClient($ip, $port, $username, $password, $proto, 8);
                         $ok = @$client->login();
-                        if ($ok) {
-                            $sys = $client->getSystemInfo(8);
+                        $sys = $ok ? $client->getSystemInfo(8) : null;
+                        if ($ok && $sys) {
                             $model = $sys['model'] ?? 'VSOL OLT';
                             $actualPort = $client->getPort();
                             $portNote = ($actualPort !== $port) ? " (auto-detected port {$actualPort})" : "";

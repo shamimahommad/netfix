@@ -44,6 +44,39 @@ class VsolOltClient {
         return "{$p}://{$this->host}:{$this->port}/action";
     }
 
+    private function isLoginPageHtml(string $html): bool {
+        $markers = [
+            'mainLoginFailed',
+            'Sorry, you do not have access',
+            'login_first.html',
+            "location.href='login.html'",
+            'location.href="login.html"',
+            'action="main.html"',
+            "action='main.html'",
+            'login_check()',
+            'ChkStringLg("user"',
+        ];
+        foreach ($markers as $marker) {
+            if (stripos($html, $marker) !== false) {
+                return true;
+            }
+        }
+        return (bool)preg_match('/<input[^>]+type\s*=\s*["\']?password["\']?/i', $html);
+    }
+
+    private function isAuthenticatedHtml(string $html): bool {
+        if (trim($html) === '' || $this->isLoginPageHtml($html)) {
+            return false;
+        }
+        $shellMarkers = ['menu.css', 'menu.html', 'frameset', '<frame', 'mainFrame', 'topFrame', 'systeminfo.html'];
+        foreach ($shellMarkers as $marker) {
+            if (stripos($html, $marker) !== false) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * Authenticate with OLT web management interface
      */
@@ -79,8 +112,8 @@ class VsolOltClient {
             if (PHP_VERSION_ID < 80000) { curl_close($ch); }
             unset($ch);
 
-            // A successful login returns 200 with OLT Web Management Interface html
-            if ($code === 200 && $res && (stripos($res, 'menu') !== false || stripos($res, 'OLT Web') !== false || stripos($res, 'systeminfo') !== false)) {
+            // A successful login returns 200 with authenticated frameset/menu shell (never login/reject HTML)
+            if ($code === 200 && $res && $this->isAuthenticatedHtml($res)) {
                 $this->protocol = $proto;
                 $this->isLoggedIn = true;
                 return true;
@@ -113,7 +146,7 @@ class VsolOltClient {
                 if (PHP_VERSION_ID < 80000) { curl_close($ch); }
                 unset($ch);
 
-                if ($code === 200 && $res && (stripos($res, 'menu') !== false || stripos($res, 'OLT Web') !== false || stripos($res, 'systeminfo') !== false)) {
+                if ($code === 200 && $res && $this->isAuthenticatedHtml($res)) {
                     $this->port = $altPort;
                     $this->protocol = $altProto;
                     $this->isLoggedIn = true;
@@ -154,7 +187,7 @@ class VsolOltClient {
         if (PHP_VERSION_ID < 80000) { curl_close($ch); }
         unset($ch);
 
-        return ($code >= 200 && $code < 400 && $res) ? $res : null;
+        return ($code >= 200 && $code < 400 && $res && !$this->isLoginPageHtml($res)) ? $res : null;
     }
 
     /**
@@ -203,6 +236,11 @@ class VsolOltClient {
         // Try getting board temperature if available
         if (preg_match('/(?:Temperature|CPU\s+Temp)\s+([\d\.]+)/i', $cleanText, $m)) {
             $info['cpuTemp'] = trim($m[1]) . '°C';
+        }
+
+        // Reject empty/placeholder scrapes from unauthenticated or error pages
+        if ($info['serial'] === '' && $info['firmware'] === '' && $info['hardware'] === '' && $info['mac'] === '' && $info['uptime'] === '' && $info['model'] === 'EPON/GPON OLT') {
+            return null;
         }
 
         return $info;
