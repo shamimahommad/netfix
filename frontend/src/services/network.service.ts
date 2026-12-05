@@ -184,18 +184,19 @@ export const networkService = {
     return response.data;
   },
 
-  async syncOlt(deviceId: string): Promise<{ success: boolean; message: string; data: any; status?: string; isBackground?: boolean }> {
+  async syncOlt(deviceId: string, tenantId?: string | number): Promise<{ success: boolean; message: string; data: any; status?: string; isBackground?: boolean }> {
     const response = await api.post<{ success: boolean; message: string; data: any; status?: string; isBackground?: boolean }>(
       `/network/devices/${deviceId}/sync-olt`,
       {},
-      { timeout: 30000 }
+      { timeout: 30000, params: tenantId ? { tenant_id: tenantId } : undefined }
     );
     return response.data;
   },
 
-  async getSyncStatus(deviceId: string): Promise<{ success: boolean; data: any }> {
+  async getSyncStatus(deviceId: string, tenantId?: string | number): Promise<{ success: boolean; data: any }> {
     const response = await api.get<{ success: boolean; data: any }>(
-      `/network/devices/${deviceId}/sync-status`
+      `/network/devices/${deviceId}/sync-status`,
+      { params: tenantId ? { tenant_id: tenantId } : undefined }
     );
     return response.data;
   },

@@ -168,6 +168,9 @@ export default function ISPProfilePage() {
   const [isSavingDevice, setIsSavingDevice] = useState(false);
   const [isTestingDevice, setIsTestingDevice] = useState(false);
   const [deviceTestResult, setDeviceTestResult] = useState<{ success: boolean; message: string } | null>(null);
+  const [syncingOltIds, setSyncingOltIds] = useState<Record<number, boolean>>({});
+  const [isSyncingAllOlts, setIsSyncingAllOlts] = useState(false);
+  const [oltSyncProgress, setOltSyncProgress] = useState<{ done: number; total: number } | null>(null);
   const [editDeviceForm, setEditDeviceForm] = useState({
     deviceName: '',
     vendor: 'mikrotik',
@@ -726,6 +729,125 @@ export default function ISPProfilePage() {
     }
   };
 
+  const syncOltAndWait = async (
+    deviceId: number,
+    activeTenantId: string | number
+  ): Promise<{ success: boolean; totalOnus?: number; error?: string }> => {
+    const startRes = await networkService.syncOlt(String(deviceId), activeTenantId);
+    if (!startRes.isBackground && startRes.status !== 'running') {
+      return {
+        success: Boolean(startRes.success),
+        totalOnus: startRes.data?.totalOnus ?? 0,
+        error: startRes.success ? undefined : (startRes.message || 'Sync failed'),
+      };
+    }
+
+    const deadline = Date.now() + 245000;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 2500));
+      try {
+        const statusRes = await networkService.getSyncStatus(String(deviceId), activeTenantId);
+        const st = statusRes?.data?.status;
+        if (st === 'completed') {
+          return { success: true, totalOnus: statusRes.data?.totalOnus ?? 0 };
+        }
+        if (st === 'failed') {
+          return { success: false, error: statusRes.data?.error || statusRes.data?.step || 'Hardware sync failed' };
+        }
+      } catch {
+        // Ignore transient poll errors
+      }
+    }
+    return { success: false, error: 'Hardware sync timed out' };
+  };
+
+  const handleSyncSingleOlt = async (device: TenantDeviceItem) => {
+    if (!profile) return;
+    const id = device.networkDeviceId;
+    if (syncingOltIds[id] || isSyncingAllOlts) return;
+
+    setSyncingOltIds((prev) => ({ ...prev, [id]: true }));
+    toast.info(`${device.deviceName}: OLT sync started in background...`);
+    try {
+      const result = await syncOltAndWait(id, profile.tenant.tenantId);
+      if (result.success) {
+        toast.success(`${device.deviceName}: Synced (${result.totalOnus ?? 0} ONUs)`);
+      } else {
+        toast.error(`${device.deviceName}: ${result.error || 'Sync failed'}`);
+      }
+      await loadProfile(true);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || err?.message || `Failed to sync ${device.deviceName}`);
+    } finally {
+      setSyncingOltIds((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    }
+  };
+
+  const handleSyncAllTenantOlts = async () => {
+    if (!profile || isSyncingAllOlts || olts.length === 0) return;
+    const targetOlts = olts.filter((o) => o.status !== 'disabled');
+    if (targetOlts.length === 0) {
+      toast.error('No active OLT devices found for this ISP');
+      return;
+    }
+
+    setIsSyncingAllOlts(true);
+    setOltSyncProgress({ done: 0, total: targetOlts.length });
+    toast.info(`Starting sync for ${targetOlts.length} OLT(s) of ${profile.tenant.tenantName}...`);
+
+    let syncedCount = 0;
+    let failedCount = 0;
+    let totalOnus = 0;
+    let cursor = 0;
+    const concurrency = Math.min(4, targetOlts.length);
+
+    const runWorker = async () => {
+      while (cursor < targetOlts.length) {
+        const current = targetOlts[cursor++];
+        const devId = current.networkDeviceId;
+        setSyncingOltIds((prev) => ({ ...prev, [devId]: true }));
+        try {
+          const res = await syncOltAndWait(devId, profile.tenant.tenantId);
+          if (res.success) {
+            syncedCount++;
+            totalOnus += res.totalOnus ?? 0;
+          } else {
+            failedCount++;
+          }
+        } catch {
+          failedCount++;
+        } finally {
+          setSyncingOltIds((prev) => {
+            const next = { ...prev };
+            delete next[devId];
+            return next;
+          });
+          setOltSyncProgress((prev) => prev ? { ...prev, done: prev.done + 1 } : null);
+        }
+      }
+    };
+
+    try {
+      await Promise.all(Array.from({ length: concurrency }, () => runWorker()));
+      await loadProfile(true);
+      if (failedCount === 0) {
+        toast.success(`All ${syncedCount} OLTs synced cleanly (${totalOnus} ONUs total).`);
+      } else if (syncedCount > 0) {
+        toast.error(`Synced ${syncedCount}/${targetOlts.length} OLTs (${totalOnus} ONUs). ${failedCount} failed — check OLT credentials/connectivity.`);
+      } else {
+        toast.error(`All ${failedCount} OLT syncs failed. Please check credentials and connectivity.`);
+      }
+    } finally {
+      setIsSyncingAllOlts(false);
+      setOltSyncProgress(null);
+      setSyncingOltIds({});
+    }
+  };
+
   const renderDeviceActionsCell = (kind: 'router' | 'olt', d: TenantDeviceItem) => (
     <div className="flex items-center justify-end gap-1.5">
       {kind === 'router' && (
@@ -748,6 +870,18 @@ export default function ISPProfilePage() {
         <Eye className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
         <span>View</span>
       </button>
+      {kind === 'olt' && (
+        <button
+          type="button"
+          disabled={Boolean(syncingOltIds[d.networkDeviceId]) || isSyncingAllOlts}
+          onClick={() => handleSyncSingleOlt(d)}
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/70 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition-colors disabled:opacity-50"
+          title="Sync OLT & ONUs"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${syncingOltIds[d.networkDeviceId] ? 'animate-spin' : ''}`} />
+          <span>{syncingOltIds[d.networkDeviceId] ? 'Syncing...' : 'Sync'}</span>
+        </button>
+      )}
       <button
         type="button"
         onClick={() => handleOpenEditDevice(kind, d)}
@@ -1161,13 +1295,31 @@ export default function ISPProfilePage() {
                   <p className="text-xs text-slate-500 dark:text-slate-400">Optical line terminals & GPON/EPON telemetry</p>
                 </div>
               </div>
-              <button
-                onClick={handleImpersonateLogin}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
-              >
-                <LogIn className="w-3.5 h-3.5" />
-                View in OLT Page
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {olts.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleSyncAllTenantOlts}
+                    disabled={isSyncingAllOlts}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold shadow-sm transition-all active:scale-95 disabled:opacity-60"
+                    title="Sync all OLT devices for this ISP"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isSyncingAllOlts ? 'animate-spin' : ''}`} />
+                    <span>
+                      {isSyncingAllOlts && oltSyncProgress
+                        ? `Syncing (${oltSyncProgress.done}/${oltSyncProgress.total})...`
+                        : 'Sync All OLTs'}
+                    </span>
+                  </button>
+                )}
+                <button
+                  onClick={handleImpersonateLogin}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  View in OLT Page
+                </button>
+              </div>
             </div>
 
             <div className="overflow-x-auto">
