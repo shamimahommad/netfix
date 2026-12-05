@@ -662,8 +662,8 @@ export default function MikroTikPage() {
         useSsl: networkTopology === 'vpn_tunnel' ? false : connMode === 'ssl',
       };
       if (networkTopology === 'vpn_tunnel') {
-        if (!payload.apiUsername?.trim()) delete payload.apiUsername;
-        if (!payload.apiPassword?.trim()) delete payload.apiPassword;
+        delete payload.apiUsername;
+        delete payload.apiPassword;
       }
       const createdRes = await networkService.createNetworkDevice(payload);
       const createdId = createdRes?.data?.deviceId || createdRes?.data?.networkDeviceId;
@@ -1476,6 +1476,8 @@ export default function MikroTikPage() {
                       </label>
                       <input
                         type="text"
+                        name="router_api_user"
+                        autoComplete="off"
                         required
                         value={formData.apiUsername}
                         onChange={(e) => setFormData((prev) => ({ ...prev, apiUsername: e.target.value }))}
@@ -1492,6 +1494,8 @@ export default function MikroTikPage() {
                       <div className="relative">
                         <input
                           type={showApiPassword ? 'text' : 'password'}
+                          name="router_api_pass"
+                          autoComplete="new-password"
                           required={!isEdit}
                           value={formData.apiPassword}
                           onChange={(e) => setFormData((prev) => ({ ...prev, apiPassword: e.target.value }))}
@@ -2644,7 +2648,8 @@ export default function MikroTikPage() {
                         <button
                           type="button"
                           onClick={() => {
-                            navigator.clipboard.writeText(vpnScriptData.script);
+                            const cleanScript = (vpnScriptData.script || '').replace(/\r\n/g, '\n').trimEnd() + '\n';
+                            navigator.clipboard.writeText(cleanScript);
                             setCopiedVpnScript(true);
                             toast.success('VPN setup script copied');
                             setTimeout(() => setCopiedVpnScript(false), 2000);

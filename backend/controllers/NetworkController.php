@@ -381,13 +381,15 @@ class NetworkController {
         } else {
             $apiType = null;
         }
-        $effectiveApiUsername = trim((string)($data['apiUsername'] ?? ''));
-        if ($effectiveApiUsername === '') {
-            $effectiveApiUsername = $autoApiUsername ?: 'admin';
-        }
-        $effectiveApiPassword = (string)($data['apiPassword'] ?? '');
-        if ($effectiveApiPassword === '' && $autoApiPassword !== null) {
+        if ($connectionMode === 'vpn_tunnel') {
+            $effectiveApiUsername = $autoApiUsername;
             $effectiveApiPassword = $autoApiPassword;
+        } else {
+            $effectiveApiUsername = trim((string)($data['apiUsername'] ?? ''));
+            if ($effectiveApiUsername === '') {
+                $effectiveApiUsername = 'admin';
+            }
+            $effectiveApiPassword = (string)($data['apiPassword'] ?? '');
         }
         $snmpCommunity = $data['snmpCommunity'] ?? 'public';
         $snmpPort = isset($data['snmpPort']) ? (int)$data['snmpPort'] : 161;

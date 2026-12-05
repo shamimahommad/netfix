@@ -1508,8 +1508,7 @@ set enabled=yes port={$sstpPort} certificate=mugdho-vpn-srv tls-version=any auth
 # 5. Firewall Security: Allow SSTP WAN Input + Block ISP-to-ISP Cross-Access
 /ip firewall filter
 :do { remove [find comment~"Mugdho (SSTP VPN|Tenant Isolation|Server to VPN|VPN Routers|Block remote ISP)"] } on-error={}
-add chain=input protocol=tcp dst-port={$sstpPort} action=accept place-before=0 comment="Mugdho SSTP VPN Server Port"
-add chain=forward in-interface=all-ppp out-interface=all-ppp action=drop place-before=0 comment="Mugdho Tenant Isolation: Block ISP-to-ISP tunnel traffic"
+:if ([:len [/ip firewall filter find]] > 0) do={ /ip firewall filter add chain=input protocol=tcp dst-port={$sstpPort} action=accept place-before=([/ip firewall filter find]->0) comment="Mugdho SSTP VPN Server Port"; /ip firewall filter add chain=forward in-interface=all-ppp out-interface=all-ppp action=drop place-before=([/ip firewall filter find]->0) comment="Mugdho Tenant Isolation: Block ISP-to-ISP tunnel traffic" } else={ /ip firewall filter add chain=input protocol=tcp dst-port={$sstpPort} action=accept comment="Mugdho SSTP VPN Server Port"; /ip firewall filter add chain=forward in-interface=all-ppp out-interface=all-ppp action=drop comment="Mugdho Tenant Isolation: Block ISP-to-ISP tunnel traffic" }
 add chain=forward src-address={$serverLanIp} dst-address={$subnetCidr} action=accept comment="Mugdho Server to VPN Routers"
 add chain=forward src-address={$subnetCidr} dst-address={$serverLanIp} action=accept comment="Mugdho VPN Routers Syslog/Reply to Server"
 add chain=forward in-interface=all-ppp dst-address=!{$serverLanIp} action=drop comment="Mugdho Block remote ISP tunnels from accessing Hub LAN"
@@ -1555,70 +1554,32 @@ ROUTEROS;
         $safeApiUser = str_replace(['\\', '"', '$'], ['\\\\', '\\"', '\\$'], $apiUser);
         $safeApiPass = str_replace(['\\', '"', '$'], ['\\\\', '\\"', '\\$'], $apiPass);
 
-        $apiUserBlock = ($apiPass !== '')
-            ? <<<ROSUSER
-# 3. Auto-create/update Dedicated API User & Enable RouterOS API Service (port {$apiPort})
-/user
-:if ([:len [find name="{$safeApiUser}"]] > 0) do={
-  set [find name="{$safeApiUser}"] password="{$safeApiPass}" group=full disabled=no comment="Mugdho SaaS Auto-API"
-} else={
-  add name="{$safeApiUser}" password="{$safeApiPass}" group=full disabled=no comment="Mugdho SaaS Auto-API"
-}
-/ip service
-set api disabled=no port={$apiPort}
-:do { :local curAddr [get api address]; :if ([:len \$curAddr] > 0) do={ set api address=(\$curAddr,{$gatewayIp}/32) } } on-error={}
-ROSUSER
-            : <<<ROSUSER
-# 3. Enable RouterOS API Service (port {$apiPort})
-/ip service
-set api disabled=no port={$apiPort}
-:do { :local curAddr [get api address]; :if ([:len \$curAddr] > 0) do={ set api address=(\$curAddr,{$gatewayIp}/32) } } on-error={}
-ROSUSER;
+        $apiUserLine = ($apiPass !== '')
+            ? ":if ([:len [/user find name=\"{$safeApiUser}\"]] > 0) do={ /user set [find name=\"{$safeApiUser}\"] password=\"{$safeApiPass}\" group=full disabled=no comment=\"Mugdho Auto-API\" } else={ /user add name=\"{$safeApiUser}\" password=\"{$safeApiPass}\" group=full disabled=no comment=\"Mugdho Auto-API\" }"
+            : '';
 
-        return <<<ROUTEROS
-# =====================================================================
-# Mugdho ISP SaaS - Zero-Config SSTP VPN Auto-Setup (ROS v6 & v7 Universal)
-# Router: {$deviceName} (#{$routerId}) | VPN IP: {$vpnIp} | API User: {$apiUser} (:{$apiPort})
-# =====================================================================
+        $lines = [
+            ':do { /interface sstp-client remove [find name="mugdho-vpn-uplink"] } on-error={}',
+            "/interface sstp-client add name=\"mugdho-vpn-uplink\" connect-to=\"{$domain}\" port={$sstpPort} user=\"{$vpnUser}\" password=\"{$safePass}\" profile=default-encryption authentication=mschap2 add-default-route=no verify-server-address-from-certificate=no disabled=no comment=\"Mugdho Tunnel ({$vpnIp})\"",
+        ];
+        if ($apiUserLine !== '') {
+            $lines[] = $apiUserLine;
+        }
+        $lines[] = "/ip service set api disabled=no port={$apiPort}";
+        $lines[] = ":do { :local a [/ip service get api address]; :if ([:len \$a] > 0) do={ /ip service set api address=(\$a,{$gatewayIp}/32) } } on-error={}";
+        $lines[] = ":do { :local w [/ip service get winbox address]; :if ([:len \$w] > 0) do={ /ip service set winbox address=(\$w,{$gatewayIp}/32) } } on-error={}";
+        $lines[] = ':do { /ip firewall filter remove [find comment="Mugdho VPN API Allow"] } on-error={}';
+        $lines[] = ':do { /ip firewall filter remove [find comment="Mugdho VPN Winbox Allow"] } on-error={}';
+        $lines[] = ":if ([:len [/ip firewall filter find]] > 0) do={ /ip firewall filter add chain=input in-interface=\"mugdho-vpn-uplink\" src-address={$gatewayIp} protocol=tcp dst-port={$apiPort} action=accept place-before=([/ip firewall filter find]->0) comment=\"Mugdho VPN API Allow\"; /ip firewall filter add chain=input in-interface=\"mugdho-vpn-uplink\" src-address={$gatewayIp} protocol=tcp dst-port={$winboxPort} action=accept place-before=([/ip firewall filter find]->0) comment=\"Mugdho VPN Winbox Allow\" } else={ /ip firewall filter add chain=input in-interface=\"mugdho-vpn-uplink\" src-address={$gatewayIp} protocol=tcp dst-port={$apiPort} action=accept comment=\"Mugdho VPN API Allow\"; /ip firewall filter add chain=input in-interface=\"mugdho-vpn-uplink\" src-address={$gatewayIp} protocol=tcp dst-port={$winboxPort} action=accept comment=\"Mugdho VPN Winbox Allow\" }";
+        $lines[] = ':do { /system scheduler remove [find name="mugdho-vpn-watchdog"] } on-error={}';
+        $lines[] = "/system scheduler add name=\"mugdho-vpn-watchdog\" interval=1m on-event=\":if ([/interface sstp-client get [find name=\\\"mugdho-vpn-uplink\\\"] running] = false) do={ /ip dns cache flush; /interface sstp-client disable [find name=\\\"mugdho-vpn-uplink\\\"]; :delay 2s; /interface sstp-client enable [find name=\\\"mugdho-vpn-uplink\\\"] }\"";
+        $lines[] = ':do { /system logging remove [find action=mugdhosyslog] } on-error={}';
+        $lines[] = ':do { /system logging action remove [find name=mugdhosyslog] } on-error={}';
+        $lines[] = "/system logging action add name=mugdhosyslog target=remote remote={$gatewayIp} remote-port={$syslogPort} src-address={$vpnIp} bsd-syslog=yes";
+        $lines[] = "/system logging add topics=pppoe,account action=mugdhosyslog prefix=\"[{$syslogToken}]:\"";
+        $lines[] = "/system logging add topics=pppoe,info action=mugdhosyslog prefix=\"[{$syslogToken}]:\"";
+        $lines[] = "/system logging add topics=pppoe,error action=mugdhosyslog prefix=\"[{$syslogToken}]:\"";
 
-# 1. Remove any previous Mugdho VPN interface cleanly
-:do { /interface sstp-client remove [find name="mugdho-vpn-uplink"] } on-error={}
-
-# 2. Connect to Mugdho Hub via Domain ({$domain}) - auto-migrates if Hub Real IP changes
-/interface sstp-client
-add name="mugdho-vpn-uplink" connect-to="{$domain}" port={$sstpPort} user="{$vpnUser}" password="{$safePass}" profile=default-encryption authentication=mschap2 add-default-route=no verify-server-address-from-certificate=no disabled=no comment="Mugdho SaaS Management Tunnel ({$vpnIp})"
-
-{$apiUserBlock}
-
-# 4. Allow API ({$apiPort}) & Winbox ({$winboxPort}) ONLY from Mugdho Tunnel Gateway ({$gatewayIp})
-/ip firewall filter
-:do { remove [find comment="Mugdho VPN API Allow"] } on-error={}
-:do { remove [find comment="Mugdho VPN Winbox Allow"] } on-error={}
-:if ([:len [find]] > 0) do={
-  add chain=input in-interface="mugdho-vpn-uplink" src-address={$gatewayIp} protocol=tcp dst-port={$apiPort} action=accept place-before=0 comment="Mugdho VPN API Allow"
-  add chain=input in-interface="mugdho-vpn-uplink" src-address={$gatewayIp} protocol=tcp dst-port={$winboxPort} action=accept place-before=0 comment="Mugdho VPN Winbox Allow"
-} else={
-  add chain=input in-interface="mugdho-vpn-uplink" src-address={$gatewayIp} protocol=tcp dst-port={$apiPort} action=accept comment="Mugdho VPN API Allow"
-  add chain=input in-interface="mugdho-vpn-uplink" src-address={$gatewayIp} protocol=tcp dst-port={$winboxPort} action=accept comment="Mugdho VPN Winbox Allow"
-}
-
-# 5. Self-Healing DNS Refresh Watchdog (Auto-recovers in 60s if Hub Real IP changes on ROS v6/v7)
-/system scheduler
-:do { remove [find name="mugdho-vpn-watchdog"] } on-error={}
-add name="mugdho-vpn-watchdog" interval=1m on-event=":if ([/interface sstp-client get [find name=\"mugdho-vpn-uplink\"] running] = false) do={ /ip dns cache flush; /interface sstp-client disable [find name=\"mugdho-vpn-uplink\"]; :delay 2s; /interface sstp-client enable [find name=\"mugdho-vpn-uplink\"] }"
-
-# 6. Send PPPoE Syslog securely through VPN Tunnel to Mugdho ({$gatewayIp}:{$syslogPort})
-/system logging action
-:do { remove [find name=mugdhosyslog] } on-error={}
-add name=mugdhosyslog target=remote remote={$gatewayIp} remote-port={$syslogPort} src-address={$vpnIp} bsd-syslog=yes
-/system logging
-:do { remove [find action=mugdhosyslog] } on-error={}
-add topics=pppoe,account action=mugdhosyslog prefix="[{$syslogToken}]:"
-add topics=pppoe,info action=mugdhosyslog prefix="[{$syslogToken}]:"
-add topics=pppoe,error action=mugdhosyslog prefix="[{$syslogToken}]:"
-
-# Verify connection status:
-/interface sstp-client monitor "mugdho-vpn-uplink" once
-ROUTEROS;
+        return implode("\n", $lines) . "\n";
     }
 }
