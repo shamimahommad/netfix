@@ -3625,10 +3625,11 @@ class NetworkController {
             $ownerPath = $ownerCtx['ownerPath'];
 
             // Pre-fetch packages
-            $pkgStmt = $db->prepare("SELECT access_profile_id, LOWER(COALESCE(profile_name, '')) as pname, LOWER(COALESCE(profile_code, '')) as pcode, price FROM access_profiles WHERE tenant_id = :tid OR :is_saas = 1");
+            $pkgStmt = $db->prepare("SELECT access_profile_id, LOWER(COALESCE(profile_name, '')) as pname, LOWER(COALESCE(profile_code, '')) as pcode, COALESCE(NULLIF(TRIM(mikrotik_profile_name), ''), profile_name) as mprof, price FROM access_profiles WHERE tenant_id = :tid OR :is_saas = 1");
             $pkgStmt->execute(['tid' => $effectiveTenantId, 'is_saas' => (($user['role'] ?? '') === 'saas_admin' ? 1 : 0)]);
             $pkgMap = [];
             $pkgPrices = [];
+            $pkgProfiles = [];
             $firstPkgId = null;
             while ($p = $pkgStmt->fetch()) {
                 if (!$firstPkgId) $firstPkgId = $p['access_profile_id'];
@@ -3636,6 +3637,7 @@ class NetworkController {
                     $pkgMap[trim($p['pname'])] = $p['access_profile_id'];
                 }
                 $pkgPrices[$p['access_profile_id']] = (float)$p['price'];
+                $pkgProfiles[$p['access_profile_id']] = trim((string)($p['mprof'] ?? ''));
                 if (!empty($p['pcode'])) {
                     $pkgMap[trim($p['pcode'])] = $p['access_profile_id'];
                 }
@@ -3664,6 +3666,7 @@ class NetworkController {
             $imported = 0;
             $skipped = 0;
             $invoicedCount = 0;
+            $secretsToEnable = [];
 
             foreach ($users as $u) {
                 $username = trim($u['username'] ?? '');
@@ -3750,8 +3753,10 @@ class NetworkController {
                     $isRowExpired = $isPastExpiry;
                 }
 
-                // If customer is expired, their status is 'active' with billing_status = 'Expired' (not administrative suspension)
-                if ($rowBillingStatus === 'Expired') {
+                // Active / Paid import (future expiry or explicit top-up) overrides prior MikroTik disabled state
+                if (!$isRowExpired) {
+                    $custStatus = 'active';
+                } elseif ($rowBillingStatus === 'Expired') {
                     $custStatus = 'active';
                 }
 
@@ -3803,9 +3808,20 @@ class NetworkController {
                     'did' => $deviceId,
                     'uname' => $username,
                     'pwd' => $password,
-                    'nstatus' => ($disabled || $isRowExpired) ? 'disabled' : 'active',
+                    'nstatus' => $isRowExpired ? 'disabled' : 'active',
                 ]);
                 $existingUsernames[$lowerUname] = true;
+
+                if (!$isRowExpired && $disabled) {
+                    $secretsToEnable[] = [
+                        'username' => $username,
+                        'profile' => $pkgProfiles[$pkgId] ?? '',
+                        'customer_code' => $customerCode,
+                        'full_name' => $name,
+                        'phone' => $phone,
+                        'expires_at' => $rowEffectiveExpiry . ' 23:59:59',
+                    ];
+                }
 
                 $pkgPrice = $pkgId ? ($pkgPrices[$pkgId] ?? 0.00) : 0.00;
                 $auditRes = CustomerImportAuditHelper::recordCustomerActivationAndLogs($db, [
@@ -3837,6 +3853,52 @@ class NetworkController {
 
             if ($db->inTransaction()) {
                 $db->commit();
+            }
+
+            // Re-enable any MikroTik secrets that were previously disabled on router but topped-up/activated on import
+            if (!empty($secretsToEnable)) {
+                try {
+                    require_once __DIR__ . '/../lib/MikrotikSyncService.php';
+                    $api = MikrotikSyncService::connect($router, 4);
+                    if ($api) {
+                        try {
+                            $profMap = [];
+                            $allProfs = $api->comm('/ppp/profile/print');
+                            if (is_array($allProfs)) {
+                                foreach ($allProfs as $rp) {
+                                    if (!empty($rp['name'])) {
+                                        $profMap[strtolower(trim((string)$rp['name']))] = $rp['name'];
+                                    }
+                                }
+                            }
+                            $allSecrets = $api->comm('/ppp/secret/print');
+                            $secretByName = [];
+                            if (is_array($allSecrets)) {
+                                foreach ($allSecrets as $sec) {
+                                    if (!empty($sec['name']) && !empty($sec['.id'])) {
+                                        $secretByName[strtolower(trim((string)$sec['name']))] = $sec;
+                                    }
+                                }
+                            }
+                            foreach ($secretsToEnable as $item) {
+                                $sec = $secretByName[strtolower($item['username'])] ?? null;
+                                if (!$sec) continue;
+                                $setParams = [
+                                    '=.id=' . $sec['.id'],
+                                    '=disabled=no',
+                                    '=comment=' . MikrotikSyncService::formatSecretComment($item),
+                                ];
+                                $wantProf = trim((string)($item['profile'] ?? ''));
+                                if ($wantProf !== '' && isset($profMap[strtolower($wantProf)])) {
+                                    $setParams[] = '=profile=' . $profMap[strtolower($wantProf)];
+                                }
+                                $api->comm('/ppp/secret/set', $setParams);
+                            }
+                        } finally {
+                            $api->disconnect();
+                        }
+                    }
+                } catch (\Throwable $ignore) {}
             }
 
             try {

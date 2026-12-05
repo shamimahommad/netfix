@@ -583,6 +583,18 @@ class MikrotikSyncService {
             $lastLoggedOut = null;
             $disconnectReason = null;
             $secretExists = false;
+            $netStatusSync = null;
+
+            // Evaluate authoritative software state
+            $cStatus = strtolower((string)($cust['status'] ?? 'active'));
+            $sStatus = strtolower((string)($cust['service_status'] ?? 'active'));
+            $isLeft = in_array($cStatus, ['cancelled', 'terminated'], true) || $sStatus === 'cancelled';
+            $isSuspended = ($cStatus === 'suspended' || $sStatus === 'suspended');
+            $isExpired = (
+                strcasecmp((string)($cust['billing_status'] ?? ''), 'Expired') === 0 ||
+                (!empty($cust['expires_at']) && strtotime($cust['expires_at']) < time())
+            );
+            $isEligibleActive = (!$isLeft && !$isSuspended && !$isExpired);
 
             // 2. Check PPPoE Secret
             $secList = $api->comm('/ppp/secret/print', ['?name' => $username]);
@@ -590,6 +602,41 @@ class MikrotikSyncService {
                 $sec = $secList[0];
                 $secretExists = true;
                 $isDisabled = ($sec['disabled'] ?? 'false') === 'true';
+
+                if ($isEligibleActive) {
+                    $allProfs = $api->comm('/ppp/profile/print');
+                    $profileSet = [];
+                    if (is_array($allProfs)) {
+                        foreach ($allProfs as $p) {
+                            if (!empty($p['name'])) {
+                                $profileSet[strtolower(trim($p['name']))] = $p['name'];
+                            }
+                        }
+                    }
+                    $policy = self::resolveCutoffPolicy((int)($tenantId ?: $cust['tenant_id']), $profileSet);
+                    $curProf = trim((string)($sec['profile'] ?? ''));
+                    $inSuspendedPool = ($policy['hasPool'] && !empty($policy['suspendedProfile']) && strcasecmp($curProf, $policy['suspendedProfile']) === 0);
+
+                    if ($isDisabled || $inSuspendedPool) {
+                        $rawPkgProf = trim((string)($cust['profile_name'] ?: ''));
+                        $targetProfile = ($rawPkgProf !== '' && isset($profileSet[strtolower($rawPkgProf)]))
+                            ? $profileSet[strtolower($rawPkgProf)]
+                            : null;
+                        $setParams = [
+                            '=.id=' . $sec['.id'],
+                            '=disabled=no',
+                        ];
+                        if ($targetProfile !== null) {
+                            $setParams[] = '=profile=' . $targetProfile;
+                            $sec['profile'] = $targetProfile;
+                        }
+                        $api->comm('/ppp/secret/set', $setParams);
+                        $isDisabled = false;
+                        $lines[] = "Auto-Restored Secret: ENABLED on MikroTik (Software account is Active & Paid)";
+                    }
+                }
+
+                $netStatusSync = $isDisabled ? 'disabled' : 'active';
                 $lines[] = "PPPoE Secret: Found on Router";
                 $lines[] = "Profile: " . ($sec['profile'] ?? 'default');
                 $lines[] = "Account State: " . ($isDisabled ? 'DISABLED / SUSPENDED' : 'ENABLED / ACTIVE');
@@ -659,8 +706,9 @@ class MikrotikSyncService {
                     '=disabled=' . $disabledVal,
                     '=comment=' . self::formatSecretComment($cust),
                 ]);
+                $netStatusSync = ($disabledVal === 'yes' ? 'disabled' : 'active');
                 $db->prepare("UPDATE customer_network_accounts SET status = :nst, updated_at = NOW() WHERE customer_id = :cid")
-                   ->execute(['nst' => ($disabledVal === 'yes' ? 'disabled' : 'active'), 'cid' => $customerId]);
+                   ->execute(['nst' => $netStatusSync, 'cid' => $customerId]);
                 $lines[] = "PPPoE Secret: Provisioned on router (profile '{$targetProfile}', disabled={$disabledVal})";
                 $secretExists = true;
             } else {
@@ -688,6 +736,7 @@ class MikrotikSyncService {
             // Update database with latest live values
             $parsedLogout = self::parseRouterDate($lastLoggedOut);
             $upStmt = $db->prepare("UPDATE customer_network_accounts SET 
+                status = COALESCE(:net_status, status),
                 is_online = :online,
                 current_ip = :ip,
                 mac_address = COALESCE(:mac, mac_address),
@@ -699,6 +748,7 @@ class MikrotikSyncService {
                 last_online_at = CASE WHEN :online1 = 1 THEN NOW() ELSE last_online_at END
                 WHERE customer_id = :cid");
             $upStmt->execute([
+                'net_status' => $netStatusSync,
                 'online' => $isOnline ? 1 : 0,
                 'ip' => $currentIp,
                 'mac' => $callerId,
@@ -937,7 +987,7 @@ class MikrotikSyncService {
         return [
             'success' => true,
             'message' => "Customer successfully " . ($newStatus === 'suspended' ? 'suspended' : 'restored') . " on MikroTik and database.",
-            'action' => $newStatus,
+            'action' => ($newStatus === 'suspended' ? 'suspended' : 'restored'),
             'isSuspended' => ($newStatus === 'suspended'),
             'billingStatus' => $newBillingStatus,
         ];

@@ -246,7 +246,7 @@ if ($method === 'POST' && preg_match('#^/customers/([^/]+)/provision$#', $uri, $
 if ($method === 'POST' && preg_match('#^/customers/([^/]+)/disconnect$#', $uri, $m)) {
     CustomersController::disconnectSession($m[1]);
 }
-if ($method === 'POST' && preg_match('#^/customers/([^/]+)/toggle-suspend$#', $uri, $m)) {
+if ($method === 'POST' && preg_match('#^/customers/([^/]+)/(?:toggle-suspend|suspend-restore)$#', $uri, $m)) {
     CustomersController::toggleSuspend($m[1]);
 }
 if ($method === 'POST' && preg_match('#^/customers/([^/]+)/bind-mac$#', $uri, $m)) {
