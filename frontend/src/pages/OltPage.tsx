@@ -1759,18 +1759,18 @@ export default function OltPage() {
               </div>
             ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[960px]" style={{ tableLayout: 'fixed' }}>
+              <table className="w-full min-w-[760px]">
                 <thead className="bg-gradient-to-r from-slate-50 to-slate-100 dark:from-slate-700/50 dark:to-slate-800/50 border-b border-slate-200 dark:border-slate-700">
                   <tr>
-                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '5%' }}>SL</th>
-                    <SortableTableHeader label="Device ID" sortKey="deviceCode" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
-                    <SortableTableHeader label="Name" sortKey="deviceName" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
-                    <SortableTableHeader label="Brand & PON" sortKey="vendor" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
-                    <SortableTableHeader label="Status" sortKey="status" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
-                    <SortableTableHeader label="Health" sortKey="ping" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
-                    <SortableTableHeader label="Management IP" sortKey="managementIp" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
-                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '11%' }}>SNMP</th>
-                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '15%' }}>Actions</th>
+                    <th className="px-3 py-3.5 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider w-10">SL</th>
+                    <SortableTableHeader label="Device ID" sortKey="deviceCode" currentSort={sortConfig} onSort={handleSort} className="hidden xl:table-cell px-3 py-3.5 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
+                    <SortableTableHeader label="Name" sortKey="deviceName" currentSort={sortConfig} onSort={handleSort} className="px-3 py-3.5 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
+                    <SortableTableHeader label="Brand & PON" sortKey="vendor" currentSort={sortConfig} onSort={handleSort} className="px-3 py-3.5 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider whitespace-nowrap" />
+                    <SortableTableHeader label="Status" sortKey="status" currentSort={sortConfig} onSort={handleSort} className="px-3 py-3.5 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
+                    <SortableTableHeader label="Health" sortKey="ping" currentSort={sortConfig} onSort={handleSort} className="px-3 py-3.5 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
+                    <SortableTableHeader label="Management IP" sortKey="managementIp" currentSort={sortConfig} onSort={handleSort} className="px-3 py-3.5 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider whitespace-nowrap" />
+                    <th className="hidden 2xl:table-cell px-3 py-3.5 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">SNMP</th>
+                    <th className="sticky right-0 z-10 bg-slate-100 dark:bg-slate-800 px-3 py-3.5 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider whitespace-nowrap shadow-[-6px_0_12px_-6px_rgba(0,0,0,0.08)]">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="bg-white dark:bg-slate-800 divide-y divide-slate-200 dark:divide-slate-700">
@@ -1783,7 +1783,7 @@ export default function OltPage() {
                         <td className="px-3 py-4 text-xs font-semibold text-slate-500 dark:text-slate-400">
                           {idx + 1}
                         </td>
-                        <td className="px-3 py-4 text-sm font-semibold text-slate-900 dark:text-slate-100 font-mono">
+                        <td className="hidden xl:table-cell px-3 py-3.5 text-sm font-semibold text-slate-900 dark:text-slate-100 font-mono">
                           {device.deviceCode || `#${device.networkDeviceId}`}
                         </td>
                         <td className="px-3 py-4 text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
@@ -1834,10 +1834,10 @@ export default function OltPage() {
                             Web: {device.webPort || 80} | CLI: {device.managementPort || 23}
                           </div>
                         </td>
-                        <td className="px-3 py-4 text-xs text-slate-600 dark:text-slate-400 font-mono truncate">
+                        <td className="px-3 py-3.5 text-xs text-slate-600 dark:text-slate-400 font-mono truncate hidden 2xl:table-cell">
                           {device.snmpCommunity || 'public'}:{device.snmpPort || 161}
                         </td>
-                        <td className="px-3 py-4">
+                        <td className="sticky right-0 z-10 bg-white dark:bg-slate-800 px-3 py-3.5 whitespace-nowrap shadow-[-6px_0_12px_-6px_rgba(0,0,0,0.08)]">
                           <div className="flex items-center gap-1.5">
                             <button
                               type="button"

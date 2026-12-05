@@ -478,6 +478,18 @@
 @tailwind utilities;
 
 @layer base {
+  /* Native ergonomic scaling on 1024px–1535px laptops (e.g. 1366x768 / 1280x800) while preserving 16px on 1920x1080 & mobile */
+  @media (min-width: 1024px) and (max-width: 1535px) {
+    html {
+      font-size: 13.5px;
+    }
+  }
+  @media (min-width: 1024px) and (max-width: 1365px) {
+    html {
+      font-size: 13px;
+    }
+  }
+
   body {
     @apply antialiased;
     background-color: #F8FAFC;

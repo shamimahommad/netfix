@@ -672,7 +672,7 @@ export default function SaaSDashboard() {
               <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">No ISPs matched your query</p>
             </div>
           ) : (
-            <table className="w-full text-left text-xs" style={{ tableLayout: 'fixed' }}>
+            <table className="w-full min-w-[840px] text-left text-xs">
               <thead className="bg-slate-50/80 dark:bg-slate-950/50 border-b border-slate-200/80 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider">
                 <tr>
                   <th className="px-3 py-3 font-bold text-center" style={{ width: '5%' }}>SL</th>

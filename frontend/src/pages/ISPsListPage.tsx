@@ -780,7 +780,7 @@ export default function ISPsListPage() {
         /* DENSE TABLE VIEW */
         <div className="rounded-2xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs" style={{ tableLayout: 'fixed' }}>
+            <table className="w-full min-w-[860px] text-left text-xs">
               <thead className="bg-slate-50/80 dark:bg-slate-900/70 border-b border-slate-200/80 dark:border-slate-700/80 text-slate-600 dark:text-slate-400 font-semibold uppercase tracking-wider">
                 <tr>
                   <th className="px-3 py-3.5 font-bold text-center" style={{ width: '5%' }}>SL</th>

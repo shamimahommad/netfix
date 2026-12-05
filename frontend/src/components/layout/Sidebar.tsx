@@ -65,7 +65,7 @@ function SidebarMenuItem({ item, isOpen = false, onToggle, onClose }: SidebarMen
         <button
           type="button"
           onClick={onToggle}
-          className={`w-full flex items-center justify-between px-3 py-2.5 text-sm font-semibold rounded-xl transition-all relative ${
+          className={`w-full flex items-center justify-between px-2.5 py-1.5 2xl:px-3 2xl:py-2 text-[13px] 2xl:text-sm font-semibold rounded-xl transition-all relative ${
             isActiveTab
               ? 'bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400 shadow-sm'
               : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/50 hover:text-slate-900 dark:hover:text-slate-100'
@@ -74,13 +74,13 @@ function SidebarMenuItem({ item, isOpen = false, onToggle, onClose }: SidebarMen
           {isActiveTab && (
             <span className="absolute left-0 top-1.5 bottom-1.5 w-1 bg-blue-600 dark:bg-blue-400 rounded-r-full" />
           )}
-          <div className="flex items-center flex-1">
+          <div className="flex items-center flex-1 min-w-0">
             <span
-              className={`mr-3 flex-shrink-0 w-8 h-8 rounded-xl bg-gradient-to-br ${accentClass} flex items-center justify-center shadow-sm`}
+              className={`mr-2.5 2xl:mr-3 flex-shrink-0 w-7 h-7 2xl:w-8 2xl:h-8 rounded-xl bg-gradient-to-br ${accentClass} flex items-center justify-center shadow-sm`}
             >
-              <span className="w-4 h-4">{item.icon}</span>
+              <span className="w-3.5 h-3.5 2xl:w-4 2xl:h-4">{item.icon}</span>
             </span>
-            <span className="flex-1 text-left font-semibold tracking-[0.01em]">
+            <span className="flex-1 text-left font-semibold tracking-[0.01em] truncate">
               {item.label}
             </span>
           </div>
@@ -99,7 +99,7 @@ function SidebarMenuItem({ item, isOpen = false, onToggle, onClose }: SidebarMen
           </svg>
         </button>
         {isOpen && (
-          <div className="ml-4 space-y-0.5 border-l-2 border-slate-200 dark:border-slate-700 pl-4 py-1">
+          <div className="ml-4 space-y-0.5 border-l-2 border-slate-200 dark:border-slate-700 pl-3.5 py-0.5">
             {item.submenu.map((subItem) => {
               const isActive = location.pathname === subItem.path;
               return (
@@ -107,7 +107,7 @@ function SidebarMenuItem({ item, isOpen = false, onToggle, onClose }: SidebarMen
                   key={subItem.path}
                   to={subItem.path}
                   onClick={onClose}
-                  className={`flex items-center justify-between px-3 py-2 text-sm rounded-lg transition-all ${
+                  className={`flex items-center justify-between px-2.5 py-1.5 text-[13px] 2xl:text-sm rounded-lg transition-all ${
                     isActive
                       ? 'text-blue-600 dark:text-blue-400 font-semibold bg-blue-50 dark:bg-blue-900/25 shadow-xs'
                       : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700/30 hover:text-slate-900 dark:hover:text-slate-100'
@@ -139,7 +139,7 @@ function SidebarMenuItem({ item, isOpen = false, onToggle, onClose }: SidebarMen
       end={isExactRoute}
       onClick={onClose}
       className={({ isActive }) =>
-        `flex items-center px-3 py-2.5 text-sm font-semibold rounded-xl transition-all relative ${
+        `flex items-center px-2.5 py-1.5 2xl:px-3 2xl:py-2 text-[13px] 2xl:text-sm font-semibold rounded-xl transition-all relative ${
           isActive
             ? 'bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400 font-semibold shadow-sm'
             : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/50 hover:text-slate-900 dark:hover:text-slate-100'
@@ -152,11 +152,11 @@ function SidebarMenuItem({ item, isOpen = false, onToggle, onClose }: SidebarMen
             <span className="absolute left-0 top-1.5 bottom-1.5 w-1 bg-blue-600 dark:bg-blue-400 rounded-r-full" />
           )}
           <span
-            className={`mr-3 flex-shrink-0 w-8 h-8 rounded-xl bg-gradient-to-br ${accentClass} flex items-center justify-center shadow-sm`}
+            className={`mr-2.5 2xl:mr-3 flex-shrink-0 w-7 h-7 2xl:w-8 2xl:h-8 rounded-xl bg-gradient-to-br ${accentClass} flex items-center justify-center shadow-sm`}
           >
-            <span className="w-4 h-4">{item.icon}</span>
+            <span className="w-3.5 h-3.5 2xl:w-4 2xl:h-4">{item.icon}</span>
           </span>
-          <span className="flex-1 font-semibold tracking-[0.01em]">{item.label}</span>
+          <span className="flex-1 font-semibold tracking-[0.01em] truncate">{item.label}</span>
           {item.badge && (
             <span className="ml-2 px-2 py-0.5 text-xs font-medium bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 rounded-full">
               {item.badge}
@@ -255,14 +255,14 @@ export default function Sidebar({ items, isOpen, onClose }: SidebarProps) {
   return (
     <>
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:fixed lg:inset-y-0 lg:left-0 lg:z-50 lg:w-64 lg:bg-card lg:border-r lg:border-border">
+      <aside className="hidden lg:flex lg:flex-col lg:fixed lg:inset-y-0 lg:left-0 lg:z-50 lg:w-56 xl:w-60 2xl:w-64 lg:bg-card lg:border-r lg:border-border">
         {/* Logo */}
-        <div className="flex items-center h-16 px-5 border-b border-border">
+        <div className="flex items-center h-14 2xl:h-16 px-4 2xl:px-5 border-b border-border shrink-0">
           {renderLogo()}
         </div>
 
         {/* Navigation */}
-        <nav className="flex-1 px-4 py-6 space-y-1 overflow-y-auto">
+        <nav className="flex-1 px-3 py-3 2xl:px-4 2xl:py-5 space-y-0.5 2xl:space-y-1 overflow-y-auto">
           {items.map((item, idx) => (
             <SidebarMenuItem 
               key={item.path || item.label || idx} 
@@ -276,14 +276,14 @@ export default function Sidebar({ items, isOpen, onClose }: SidebarProps) {
 
       {/* Mobile Sidebar - drawer above overlay, slides in from left */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-64 max-w-[85vw] bg-card border-r border-border shadow-2xl transform transition-transform duration-300 ease-out lg:hidden ${
+        className={`fixed inset-y-0 left-0 z-50 flex flex-col w-64 max-w-[85vw] bg-card border-r border-border shadow-2xl transform transition-transform duration-300 ease-out lg:hidden ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
         aria-modal="true"
         aria-label="Main navigation"
       >
         {/* Mobile Header */}
-        <div className="flex items-center justify-between h-16 px-5 border-b border-border">
+        <div className="flex items-center justify-between h-14 px-4 border-b border-border shrink-0">
           {renderLogo()}
           <button
             onClick={onClose}
@@ -294,7 +294,7 @@ export default function Sidebar({ items, isOpen, onClose }: SidebarProps) {
         </div>
 
         {/* Mobile Navigation */}
-        <nav className="flex-1 px-4 py-6 space-y-1 overflow-y-auto">
+        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
           {items.map((item, idx) => (
             <SidebarMenuItem 
               key={item.path || item.label || idx} 

@@ -2017,45 +2017,485 @@ export default function MikroTikPage() {
           </div>
         )}
 
-        {/* Devices Table */}
-        {!isLoading && !error && devices.length > 0 && (
+        {/* Devices Table / Mobile Cards */}
+        {!isLoading && !error && devices.length > 0 && (() => {
+          const renderMoreMenuItems = (device: NetworkDevice) => (
+            <>
+              {/* Live Diagnostics Action */}
+              <button
+                onClick={() => {
+                  setOpenPingMenuId(null);
+                  handleOpenDiagnostics(device);
+                }}
+                className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 transition-colors flex items-center gap-2 font-medium border-b border-slate-100 dark:border-slate-700"
+              >
+                <Activity className="w-4 h-4 text-emerald-500" />
+                <span>View Live Stats</span>
+              </button>
+
+              {/* Ping Controls Section */}
+              <div className="px-2 py-1 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                Ping Controls
+              </div>
+
+              <button
+                onClick={() => handlePingNow(device)}
+                className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-green-50 dark:hover:bg-green-900/20 transition-colors flex items-center gap-2"
+              >
+                <svg className="w-5 h-5 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
+                </svg>
+                <span>Ping Now</span>
+              </button>
+
+              <button
+                onClick={() => handleSetPingInterval(device)}
+                className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-blue-50 dark:hover:bg-blue-900/20 transition-colors flex items-center gap-2"
+              >
+                <svg className="w-5 h-5 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                <span>Set Ping Interval</span>
+                {device.customPingInterval && (
+                  <span className="ml-auto text-xs text-slate-500">({device.customPingInterval}s)</span>
+                )}
+              </button>
+
+              {device.customPingInterval && (
+                <button
+                  onClick={() => handleResetPingInterval(device)}
+                  className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-colors flex items-center gap-2"
+                >
+                  <svg className="w-5 h-5 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                  </svg>
+                  <span>Reset to Default (10s)</span>
+                </button>
+              )}
+
+              <div className="border-t border-slate-200 dark:border-slate-700 my-0.5"></div>
+
+              {/* Device Actions Section */}
+              <div className="px-2 py-1 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                Device Actions
+              </div>
+              {/* Restart */}
+              <button
+                onClick={() => {
+                  setOpenPingMenuId(null);
+                  handleAction(device, MikroTikAction.RESTART);
+                }}
+                disabled={device.status !== 'active' || loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.RESTART}`)}
+                className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.RESTART}`) ? (
+                  <>
+                    <svg className="animate-spin w-5 h-5 text-slate-500" fill="none" viewBox="0 0 24 24">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                    <span>Processing...</span>
+                  </>
+                ) : (
+                  <>
+                    <svg className="w-5 h-5 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                    </svg>
+                    <span>Restart</span>
+                  </>
+                )}
+              </button>
+
+              {/* DNS Flush */}
+              <button
+                onClick={() => {
+                  setOpenPingMenuId(null);
+                  handleAction(device, MikroTikAction.DNS_FLUSH);
+                }}
+                disabled={device.status !== 'active' || loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.DNS_FLUSH}`)}
+                className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-blue-50 dark:hover:bg-blue-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.DNS_FLUSH}`) ? (
+                  <>
+                    <svg className="animate-spin w-5 h-5 text-slate-500" fill="none" viewBox="0 0 24 24">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                    <span>Processing...</span>
+                  </>
+                ) : (
+                  <>
+                    <svg className="w-5 h-5 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+                    </svg>
+                    <span>DNS Flush</span>
+                  </>
+                )}
+              </button>
+
+              {/* Create Backup */}
+              <button
+                onClick={() => {
+                  setOpenPingMenuId(null);
+                  handleAction(device, MikroTikAction.CREATE_BACKUP);
+                }}
+                disabled={device.status !== 'active' || loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.CREATE_BACKUP}`)}
+                className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <svg className="w-5 h-5 text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4" />
+                </svg>
+                <span>Create Backup</span>
+              </button>
+
+              {/* Sync Customers */}
+              <button
+                onClick={() => {
+                  setOpenPingMenuId(null);
+                  handleAction(device, MikroTikAction.SYNC_CLIENTS);
+                }}
+                disabled={device.status !== 'active' || loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.SYNC_CLIENTS}`)}
+                className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <svg className="w-5 h-5 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                </svg>
+                <span>Sync Customers</span>
+              </button>
+
+              {device.connectionMode === 'vpn_tunnel' && (
+                <button
+                  onClick={() => {
+                    setOpenPingMenuId(null);
+                    handleOpenVpnScriptModal(String(device.networkDeviceId));
+                  }}
+                  className="w-full px-3 py-1.5 text-left text-sm text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 transition-colors flex items-center gap-2 font-medium"
+                >
+                  <Shield className="w-4 h-4 text-emerald-500" />
+                  <span>VPN Setup Script</span>
+                </button>
+              )}
+
+              <button
+                onClick={() => {
+                  setOpenPingMenuId(null);
+                  setSyslogRouterId(String(device.networkDeviceId));
+                  setShowSyslogModal(true);
+                }}
+                className="w-full px-3 py-1.5 text-left text-sm text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 transition-colors flex items-center gap-2"
+              >
+                <Zap className="w-4 h-4 text-blue-500" />
+                <span>Syslog Setup</span>
+              </button>
+
+              <div className="border-t border-slate-200 dark:border-slate-700 my-1"></div>
+
+              {/* PPP Server Troubleshoot */}
+              <button
+                onClick={() => {
+                  setOpenPingMenuId(null);
+                  handleAction(device, MikroTikAction.PPP_SERVER_TROUBLESHOOT);
+                }}
+                disabled={device.status !== 'active' || loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.PPP_SERVER_TROUBLESHOOT}`)}
+                className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <svg className="w-5 h-5 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                </svg>
+                <span>PPP Server Troubleshoot</span>
+              </button>
+
+              {/* PPP MAC Bind All */}
+              <button
+                onClick={() => {
+                  setOpenPingMenuId(null);
+                  handleAction(device, MikroTikAction.PPP_MAC_BIND_ALL);
+                }}
+                disabled={device.status !== 'active' || loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.PPP_MAC_BIND_ALL}`)}
+                className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-purple-50 dark:hover:bg-purple-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <svg className="w-5 h-5 text-purple-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+                </svg>
+                <span>PPP MAC Bind All</span>
+              </button>
+
+              {/* PPP MAC Unbind All */}
+              <button
+                onClick={() => {
+                  setOpenPingMenuId(null);
+                  handleAction(device, MikroTikAction.PPP_MAC_UNBIND_ALL);
+                }}
+                disabled={device.status !== 'active' || loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.PPP_MAC_UNBIND_ALL}`)}
+                className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-purple-50 dark:hover:bg-purple-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <svg className="w-5 h-5 text-purple-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                </svg>
+                <span>PPP MAC Unbind All</span>
+              </button>
+
+              {isHotspotEnabled && (
+                <>
+                  <div className="border-t border-slate-200 dark:border-slate-700 my-1"></div>
+                  <button
+                    onClick={() => {
+                      setOpenPingMenuId(null);
+                      handleAction(device, MikroTikAction.HOTSPOT_TROUBLESHOOT);
+                    }}
+                    disabled={device.status !== 'active'}
+                    className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <svg className="w-5 h-5 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                    </svg>
+                    <span>Hotspot Troubleshoot</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setOpenPingMenuId(null);
+                      handleAction(device, MikroTikAction.HS_DISABLE_DNS_REDIRECT);
+                    }}
+                    disabled={device.status !== 'active' || loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.HS_DISABLE_DNS_REDIRECT}`)}
+                    className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-orange-50 dark:hover:bg-orange-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <svg className="w-5 h-5 text-orange-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
+                    </svg>
+                    <span>HS Disable DNS Redirect</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setOpenPingMenuId(null);
+                      handleAction(device, MikroTikAction.HOTSPOT_ADDRESS_LIST);
+                    }}
+                    disabled={device.status !== 'active' || loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.HOTSPOT_ADDRESS_LIST}`)}
+                    className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-cyan-50 dark:hover:bg-cyan-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <svg className="w-5 h-5 text-cyan-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+                    </svg>
+                    <span>Hotspot Address List</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setOpenPingMenuId(null);
+                      handleAction(device, MikroTikAction.HOTSPOT_UPDATE_CONFIG_JS);
+                    }}
+                    disabled={device.status !== 'active' || loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.HOTSPOT_UPDATE_CONFIG_JS}`)}
+                    className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-cyan-50 dark:hover:bg-cyan-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <svg className="w-5 h-5 text-cyan-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                    </svg>
+                    <span>Hotspot Update config.js</span>
+                  </button>
+                </>
+              )}
+
+              <div className="border-t border-slate-200 dark:border-slate-700 my-1"></div>
+
+              {/* Bind API IP */}
+              <button
+                onClick={() => {
+                  setOpenPingMenuId(null);
+                  handleAction(device, MikroTikAction.BIND_API_IP);
+                }}
+                disabled={device.status !== 'active' || loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.BIND_API_IP}`)}
+                className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-teal-50 dark:hover:bg-teal-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <svg className="w-5 h-5 text-teal-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+                </svg>
+                <span>Bind API IP</span>
+              </button>
+
+              {/* Copy Packages */}
+              <button
+                onClick={() => {
+                  setOpenPingMenuId(null);
+                  navigate('/dashboard/network/package-copy', { state: { sourceDevice: device } });
+                }}
+                disabled={device.status !== 'active'}
+                className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-pink-50 dark:hover:bg-pink-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <svg className="w-5 h-5 text-pink-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                </svg>
+                <span>Copy Packages</span>
+              </button>
+
+              {/* Disable */}
+              <button
+                onClick={() => {
+                  setOpenPingMenuId(null);
+                  handleDisable(device);
+                }}
+                disabled={device.status !== 'active'}
+                className="w-full px-3 py-1.5 text-left text-sm text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <svg className="w-5 h-5 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
+                </svg>
+                <span>Disable</span>
+              </button>
+              {/* Delete permanently */}
+              <button
+                onClick={() => {
+                  setOpenPingMenuId(null);
+                  handleDeletePermanent(device);
+                }}
+                className="w-full px-3 py-1.5 text-left text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors flex items-center gap-2"
+              >
+                <svg className="w-5 h-5 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                </svg>
+                <span>Delete</span>
+              </button>
+            </>
+          );
+
+          return (
           <div className="bg-white/80 dark:bg-slate-800/80 backdrop-blur-lg rounded-2xl border border-slate-200/50 dark:border-slate-700/50 shadow-xl overflow-hidden">
-            <div className="overflow-x-hidden">
-              <table className="w-full" style={{ tableLayout: 'fixed' }}>
+            {/* Mobile Card Layout (< md) */}
+            <div className="md:hidden divide-y divide-slate-200 dark:divide-slate-700">
+              {sortedDevices.map((device, idx) => {
+                const mKey = `m_${device.networkDeviceId}`;
+                return (
+                  <div key={mKey} className="p-4 space-y-3 bg-white dark:bg-slate-800">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs font-mono text-slate-400">#{idx + 1}</span>
+                          <button
+                            onClick={() => handleOpenDiagnostics(device)}
+                            className="text-sm font-bold text-slate-900 dark:text-slate-100 hover:text-blue-600 dark:hover:text-blue-400 truncate"
+                          >
+                            {device.deviceName}
+                          </button>
+                          <span className="text-[11px] font-mono text-slate-400">({device.deviceCode})</span>
+                        </div>
+                        {isSaas && device.tenantName && (
+                          <div className="mt-1">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                              <Building2 className="w-2.5 h-2.5 shrink-0" />
+                              <span className="truncate">{device.tenantName}</span>
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                      <DeviceStatusBadge deviceId={device.networkDeviceId} fallbackStatus={device.status} />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 dark:bg-slate-900/50 rounded-xl p-2.5 border border-slate-200/60 dark:border-slate-700/60">
+                      <div>
+                        <span className="text-slate-400 block text-[10px]">IP / Tunnel</span>
+                        <div className="flex items-center gap-1 font-mono text-slate-700 dark:text-slate-200">
+                          <span className="truncate">{device.managementIp || '—'}</span>
+                          {device.connectionMode === 'vpn_tunnel' && (
+                            <span className="px-1 py-0.5 rounded text-[9px] font-bold bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">VPN</span>
+                          )}
+                        </div>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block text-[10px]">Ping</span>
+                        <PingStatusIndicator deviceId={device.networkDeviceId} fallbackStatus={device.pingStatus} fallbackLatency={device.latencyMs} />
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block text-[10px]">Ports (API / Win / Web)</span>
+                        <span className="font-mono text-slate-700 dark:text-slate-300">
+                          {device.managementPort} / {device.winboxPort || '—'} / {device.webPort || '—'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block text-[10px]">Username</span>
+                        <span className="font-mono text-slate-700 dark:text-slate-300 truncate block">{device.apiUsername || '—'}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <button
+                          onClick={() => handleOpenWinboxModal(device)}
+                          className="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800/60 rounded-lg text-xs font-semibold flex items-center gap-1"
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          <span>Winbox</span>
+                        </button>
+                        <button
+                          onClick={() => handleOpenDiagnostics(device)}
+                          className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60 rounded-lg text-xs font-semibold flex items-center gap-1"
+                        >
+                          <Activity className="w-3.5 h-3.5 text-emerald-500" />
+                          <span>Details</span>
+                        </button>
+                        <button
+                          onClick={() => handleEdit(device)}
+                          className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800/60 rounded-lg text-xs font-semibold"
+                        >
+                          Edit
+                        </button>
+                      </div>
+                      <button
+                        ref={(el) => (pingMenuRefs.current[mKey] = el)}
+                        onClick={() => setOpenPingMenuId(openPingMenuId === mKey ? null : mKey)}
+                        className="p-2 text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 rounded-lg transition-colors"
+                        title="More options"
+                      >
+                        <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+                          <path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z" />
+                        </svg>
+                      </button>
+                      <ActionDropdown
+                        isOpen={openPingMenuId === mKey}
+                        onClose={() => setOpenPingMenuId(null)}
+                        triggerButton={pingMenuRefs.current[mKey]}
+                      >
+                        {renderMoreMenuItems(device)}
+                      </ActionDropdown>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Responsive Desktop / Laptop Table (>= md) */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full min-w-[740px]">
                 <thead className="bg-gradient-to-r from-slate-50 to-slate-100 dark:from-slate-700/50 dark:to-slate-800/50 border-b border-slate-200 dark:border-slate-700">
                   <tr>
-                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '4%' }}>SL</th>
-                    <SortableTableHeader label="ID" sortKey="deviceCode" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
-                    <SortableTableHeader label="Name" sortKey="deviceName" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
-                    <SortableTableHeader label="Status" sortKey="status" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
-                    <SortableTableHeader label="Ping" sortKey="ping" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
-                    <SortableTableHeader label="IP" sortKey="managementIp" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
-                    <SortableTableHeader label="DNS Name" sortKey="dnsName" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
-                    <SortableTableHeader label="Port (API)" sortKey="managementPort" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
-                    <SortableTableHeader label="WinPort" sortKey="winboxPort" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
-                    <SortableTableHeader label="WebPort" sortKey="webPort" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
-                    <SortableTableHeader label="Username" sortKey="apiUsername" currentSort={sortConfig} onSort={handleSort} className="px-3 py-4 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
-                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '7%' }}>Password</th>
-                    <th className="px-3 py-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" style={{ width: '11%' }}>Actions</th>
+                    <th className="px-3 py-3.5 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider w-10">SL</th>
+                    <SortableTableHeader label="ID" sortKey="deviceCode" currentSort={sortConfig} onSort={handleSort} className="hidden xl:table-cell px-3 py-3.5 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
+                    <SortableTableHeader label="Name" sortKey="deviceName" currentSort={sortConfig} onSort={handleSort} className="px-3 py-3.5 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
+                    <SortableTableHeader label="Status" sortKey="status" currentSort={sortConfig} onSort={handleSort} className="px-3 py-3.5 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
+                    <SortableTableHeader label="Ping" sortKey="ping" currentSort={sortConfig} onSort={handleSort} className="px-3 py-3.5 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
+                    <SortableTableHeader label="IP" sortKey="managementIp" currentSort={sortConfig} onSort={handleSort} className="px-3 py-3.5 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
+                    <SortableTableHeader label="DNS Name" sortKey="dnsName" currentSort={sortConfig} onSort={handleSort} className="hidden 2xl:table-cell px-3 py-3.5 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
+                    <SortableTableHeader label="API Port" sortKey="managementPort" currentSort={sortConfig} onSort={handleSort} className="px-3 py-3.5 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider whitespace-nowrap" />
+                    <SortableTableHeader label="WinPort" sortKey="winboxPort" currentSort={sortConfig} onSort={handleSort} className="hidden 2xl:table-cell px-3 py-3.5 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
+                    <SortableTableHeader label="WebPort" sortKey="webPort" currentSort={sortConfig} onSort={handleSort} className="hidden 2xl:table-cell px-3 py-3.5 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
+                    <SortableTableHeader label="Username" sortKey="apiUsername" currentSort={sortConfig} onSort={handleSort} className="px-3 py-3.5 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider" />
+                    <th className="hidden 2xl:table-cell px-3 py-3.5 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">Password</th>
+                    <th className="sticky right-0 z-10 bg-slate-100 dark:bg-slate-800 px-3 py-3.5 text-left text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider whitespace-nowrap shadow-[-6px_0_12px_-6px_rgba(0,0,0,0.08)]">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="bg-white dark:bg-slate-800 divide-y divide-slate-200 dark:divide-slate-700">
                   {sortedDevices.map((device, idx) => (
-                    <tr key={device.networkDeviceId} className="hover:bg-gradient-to-r hover:from-blue-50/50 hover:to-indigo-50/50 dark:hover:from-blue-900/10 dark:hover:to-indigo-900/10 transition-all duration-200">
-                      <td className="px-3 py-4 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    <tr key={device.networkDeviceId} className="hover:bg-slate-50/70 dark:hover:bg-slate-700/30 transition-colors">
+                      <td className="px-3 py-3.5 text-xs font-semibold text-slate-500 dark:text-slate-400">
                         {idx + 1}
                       </td>
-                      <td className="px-3 py-4 text-sm font-semibold text-slate-900 dark:text-slate-100 truncate" title={device.deviceCode}>
+                      <td className="hidden xl:table-cell px-3 py-3.5 text-sm font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap" title={device.deviceCode}>
                         {device.deviceCode}
                       </td>
-                      <td className="px-3 py-4 text-sm font-medium text-slate-900 dark:text-slate-100 truncate" title={device.deviceName}>
+                      <td className="px-3 py-3.5 text-sm font-medium text-slate-900 dark:text-slate-100 max-w-[180px]" title={device.deviceName}>
                         <button
                           onClick={() => handleOpenDiagnostics(device)}
-                          className="hover:text-blue-600 dark:hover:text-blue-400 font-semibold text-left transition-colors flex items-center gap-1.5 group"
+                          className="hover:text-blue-600 dark:hover:text-blue-400 font-semibold text-left transition-colors flex items-center gap-1.5 group truncate max-w-full"
                           title="Click to view real-time diagnostics"
                         >
-                          <span>{device.deviceName}</span>
-                          <span className="opacity-0 group-hover:opacity-100 text-xs px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 font-normal transition-opacity">Stats</span>
+                          <span className="truncate">{device.deviceName}</span>
+                          <span className="hidden 2xl:inline-block opacity-0 group-hover:opacity-100 text-xs px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 font-normal transition-opacity">Stats</span>
                         </button>
                         {isSaas && device.tenantName && (
                           <div className="mt-1">
@@ -2066,22 +2506,22 @@ export default function MikroTikPage() {
                           </div>
                         )}
                       </td>
-                      <td className="px-3 py-4">
+                      <td className="px-3 py-3.5 whitespace-nowrap">
                         <DeviceStatusBadge
                           deviceId={device.networkDeviceId}
                           fallbackStatus={device.status}
                         />
                       </td>
-                      <td className="px-3 py-4">
+                      <td className="px-3 py-3.5 whitespace-nowrap">
                         <PingStatusIndicator 
                           deviceId={device.networkDeviceId} 
                           fallbackStatus={device.pingStatus} 
                           fallbackLatency={device.latencyMs} 
                         />
                       </td>
-                      <td className="px-3 py-4 text-sm text-slate-600 dark:text-slate-400 truncate" title={device.managementIp || undefined}>
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="font-mono truncate">{device.managementIp || '—'}</span>
+                      <td className="px-3 py-3.5 text-sm text-slate-600 dark:text-slate-400 whitespace-nowrap" title={device.managementIp || undefined}>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono">{device.managementIp || '—'}</span>
                           {device.connectionMode === 'vpn_tunnel' && (
                             <span
                               className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 shrink-0"
@@ -2092,53 +2532,53 @@ export default function MikroTikPage() {
                           )}
                         </div>
                       </td>
-                      <td className="px-3 py-4 text-sm text-slate-600 dark:text-slate-400 truncate" title={device.dnsName || undefined}>
+                      <td className="hidden 2xl:table-cell px-3 py-3.5 text-sm text-slate-600 dark:text-slate-400 max-w-[160px] truncate" title={device.dnsName || undefined}>
                         {device.dnsName || '—'}
                       </td>
-                      <td className="px-3 py-4 text-sm text-slate-600 dark:text-slate-400">
+                      <td className="px-3 py-3.5 text-sm text-slate-600 dark:text-slate-400 font-mono whitespace-nowrap">
                         {device.managementPort}
                       </td>
-                      <td className="px-3 py-4 text-sm text-slate-600 dark:text-slate-400">
+                      <td className="hidden 2xl:table-cell px-3 py-3.5 text-sm text-slate-600 dark:text-slate-400 font-mono whitespace-nowrap">
                         {device.winboxPort || '—'}
                       </td>
-                      <td className="px-3 py-4 text-sm text-slate-600 dark:text-slate-400">
+                      <td className="hidden 2xl:table-cell px-3 py-3.5 text-sm text-slate-600 dark:text-slate-400 font-mono whitespace-nowrap">
                         {device.webPort || '—'}
                       </td>
-                      <td className="px-3 py-4 text-sm text-slate-600 dark:text-slate-400 truncate" title={device.apiUsername || undefined}>
+                      <td className="px-3 py-3.5 text-sm text-slate-600 dark:text-slate-400 max-w-[140px] truncate" title={device.apiUsername || undefined}>
                         {device.apiUsername || '—'}
                       </td>
-                      <td className="px-3 py-4 text-sm text-slate-600 dark:text-slate-400 font-mono truncate">
+                      <td className="hidden 2xl:table-cell px-3 py-3.5 text-sm text-slate-600 dark:text-slate-400 font-mono max-w-[110px] truncate">
                         {device.apiPassword || '******'}
                       </td>
-                      <td className="px-3 py-4 text-sm" style={{ width: '14%', minWidth: '150px' }}>
-                        <div className="flex items-center gap-2">
+                      <td className="sticky right-0 z-10 bg-white dark:bg-slate-800 px-3 py-3.5 text-sm whitespace-nowrap shadow-[-6px_0_12px_-6px_rgba(0,0,0,0.08)]">
+                        <div className="flex items-center gap-1.5">
                           {/* Remote Winbox Access Button */}
                           <button
                             onClick={() => handleOpenWinboxModal(device)}
-                            className="p-1.5 px-2 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800/60 rounded-lg transition-all flex items-center gap-1 text-xs font-semibold shadow-sm hover:scale-105"
+                            className="p-1.5 px-2 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800/60 rounded-lg transition-all flex items-center gap-1 text-xs font-semibold shadow-sm"
                             title="Open Winbox Access (Auto Port-Forward & Sync)"
                           >
                             <ShieldCheck className="w-3.5 h-3.5" />
-                            <span>Winbox</span>
+                            <span className="hidden xl:inline">Winbox</span>
                           </button>
 
                           {/* Live Diagnostics Button */}
                           <button
                             onClick={() => handleOpenDiagnostics(device)}
-                            className="p-1.5 px-2 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60 rounded-lg transition-all flex items-center gap-1 text-xs font-semibold shadow-sm hover:scale-105"
+                            className="p-1.5 px-2 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60 rounded-lg transition-all flex items-center gap-1 text-xs font-semibold shadow-sm"
                             title="View Real-Time Hardware & Session Status"
                           >
                             <Activity className="w-3.5 h-3.5 text-emerald-500" />
-                            <span>Details</span>
+                            <span className="hidden xl:inline">Details</span>
                           </button>
 
                           {/* Edit Button */}
                           <button
                             onClick={() => handleEdit(device)}
-                            className="p-2 text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg transition-colors"
+                            className="p-1.5 text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg transition-colors"
                             title="Edit Server"
                           >
-                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
                             </svg>
                           </button>
@@ -2148,7 +2588,7 @@ export default function MikroTikPage() {
                             <button
                               ref={(el) => (pingMenuRefs.current[device.networkDeviceId] = el)}
                               onClick={() => setOpenPingMenuId(openPingMenuId === device.networkDeviceId ? null : device.networkDeviceId)}
-                              className="p-2 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition-colors"
+                              className="p-1.5 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition-colors"
                               title="More options"
                             >
                               <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
@@ -2161,348 +2601,7 @@ export default function MikroTikPage() {
                               onClose={() => setOpenPingMenuId(null)}
                               triggerButton={pingMenuRefs.current[device.networkDeviceId]}
                             >
-                              {/* Live Diagnostics Action */}
-                              <button
-                                onClick={() => {
-                                  setOpenPingMenuId(null);
-                                  handleOpenDiagnostics(device);
-                                }}
-                                className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 transition-colors flex items-center gap-2 font-medium border-b border-slate-100 dark:border-slate-700"
-                              >
-                                <Activity className="w-4 h-4 text-emerald-500" />
-                                <span>View Live Stats</span>
-                              </button>
-
-                              {/* Ping Controls Section */}
-                              <div className="px-2 py-1 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                                Ping Controls
-                              </div>
-                              
-                              <button
-                                onClick={() => handlePingNow(device)}
-                                className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-green-50 dark:hover:bg-green-900/20 transition-colors flex items-center gap-2"
-                              >
-                                <svg className="w-5 h-5 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
-                                </svg>
-                                <span>Ping Now</span>
-                              </button>
-
-                              <button
-                                onClick={() => handleSetPingInterval(device)}
-                                className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-blue-50 dark:hover:bg-blue-900/20 transition-colors flex items-center gap-2"
-                              >
-                                <svg className="w-5 h-5 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                </svg>
-                                <span>Set Ping Interval</span>
-                                {device.customPingInterval && (
-                                  <span className="ml-auto text-xs text-slate-500">({device.customPingInterval}s)</span>
-                                )}
-                              </button>
-
-                              {device.customPingInterval && (
-                                <button
-                                  onClick={() => handleResetPingInterval(device)}
-                                  className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-colors flex items-center gap-2"
-                                >
-                                  <svg className="w-5 h-5 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                                  </svg>
-                                  <span>Reset to Default (10s)</span>
-                                </button>
-                              )}
-
-                              <div className="border-t border-slate-200 dark:border-slate-700 my-0.5"></div>
-
-                              {/* Device Actions Section */}
-                              <div className="px-2 py-1 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                                Device Actions
-                              </div>
-                              {/* Restart */}
-                              <button
-                                onClick={() => {
-                                  setOpenPingMenuId(null);
-                                  handleAction(device, MikroTikAction.RESTART);
-                                }}
-                                disabled={device.status !== 'active' || loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.RESTART}`)}
-                                className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                              >
-                                {loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.RESTART}`) ? (
-                                  <>
-                                    <svg className="animate-spin w-5 h-5 text-slate-500" fill="none" viewBox="0 0 24 24">
-                                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                                    </svg>
-                                    <span>Processing...</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <svg className="w-5 h-5 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                                    </svg>
-                                    <span>Restart</span>
-                                  </>
-                                )}
-                              </button>
-
-                              {/* DNS Flush */}
-                              <button
-                                onClick={() => {
-                                  setOpenPingMenuId(null);
-                                  handleAction(device, MikroTikAction.DNS_FLUSH);
-                                }}
-                                disabled={device.status !== 'active' || loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.DNS_FLUSH}`)}
-                                className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-blue-50 dark:hover:bg-blue-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                              >
-                                {loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.DNS_FLUSH}`) ? (
-                                  <>
-                                    <svg className="animate-spin w-5 h-5 text-slate-500" fill="none" viewBox="0 0 24 24">
-                                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                                    </svg>
-                                    <span>Processing...</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <svg className="w-5 h-5 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
-                                    </svg>
-                                    <span>DNS Flush</span>
-                                  </>
-                                )}
-                              </button>
-
-                              {/* Create Backup */}
-                              <button
-                                onClick={() => {
-                                  setOpenPingMenuId(null);
-                                  handleAction(device, MikroTikAction.CREATE_BACKUP);
-                                }}
-                            disabled={device.status !== 'active' || loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.CREATE_BACKUP}`)}
-                            className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                          >
-                            <svg className="w-5 h-5 text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4" />
-                            </svg>
-                            <span>Create Backup</span>
-                          </button>
-
-                              {/* Sync Customers */}
-                              <button
-                                onClick={() => {
-                                  setOpenPingMenuId(null);
-                                  handleAction(device, MikroTikAction.SYNC_CLIENTS);
-                                }}
-                            disabled={device.status !== 'active' || loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.SYNC_CLIENTS}`)}
-                            className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                          >
-                            <svg className="w-5 h-5 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                            </svg>
-                            <span>Sync Customers</span>
-                          </button>
-
-                              {device.connectionMode === 'vpn_tunnel' && (
-                                <button
-                                  onClick={() => {
-                                    setOpenPingMenuId(null);
-                                    handleOpenVpnScriptModal(String(device.networkDeviceId));
-                                  }}
-                                  className="w-full px-3 py-1.5 text-left text-sm text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 transition-colors flex items-center gap-2 font-medium"
-                                >
-                                  <Shield className="w-4 h-4 text-emerald-500" />
-                                  <span>VPN Setup Script</span>
-                                </button>
-                              )}
-
-                              <button
-                                onClick={() => {
-                                  setOpenPingMenuId(null);
-                                  setSyslogRouterId(String(device.networkDeviceId));
-                                  setShowSyslogModal(true);
-                                }}
-                                className="w-full px-3 py-1.5 text-left text-sm text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 transition-colors flex items-center gap-2"
-                              >
-                                <Zap className="w-4 h-4 text-blue-500" />
-                                <span>Syslog Setup</span>
-                              </button>
-
-                              {/* Divider */}
-                              <div className="border-t border-slate-200 dark:border-slate-700 my-1"></div>
-
-                              {/* PPP Server Troubleshoot */}
-                              <button
-                                onClick={() => {
-                                  setOpenPingMenuId(null);
-                                  handleAction(device, MikroTikAction.PPP_SERVER_TROUBLESHOOT);
-                                }}
-                            disabled={device.status !== 'active' || loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.PPP_SERVER_TROUBLESHOOT}`)}
-                            className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                          >
-                            <svg className="w-5 h-5 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
-                            </svg>
-                            <span>PPP Server Troubleshoot</span>
-                          </button>
-
-                              {/* PPP MAC Bind All */}
-                              <button
-                                onClick={() => {
-                                  setOpenPingMenuId(null);
-                                  handleAction(device, MikroTikAction.PPP_MAC_BIND_ALL);
-                                }}
-                                disabled={device.status !== 'active' || loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.PPP_MAC_BIND_ALL}`)}
-                                className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-purple-50 dark:hover:bg-purple-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                          >
-                            <svg className="w-5 h-5 text-purple-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
-                            </svg>
-                            <span>PPP MAC Bind All</span>
-                          </button>
-
-                              {/* PPP MAC Unbind All */}
-                              <button
-                                onClick={() => {
-                                  setOpenPingMenuId(null);
-                                  handleAction(device, MikroTikAction.PPP_MAC_UNBIND_ALL);
-                                }}
-                                disabled={device.status !== 'active' || loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.PPP_MAC_UNBIND_ALL}`)}
-                                className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-purple-50 dark:hover:bg-purple-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                          >
-                            <svg className="w-5 h-5 text-purple-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
-                            </svg>
-                            <span>PPP MAC Unbind All</span>
-                          </button>
-
-                              {isHotspotEnabled && (
-                                <>
-                                  {/* Divider */}
-                                  <div className="border-t border-slate-200 dark:border-slate-700 my-1"></div>
-
-                                  {/* Hotspot Troubleshoot */}
-                                  <button
-                                    onClick={() => {
-                                      setOpenPingMenuId(null);
-                                      handleAction(device, MikroTikAction.HOTSPOT_TROUBLESHOOT);
-                                    }}
-                                disabled={device.status !== 'active'}
-                                className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                              >
-                                <svg className="w-5 h-5 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
-                                </svg>
-                                <span>Hotspot Troubleshoot</span>
-                              </button>
-
-                                  {/* HS Disable DNS Redirect */}
-                                  <button
-                                    onClick={() => {
-                                      setOpenPingMenuId(null);
-                                      handleAction(device, MikroTikAction.HS_DISABLE_DNS_REDIRECT);
-                                    }}
-                                    disabled={device.status !== 'active' || loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.HS_DISABLE_DNS_REDIRECT}`)}
-                                    className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-orange-50 dark:hover:bg-orange-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                              >
-                                <svg className="w-5 h-5 text-orange-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
-                                </svg>
-                                <span>HS Disable DNS Redirect</span>
-                              </button>
-
-                                  {/* Hotspot Address List */}
-                                  <button
-                                    onClick={() => {
-                                      setOpenPingMenuId(null);
-                                      handleAction(device, MikroTikAction.HOTSPOT_ADDRESS_LIST);
-                                    }}
-                                    disabled={device.status !== 'active' || loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.HOTSPOT_ADDRESS_LIST}`)}
-                                    className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-cyan-50 dark:hover:bg-cyan-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                              >
-                                <svg className="w-5 h-5 text-cyan-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
-                                </svg>
-                                <span>Hotspot Address List</span>
-                              </button>
-
-                                  {/* Hotspot Update config.js */}
-                                  <button
-                                    onClick={() => {
-                                      setOpenPingMenuId(null);
-                                      handleAction(device, MikroTikAction.HOTSPOT_UPDATE_CONFIG_JS);
-                                    }}
-                                    disabled={device.status !== 'active' || loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.HOTSPOT_UPDATE_CONFIG_JS}`)}
-                                    className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-cyan-50 dark:hover:bg-cyan-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                              >
-                                <svg className="w-5 h-5 text-cyan-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                                </svg>
-                                <span>Hotspot Update config.js</span>
-                              </button>
-                                </>
-                              )}
-
-                              {/* Divider */}
-                              <div className="border-t border-slate-200 dark:border-slate-700 my-1"></div>
-
-                              {/* Bind API IP */}
-                              <button
-                                onClick={() => {
-                                  setOpenPingMenuId(null);
-                                  handleAction(device, MikroTikAction.BIND_API_IP);
-                                }}
-                                disabled={device.status !== 'active' || loadingActions.has(`${device.networkDeviceId}-${MikroTikAction.BIND_API_IP}`)}
-                                className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-teal-50 dark:hover:bg-teal-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                              >
-                                <svg className="w-5 h-5 text-teal-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
-                                </svg>
-                                <span>Bind API IP</span>
-                              </button>
-
-                              {/* Copy Packages */}
-                              <button
-                                onClick={() => {
-                                  setOpenPingMenuId(null);
-                                  navigate('/dashboard/network/package-copy', { state: { sourceDevice: device } });
-                                }}
-                                disabled={device.status !== 'active'}
-                                className="w-full px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-pink-50 dark:hover:bg-pink-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                              >
-                                <svg className="w-5 h-5 text-pink-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-                                </svg>
-                                <span>Copy Packages</span>
-                              </button>
-
-                              {/* Disable */}
-                              <button
-                                onClick={() => {
-                                  setOpenPingMenuId(null);
-                                  handleDisable(device);
-                                }}
-                                disabled={device.status !== 'active'}
-                                className="w-full px-3 py-1.5 text-left text-sm text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                              >
-                                <svg className="w-5 h-5 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
-                                </svg>
-                                <span>Disable</span>
-                              </button>
-                              {/* Delete permanently */}
-                              <button
-                                onClick={() => {
-                                  setOpenPingMenuId(null);
-                                  handleDeletePermanent(device);
-                                }}
-                                className="w-full px-3 py-1.5 text-left text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors flex items-center gap-2"
-                              >
-                                <svg className="w-5 h-5 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                                </svg>
-                                <span>Delete</span>
-                              </button>
+                              {renderMoreMenuItems(device)}
                             </ActionDropdown>
                           </div>
                         </div>
@@ -2513,7 +2612,8 @@ export default function MikroTikPage() {
               </table>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* Empty State */}
         {!isLoading && !error && devices.length === 0 && (
