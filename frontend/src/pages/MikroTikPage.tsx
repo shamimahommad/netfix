@@ -166,6 +166,7 @@ export default function MikroTikPage() {
   const [winboxTargetDevice, setWinboxTargetDevice] = useState<NetworkDevice | null>(null);
   const [isOpeningWinbox, setIsOpeningWinbox] = useState(false);
   const [isClosingWinbox, setIsClosingWinbox] = useState(false);
+  const [isSyncingWinbox, setIsSyncingWinbox] = useState(false);
   const [winboxModalData, setWinboxModalData] = useState<WinboxAccessResponse | null>(null);
 
   useEffect(() => {
@@ -598,7 +599,7 @@ export default function MikroTikPage() {
     try {
       const res = await networkService.winboxAccess(device.networkDeviceId, 'open');
       setWinboxModalData(res);
-      if (res.success && res.routerWinboxPort) {
+      if (res.success && !res.cachedFromDb) {
         loadDevices(selectedTenantFilter).catch(() => {});
       }
     } catch (err: any) {
@@ -607,6 +608,27 @@ export default function MikroTikPage() {
       toast.error(msg);
     } finally {
       setIsOpeningWinbox(false);
+    }
+  };
+
+  const handleSyncRemoteWinbox = async () => {
+    if (!winboxTargetDevice) return;
+    setIsSyncingWinbox(true);
+    try {
+      const res = await networkService.winboxAccess(winboxTargetDevice.networkDeviceId, 'sync');
+      setWinboxModalData(res);
+      if (res.success) {
+        toast.success(res.message || 'Winbox rules & port synced');
+        loadDevices(selectedTenantFilter).catch(() => {});
+      } else {
+        toast.error(res.message || 'Failed to sync Winbox rules');
+      }
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || err?.message || 'Failed to sync Winbox rules';
+      setWinboxModalData({ success: false, message: msg });
+      toast.error(msg);
+    } finally {
+      setIsSyncingWinbox(false);
     }
   };
 
@@ -2806,10 +2828,12 @@ export default function MikroTikPage() {
           isOpen={showWinboxModal}
           isLoading={isOpeningWinbox}
           isClosing={isClosingWinbox}
+          isSyncing={isSyncingWinbox}
           deviceName={winboxTargetDevice?.deviceName}
           data={winboxModalData}
           onClose={() => setShowWinboxModal(false)}
           onCloseRemotePort={handleCloseRemoteWinbox}
+          onSyncRemotePort={handleSyncRemoteWinbox}
         />
       </div>
   );

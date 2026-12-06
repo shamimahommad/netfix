@@ -7,20 +7,24 @@ interface RemoteWinboxModalProps {
   isOpen: boolean;
   isLoading: boolean;
   isClosing: boolean;
+  isSyncing?: boolean;
   deviceName?: string;
   data: WinboxAccessResponse | null;
   onClose: () => void;
   onCloseRemotePort?: () => void;
+  onSyncRemotePort?: () => void;
 }
 
 export default function RemoteWinboxModal({
   isOpen,
   isLoading,
   isClosing,
+  isSyncing = false,
   deviceName,
   data,
   onClose,
   onCloseRemotePort,
+  onSyncRemotePort,
 }: RemoteWinboxModalProps) {
   const toast = useToastContext();
   const [copiedField, setCopiedField] = useState<string | null>(null);
@@ -74,7 +78,7 @@ export default function RemoteWinboxModal({
             <div className="py-10 flex flex-col items-center justify-center gap-3">
               <div className="w-8 h-8 rounded-full border-2 border-slate-200 border-t-blue-600 animate-spin" />
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Opening Winbox access &amp; syncing router port...
+                Loading Winbox remote access...
               </p>
             </div>
           ) : !data?.success ? (
@@ -187,19 +191,31 @@ export default function RemoteWinboxModal({
         </div>
 
         <div className="px-6 py-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/60 flex flex-wrap items-center justify-between gap-2.5">
-          {data?.success && data.mode === 'vpn_tunnel' && onCloseRemotePort ? (
-            <button
-              type="button"
-              onClick={onCloseRemotePort}
-              disabled={isClosing || isLoading}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border border-rose-200 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/40 transition-colors disabled:opacity-50"
-            >
-              {isClosing ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Lock className="w-3.5 h-3.5" />}
-              <span>{isClosing ? 'Closing Port...' : 'Close Public Winbox Port'}</span>
-            </button>
-          ) : (
-            <span />
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {data?.success && data.mode === 'vpn_tunnel' && onCloseRemotePort && (
+              <button
+                type="button"
+                onClick={onCloseRemotePort}
+                disabled={isClosing || isLoading || isSyncing}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border border-rose-200 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/40 transition-colors disabled:opacity-50"
+              >
+                {isClosing ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Lock className="w-3.5 h-3.5" />}
+                <span>{isClosing ? 'Closing Port...' : 'Close Public Winbox Port'}</span>
+              </button>
+            )}
+            {!isLoading && onSyncRemotePort && (
+              <button
+                type="button"
+                onClick={onSyncRemotePort}
+                disabled={isSyncing || isClosing || isLoading}
+                title="Re-sync Winbox firewall rules and router port"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin text-blue-600 dark:text-blue-400' : ''}`} />
+                <span>{isSyncing ? 'Syncing...' : 'Sync'}</span>
+              </button>
+            )}
+          </div>
           <button
             type="button"
             onClick={onClose}

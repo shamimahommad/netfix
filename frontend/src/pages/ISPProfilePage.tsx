@@ -164,6 +164,7 @@ export default function ISPProfilePage() {
   const [winboxTargetRouter, setWinboxTargetRouter] = useState<TenantDeviceItem | null>(null);
   const [isOpeningWinbox, setIsOpeningWinbox] = useState(false);
   const [isClosingWinbox, setIsClosingWinbox] = useState(false);
+  const [isSyncingWinbox, setIsSyncingWinbox] = useState(false);
   const [winboxModalData, setWinboxModalData] = useState<WinboxAccessResponse | null>(null);
   const [isSavingDevice, setIsSavingDevice] = useState(false);
   const [isTestingDevice, setIsTestingDevice] = useState(false);
@@ -700,7 +701,7 @@ export default function ISPProfilePage() {
     try {
       const res = await networkService.winboxAccess(device.networkDeviceId, 'open', profile.tenant.tenantId);
       setWinboxModalData(res);
-      if (res.success && res.routerWinboxPort) {
+      if (res.success && !res.cachedFromDb) {
         loadProfile(true).catch(() => {});
       }
     } catch (err: any) {
@@ -709,6 +710,27 @@ export default function ISPProfilePage() {
       toast.error(msg);
     } finally {
       setIsOpeningWinbox(false);
+    }
+  };
+
+  const handleSyncWinboxDevice = async () => {
+    if (!winboxTargetRouter || !profile) return;
+    setIsSyncingWinbox(true);
+    try {
+      const res = await networkService.winboxAccess(winboxTargetRouter.networkDeviceId, 'sync', profile.tenant.tenantId);
+      setWinboxModalData(res);
+      if (res.success) {
+        toast.success(res.message || 'Winbox rules & port synced');
+        loadProfile(true).catch(() => {});
+      } else {
+        toast.error(res.message || 'Failed to sync Winbox rules');
+      }
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || err?.message || 'Failed to sync Winbox rules';
+      setWinboxModalData({ success: false, message: msg });
+      toast.error(msg);
+    } finally {
+      setIsSyncingWinbox(false);
     }
   };
 
@@ -721,6 +743,7 @@ export default function ISPProfilePage() {
         toast.success(res.message || 'Remote Winbox port closed');
         setShowWinboxModal(false);
         setWinboxModalData(null);
+        loadProfile(true).catch(() => {});
       }
     } catch (err: any) {
       toast.error(err?.response?.data?.message || 'Failed to close Winbox port');
@@ -3212,10 +3235,12 @@ Domain / Host:       ${window.location.origin}
         isOpen={showWinboxModal}
         isLoading={isOpeningWinbox}
         isClosing={isClosingWinbox}
+        isSyncing={isSyncingWinbox}
         deviceName={winboxTargetRouter?.deviceName}
         data={winboxModalData}
         onClose={() => setShowWinboxModal(false)}
         onCloseRemotePort={handleCloseWinboxDevice}
+        onSyncRemotePort={handleSyncWinboxDevice}
       />
     </div>
   );

@@ -1280,9 +1280,11 @@ class VpnHubService {
     }
 
     /**
-     * Open Remote Winbox access for a router (auto-syncs local winbox port & provisions Hub port-forward for VPN routers).
+     * Get or provision Remote Winbox access for a router.
+     * When $forceSync is false and a port is already assigned in DB, returns immediately from DB without
+     * logging into the remote router or Main MikroTik Hub. Pass $forceSync = true to re-sync firewall/NAT rules.
      */
-    public static function openRemoteWinbox(PDO $db, array $router): array {
+    public static function openRemoteWinbox(PDO $db, array $router, bool $forceSync = false): array {
         self::ensureSchema($db);
         $routerId = (int)($router['network_device_id'] ?? 0);
         $mode = strtolower(trim((string)($router['connection_mode'] ?? 'direct')));
@@ -1290,14 +1292,19 @@ class VpnHubService {
         $apiPass = (string)($router['api_password'] ?? '');
 
         if ($mode !== 'vpn_tunnel') {
-            $winboxPort = (int)($router['winbox_port'] ?: 8291);
-            $rApi = MikrotikSyncService::connect($router, 3, true);
-            if ($rApi) {
-                $detected = MikrotikSyncService::syncWinboxPort($rApi, $router, true);
-                if ($detected) {
-                    $winboxPort = $detected;
+            $storedPort = !empty($router['winbox_port']) ? (int)$router['winbox_port'] : 0;
+            $winboxPort = $storedPort > 0 ? $storedPort : 8291;
+            $syncedNow = false;
+            if ($forceSync || $storedPort <= 0) {
+                $rApi = MikrotikSyncService::connect($router, 3, true);
+                if ($rApi) {
+                    $detected = MikrotikSyncService::syncWinboxPort($rApi, $router, true);
+                    if ($detected) {
+                        $winboxPort = $detected;
+                    }
+                    $syncedNow = true;
+                    try { $rApi->disconnect(); } catch (\Throwable $ignored) {}
                 }
-                try { $rApi->disconnect(); } catch (\Throwable $ignored) {}
             }
             $host = trim((string)($router['dns_name'] ?: $router['management_ip']));
             return [
@@ -1312,7 +1319,10 @@ class VpnHubService {
                 'username' => $apiUser,
                 'password' => $apiPass,
                 'isOpen' => true,
-                'message' => "Direct Winbox address ready at {$host}:{$winboxPort}",
+                'cachedFromDb' => !$syncedNow,
+                'message' => $forceSync
+                    ? "Direct Winbox port synced at {$host}:{$winboxPort}"
+                    : "Direct Winbox address ready at {$host}:{$winboxPort}",
             ];
         }
 
@@ -1328,6 +1338,24 @@ class VpnHubService {
         $gatewayIp = $cfg['vpnGatewayIp'];
         $domain = $cfg['vpnPublicDomain'];
         $winboxPort = (int)($router['winbox_port'] ?: 8291);
+        $assignedPublicPort = !empty($router['remote_winbox_port']) ? (int)$router['remote_winbox_port'] : 0;
+
+        // Return assigned port directly from database unless first-time setup or explicit Sync was requested
+        if (!$forceSync && $assignedPublicPort >= 1 && $assignedPublicPort <= 65535) {
+            return [
+                'success' => true,
+                'mode' => 'vpn_tunnel',
+                'connectAddress' => "{$domain}:{$assignedPublicPort}",
+                'host' => $domain,
+                'publicPort' => $assignedPublicPort,
+                'routerWinboxPort' => $winboxPort,
+                'username' => $apiUser,
+                'password' => $apiPass,
+                'isOpen' => true,
+                'cachedFromDb' => true,
+                'message' => "Assigned Winbox address: {$domain}:{$assignedPublicPort}",
+            ];
+        }
 
         // 1. Connect to remote ISP router via SSTP VPN to ensure Winbox service + firewall allow + detect exact Winbox port
         $rApi = MikrotikSyncService::connect($router, 4, true);
@@ -1473,9 +1501,12 @@ class VpnHubService {
                 'username' => $apiUser,
                 'password' => $apiPass,
                 'isOpen' => true,
+                'cachedFromDb' => false,
                 'routerReachable' => (bool)$rApi,
                 'message' => $rApi
-                    ? "Remote Winbox opened! Connect using {$domain}:{$publicPort}"
+                    ? ($forceSync
+                        ? "Winbox rules synced! Connect using {$domain}:{$publicPort}"
+                        : "Remote Winbox opened! Connect using {$domain}:{$publicPort}")
                     : "Hub port {$publicPort} mapped. Ensure router VPN tunnel is online.",
             ];
         } catch (\Throwable $e) {

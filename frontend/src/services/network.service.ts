@@ -41,6 +41,7 @@ export interface WinboxAccessResponse {
   username?: string;
   password?: string;
   isOpen?: boolean;
+  cachedFromDb?: boolean;
   routerReachable?: boolean;
   message?: string;
 }
@@ -264,7 +265,7 @@ export const networkService = {
 
   async winboxAccess(
     deviceId: string | number,
-    action: 'open' | 'close' = 'open',
+    action: 'open' | 'sync' | 'close' = 'open',
     tenantId?: string | number
   ): Promise<WinboxAccessResponse> {
     const response = await api.post<WinboxAccessResponse>(

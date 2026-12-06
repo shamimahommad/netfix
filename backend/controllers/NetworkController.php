@@ -4238,7 +4238,8 @@ class NetworkController {
             return;
         }
 
-        $res = VpnHubService::openRemoteWinbox($db, $router);
+        $forceSync = ($action === 'sync');
+        $res = VpnHubService::openRemoteWinbox($db, $router, $forceSync);
         if (!empty($res['success'])) {
             Response::json($res);
         } else {
