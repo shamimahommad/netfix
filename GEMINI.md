@@ -122,6 +122,7 @@ This file serves as the permanent source of truth for all coding and UI design s
   ```
 - **Zero Conversational Notes in UI**: NEVER put conversational commentary, chat remarks, or subjective instructions in UI banners or cards. The UI must remain 100% clean, professional, and consistent with the standard English SaaS design language.
 - **Strictly Zero Database / SQL Exposure in Frontend**: Under NO circumstance should any database-related terms, SQL queries, SQLSTATE codes, table/column names, PDO exceptions, or database connection strings ever appear in the frontend. All internal server, storage, or connection errors must be strictly intercepted and converted to clean, user-friendly messages (e.g., "Service temporarily unavailable. Please try again later.") on both backend and frontend layers.
+- **Strictly Zero Sensitive, Internal Tech, or API Exposure in UI**: Under NO circumstance should internal architecture, authentication mechanisms (e.g., `JWT`, token signing/refresh mechanics, Redis, Docker, backend language/framework details), internal API routes/URLs (e.g., `/api/v1/...`), internal server/router/OLT management IPs, or raw stack traces appear in public landing pages, customer-facing UIs, badges, or error banners. Always keep public and customer-facing copy non-technical and user-friendly (e.g., `"Secure HTTPS Session"` instead of exposing auth implementation terms).
 
 ---
 

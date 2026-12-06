@@ -79,11 +79,11 @@ export default function MobileAppShowcaseSection() {
               <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 dark:text-slate-400 pt-1">
                 <span className="inline-flex items-center gap-1.5">
                   <Smartphone className="w-3.5 h-3.5 text-emerald-500" />
-                  <span>Android 7.0+ (API 24+)</span>
+                  <span>Android 7.0+ Supported</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-                  <span>Encrypted JWT &amp; HTTPS session</span>
+                  <span>Secure HTTPS Session</span>
                 </span>
               </div>
             </div>
