@@ -398,10 +398,13 @@ class PaymentsController {
             ];
         }
 
-        // POP In Charge list for filter dropdown
-        $stmtPops = $db->prepare("SELECT user_id, username, first_name, last_name, role FROM users WHERE tenant_id = :tid AND role IN ('staff', 'reseller', 'pop_in_charge', 'admin') ORDER BY username ASC");
-        $stmtPops->execute(['tid' => $tenantId]);
-        $popList = $stmtPops->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        // POP In Charge list for filter dropdown (Admin only)
+        $popList = [];
+        if ($isLevel0) {
+            $stmtPops = $db->prepare("SELECT user_id, username, first_name, last_name, role FROM users WHERE tenant_id = :tid AND role IN ('staff', 'pop_in_charge', 'admin', 'isp_admin', 'manager', 'tenant_admin') ORDER BY username ASC");
+            $stmtPops->execute(['tid' => $tenantId]);
+            $popList = $stmtPops->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        }
 
         Response::json([
             'success' => true,

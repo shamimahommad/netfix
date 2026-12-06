@@ -287,6 +287,8 @@ class AuthController {
 
         // Resolve assigned server and permissions for user
         require_once __DIR__ . '/../lib/HierarchySecurityService.php';
+        require_once __DIR__ . '/../lib/MerchantMfsService.php';
+        MerchantMfsService::ensureTables($db);
         $assignedServer = null;
         if ($userType !== 'saas' && !in_array(strtolower($user['role'] ?? ''), ['admin', 'isp_admin', 'manager', 'saas_admin'], true)) {
             $assignedServer = HierarchySecurityService::getAssignedServer((int)$user['user_id']);

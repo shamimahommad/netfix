@@ -42,7 +42,7 @@ const defaultSummary: OnlineTransactionsSummary = {
 
 export default function MerchantPaymentsPage() {
   const toast = useToastContext();
-  const { canExportData, canCollectPayment } = usePermissions();
+  const { canExportData, canCollectPayment, isLevel0 } = usePermissions();
   const [popInCharge, setPopInCharge] = useState('');
   const [popList, setPopList] = useState<PopInChargeItem[]>([]);
   const [type, setType] = useState<string>('All');
@@ -601,6 +601,7 @@ export default function MerchantPaymentsPage() {
       {/* Filters Card */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-4 sm:p-5 shadow-sm space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+          {isLevel0 && (
           <div>
             <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1 uppercase tracking-wider">POP In Charge</label>
             <select
@@ -619,6 +620,7 @@ export default function MerchantPaymentsPage() {
               ))}
             </select>
           </div>
+          )}
           <div>
             <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1 uppercase tracking-wider">Type</label>
             <select
