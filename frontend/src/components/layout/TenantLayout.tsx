@@ -67,6 +67,7 @@ export default function TenantLayout() {
     canViewInvoice,
     canManageSubTier,
     canSendSms,
+    canUseMerchantApp,
     pppoeManage,
   } = usePermissions();
   const resellerLabels = getResellerMenuLabels(user?.role_code);
@@ -134,8 +135,10 @@ export default function TenantLayout() {
                 { label: 'Financial Ledger', path: '/dashboard/report/ledger' },
                 { label: 'Reconciliation Audit', path: '/dashboard/report/reconciliation' },
                 { label: 'Online Transactions', path: '/dashboard/report/online-transactions' },
-                { label: 'Merchant Payments', path: '/dashboard/report/merchant-payments' },
               ]
+            : []),
+          ...(canSeeAdminTabs || canUseMerchantApp
+            ? [{ label: 'Merchant Payments', path: '/dashboard/report/merchant-payments' }]
             : []),
           { label: 'Customer Payments', path: '/dashboard/report/customer-payments' },
           { label: 'Recharge History', path: '/dashboard/report/recharge-history' },
@@ -255,7 +258,7 @@ export default function TenantLayout() {
     }
 
     return items;
-  }, [isMapEnabled, isHotspotEnabled, isSmsEnabled, isResellerEnabled, resellerLabels.menu, resellerLabels.list, user?.role_code, (user as any)?.role, user?.user_type]);
+  }, [isMapEnabled, isHotspotEnabled, isSmsEnabled, isResellerEnabled, resellerLabels.menu, resellerLabels.list, user?.role_code, (user as any)?.role, user?.user_type, canUseMerchantApp]);
 
   const userType = user?.user_type || 'isp';
 

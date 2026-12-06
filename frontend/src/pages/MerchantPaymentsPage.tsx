@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Wallet, Search, Download, Plus, RefreshCw, X, Hash, CreditCard, User, CheckCircle2, RotateCw } from 'lucide-react';
+import { Wallet, Search, Download, Plus, RefreshCw, X, Hash, CreditCard, User, CheckCircle2, RotateCw, AlertTriangle, Link2, EyeOff } from 'lucide-react';
 import { paymentsService, type OnlineTransactionItem, type OnlineTransactionsSummary, type PopInChargeItem } from '@/services/payments.service';
 import { customersService } from '@/services/customers.service';
 import { formatInvoiceIdDisplay } from '@/lib/formatInvoiceId';
@@ -61,6 +61,40 @@ export default function MerchantPaymentsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [activeTab, setActiveTab] = useState<'payments' | 'unmatched'>('payments');
+  const [unmatchedList, setUnmatchedList] = useState<Array<{
+    transaction_id: number;
+    event_id?: number | null;
+    transaction_ref: string;
+    amount: number;
+    method: string;
+    payment_channel?: string;
+    sender_phone?: string;
+    raw_reference: string;
+    reason?: string;
+    receiver_name?: string;
+    description: string;
+    created_at: string;
+  }>>([]);
+  const [unmatchedLoading, setUnmatchedLoading] = useState(false);
+  const [unmatchedSearch, setUnmatchedSearch] = useState('');
+
+  // Assign Unmatched Modal State
+  const [assignTarget, setAssignTarget] = useState<{
+    transaction_id: number;
+    event_id?: number | null;
+    transaction_ref: string;
+    amount: number;
+    method: string;
+    sender_phone?: string;
+    raw_reference: string;
+  } | null>(null);
+  const [assignCustomerSearch, setAssignCustomerSearch] = useState('');
+  const [assignCustomerOptions, setAssignCustomerOptions] = useState<Array<{ id: string; code: string; name: string; phone: string }>>([]);
+  const [assignCustomerId, setAssignCustomerId] = useState('');
+  const [assignMonths, setAssignMonths] = useState(1);
+  const [assignSubmitting, setAssignSubmitting] = useState(false);
+
   // Add Payment Modal State
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -101,16 +135,33 @@ export default function MerchantPaymentsPage() {
     }
   }, [method, popInCharge, dateFrom, dateTo, search, page, rowsPerPage]);
 
+  const fetchUnmatched = useCallback(async () => {
+    setUnmatchedLoading(true);
+    try {
+      const rows = await paymentsService.getUnmatchedPayments();
+      setUnmatchedList(Array.isArray(rows) ? rows : []);
+    } catch {
+      setUnmatchedList([]);
+    } finally {
+      setUnmatchedLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     fetchData();
   }, [fetchData]);
 
   useEffect(() => {
-    if (!addModalOpen) return;
+    fetchUnmatched();
+  }, [fetchUnmatched]);
+
+  useEffect(() => {
+    if (!addModalOpen && !assignTarget) return;
+    const query = assignTarget ? assignCustomerSearch : customerSearch;
     let cancelled = false;
     const timer = setTimeout(async () => {
       try {
-        const res = await customersService.getCustomers({ search: customerSearch.trim() || undefined, limit: 15, page: 1 });
+        const res = await customersService.getCustomers({ search: query.trim() || undefined, limit: 20, page: 1 });
         if (cancelled) return;
         const rows = (res?.data || []).map((c: any) => ({
           id: String(c.customerId || c.customer_id || ''),
@@ -118,16 +169,23 @@ export default function MerchantPaymentsPage() {
           name: String(c.fullName || c.full_name || ''),
           phone: String(c.phone || ''),
         })).filter((c: any) => c.id);
-        setCustomerOptions(rows);
+        if (assignTarget) {
+          setAssignCustomerOptions(rows);
+        } else {
+          setCustomerOptions(rows);
+        }
       } catch {
-        if (!cancelled) setCustomerOptions([]);
+        if (!cancelled) {
+          if (assignTarget) setAssignCustomerOptions([]);
+          else setCustomerOptions([]);
+        }
       }
     }, 200);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [addModalOpen, customerSearch]);
+  }, [addModalOpen, customerSearch, assignTarget, assignCustomerSearch]);
 
   const handleSearch = () => {
     setPage(1);
@@ -230,9 +288,59 @@ export default function MerchantPaymentsPage() {
       time: (r) => r.paidAt || r.createdAt || '',
     },
   });
+  const handleAssignSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!assignTarget || !assignCustomerId) {
+      toast.error('Please select a target customer');
+      return;
+    }
+    setAssignSubmitting(true);
+    try {
+      const res = await paymentsService.assignUnmatchedPayment({
+        event_id: assignTarget.event_id ?? undefined,
+        transaction_id: assignTarget.transaction_id,
+        customer_id: assignCustomerId,
+        months: assignMonths,
+      });
+      toast.success(res?.message || 'Payment assigned and service activated');
+      setAssignTarget(null);
+      setAssignCustomerId('');
+      setAssignCustomerSearch('');
+      await Promise.all([fetchUnmatched(), fetchData()]);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || err?.message || 'Unable to assign payment');
+    } finally {
+      setAssignSubmitting(false);
+    }
+  };
+
+  const handleIgnoreUnmatched = async (item: { transaction_id: number; event_id?: number | null }) => {
+    try {
+      await paymentsService.ignoreUnmatchedPayment({
+        event_id: item.event_id ?? undefined,
+        transaction_id: item.transaction_id,
+      });
+      toast.success('Marked payment as personal / ignored');
+      fetchUnmatched();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Unable to update payment');
+    }
+  };
+
   const totalCount = data.total;
   const successCount = data.total;
-  const notMatchedCount = 0;
+  const notMatchedCount = unmatchedList.length;
+  const filteredUnmatched = unmatchedList.filter((u) => {
+    if (!unmatchedSearch.trim()) return true;
+    const q = unmatchedSearch.toLowerCase();
+    return (
+      u.transaction_ref.toLowerCase().includes(q) ||
+      (u.raw_reference || '').toLowerCase().includes(q) ||
+      (u.sender_phone || '').toLowerCase().includes(q) ||
+      (u.method || '').toLowerCase().includes(q) ||
+      (u.receiver_name || '').toLowerCase().includes(q)
+    );
+  });
   const nagadCount = items.filter((i) => i.gateway?.toLowerCase() === 'nagad').length;
   const bkashCount = items.filter((i) => i.gateway?.toLowerCase() === 'bkash').length;
 
@@ -309,6 +417,187 @@ export default function MerchantPaymentsPage() {
         />
       </div>
 
+      {/* Mode Switcher Tabs */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-1.5 shadow-sm inline-flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => setActiveTab('payments')}
+          className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors ${
+            activeTab === 'payments'
+              ? 'bg-blue-600 text-white shadow-sm'
+              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+          }`}
+        >
+          Merchant Payments
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab('unmatched');
+            fetchUnmatched();
+          }}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-colors ${
+            activeTab === 'unmatched'
+              ? 'bg-blue-600 text-white shadow-sm'
+              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+          }`}
+        >
+          <AlertTriangle className="w-4 h-4" />
+          <span>Unmatched Queue</span>
+          {notMatchedCount > 0 && (
+            <span
+              className={`px-2 py-0.5 rounded-full text-xs font-bold ${
+                activeTab === 'unmatched'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+              }`}
+            >
+              {notMatchedCount}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {activeTab === 'unmatched' ? (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl shadow-sm overflow-hidden">
+          <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                Unmatched &amp; Pending MFS Payments ({filteredUnmatched.length})
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Payments received without a valid customer reference or waiting for balance. Assign directly to a subscriber to activate service.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="relative">
+                <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                  <Search className="w-3.5 h-3.5" />
+                </span>
+                <input
+                  type="text"
+                  value={unmatchedSearch}
+                  onChange={(e) => setUnmatchedSearch(e.target.value)}
+                  placeholder="Search TxnID, sender, ref..."
+                  className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-blue-500/20 outline-none"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={fetchUnmatched}
+                disabled={unmatchedLoading}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${unmatchedLoading ? 'animate-spin' : ''}`} /> Refresh
+              </button>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[850px] text-left">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-800/50 text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">
+                  <th className="py-3 px-4">SL</th>
+                  <th className="py-3 px-4">Provider / Channel</th>
+                  <th className="py-3 px-4">TxNID</th>
+                  <th className="py-3 px-4">Sender Mobile</th>
+                  <th className="py-3 px-4">Reference</th>
+                  <th className="py-3 px-4">Amount</th>
+                  <th className="py-3 px-4">Receiver / POP</th>
+                  <th className="py-3 px-4">Reason</th>
+                  <th className="py-3 px-4">Time</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+                {unmatchedLoading ? (
+                  <tr>
+                    <td colSpan={10} className="py-12 text-center text-slate-500 dark:text-slate-400">
+                      Loading unmatched payments...
+                    </td>
+                  </tr>
+                ) : filteredUnmatched.length === 0 ? (
+                  <tr>
+                    <td colSpan={10} className="py-12 text-center text-slate-500 dark:text-slate-400">
+                      All received MFS payments are reconciled cleanly.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredUnmatched.map((u, idx) => {
+                    const reasonLabel =
+                      u.reason === 'insufficient_reseller_balance'
+                        ? 'Insufficient Reseller Balance'
+                        : u.reason === 'customer_not_found'
+                        ? 'Customer Not Found'
+                        : 'Missing Reference';
+                    return (
+                      <tr key={u.transaction_id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                        <td className="py-3 px-4 text-xs font-semibold text-slate-500">{idx + 1}</td>
+                        <td className="py-3 px-4">
+                          <span className="font-semibold text-slate-900 dark:text-slate-100 uppercase text-xs">
+                            {u.method}
+                          </span>
+                          <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                            {u.payment_channel === 'send_money' ? 'Send Money' : 'Merchant Payment'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 font-mono text-xs text-slate-800 dark:text-slate-200">
+                          {u.transaction_ref}
+                        </td>
+                        <td className="py-3 px-4 font-mono text-xs text-slate-700 dark:text-slate-300">
+                          {u.sender_phone || '—'}
+                        </td>
+                        <td className="py-3 px-4 text-xs text-slate-700 dark:text-slate-300">
+                          {u.raw_reference || <span className="text-slate-400 italic">None</span>}
+                        </td>
+                        <td className="py-3 px-4 font-bold text-slate-900 dark:text-slate-100">
+                          {formatCurrency(u.amount)}
+                        </td>
+                        <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-300">
+                          {u.receiver_name || 'ISP Admin'}
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                            {reasonLabel}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-xs text-slate-500 whitespace-nowrap">
+                          {formatDateTime(u.created_at)}
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAssignTarget(u);
+                                setAssignCustomerId('');
+                                setAssignCustomerSearch(u.raw_reference || u.sender_phone || '');
+                                setAssignMonths(1);
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm transition-colors"
+                            >
+                              <Link2 className="w-3.5 h-3.5" /> Assign
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleIgnoreUnmatched(u)}
+                              title="Ignore personal payment"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 text-xs font-semibold"
+                            >
+                              <EyeOff className="w-3.5 h-3.5" /> Ignore
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+      <>
       {/* Filters Card */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-4 sm:p-5 shadow-sm space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
@@ -516,6 +805,105 @@ export default function MerchantPaymentsPage() {
           )}
         </div>
       </div>
+      </>
+      )}
+
+      {/* Assign Unmatched Payment Modal */}
+      {assignTarget && (
+        <div
+          className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/50 animate-in fade-in duration-150"
+          onClick={() => !assignSubmitting && setAssignTarget(null)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col border border-slate-200 dark:border-slate-800"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 px-5 sm:px-6 py-4 text-white flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base sm:text-lg font-bold">Assign Unmatched Payment</h3>
+                <p className="text-xs text-blue-100 mt-0.5">
+                  {assignTarget.method.toUpperCase()} · ৳{assignTarget.amount} · Txn {assignTarget.transaction_ref}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => !assignSubmitting && setAssignTarget(null)}
+                className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAssignSubmit}>
+              <div className="p-5 sm:p-6 space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Search Subscriber (Name, Customer ID, PPPoE, or Phone) <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="relative mb-2">
+                    <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                      <Search className="w-3.5 h-3.5" />
+                    </span>
+                    <input
+                      type="text"
+                      value={assignCustomerSearch}
+                      onChange={(e) => setAssignCustomerSearch(e.target.value)}
+                      placeholder="Type customer name, code, PPPoE or mobile..."
+                      className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                    />
+                  </div>
+                  <select
+                    required
+                    value={assignCustomerId}
+                    onChange={(e) => setAssignCustomerId(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-medium"
+                  >
+                    <option value="">— Select customer —</option>
+                    {assignCustomerOptions.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        #{c.code} — {c.name} ({c.phone})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Renewal Validity (Months)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={24}
+                    value={assignMonths}
+                    onChange={(e) => setAssignMonths(Math.max(1, Number(e.target.value) || 1))}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-medium"
+                  />
+                </div>
+              </div>
+
+              <div className="px-5 sm:px-6 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/80 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setAssignTarget(null)}
+                  disabled={assignSubmitting}
+                  className="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={assignSubmitting || !assignCustomerId}
+                  className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-sm disabled:opacity-50"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>{assignSubmitting ? 'Assigning...' : 'Assign & Activate'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Add Merchant Payment Modal */}
       {addModalOpen && (

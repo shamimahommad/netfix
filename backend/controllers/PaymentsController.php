@@ -152,8 +152,9 @@ class PaymentsController {
         $callerId = (int)$user['user_id'];
         $role = strtolower($user['role'] ?? '');
         $isLevel0 = (HierarchySecurityService::getHierarchyLevel($role) === 0 || $role === 'saas_admin');
+        $hasMerchantPerm = HierarchySecurityService::hasPermission($callerId, 'can_use_merchant_app');
 
-        if (!$isLevel0) {
+        if (!$isLevel0 && !$hasMerchantPerm) {
             Response::error('Access denied: Administrator permissions required', 403);
             return;
         }
@@ -1177,16 +1178,25 @@ class PaymentsController {
      */
     public static function unmatchedPayments(): void {
         $user = AuthMiddleware::requireAuth();
-        require_once __DIR__ . '/../lib/HierarchySecurityService.php';
-        $callerRole = strtolower((string)($user['role'] ?? ''));
-        $isLevel0 = (HierarchySecurityService::getHierarchyLevel($callerRole) === 0 || $callerRole === 'saas_admin');
-        if (!$isLevel0 || $callerRole === 'customer' || ($user['user_type'] ?? '') === 'customer') {
-            Response::error('Forbidden: Admin access required', 403);
+        require_once __DIR__ . '/../lib/MerchantMfsService.php';
+        $db = Database::getConnection();
+        MerchantMfsService::ensureTables($db);
+
+        if (!MerchantMfsService::canUseMerchantApp($user)) {
+            Response::error('Forbidden: Access denied', 403);
         }
         $tenantId = (int)AuthMiddleware::getTenantId();
-        $db = Database::getConnection();
+        $callerId = (int)$user['user_id'];
+        $isLevel0 = HierarchySecurityService::isIspAdmin($user);
 
-        $stmt = $db->prepare("SELECT 
+        $scopeSql = $isLevel0 ? '1=1' : '(t.collector_user_id = :cuid OR e.receiver_user_id = :cuid2)';
+        $params = ['tid' => $tenantId, 'tid2' => $tenantId];
+        if (!$isLevel0) {
+            $params['cuid'] = $callerId;
+            $params['cuid2'] = $callerId;
+        }
+
+        $stmt = $db->prepare("SELECT
             t.transaction_id,
             t.tenant_id,
             t.transaction_ref,
@@ -1196,27 +1206,41 @@ class PaymentsController {
             t.description,
             t.metadata,
             t.created_at,
-            t.customer_id
+            t.customer_id,
+            e.id AS event_id,
+            e.payment_channel,
+            e.source_type,
+            e.sender_phone,
+            e.raw_reference AS mfs_reference,
+            e.unmatched_reason,
+            COALESCE(NULLIF(TRIM(CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, ''))), ''), u.username, 'ISP Admin') AS receiver_name
             FROM transactions t
+            LEFT JOIN merchant_mfs_events e ON e.transaction_id = t.transaction_id
+            LEFT JOIN users u ON u.user_id = COALESCE(e.receiver_user_id, t.collector_user_id)
             WHERE (t.tenant_id = :tid OR :tid2 = 0)
               AND (t.transaction_type = 'UNMATCHED_PAYMENT' OR (t.customer_id IS NULL AND t.description LIKE '%Unmatched%'))
+              AND {$scopeSql}
             ORDER BY t.transaction_id DESC
-            LIMIT 50");
-        $stmt->execute(['tid' => $tenantId, 'tid2' => $tenantId]);
+            LIMIT 100");
+        $stmt->execute($params);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
         $data = array_map(function($r) {
             $meta = !empty($r['metadata']) ? json_decode($r['metadata'], true) : [];
-            $rawRef = $meta['reference'] ?? ($meta['payerReference'] ?? ($meta['ref'] ?? ($meta['customer_code'] ?? '')));
+            $rawRef = $r['mfs_reference'] ?? ($meta['reference'] ?? ($meta['payerReference'] ?? ($meta['ref'] ?? ($meta['customer_code'] ?? ''))));
             return [
                 'transaction_id' => (int)$r['transaction_id'],
+                'event_id' => !empty($r['event_id']) ? (int)$r['event_id'] : null,
                 'transaction_ref' => $r['transaction_ref'],
                 'amount' => (float)$r['amount'],
                 'method' => $r['method'],
+                'payment_channel' => $r['payment_channel'] ?? ($meta['payment_channel'] ?? 'merchant_payment'),
+                'sender_phone' => $r['sender_phone'] ?? ($meta['sender_phone'] ?? ''),
                 'raw_reference' => $rawRef,
+                'reason' => $r['unmatched_reason'] ?? ($meta['unmatched_reason'] ?? 'no_reference'),
+                'receiver_name' => $r['receiver_name'] ?? 'ISP Admin',
                 'description' => $r['description'],
                 'created_at' => $r['created_at'],
-                'metadata' => $meta,
             ];
         }, $rows);
 
@@ -1229,222 +1253,39 @@ class PaymentsController {
 
     /**
      * POST /payments/assign-unmatched
-     * Assigns an unmatched payment to a customer, settles bill, and reactivates MikroTik
+     * Assigns an unmatched payment to a customer, checks reseller balance if needed, splits commissions & reactivates MikroTik
      */
     public static function assignUnmatched(): void {
         $user = AuthMiddleware::requireAuth();
-        require_once __DIR__ . '/../lib/HierarchySecurityService.php';
-        $callerRole = strtolower((string)($user['role'] ?? ''));
-        $isLevel0 = (HierarchySecurityService::getHierarchyLevel($callerRole) === 0 || $callerRole === 'saas_admin');
-        if (!$isLevel0 || $callerRole === 'customer' || ($user['user_type'] ?? '') === 'customer') {
-            Response::error('Forbidden: Admin access required', 403);
-        }
-        $tenantId = (int)AuthMiddleware::getTenantId();
+        require_once __DIR__ . '/../lib/MerchantMfsService.php';
         $db = Database::getConnection();
-
+        $tenantId = (int)AuthMiddleware::getTenantId();
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
-        $trxIdentifier = trim($data['transaction_id'] ?? ($data['transaction_ref'] ?? ($data['trx_id'] ?? '')));
-        $targetCustomer = trim($data['customer_id'] ?? ($data['customer_code'] ?? ($data['username'] ?? '')));
-        $months = max(1, (int)($data['months'] ?? 1));
-        $notes = trim($data['notes'] ?? 'Manually assigned unmatched MFS payment');
 
-        if (empty($trxIdentifier) || empty($targetCustomer)) {
-            Response::error('Transaction ID/Ref and Customer ID/Code are required', 400);
+        $res = MerchantMfsService::assignEventToCustomer($db, $user, $tenantId, $data);
+        if (empty($res['success'])) {
+            Response::error($res['message'] ?? 'Failed to assign payment.', (int)($res['statusCode'] ?? 400));
             return;
         }
+        Response::json($res);
+    }
 
-        // 1. Find Transaction
-        $stmtTrx = $db->prepare("SELECT * FROM transactions 
-            WHERE (transaction_id = :id OR transaction_ref = :ref) 
-              AND (tenant_id = :tid OR :tid2 = 0) LIMIT 1");
-        $stmtTrx->execute([
-            'id' => is_numeric($trxIdentifier) ? (int)$trxIdentifier : 0,
-            'ref' => $trxIdentifier,
-            'tid' => $tenantId,
-            'tid2' => $tenantId,
-        ]);
-        $trx = $stmtTrx->fetch(PDO::FETCH_ASSOC);
+    /**
+     * POST /payments/ignore-unmatched
+     */
+    public static function ignoreUnmatched(): void {
+        $user = AuthMiddleware::requireAuth();
+        require_once __DIR__ . '/../lib/MerchantMfsService.php';
+        $db = Database::getConnection();
+        $tenantId = (int)AuthMiddleware::getTenantId();
+        $data = json_decode(file_get_contents('php://input'), true) ?: [];
 
-        if (!$trx) {
-            Response::error('Transaction not found in this tenant', 404);
+        $res = MerchantMfsService::ignoreEvent($db, $user, $tenantId, $data);
+        if (empty($res['success'])) {
+            Response::error($res['message'] ?? 'Failed to update unmatched payment.', (int)($res['statusCode'] ?? 400));
             return;
         }
-
-        if (!empty($trx['customer_id']) && $trx['transaction_type'] !== 'UNMATCHED_PAYMENT') {
-            Response::error("Transaction is already assigned to Customer #{$trx['customer_id']}", 400);
-            return;
-        }
-
-        $effectiveTenantId = (int)$trx['tenant_id'];
-        $amount = (float)$trx['amount'];
-        $gateway = $trx['method'] ?: 'bkash';
-
-        // 2. Find Target Customer
-        $stmtCust = $db->prepare("SELECT c.*, cs.customer_service_id, cs.expires_at, cs.access_profile_id, ap.profile_name, ap.price
-            FROM customers c
-            LEFT JOIN customer_services cs ON cs.customer_id = c.customer_id AND cs.status != 'cancelled'
-            LEFT JOIN access_profiles ap ON ap.access_profile_id = cs.access_profile_id
-            WHERE (c.customer_id = :cid OR c.customer_code = :code OR c.phone = :phone)
-              AND c.tenant_id = :tid LIMIT 1");
-        $stmtCust->execute([
-            'cid' => is_numeric($targetCustomer) ? (int)$targetCustomer : 0,
-            'code' => $targetCustomer,
-            'phone' => $targetCustomer,
-            'tid' => $effectiveTenantId,
-        ]);
-        $cust = $stmtCust->fetch(PDO::FETCH_ASSOC);
-
-        if (!$cust) {
-            Response::error('Target customer not found in this tenant', 404);
-            return;
-        }
-
-        $customerId = (int)$cust['customer_id'];
-        $customerCode = $cust['customer_code'];
-        $customerName = $cust['full_name'];
-
-        $db->beginTransaction();
-        try {
-            // 3. Settle or Create Invoice
-            $stmtInv = $db->prepare("SELECT invoice_id, total_amount, balance_due FROM invoices 
-                WHERE customer_id = :cid AND tenant_id = :tid AND status IN ('pending', 'partially_paid') 
-                ORDER BY invoice_id ASC LIMIT 1");
-            $stmtInv->execute(['cid' => $customerId, 'tid' => $effectiveTenantId]);
-            $inv = $stmtInv->fetch(PDO::FETCH_ASSOC);
-
-            $resolvedInvId = null;
-            if ($inv) {
-                $resolvedInvId = (int)$inv['invoice_id'];
-                $db->prepare("UPDATE invoices 
-                    SET status = 'paid', paid_amount = :amt, balance_due = 0.00, payment_method = :pm, paid_at = NOW(), updated_at = NOW() 
-                    WHERE invoice_id = :id")
-                   ->execute(['amt' => $amount, 'pm' => $gateway, 'id' => $resolvedInvId]);
-            } else {
-                // Create paid invoice with pure numeric globally unique sequence starting from 1000
-                require_once __DIR__ . '/../lib/TenantSequenceService.php';
-                $invNumber = TenantSequenceService::generateNextCode($db, (string)$effectiveTenantId, 'invoice', 4);
-                $stmtInsInv = $db->prepare("INSERT INTO invoices 
-                    (tenant_id, customer_id, customer_service_id, invoice_number, invoice_no, invoice_date, due_date, subtotal, total_amount, paid_amount, balance_due, status, payment_method, paid_at, created_at, updated_at)
-                    VALUES (:tid, :cid, :csid, :num, :num2, CURDATE(), DATE_ADD(CURDATE(), INTERVAL :days DAY), :sub, :amt, :paid, 0.00, 'paid', :pm, NOW(), NOW(), NOW())");
-                $stmtInsInv->execute([
-                    'tid' => $effectiveTenantId,
-                    'cid' => $customerId,
-                    'csid' => !empty($cust['customer_service_id']) ? (int)$cust['customer_service_id'] : null,
-                    'num' => $invNumber,
-                    'num2' => $invNumber,
-                    'days' => $months * 30,
-                    'sub' => $amount,
-                    'amt' => $amount,
-                    'paid' => $amount,
-                    'pm' => $gateway,
-                ]);
-                $resolvedInvId = (int)$db->lastInsertId();
-            }
-
-            // 4. Extend Customer Expiry (+30 days * months)
-            $daysToAdd = $months * 30;
-            $db->prepare("UPDATE customer_services 
-                SET expires_at = DATE_ADD(GREATEST(COALESCE(expires_at, NOW()), NOW()), INTERVAL :days DAY),
-                    status = 'active',
-                    updated_at = NOW()
-                WHERE customer_id = :cid AND tenant_id = :tid")
-               ->execute(['days' => $daysToAdd, 'cid' => $customerId, 'tid' => $effectiveTenantId]);
-
-            // Reactivate Customer Status
-            $db->prepare("UPDATE customers 
-                SET status = 'active', billing_status = 'Paid', updated_at = NOW() 
-                WHERE customer_id = :cid AND tenant_id = :tid")
-               ->execute(['cid' => $customerId, 'tid' => $effectiveTenantId]);
-
-            // 5. Update Transaction Record
-            $newDesc = $trx['description'] . " [Reconciled & Assigned to #{$customerCode} ({$customerName}) by {$user['username']}]";
-            $db->prepare("UPDATE transactions 
-                SET customer_id = :cid,
-                    transaction_type = 'GATEWAY_PAYMENT',
-                    collector_user_id = :uid,
-                    description = :desc
-                WHERE transaction_id = :tid")
-               ->execute([
-                   'cid' => $customerId,
-                   'uid' => $user['user_id'],
-                   'desc' => $newDesc,
-                   'tid' => $trx['transaction_id'],
-               ]);
-
-            // 6. Execute Multi-Tier Split if invoice exists and reseller assigned
-            if ($resolvedInvId) {
-                try {
-                    require_once __DIR__ . '/../lib/PaymentSplitService.php';
-                    $splitService = new PaymentSplitService($db);
-                    $splitService->processCustomerPayment($resolvedInvId, $amount, $gateway, ['trx_id' => $trx['transaction_ref']]);
-                } catch (\Throwable $se) {
-                    error_log("Assign Payment Split Note: " . $se->getMessage());
-                }
-            }
-
-            // 7. Activity Logger
-            try {
-                require_once __DIR__ . '/../lib/ActivityLogger.php';
-                ActivityLogger::log([
-                    'tenant_id' => $effectiveTenantId,
-                    'user_id' => (int)$user['user_id'],
-                    'log_type' => 'financial',
-                    'action' => 'assign_unmatched_payment',
-                    'module' => 'payment',
-                    'target_id' => (string)$customerId,
-                    'target_type' => 'customer',
-                    'description' => "Assigned unmatched payment #{$trx['transaction_ref']} (৳{$amount} via {$gateway}) to customer #{$customerCode} ({$customerName})",
-                    'metadata' => [
-                        'transaction_id' => $trxId,
-                        'transaction_ref' => $trx['transaction_ref'],
-                        'customer_id' => $customerId,
-                        'customer_code' => $customerCode,
-                        'amount' => $amount,
-                        'months' => $months,
-                        'invoice_id' => $resolvedInvId,
-                    ],
-                ]);
-            } catch (\Throwable $actErr) {}
-
-            $db->commit();
-        } catch (\Throwable $e) {
-            $db->rollBack();
-            error_log("Assign Payment DB Error: " . $e->getMessage() . " in " . $e->getFile() . ":" . $e->getLine());
-            Response::error('Failed to assign payment. Please try again later.', 500);
-            return;
-        }
-
-        // 7. MikroTik Router Instant Reactivation
-        $mtMsg = 'Internet unblocked and profile synced';
-        try {
-            require_once __DIR__ . '/../lib/MikrotikSyncService.php';
-            $mtRes = MikrotikSyncService::renewCustomer($db, $customerId);
-            if (!empty($mtRes['message'])) {
-                $mtMsg = $mtRes['message'];
-            }
-        } catch (\Throwable $mte) {
-            $mtMsg = 'MikroTik update queued: ' . $mte->getMessage();
-        }
-
-        // 8. Fetch updated expiry date
-        $stmtExp = $db->prepare("SELECT expires_at FROM customer_services WHERE customer_id = :cid ORDER BY customer_service_id DESC LIMIT 1");
-        $stmtExp->execute(['cid' => $customerId]);
-        $newExpires = $stmtExp->fetchColumn();
-
-        Response::json([
-            'success' => true,
-            'message' => "Payment of ৳" . number_format($amount, 2) . " successfully assigned to {$customerName} ({$customerCode}). Service reactivated!",
-            'data' => [
-                'transaction_id' => (int)$trx['transaction_id'],
-                'transaction_ref' => $trx['transaction_ref'],
-                'amount' => $amount,
-                'customer_id' => $customerId,
-                'customer_code' => $customerCode,
-                'customer_name' => $customerName,
-                'new_expiry' => $newExpires,
-                'mikrotik' => $mtMsg,
-            ],
-        ]);
+        Response::json($res);
     }
 }
 

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Mugdho Merchant</string>
+    <string name="mfs_listener_label">Mugdho MFS Payment Monitor</string>
+</resources>

@@ -364,10 +364,15 @@ export const paymentsService = {
   /** Get all unmatched / suspense payments */
   async getUnmatchedPayments(): Promise<Array<{
     transaction_id: number;
+    event_id?: number | null;
     transaction_ref: string;
     amount: number;
     method: string;
+    payment_channel?: string;
+    sender_phone?: string;
     raw_reference: string;
+    reason?: string;
+    receiver_name?: string;
     description: string;
     created_at: string;
     metadata?: any;
@@ -378,7 +383,8 @@ export const paymentsService = {
 
   /** Reconcile & assign an unmatched payment to a customer, extending service & unblocking router */
   async assignUnmatchedPayment(payload: {
-    transaction_id: number | string;
+    event_id?: number | string | null;
+    transaction_id?: number | string | null;
     customer_id: number | string;
     months?: number;
     notes?: string;
@@ -388,6 +394,15 @@ export const paymentsService = {
     data?: any;
   }> {
     const res = await api.post('/payments/assign-unmatched', payload);
+    return res.data;
+  },
+
+  /** Mark a personal/non-ISP unmatched payment as ignored */
+  async ignoreUnmatchedPayment(payload: {
+    event_id?: number | string | null;
+    transaction_id?: number | string | null;
+  }): Promise<{ success: boolean; message: string }> {
+    const res = await api.post('/payments/ignore-unmatched', payload);
     return res.data;
   },
 };

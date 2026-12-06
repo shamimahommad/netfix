@@ -237,7 +237,7 @@ class AuthController {
             'user_type' => $userType,
         ];
 
-        self::issueSessionCookies($payload, false);
+        $tokens = self::issueSessionCookies($payload, false);
         RateLimiter::reset('auth_login_fail_acct_v2', $acctKey);
 
         // Update last login
@@ -308,7 +308,7 @@ class AuthController {
         require_once __DIR__ . '/../lib/MobileAppsService.php';
         MobileAppsService::recordFromHeaders($db, $user);
 
-        Response::json([
+        $resp = [
             'authenticated' => true,
             'user' => [
                 'user_id' => (string)$user['user_id'],
@@ -325,7 +325,13 @@ class AuthController {
                 'feature_flags' => $featureFlags,
             ],
             'redirect_url' => $userType === 'saas' ? '/saas/dashboard' : '/dashboard',
-        ]);
+        ];
+        if (self::isMobileTokenClient($data)) {
+            $resp['access_token'] = $tokens['access_token'];
+            $resp['refresh_token'] = $tokens['refresh_token'];
+            $resp['expires_in'] = $tokens['expires_in'];
+        }
+        Response::json($resp);
     }
 
     public static function customerLogin(): void {
@@ -513,6 +519,8 @@ class AuthController {
         }
 
         require_once __DIR__ . '/../lib/HierarchySecurityService.php';
+        require_once __DIR__ . '/../lib/MerchantMfsService.php';
+        MerchantMfsService::ensureTables($db);
         $uid = (int)$user['user_id'];
         $role = $user['role'] ?? '';
         $level = HierarchySecurityService::getHierarchyLevel($role);

@@ -17,6 +17,7 @@ export interface PermissionsState {
   canRecharge: boolean;
   canPartialRenew: boolean;
   canCollectPayment: boolean;
+  canUseMerchantApp: boolean;
 
   // PPPoE
   pppoeManage: boolean;
@@ -131,6 +132,7 @@ export function usePermissions(): PermissionsState {
       canRecharge: hasPermission('can_recharge'),
       canPartialRenew: hasPermission('can_partial_renew'),
       canCollectPayment: hasPermission('can_collect_payment'),
+      canUseMerchantApp: hasPermission('can_use_merchant_app'),
 
       // PPPoE
       pppoeManage: hasPermission('pppoe_manage'),

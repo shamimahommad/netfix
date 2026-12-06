@@ -457,6 +457,38 @@ CREATE TABLE `mac_vendor_cache` (
   KEY `idx_oui` (`oui`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `merchant_mfs_events`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `merchant_mfs_events` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `tenant_id` bigint(20) unsigned NOT NULL,
+  `receiver_user_id` bigint(20) unsigned NOT NULL,
+  `receiver_role` varchar(32) NOT NULL DEFAULT 'isp_admin',
+  `gateway` varchar(32) NOT NULL,
+  `payment_channel` enum('merchant_payment','send_money','cash_in','other') NOT NULL DEFAULT 'merchant_payment',
+  `source_type` enum('sms','notification','manual') NOT NULL DEFAULT 'sms',
+  `sender_phone` varchar(32) DEFAULT NULL,
+  `sender_name` varchar(120) DEFAULT NULL,
+  `amount` decimal(12,2) NOT NULL,
+  `trx_id` varchar(80) NOT NULL,
+  `raw_reference` varchar(160) DEFAULT NULL,
+  `status` enum('matched','unmatched','ignored') NOT NULL DEFAULT 'unmatched',
+  `unmatched_reason` varchar(120) DEFAULT NULL,
+  `matched_customer_id` bigint(20) unsigned DEFAULT NULL,
+  `transaction_id` bigint(20) unsigned DEFAULT NULL,
+  `payment_intent_id` bigint(20) unsigned DEFAULT NULL,
+  `received_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `reconciled_at` datetime DEFAULT NULL,
+  `reconciled_by` bigint(20) unsigned DEFAULT NULL,
+  `notes` varchar(255) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_mfs_tenant_gw_trx` (`tenant_id`,`gateway`,`trx_id`),
+  KEY `idx_mfs_tenant_status` (`tenant_id`,`status`,`received_at`),
+  KEY `idx_mfs_receiver` (`receiver_user_id`,`status`),
+  KEY `idx_mfs_txn` (`transaction_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `mobile_app_configs`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;

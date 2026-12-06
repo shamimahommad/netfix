@@ -1,0 +1,70 @@
+package net.mugdho.merchant
+
+import android.app.Application
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import net.mugdho.merchant.core.network.NetworkModule
+import net.mugdho.merchant.core.parser.MfsMessageParser
+import net.mugdho.merchant.core.repository.ApiResult
+import net.mugdho.merchant.core.repository.MerchantRepository
+import net.mugdho.merchant.core.storage.PendingMfsPayload
+import net.mugdho.merchant.core.storage.TokenStore
+
+class MerchantApplication : Application() {
+    lateinit var tokenStore: TokenStore
+        private set
+    lateinit var networkModule: NetworkModule
+        private set
+    lateinit var repository: MerchantRepository
+        private set
+
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val _liveEvents = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    val liveEvents = _liveEvents.asSharedFlow()
+
+    override fun onCreate() {
+        super.onCreate()
+        tokenStore = TokenStore(applicationContext)
+        networkModule = NetworkModule(tokenStore)
+        repository = MerchantRepository(networkModule, tokenStore)
+    }
+
+    suspend fun handleIncomingParsedPayment(
+        parsed: MfsMessageParser.ParsedMfsPayment,
+        sourceType: String,
+    ) {
+        if (!tokenStore.hasActiveSession()) return
+        if (!tokenStore.isProviderEnabled(parsed.gateway)) return
+
+        val isMerchantChannel = parsed.paymentChannel == "merchant_payment"
+        val isSendMoney = parsed.paymentChannel == "send_money" || parsed.paymentChannel == "cash_in"
+        if (isMerchantChannel && !tokenStore.isMerchantPaymentEnabled()) return
+        if (isSendMoney && !tokenStore.isSendMoneyEnabled()) return
+
+        val payload = PendingMfsPayload(
+            gateway = parsed.gateway,
+            paymentChannel = parsed.paymentChannel,
+            sourceType = sourceType,
+            amount = parsed.amount,
+            trxId = parsed.trxId,
+            senderPhone = parsed.senderPhone,
+            reference = parsed.reference,
+            allowPhoneMatch = tokenStore.isMatchByPhoneEnabled(),
+        )
+
+        when (val res = repository.ingestOrQueue(payload)) {
+            is ApiResult.Success -> {
+                _liveEvents.tryEmit(res.data.message ?: "Payment synced: ${parsed.trxId}")
+            }
+            is ApiResult.Error -> {
+                if (res.isNetworkError) {
+                    _liveEvents.tryEmit("Offline: queued ${parsed.trxId} for auto-sync")
+                }
+            }
+        }
+    }
+}

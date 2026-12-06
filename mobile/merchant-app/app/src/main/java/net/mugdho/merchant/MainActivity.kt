@@ -1,0 +1,403 @@
+package net.mugdho.merchant
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.PendingActions
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.launch
+import net.mugdho.merchant.core.model.AppConfigResponse
+import net.mugdho.merchant.core.model.MatchedEventItem
+import net.mugdho.merchant.core.model.MerchantDashboardData
+import net.mugdho.merchant.core.model.UnmatchedEventItem
+import net.mugdho.merchant.core.repository.ApiResult
+import net.mugdho.merchant.ui.components.StudioTopBar
+import net.mugdho.merchant.ui.components.WebStudioBackdrop
+import net.mugdho.merchant.ui.components.webPortalPalette
+import net.mugdho.merchant.ui.screens.DashboardScreen
+import net.mugdho.merchant.ui.screens.HistoryScreen
+import net.mugdho.merchant.ui.screens.LoginScreen
+import net.mugdho.merchant.ui.screens.SettingsScreen
+import net.mugdho.merchant.ui.screens.UnmatchedScreen
+import net.mugdho.merchant.ui.theme.MugdhoMerchantTheme
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val app = application as MerchantApplication
+        setContent {
+            val themeMode by app.tokenStore.themeMode.collectAsState()
+            MugdhoMerchantTheme(themePreference = themeMode) {
+                MugdhoMerchantRoot(app = app)
+            }
+        }
+    }
+}
+
+private enum class MerchantTab(val label: String, val icon: ImageVector) {
+    HOME("Home", Icons.Rounded.Dashboard),
+    UNMATCHED("Unmatched", Icons.Rounded.PendingActions),
+    HISTORY("History", Icons.Rounded.History),
+    SETTINGS("Settings", Icons.Rounded.Settings),
+}
+
+@Composable
+private fun MugdhoMerchantRoot(app: MerchantApplication) {
+    val repository = app.repository
+    val tokenStore = app.tokenStore
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val isLoggedIn by tokenStore.isLoggedIn.collectAsState()
+    val themePref by tokenStore.themeMode.collectAsState()
+    val pendingOfflineCount by tokenStore.pendingCount.collectAsState()
+    val systemDark = isSystemInDarkTheme()
+    val isDark = when (themePref) {
+        "dark" -> true
+        "light" -> false
+        else -> systemDark
+    }
+    val palette = webPortalPalette(isDark)
+
+    var activeTab by remember { mutableStateOf(MerchantTab.HOME) }
+    var dashboard by remember { mutableStateOf(MerchantDashboardData()) }
+    var unmatchedList by remember { mutableStateOf<List<UnmatchedEventItem>>(emptyList()) }
+    var historyList by remember { mutableStateOf<List<MatchedEventItem>>(emptyList()) }
+    var loadingAll by remember { mutableStateOf(false) }
+
+    var appConfigState by remember { mutableStateOf<AppConfigResponse?>(null) }
+    var optionalUpdateDismissed by remember { mutableStateOf(false) }
+    var isForeground by remember { mutableStateOf(true) }
+
+    fun hasSmsPerm(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
+
+    fun hasNotifPerm(): Boolean =
+        NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+
+    var smsGranted by remember { mutableStateOf(hasSmsPerm()) }
+    var notifGranted by remember { mutableStateOf(hasNotifPerm()) }
+
+    val smsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        smsGranted = granted
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isForeground = true
+                smsGranted = hasSmsPerm()
+                notifGranted = hasNotifPerm()
+            } else if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                isForeground = false
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    fun showMessage(msg: String) {
+        scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    fun refreshAll() {
+        if (!tokenStore.hasActiveSession()) return
+        loadingAll = true
+        scope.launch {
+            try {
+                repository.flushPendingQueue()
+                val dashRes = repository.getDashboard()
+                if (dashRes is ApiResult.Success) dashboard = dashRes.data
+                val unmRes = repository.getUnmatched()
+                if (unmRes is ApiResult.Success) unmatchedList = unmRes.data
+                val histRes = repository.getHistory()
+                if (histRes is ApiResult.Success) historyList = histRes.data
+            } finally {
+                loadingAll = false
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        app.liveEvents.collect { msg ->
+            showMessage(msg)
+            refreshAll()
+        }
+    }
+
+    LaunchedEffect(isLoggedIn, isForeground) {
+        if (!isForeground) return@LaunchedEffect
+        val cfgRes = repository.checkAppConfig()
+        if (cfgRes is ApiResult.Success) {
+            appConfigState = cfgRes.data
+        }
+        if (isLoggedIn) {
+            refreshAll()
+        }
+    }
+
+    LaunchedEffect(isLoggedIn) {
+        if (!isLoggedIn) {
+            dashboard = MerchantDashboardData()
+            unmatchedList = emptyList()
+            historyList = emptyList()
+            activeTab = MerchantTab.HOME
+        }
+    }
+
+    if (!isLoggedIn) {
+        LoginScreen(
+            repository = repository,
+            tokenStore = tokenStore,
+            palette = palette,
+            isDark = isDark,
+            onToggleTheme = { tokenStore.setThemeMode(if (isDark) "light" else "dark") }
+        )
+    } else {
+        Scaffold(
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            containerColor = Color.Transparent,
+            topBar = {
+                StudioTopBar(
+                    ispName = dashboard.ispName,
+                    roleLabel = if (dashboard.isAdmin) "ISP Admin" else "Reseller",
+                    palette = palette,
+                    isDark = isDark,
+                    isRefreshing = loadingAll,
+                    onToggleTheme = { tokenStore.setThemeMode(if (isDark) "light" else "dark") },
+                    onRefresh = { refreshAll() },
+                    onSignOut = {
+                        scope.launch { repository.logout() }
+                    }
+                )
+            },
+            bottomBar = {
+                Surface(
+                    color = palette.sheetBg,
+                    border = BorderStroke(1.dp, palette.sheetBorder),
+                ) {
+                    NavigationBar(containerColor = palette.sheetBg) {
+                        MerchantTab.entries.forEach { tab ->
+                            val selected = activeTab == tab
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { activeTab = tab },
+                                icon = {
+                                    if (tab == MerchantTab.UNMATCHED && dashboard.unmatchedCount > 0) {
+                                        BadgedBox(badge = { Badge { Text("${dashboard.unmatchedCount}") } }) {
+                                            Icon(tab.icon, contentDescription = tab.label)
+                                        }
+                                    } else {
+                                        Icon(tab.icon, contentDescription = tab.label)
+                                    }
+                                },
+                                label = { Text(tab.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = palette.emeraldText,
+                                    selectedTextColor = palette.emeraldText,
+                                    indicatorColor = palette.emeraldPrimary.copy(alpha = 0.14f),
+                                    unselectedIconColor = palette.mutedText,
+                                    unselectedTextColor = palette.mutedText,
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Box(modifier = Modifier.fillMaxSize()) {
+                WebStudioBackdrop(palette = palette)
+                Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                    when (activeTab) {
+                        MerchantTab.HOME -> DashboardScreen(
+                            data = dashboard,
+                            pendingOfflineCount = pendingOfflineCount,
+                            smsPermissionGranted = smsGranted,
+                            notifPermissionGranted = notifGranted,
+                            repository = repository,
+                            tokenStore = tokenStore,
+                            palette = palette,
+                            onRequestSmsPermission = { smsPermissionLauncher.launch(Manifest.permission.RECEIVE_SMS) },
+                            onOpenNotificationSettings = {
+                                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                            },
+                            onNavigateToUnmatched = { activeTab = MerchantTab.UNMATCHED },
+                            onRefreshAll = { refreshAll() },
+                            onShowMessage = { showMessage(it) },
+                        )
+                        MerchantTab.UNMATCHED -> UnmatchedScreen(
+                            items = unmatchedList,
+                            isLoading = loadingAll,
+                            repository = repository,
+                            palette = palette,
+                            onRefresh = { refreshAll() },
+                            onShowMessage = { showMessage(it) },
+                        )
+                        MerchantTab.HISTORY -> HistoryScreen(
+                            items = historyList,
+                            isLoading = loadingAll,
+                            palette = palette,
+                        )
+                        MerchantTab.SETTINGS -> SettingsScreen(
+                            tokenStore = tokenStore,
+                            themePreference = themePref,
+                            smsPermissionGranted = smsGranted,
+                            notifPermissionGranted = notifGranted,
+                            palette = palette,
+                            onRequestSmsPermission = { smsPermissionLauncher.launch(Manifest.permission.RECEIVE_SMS) },
+                            onOpenNotificationSettings = {
+                                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                            },
+                            onSignOut = { scope.launch { repository.logout() } },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val cfg = appConfigState
+    if (cfg != null && cfg.maintenanceMode) {
+        AlertDialog(
+            onDismissRequest = {},
+            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+            containerColor = palette.sheetBg,
+            titleContentColor = palette.primaryText,
+            textContentColor = palette.labelText,
+            title = { Text("Scheduled Maintenance", fontSize = 18.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    cfg.maintenanceMessage.ifBlank { "The app is temporarily unavailable during maintenance." },
+                    fontSize = 14.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            val r = repository.checkAppConfig()
+                            if (r is ApiResult.Success) appConfigState = r.data
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.emeraldPrimary, contentColor = Color.White)
+                ) { Text("Check Again") }
+            }
+        )
+    } else if (cfg != null && (cfg.forceUpdate || (cfg.updateAvailable && !optionalUpdateDismissed))) {
+        val isForced = cfg.forceUpdate
+        AlertDialog(
+            onDismissRequest = { if (!isForced) optionalUpdateDismissed = true },
+            properties = DialogProperties(dismissOnBackPress = !isForced, dismissOnClickOutside = !isForced),
+            containerColor = palette.sheetBg,
+            titleContentColor = palette.primaryText,
+            textContentColor = palette.labelText,
+            title = {
+                Text(
+                    cfg.updateTitle.ifBlank { if (isForced) "Update Required" else "Update Available" },
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        cfg.updateMessage.ifBlank {
+                            if (isForced) "Please update the Merchant App to the latest version to continue."
+                            else "A new version of the Merchant App is available."
+                        },
+                        fontSize = 14.sp
+                    )
+                    Text(
+                        "Current: v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE}) -> Latest: v${cfg.latestVersionName} (#${cfg.latestVersionCode})",
+                        fontSize = 12.sp,
+                        color = palette.mutedText
+                    )
+                }
+            },
+            confirmButton = {
+                val url = cfg.downloadUrl.ifBlank { "${tokenStore.getApiOrigin()}/downloads/mugdho-merchant.apk" }
+                Button(
+                    onClick = {
+                        runCatching {
+                            val i = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(i)
+                        }.onFailure { showMessage("Unable to open update link.") }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.emeraldPrimary, contentColor = Color.White)
+                ) { Text("Update Now") }
+            },
+            dismissButton = {
+                if (!isForced) {
+                    TextButton(onClick = { optionalUpdateDismissed = true }) {
+                        Text("Later", color = palette.mutedText)
+                    }
+                }
+            }
+        )
+    }
+}

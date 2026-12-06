@@ -1306,6 +1306,9 @@ class ResellersController {
             Response::error('Access denied', 403);
         }
 
+        require_once __DIR__ . '/../lib/MerchantMfsService.php';
+        MerchantMfsService::ensureTables($db);
+
         $permStmt = $db->prepare("
             SELECT p.permission_id, p.permission_code, p.name, p.category, p.description,
                    CASE WHEN up.granted = 1 THEN 1 ELSE 0 END as granted
@@ -1364,6 +1367,8 @@ class ResellersController {
         }
 
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        require_once __DIR__ . '/../lib/MerchantMfsService.php';
+        MerchantMfsService::ensureTables($db);
         $rawPermIds = $input['permission_ids'] ?? ($input['permissionIds'] ?? []);
         $permissionIds = is_array($rawPermIds) ? array_map('intval', $rawPermIds) : [];
 

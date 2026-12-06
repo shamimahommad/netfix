@@ -55,6 +55,7 @@ require_once __DIR__ . '/controllers/FtthController.php';
 require_once __DIR__ . '/controllers/BtrcReportController.php';
 require_once __DIR__ . '/controllers/TicketController.php';
 require_once __DIR__ . '/controllers/SaaSAppsController.php';
+require_once __DIR__ . '/controllers/MerchantAppController.php';
 
 // Parse Request Path and Method
 $rawUri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
@@ -410,6 +411,34 @@ if ($method === 'GET' && ($uri === '/payments/unmatched' || $uri === '/api/payme
 }
 if ($method === 'POST' && ($uri === '/payments/assign-unmatched' || $uri === '/api/payments/assign-unmatched')) {
     PaymentsController::assignUnmatched();
+}
+if ($method === 'POST' && ($uri === '/payments/ignore-unmatched' || $uri === '/api/payments/ignore-unmatched')) {
+    PaymentsController::ignoreUnmatched();
+}
+
+// ---------------------------------------------------------------------
+// MERCHANT APP (MFS AUTO-TOPUP & RECONCILIATION)
+// ---------------------------------------------------------------------
+if ($method === 'GET' && $uri === '/merchant-app/dashboard') {
+    MerchantAppController::dashboard();
+}
+if ($method === 'POST' && $uri === '/merchant-app/ingest') {
+    MerchantAppController::ingest();
+}
+if ($method === 'GET' && $uri === '/merchant-app/unmatched') {
+    MerchantAppController::unmatched();
+}
+if ($method === 'GET' && $uri === '/merchant-app/history') {
+    MerchantAppController::history();
+}
+if ($method === 'GET' && $uri === '/merchant-app/customers/search') {
+    MerchantAppController::searchCustomers();
+}
+if ($method === 'POST' && $uri === '/merchant-app/assign') {
+    MerchantAppController::assign();
+}
+if ($method === 'POST' && $uri === '/merchant-app/ignore') {
+    MerchantAppController::ignore();
 }
 if ($method === 'POST' && $uri === '/payments/bkash/callback') {
     PaymentsController::bkashCallback();

@@ -85,6 +85,21 @@ import ErrorPage from './pages/ErrorPage';
 import LandingPage from './pages/LandingPage';
 import { getPortalSurface } from './lib/domainRouting';
 import { useAuthStore } from './stores/authStore';
+import { usePermissions } from './hooks/usePermissions';
+
+function MerchantAccessGuard({ children }: { children: React.ReactElement }) {
+  const { isLevel0, canUseMerchantApp } = usePermissions();
+  if (isLevel0 || canUseMerchantApp) {
+    return children;
+  }
+  return (
+    <ErrorPage
+      status={403}
+      title="Access denied"
+      message="Merchant payments access is not enabled for your account."
+    />
+  );
+}
 
 /** Error page that reads status/message from location state (e.g. navigate('/error', { state: { status: 403 } })). */
 function ErrorPageFromLocation() {
@@ -307,7 +322,7 @@ function AppContent() {
               <Route path="report/financial-ledger" element={<AdminOnlyGuard><FinancialLedgerPage /></AdminOnlyGuard>} />
               <Route path="report/reconciliation" element={<AdminOnlyGuard><ReconciliationReportPage /></AdminOnlyGuard>} />
               <Route path="report/online-transactions" element={<AdminOnlyGuard><OnlineTransactionsPage /></AdminOnlyGuard>} />
-              <Route path="report/merchant-payments" element={<AdminOnlyGuard><MerchantPaymentsPage /></AdminOnlyGuard>} />
+              <Route path="report/merchant-payments" element={<MerchantAccessGuard><MerchantPaymentsPage /></MerchantAccessGuard>} />
               <Route path="report/customer-payments" element={<CustomerPaymentsPage />} />
               <Route path="report/recharge-history" element={<RechargeHistoryPage />} />
               <Route path="report/invoices" element={<InvoicesReportPage />} />
