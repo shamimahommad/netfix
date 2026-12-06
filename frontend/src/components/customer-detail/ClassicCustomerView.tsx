@@ -1,7 +1,8 @@
 import React from 'react';
 import { CustomerDetailResponse } from '@/types/customer.types';
 import { isLifetimeExpiry } from '@/lib/formatExpiry';
-import { LayoutGrid, Sparkles, ChevronUp, ChevronDown, Server, MessageSquare, PhoneCall, ClipboardList, Activity, CreditCard as LucideCreditCard, Wifi, Copy, Check } from 'lucide-react';
+import { formatOnuUptimeText } from '@/lib/formatOnuUptime';
+import { LayoutGrid, Sparkles, ChevronUp, ChevronDown, Server, MessageSquare, PhoneCall, ClipboardList, Activity, CreditCard as LucideCreditCard, Wifi, Copy, Check, Clock } from 'lucide-react';
 
 export interface CustomerViewProps {
   id: string;
@@ -263,10 +264,12 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
 
   const { customer, billing, network, onu } = customerData;
   const rxPower = onu?.rxPower;
-  const isOptimalPower = rxPower != null && rxPower >= -24;
-  const isFairPower = rxPower != null && rxPower >= -27 && rxPower < -24;
-  const isCriticalPower = rxPower != null && rxPower < -27;
+  const hasValidRxPower = rxPower != null && Math.abs(rxPower) >= 0.001 && (!onu?.status || onu.status.toLowerCase() === 'online');
+  const isOptimalPower = hasValidRxPower && rxPower >= -24;
+  const isFairPower = hasValidRxPower && rxPower >= -27 && rxPower < -24;
+  const isCriticalPower = hasValidRxPower && rxPower < -27;
   const effectiveRouterMac = onu?.routerMac || network.macAddress || network.activeMacAddress;
+  const onuUptimeText = formatOnuUptimeText(onu?.uptime, onu?.status);
 
   const [isLogsDropdownOpen, setIsLogsDropdownOpen] = React.useState(false);
   const logsDropdownRef = React.useRef<HTMLDivElement>(null);
@@ -887,12 +890,23 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
                 </p>
               </div>
             </div>
-            {onu?.olt && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                <Server className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                OLT: {onu.olt}
-              </span>
-            )}
+            <div className="flex items-center gap-2 flex-wrap">
+              {onuUptimeText && (
+                <span
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70 font-mono"
+                  title={onu?.uptime ? `ONU Uptime: ${onu.uptime}` : undefined}
+                >
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>Uptime: {onuUptimeText}</span>
+                </span>
+              )}
+              {onu?.olt && (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                  <Server className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                  OLT: {onu.olt}
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
@@ -982,7 +996,17 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
                   </span>
                 ) : '—'}
               </p>
-              {onu?.distance && <p className="text-[11px] text-slate-400 font-mono truncate">{onu.distance}</p>}
+              {onuUptimeText ? (
+                <p
+                  className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 font-mono truncate flex items-center gap-1"
+                  title={onu?.uptime ? `Alive Time: ${onu.uptime}` : undefined}
+                >
+                  <Clock className="w-3 h-3 shrink-0" />
+                  <span>Uptime: {onuUptimeText}</span>
+                </p>
+              ) : (onu?.distance && onu.distance.toLowerCase() !== (onu?.status || '').toLowerCase() ? (
+                <p className="text-[11px] text-slate-400 font-mono truncate">{onu.distance}</p>
+              ) : null)}
             </div>
 
             <div className="p-3 sm:p-3.5 rounded-xl border border-slate-200/95 dark:border-slate-800 bg-[#f1f5f9]/90 dark:bg-slate-950/60 shadow-[inset_0_1px_2px_rgba(15,23,42,0.05)] dark:shadow-none space-y-1 min-w-0">

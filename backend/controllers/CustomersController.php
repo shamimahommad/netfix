@@ -459,6 +459,7 @@ class CustomersController {
             'rxPower' => null,
             'distance' => null,
             'status' => null,
+            'uptime' => null,
             'lastUpdate' => null,
         ];
 
@@ -502,6 +503,7 @@ class CustomersController {
                         'power' => $matchedOnu['rx_power_dbm'] !== null ? $matchedOnu['rx_power_dbm'] . ' dBm' : '—',
                         'rxPower' => $matchedOnu['rx_power_dbm'] !== null ? (float)$matchedOnu['rx_power_dbm'] : null,
                         'status' => $matchedOnu['status'],
+                        'uptime' => (!empty($matchedOnu['uptime']) && $matchedOnu['uptime'] !== '00:00:00') ? (string)$matchedOnu['uptime'] : null,
                         'distance' => ucfirst($matchedOnu['status']),
                         'lastUpdate' => $matchedOnu['last_sync_at'],
                     ];

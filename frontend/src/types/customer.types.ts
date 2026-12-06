@@ -151,6 +151,7 @@ export interface CustomerDetailResponse {
       rxPower?: number | null;
       distance: string | null;
       status?: string | null;
+      uptime?: string | null;
       lastUpdate: string | null;
     };
   };
