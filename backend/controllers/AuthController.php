@@ -20,7 +20,15 @@ class AuthController {
             || (!empty($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443);
     }
 
-    private static function issueSessionCookies(array $payload, bool $isCustomer = false): void {
+    private static function isMobileTokenClient(array $data = []): bool {
+        if (!empty($data['return_tokens']) || !empty($data['returnTokens'])) {
+            return true;
+        }
+        $clientType = strtolower((string)($_SERVER['HTTP_X_CLIENT_TYPE'] ?? ''));
+        return $clientType === 'mobile' || $clientType === 'android' || $clientType === 'ios';
+    }
+
+    private static function issueSessionCookies(array $payload, bool $isCustomer = false): array {
         $accessToken = JWT::encode($payload, self::ACCESS_TOKEN_TTL);
         $refreshToken = bin2hex(random_bytes(32));
         TokenRevocationService::storeRefreshToken($refreshToken, [
@@ -43,6 +51,12 @@ class AuthController {
             'secure' => $secure,
             'samesite' => 'Lax',
         ]);
+
+        return [
+            'access_token' => $accessToken,
+            'refresh_token' => $refreshToken,
+            'expires_in' => self::ACCESS_TOKEN_TTL,
+        ];
     }
 
     private static function clearSessionCookies(): void {
@@ -66,7 +80,11 @@ class AuthController {
     public static function refresh(): void {
         RateLimiter::enforce('auth_refresh_v2', RateLimiter::getClientIp(), 120, 300);
 
-        $refreshToken = trim((string)($_COOKIE['refresh_token'] ?? ''));
+        $data = json_decode(file_get_contents('php://input'), true) ?: [];
+        $cookieToken = trim((string)($_COOKIE['refresh_token'] ?? ''));
+        $bodyToken = trim((string)($data['refresh_token'] ?? $data['refreshToken'] ?? ($_SERVER['HTTP_X_REFRESH_TOKEN'] ?? '')));
+        $refreshToken = $cookieToken !== '' ? $cookieToken : $bodyToken;
+
         if ($refreshToken === '') {
             self::clearSessionCookies();
             Response::error('Refresh token missing', 401);
@@ -100,15 +118,22 @@ class AuthController {
         }
 
         // Rotate refresh & access tokens cleanly
-        self::issueSessionCookies($payload, $isCustomer);
+        $tokens = self::issueSessionCookies($payload, $isCustomer);
 
-        Response::json([
+        $resp = [
             'success' => true,
             'authenticated' => true,
-        ]);
+        ];
+        if (self::isMobileTokenClient($data) || $bodyToken !== '') {
+            $resp['access_token'] = $tokens['access_token'];
+            $resp['refresh_token'] = $tokens['refresh_token'];
+            $resp['expires_in'] = $tokens['expires_in'];
+        }
+        Response::json($resp);
     }
 
     public static function logout(): void {
+        $data = json_decode(file_get_contents('php://input'), true) ?: [];
         $accessToken = AuthMiddleware::getRequestToken();
         if ($accessToken) {
             $payload = JWT::decode($accessToken);
@@ -118,7 +143,7 @@ class AuthController {
             }
         }
 
-        $refreshToken = trim((string)($_COOKIE['refresh_token'] ?? ''));
+        $refreshToken = trim((string)($_COOKIE['refresh_token'] ?? ($data['refresh_token'] ?? $data['refreshToken'] ?? '')));
         if ($refreshToken !== '') {
             TokenRevocationService::revokeRefreshToken($refreshToken);
         }
@@ -394,7 +419,7 @@ class AuthController {
             'user_type' => 'customer',
         ];
 
-        self::issueSessionCookies($payload, true);
+        $tokens = self::issueSessionCookies($payload, true);
         RateLimiter::reset('cust_login_fail_acct_v2', $acctKey);
 
         // Fetch company / tenant profile for customer branding
@@ -411,7 +436,7 @@ class AuthController {
             'email' => $tenant['business_email'] ?: null,
         ];
 
-        Response::json([
+        $resp = [
             'authenticated' => true,
             'user' => [
                 'user_id' => (string)$customer['customer_id'],
@@ -425,7 +450,13 @@ class AuthController {
             ],
             'company' => $companyInfo,
             'redirect_url' => '/customer/dashboard',
-        ]);
+        ];
+        if (self::isMobileTokenClient($data)) {
+            $resp['access_token'] = $tokens['access_token'];
+            $resp['refresh_token'] = $tokens['refresh_token'];
+            $resp['expires_in'] = $tokens['expires_in'];
+        }
+        Response::json($resp);
     }
 
     public static function me(): void {

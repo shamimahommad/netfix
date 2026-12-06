@@ -1,0 +1,204 @@
+package net.mugdho.customer.core.network
+
+import kotlinx.serialization.json.Json
+import net.mugdho.customer.BuildConfig
+import net.mugdho.customer.core.model.RefreshRequest
+import net.mugdho.customer.core.model.RefreshResponse
+import net.mugdho.customer.core.storage.TokenStore
+import okhttp3.Authenticator
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
+import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okhttp3.Route
+import retrofit2.Retrofit
+import retrofit2.converter.kotlinx.serialization.asConverterFactory
+import java.util.concurrent.TimeUnit
+
+class NetworkModule(private val tokenStore: TokenStore) {
+
+    val json: Json = Json {
+        ignoreUnknownKeys = true
+        coerceInputValues = true
+        isLenient = true
+        encodeDefaults = true
+    }
+
+    private val cookieJar = object : CookieJar {
+        private val memoryStore = mutableMapOf<String, MutableList<Cookie>>()
+
+        override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+            val host = url.host
+            val existing = memoryStore.getOrPut(host) { mutableListOf() }
+            cookies.forEach { newCookie ->
+                existing.removeAll { it.name == newCookie.name }
+                if (newCookie.expiresAt > System.currentTimeMillis()) {
+                    existing.add(newCookie)
+                }
+            }
+            val persisted = existing.map { "${it.name}=${it.value}" }.toSet()
+            tokenStore.saveCookies(persisted)
+        }
+
+        override fun loadForRequest(url: HttpUrl): List<Cookie> {
+            val host = url.host
+            val cached = memoryStore[host]
+            if (!cached.isNullOrEmpty()) return cached
+            val saved = tokenStore.getRawCookies().orEmpty()
+            return saved.mapNotNull { entry ->
+                val idx = entry.indexOf('=')
+                if (idx <= 0) null
+                else Cookie.Builder()
+                    .domain(host)
+                    .path("/")
+                    .name(entry.substring(0, idx))
+                    .value(entry.substring(idx + 1))
+                    .build()
+            }
+        }
+    }
+
+    private val authInterceptor = Interceptor { chain ->
+        val original = chain.request()
+        val builder = original.newBuilder()
+            .header("Accept", "application/json")
+            .header("X-Client-Type", "mobile")
+
+        val token = tokenStore.getAccessToken()
+        if (!token.isNullOrBlank() && original.header("Authorization") == null) {
+            builder.header("Authorization", "Bearer $token")
+        }
+        chain.proceed(builder.build())
+    }
+
+    private val refreshLock = Any()
+
+    private val bareClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .cookieJar(cookieJar)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val tokenAuthenticator = Authenticator { _: Route?, response: Response ->
+        val path = response.request.url.encodedPath
+        if (path.endsWith("/auth/customer-login") || path.endsWith("/auth/refresh")) {
+            return@Authenticator null
+        }
+
+        if (responseCount(response) >= 2) {
+            tokenStore.clearSession()
+            return@Authenticator null
+        }
+
+        synchronized(refreshLock) {
+            val currentToken = tokenStore.getAccessToken()
+            val requestAuth = response.request.header("Authorization")?.removePrefix("Bearer ")?.trim()
+
+            // Another concurrent request already refreshed the token
+            if (!currentToken.isNullOrBlank() && currentToken != requestAuth) {
+                return@Authenticator response.request.newBuilder()
+                    .header("Authorization", "Bearer $currentToken")
+                    .build()
+            }
+
+            val refreshToken = tokenStore.getRefreshToken()
+            val baseUrl = tokenStore.getApiBaseUrl()
+            val payloadJson = if (!refreshToken.isNullOrBlank()) {
+                json.encodeToString(
+                    RefreshRequest.serializer(),
+                    RefreshRequest(refreshToken = refreshToken, returnTokens = true)
+                )
+            } else {
+                "{}"
+            }
+
+            val refreshReq = Request.Builder()
+                .url("${baseUrl}auth/refresh")
+                .header("Accept", "application/json")
+                .header("X-Client-Type", "mobile")
+                .post(payloadJson.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+
+            val refreshResp = try {
+                bareClient.newCall(refreshReq).execute()
+            } catch (_: Exception) {
+                return@Authenticator null
+            }
+
+            refreshResp.use { res ->
+                if (!res.isSuccessful) {
+                    tokenStore.clearSession()
+                    return@Authenticator null
+                }
+
+                val bodyStr = res.body?.string().orEmpty()
+                val parsed = runCatching {
+                    json.decodeFromString(RefreshResponse.serializer(), bodyStr)
+                }.getOrNull()
+
+                if (parsed?.accessToken != null) {
+                    tokenStore.saveTokens(parsed.accessToken, parsed.refreshToken ?: refreshToken)
+                    return@Authenticator response.request.newBuilder()
+                        .header("Authorization", "Bearer ${parsed.accessToken}")
+                        .build()
+                }
+
+                if (parsed?.authenticated == true) {
+                    tokenStore.markCookieAuthenticated()
+                    return@Authenticator response.request.newBuilder().build()
+                }
+
+                tokenStore.clearSession()
+                null
+            }
+        }
+    }
+
+    private fun responseCount(response: Response): Int {
+        var result = 1
+        var prior = response.priorResponse
+        while (prior != null) {
+            result++
+            prior = prior.priorResponse
+        }
+        return result
+    }
+
+    private fun buildOkHttpClient(): OkHttpClient {
+        return OkHttpClient.Builder()
+            .cookieJar(cookieJar)
+            .addInterceptor(authInterceptor)
+            .authenticator(tokenAuthenticator)
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .writeTimeout(25, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private var cachedBaseUrl: String? = null
+    private var cachedService: MugdhoApiService? = null
+
+    fun service(): MugdhoApiService {
+        val targetBaseUrl = tokenStore.getApiBaseUrl()
+        if (cachedService != null && cachedBaseUrl == targetBaseUrl) {
+            return cachedService!!
+        }
+
+        val retrofit = Retrofit.Builder()
+            .baseUrl(targetBaseUrl)
+            .client(buildOkHttpClient())
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+
+        cachedBaseUrl = targetBaseUrl
+        cachedService = retrofit.create(MugdhoApiService::class.java)
+        return cachedService!!
+    }
+}

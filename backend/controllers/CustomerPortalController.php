@@ -105,6 +105,7 @@ class CustomerPortalController {
             'ponPort' => null,
             'onuId' => null,
             'onuMac' => null,
+            'uptime' => null,
             'lastSync' => null,
         ];
 
@@ -159,6 +160,7 @@ class CustomerPortalController {
                         'ponPort' => $matchedOnu['pon_port_name'] . ($onuIdFormatted ? " (#{$onuIdFormatted})" : ''),
                         'onuId' => (string)$matchedOnu['onu_id'],
                         'onuMac' => $matchedOnu['mac_address'],
+                        'uptime' => !empty($matchedOnu['uptime']) ? (string)$matchedOnu['uptime'] : null,
                         'lastSync' => $matchedOnu['last_sync_at'],
                     ];
 
@@ -335,6 +337,7 @@ class CustomerPortalController {
                 'network' => [
                     'onlineStatus' => (bool)($net['is_online'] ?? false),
                     'username' => $targetUsername,
+                    'password' => !empty($net['password']) ? (string)$net['password'] : null,
                     'uploadBytes' => $monthUpBytes,
                     'downloadBytes' => $monthDownBytes,
                     'currentSessionUploadBytes' => $activeUpBytes,
@@ -697,27 +700,11 @@ class CustomerPortalController {
 
     /**
      * POST /customer/change-password
-     * Customer self-care password update
+     * Disabled: Customers cannot modify PPPoE passwords. Contact ISP support if needed.
      */
     public static function changePassword(): void {
-        $customerId = self::getCustomerId();
-        $db = Database::getConnection();
-
-        $input = json_decode(file_get_contents('php://input'), true) ?: [];
-        $newPassword = trim($input['new_password'] ?? '');
-
-        if (strlen($newPassword) < 8) {
-            Response::error('Password must be at least 8 characters long', 400);
-        }
-
-        // Update PPPoE network password in customer_network_accounts
-        $upNet = $db->prepare("UPDATE customer_network_accounts SET password = :pwd WHERE customer_id = :cid");
-        $upNet->execute(['pwd' => $newPassword, 'cid' => $customerId]);
-
-        Response::json([
-            'success' => true,
-            'message' => 'Password updated successfully.',
-        ]);
+        self::getCustomerId();
+        Response::error('PPPoE password changes are restricted. Please contact your ISP support desk.', 403);
     }
 
     /**

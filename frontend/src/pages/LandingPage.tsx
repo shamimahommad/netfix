@@ -15,6 +15,7 @@ import { getAppPortalUrl, getPayPortalUrl } from '@/lib/domainRouting';
 import HeroTopology3D from '@/components/landing/HeroTopology3D';
 import FeatureShowcase3D from '@/components/landing/FeatureShowcase3D';
 import ComparisonArchitectureSection from '@/components/landing/ComparisonArchitectureSection';
+import MobileAppShowcaseSection from '@/components/landing/MobileAppShowcaseSection';
 import PricingAndConversionSection from '@/components/landing/PricingAndConversionSection';
 
 const EASE_OUT: [number, number, number, number] = [0.22, 1, 0.36, 1];
@@ -80,6 +81,9 @@ export default function LandingPage() {
               </a>
               <a href="#architecture" className="hover:text-slate-900 dark:hover:text-white transition-colors">
                 Architecture
+              </a>
+              <a href="#mobile-app" className="hover:text-slate-900 dark:hover:text-white transition-colors">
+                Android App
               </a>
               <a href="#pricing" className="hover:text-slate-900 dark:hover:text-white transition-colors">
                 Pricing
@@ -152,6 +156,9 @@ export default function LandingPage() {
                 </a>
                 <a href="#architecture" onClick={() => setMobileMenuOpen(false)} className="py-1.5">
                   Architecture
+                </a>
+                <a href="#mobile-app" onClick={() => setMobileMenuOpen(false)} className="py-1.5">
+                  Android App
                 </a>
                 <a href="#pricing" onClick={() => setMobileMenuOpen(false)} className="py-1.5">
                   Pricing
@@ -246,6 +253,9 @@ export default function LandingPage() {
         {/* Comparison & Architecture */}
         <ComparisonArchitectureSection />
 
+        {/* Native Android Customer App Showcase & Download */}
+        <MobileAppShowcaseSection />
+
         {/* Pricing, FAQ & Conversion CTA */}
         <PricingAndConversionSection />
 
@@ -256,6 +266,9 @@ export default function LandingPage() {
             <span>© {new Date().getFullYear()} Mugdho Technologies · ISP Billing &amp; Network Cloud</span>
           </div>
           <div className="flex items-center gap-5">
+            <a href="#mobile-app" className="hover:text-slate-900 dark:hover:text-white transition-colors">
+              Android App
+            </a>
             <a href={payPortalUrl} className="hover:text-slate-900 dark:hover:text-white transition-colors">
               Pay Portal
             </a>
