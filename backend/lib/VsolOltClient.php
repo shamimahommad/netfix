@@ -14,6 +14,7 @@ class VsolOltClient {
     private int $timeout;
     private ?string $cookieFile = null;
     private bool $isLoggedIn = false;
+    private bool $lastTimedOut = false;
 
     public function __construct(string $host, int $port = 80, string $username = 'admin', string $password = '', string $protocol = 'https', int $timeout = 20) {
         $this->host = trim($host);
@@ -184,6 +185,7 @@ class VsolOltClient {
 
         $res = curl_exec($ch);
         $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $this->lastTimedOut = (curl_errno($ch) === CURLE_OPERATION_TIMEDOUT);
         if (PHP_VERSION_ID < 80000) { curl_close($ch); }
         unset($ch);
 
@@ -445,7 +447,11 @@ class VsolOltClient {
                                 $onuId = "EPON0/{$ponNum}:{$subId}";
                                 $rawStatus = strtolower($cells[1] ?? '');
                                 $isOnline = stripos($rawStatus, 'online') !== false;
-                                $mac = strtoupper(trim($cells[2] ?? ''));
+                                $rawMac = strtoupper(str_replace(['-', '.', ' '], ':', trim($cells[2] ?? '')));
+                                if (preg_match('/^[0-9A-F]{12}$/', $rawMac)) {
+                                    $rawMac = implode(':', str_split($rawMac, 2));
+                                }
+                                $mac = $rawMac;
 
                                 if (preg_match('/^[0-9A-Fa-f:]{17}$/', $mac)) {
                                     $statusData[$onuId] = [
@@ -496,64 +502,98 @@ class VsolOltClient {
             }
         }
 
-        // STEP 2: Query onuopmdiag.html for optical Rx/Tx powers & distance
-        // Without port_refresh => 'Refresh' to prevent overloading OLT CPU
-        $diagPost = ['select' => '255', 'who' => '100'];
-        if ($targetPon !== null) {
-            $diagPost['select'] = (string)$targetPon;
-        }
-
-        // Optimized timeout: 18s for POST, with rapid 8s fallback if needed
-        // Ensures VSOL OLT sync never blocks for 65+ seconds if optical laser diag is slow
-        $diagHtml = $this->request('onuopmdiag.html', $diagPost, true, 18);
-        if (!$diagHtml) {
-            $diagHtml = $this->request('onuopmdiag.html', [], false, 8);
-        }
-
+        // STEP 2: Query onuopmdiag.html for optical Rx/Tx powers & distance.
+        // Without port_refresh => 'Refresh' to prevent overloading OLT CPU.
+        // On 8-port / large OLTs (>4 PONs or >180 ONUs), query per PON port so single-core OLT CPUs don't time out on select=255.
         $diagData = [];
-        if ($diagHtml) {
+        $activePons = [];
+        foreach ($statusData as $sItem) {
+            if (!empty($sItem['ponPort'])) {
+                $activePons[(int)$sItem['ponPort']] = (int)$sItem['ponPort'];
+            }
+        }
+        ksort($activePons);
+        $ponList = array_values($activePons);
+
+        $parseNumber = static function ($raw): ?float {
+            $val = trim((string)$raw);
+            if ($val === '' || strcasecmp($val, 'N/A') === 0 || $val === '--' || $val === '-') {
+                return null;
+            }
+            if (preg_match('/([+-]?\d+(?:\.\d+)?)/', $val, $m)) {
+                return (float)$m[1];
+            }
+            return null;
+        };
+
+        $parseDiagHtml = static function (?string $diagHtml, array &$out) use ($parseNumber): void {
+            if (!$diagHtml) return;
             if (preg_match_all('/<tr[^>]*>(.*?)<\/tr>/is', $diagHtml, $rowMatches)) {
+                $colMap = [
+                    'id' => 0, 'mac' => 1, 'desc' => 2, 'dist' => 3, 'temp' => 4, 'tx' => 7, 'rx' => 8,
+                ];
+                $headerDetected = false;
                 foreach ($rowMatches[1] as $rowHtml) {
-                    if (preg_match_all('/<td[^>]*>(.*?)<\/td>/is', $rowHtml, $cellMatches)) {
-                        $cells = array_map(function($c) {
-                            return trim(strip_tags($c));
-                        }, $cellMatches[1]);
+                    if (stripos($rowHtml, '<table') !== false || stripos($rowHtml, '<tr') !== false) {
+                        continue;
+                    }
+                    if (!preg_match_all('/<(?:td|th)[^>]*>(.*?)<\/(?:td|th)>/is', $rowHtml, $cellMatches)) {
+                        continue;
+                    }
+                    $cells = array_map(static fn($c) => trim(strip_tags($c)), $cellMatches[1]);
+                    if (count($cells) < 6) continue;
 
-                        if (count($cells) >= 8) {
-                            if (preg_match('/^(?:E?PON|GPON)?\s*0?\/?:?\s*(\d+):(\d+)$/i', $cells[0], $pm)) {
-                                $ponNum = (int)$pm[1];
-                                $subId = (int)$pm[2];
-                                $onuId = "EPON0/{$ponNum}:{$subId}";
-                                $mac = strtoupper(trim($cells[1] ?? ''));
-
-                                $tx = (isset($cells[7]) && is_numeric($cells[7])) ? (float)$cells[7] : null;
-                                $rx = (isset($cells[8]) && is_numeric($cells[8])) ? (float)$cells[8] : null;
-
-                                $diagData[$onuId] = [
-                                    'onuId' => $onuId,
-                                    'ponPort' => $ponNum,
-                                    'ponPortName' => "EPON 0/{$ponNum}",
-                                    'macAddress' => $mac,
-                                    'description' => $cells[2] ?? '',
-                                    'distanceM' => (isset($cells[3]) && is_numeric($cells[3])) ? (int)$cells[3] : null,
-                                    'temperatureC' => (isset($cells[4]) && is_numeric($cells[4])) ? (float)$cells[4] : null,
-                                    'txPowerDbm' => $tx,
-                                    'rxPowerDbm' => $rx,
-                                ];
-                            }
+                    if (!$headerDetected && (stripos(implode(' ', $cells), 'Rx') !== false || stripos(implode(' ', $cells), 'ONU') !== false)) {
+                        $headerDetected = true;
+                        foreach ($cells as $ci => $hdr) {
+                            $h = strtolower($hdr);
+                            if (str_contains($h, 'onu') || str_contains($h, 'port') || ($ci === 0 && str_contains($h, 'id'))) $colMap['id'] = $ci;
+                            elseif (str_contains($h, 'mac')) $colMap['mac'] = $ci;
+                            elseif (str_contains($h, 'desc') || str_contains($h, 'name')) $colMap['desc'] = $ci;
+                            elseif (str_contains($h, 'dist')) $colMap['dist'] = $ci;
+                            elseif (str_contains($h, 'temp')) $colMap['temp'] = $ci;
+                            elseif (str_contains($h, 'tx')) $colMap['tx'] = $ci;
+                            elseif (str_contains($h, 'rx')) $colMap['rx'] = $ci;
                         }
+                        continue;
+                    }
+
+                    $idCell = $cells[$colMap['id']] ?? $cells[0];
+                    if (preg_match('/^(?:E?PON|GPON)?\s*0?\/?:?\s*(\d+):(\d+)$/i', $idCell, $pm)) {
+                        $ponNum = (int)$pm[1];
+                        $subId = (int)$pm[2];
+                        $onuId = "EPON0/{$ponNum}:{$subId}";
+                        $mac = strtoupper(trim($cells[$colMap['mac']] ?? ''));
+
+                        $txIdx = ($headerDetected || count($cells) > 8) ? $colMap['tx'] : (count($cells) - 2);
+                        $rxIdx = ($headerDetected || count($cells) > 8) ? $colMap['rx'] : (count($cells) - 1);
+                        $tx = isset($cells[$txIdx]) ? $parseNumber($cells[$txIdx]) : null;
+                        $rx = isset($cells[$rxIdx]) ? $parseNumber($cells[$rxIdx]) : null;
+                        $dist = isset($cells[$colMap['dist']]) ? $parseNumber($cells[$colMap['dist']]) : null;
+                        $temp = isset($cells[$colMap['temp']]) ? $parseNumber($cells[$colMap['temp']]) : null;
+
+                        $out[$onuId] = [
+                            'onuId' => $onuId,
+                            'ponPort' => $ponNum,
+                            'ponPortName' => "EPON 0/{$ponNum}",
+                            'macAddress' => $mac,
+                            'description' => $cells[$colMap['desc']] ?? '',
+                            'distanceM' => $dist !== null ? (int)$dist : null,
+                            'temperatureC' => $temp,
+                            'txPowerDbm' => $tx,
+                            'rxPowerDbm' => $rx,
+                        ];
                     }
                 }
             }
 
-            // Fallback regex
-            if (empty($diagData)) {
+            if (empty($out)) {
                 if (preg_match_all('/<tr>\s*<td[^>]*>(EPON0\/(\d+):\d+|GPON0\/(\d+):\d+)<\/td>\s*<td[^>]*>\s*([0-9A-Fa-f:]{17})\s*<\/td>\s*<td[^>]*>(.*?)<\/td>\s*<td[^>]*>([\d\.]+)<\/td>\s*<td[^>]*>([\d\.\-]+)<\/td>\s*<td[^>]*>([\d\.\-]+)<\/td>\s*<td[^>]*>([\d\.\-]+)<\/td>\s*<td[^>]*>([\d\.\-]+)<\/td>\s*<td[^>]*>([-\d\.]+)<\/td>\s*<\/tr>/is', $diagHtml, $matches, PREG_SET_ORDER)) {
                     foreach ($matches as $m) {
                         $onuId = trim($m[1]);
                         $ponNum = (int)($m[2] ?: $m[3] ?: 1);
                         $mac = strtoupper(trim($m[4]));
-                        $diagData[$onuId] = [
+                        $out[$onuId] = [
                             'onuId' => $onuId,
                             'ponPort' => $ponNum,
                             'ponPortName' => "EPON 0/$ponNum",
@@ -564,6 +604,40 @@ class VsolOltClient {
                             'txPowerDbm' => (float)$m[10],
                             'rxPowerDbm' => (float)$m[11],
                         ];
+                    }
+                }
+            }
+        };
+
+        if ($targetPon !== null) {
+            $diagHtml = $this->request('onuopmdiag.html', ['select' => (string)$targetPon, 'who' => '100'], true, 18);
+            if (!$diagHtml && !$this->lastTimedOut) {
+                $diagHtml = $this->request('onuopmdiag.html', [], false, 10);
+            }
+            $parseDiagHtml($diagHtml, $diagData);
+        } elseif (count($ponList) > 4 || count($statusData) > 180) {
+            foreach ($ponList as $pNum) {
+                $pHtml = $this->request('onuopmdiag.html', ['select' => (string)$pNum, 'who' => '100'], true, 12);
+                $parseDiagHtml($pHtml, $diagData);
+            }
+            if (empty($diagData)) {
+                $diagHtml = $this->request('onuopmdiag.html', ['select' => '255', 'who' => '100'], true, 22);
+                $parseDiagHtml($diagHtml, $diagData);
+            }
+        } else {
+            $diagHtml = $this->request('onuopmdiag.html', ['select' => '255', 'who' => '100'], true, 18);
+            if ($diagHtml) {
+                $parseDiagHtml($diagHtml, $diagData);
+            }
+            if (empty($diagData)) {
+                if (!$this->lastTimedOut) {
+                    $diagHtml = $this->request('onuopmdiag.html', [], false, 8);
+                    $parseDiagHtml($diagHtml, $diagData);
+                }
+                if (empty($diagData) && !empty($ponList)) {
+                    foreach ($ponList as $pNum) {
+                        $pHtml = $this->request('onuopmdiag.html', ['select' => (string)$pNum, 'who' => '100'], true, 12);
+                        $parseDiagHtml($pHtml, $diagData);
                     }
                 }
             }
@@ -582,9 +656,13 @@ class VsolOltClient {
                 continue;
             }
 
-            $isOnline = ($stat['status'] ?? 'online') === 'online';
-            // Use real optical Rx power if measured, otherwise default to -20.0 for online or null for offline
-            $rxPower = $diag['rxPowerDbm'] ?? ($isOnline ? -20.0 : null);
+            $status = $stat['status'] ?? (!empty($diag) ? 'online' : 'offline');
+            $isOnline = ($status === 'online');
+            $rawRx = $diag['rxPowerDbm'] ?? null;
+            // Never fabricate fake -20.0 or report 0.00 dBm for offline/unmeasured ONUs
+            $rxPower = ($isOnline && $rawRx !== null && abs((float)$rawRx) >= 0.001)
+                ? (float)$rawRx
+                : null;
 
             $onus[] = [
                 'ponPort' => $ponPort,
@@ -593,7 +671,7 @@ class VsolOltClient {
                 'macAddress' => $stat['macAddress'] ?? $diag['macAddress'] ?? '',
                 'rxPowerDbm' => $rxPower,
                 'txPowerDbm' => $diag['txPowerDbm'] ?? null,
-                'status' => $stat['status'] ?? (!empty($diag) ? 'online' : 'offline'),
+                'status' => $status,
                 'distanceM' => $stat['distanceM'] ?? $diag['distanceM'] ?? null,
                 'description' => !empty($stat['description']) ? $stat['description'] : ($diag['description'] ?? ''),
                 'aliveTime' => $stat['aliveTime'] ?? null,
@@ -626,37 +704,104 @@ class VsolOltClient {
      * @return array Map indexed by portId (e.g. 'EPON0/1:9' => ['vlanId' => 100, 'routerMac' => '50:0F:F5:D4:7E:58', 'type' => 'Dynamic'])
      */
     public function getMacTable(?int $targetPon = null): array {
-        // Fast GET to macinfo.html (defaults to macport=0 / ALL ports across the entire OLT in < 400ms)
-        $html = $this->request('macinfo.html', [], false, 8);
-        if (!$html) {
-            $html = $this->request('macinfo.html', ['macport' => '0', 'who' => '100'], true, 8);
-        }
-        if (!$html) {
-            return [];
-        }
-
         $entries = [];
 
-        if (preg_match_all('/<tr>\s*<td[^>]*>(.*?)<\/td>\s*<td[^>]*>(.*?)<\/td>\s*<td[^>]*>(.*?)<\/td>\s*<td[^>]*>(.*?)<\/td>\s*<\/tr>/is', $html, $rows, PREG_SET_ORDER)) {
-            foreach ($rows as $r) {
-                $vlan = trim(strip_tags($r[1]));
-                $mac = trim(strip_tags($r[2]));
-                $type = trim(strip_tags($r[3]));
-                $port = trim(strip_tags($r[4]));
+        $normalizeMac = static function (string $val): ?string {
+            $s = strtoupper(trim($val));
+            if (preg_match('/^[0-9A-F]{4}\.[0-9A-F]{4}\.[0-9A-F]{4}$/', $s)) {
+                $hex = str_replace('.', '', $s);
+                return implode(':', str_split($hex, 2));
+            }
+            $colon = str_replace(['-', ' '], ':', $s);
+            return preg_match('/^(?:[0-9A-F]{2}:){5}[0-9A-F]{2}$/', $colon) ? $colon : null;
+        };
 
-                if (is_numeric($vlan) && preg_match('/^[0-9A-Fa-f:]{17}$/', $mac)) {
-                    $cleanMac = strtoupper(str_replace(['-', '.', ' '], ':', $mac));
-                    $entry = [
-                        'vlanId' => (int)$vlan,
-                        'routerMac' => $cleanMac,
-                        'type' => $type,
-                        'portId' => $port,
-                    ];
+        $parseMacHtml = static function (?string $html, array &$out) use ($normalizeMac): void {
+            if (!$html) return;
+            if (!preg_match_all('/<tr[^>]*>(.*?)<\/tr>/is', $html, $rowMatches)) {
+                return;
+            }
+            foreach ($rowMatches[1] as $rowHtml) {
+                if (!preg_match_all('/<td[^>]*>(.*?)<\/td>/is', $rowHtml, $cellMatches)) {
+                    continue;
+                }
+                $cells = array_map(static fn($c) => trim(strip_tags($c)), $cellMatches[1]);
+                if (count($cells) < 3) continue;
 
-                    // Index by exact port (e.g. EPON0/1:9, EPON0/8:19)
-                    $entries[$port] = $entry;
-                    // Also index by Router MAC for fast lookup
-                    $entries[$cleanMac] = $entry;
+                $vlan = null;
+                $cleanMac = null;
+                $type = '';
+                $portRaw = '';
+                foreach ($cells as $c) {
+                    if ($cleanMac === null && ($nm = $normalizeMac($c)) !== null) {
+                        $cleanMac = $nm;
+                    } elseif ($vlan === null && ctype_digit($c) && (int)$c >= 1 && (int)$c <= 4094) {
+                        $vlan = (int)$c;
+                    } elseif ($portRaw === '' && preg_match('/^(E?PON|GPON)\s*0?\s*\/?\s*(\d+:\d+)$/i', $c)) {
+                        $portRaw = $c;
+                    } elseif ($type === '' && in_array(strtolower($c), ['dynamic', 'static', 'blackhole'], true)) {
+                        $type = $c;
+                    }
+                }
+                if ($cleanMac === null) continue;
+                if ($portRaw === '' && count($cells) >= 4) {
+                    $portRaw = trim($cells[3]);
+                }
+
+                $normPort = $portRaw;
+                if (preg_match('/^(E?PON|GPON)\s*0?\s*\/?\s*(\d+:\d+)$/i', $portRaw, $pm)) {
+                    $normPort = strtoupper($pm[1]) . '0/' . $pm[2];
+                }
+
+                $entry = [
+                    'vlanId' => $vlan ?? 0,
+                    'routerMac' => $cleanMac,
+                    'type' => $type ?: 'Dynamic',
+                    'portId' => $normPort,
+                ];
+                if ($normPort !== '') {
+                    $out[$normPort] = $entry;
+                }
+                if ($portRaw !== '' && $portRaw !== $normPort) {
+                    $out[$portRaw] = $entry;
+                }
+                $out[$cleanMac] = $entry;
+            }
+        };
+
+        // Fast GET to macinfo.html (20s timeout handles 8-port 500+ ONU tables)
+        $html = $this->request('macinfo.html', [], false, 20);
+        $parseMacHtml($html, $entries);
+
+        // If GET returned empty table, try explicit macport=0 or per-PON <option> values
+        if (empty($entries)) {
+            $ponPortOptions = [];
+            if ($html && preg_match_all('/<option[^>]*value\s*=\s*["\']?([^"\'\s>]+)["\']?[^>]*>([^<]+)<\/option>/i', $html, $optM, PREG_SET_ORDER)) {
+                foreach ($optM as $om) {
+                    $optVal = trim($om[1]);
+                    $optLabel = trim(strip_tags($om[2]));
+                    if (preg_match('/(?:E?PON|GPON)\s*0?\s*\/\s*\d+/i', $optLabel)) {
+                        $ponPortOptions[] = $optVal;
+                    }
+                }
+            }
+
+            if (!$this->lastTimedOut) {
+                $postHtml = $this->request('macinfo.html', ['macport' => '0', 'who' => '100'], true, 22);
+                $parseMacHtml($postHtml, $entries);
+                if (empty($ponPortOptions) && $postHtml && preg_match_all('/<option[^>]*value\s*=\s*["\']?([^"\'\s>]+)["\']?[^>]*>([^<]+)<\/option>/i', $postHtml, $optM, PREG_SET_ORDER)) {
+                    foreach ($optM as $om) {
+                        if (preg_match('/(?:E?PON|GPON)\s*0?\s*\/\s*\d+/i', trim(strip_tags($om[2])))) {
+                            $ponPortOptions[] = trim($om[1]);
+                        }
+                    }
+                }
+            }
+
+            if (empty($entries) && !empty($ponPortOptions)) {
+                foreach ($ponPortOptions as $optVal) {
+                    $pHtml = $this->request('macinfo.html', ['macport' => $optVal, 'who' => '100'], true, 12);
+                    $parseMacHtml($pHtml, $entries);
                 }
             }
         }

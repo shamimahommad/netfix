@@ -32,12 +32,22 @@ class OltSyncService {
             $intervalSeconds = $settings['syncIntervalMinutes'] * 60;
         }
 
-        $lastSyncTime = !empty($oltDev['last_sync_at']) ? strtotime($oltDev['last_sync_at']) : 0;
-        $now = time();
-        $ageSeconds = $now - $lastSyncTime;
+        $ageSeconds = PHP_INT_MAX;
+        if (!empty($oltDev['last_sync_at'])) {
+            try {
+                $ageStmt = $db->prepare("SELECT TIMESTAMPDIFF(SECOND, :ls, NOW())");
+                $ageStmt->execute(['ls' => $oltDev['last_sync_at']]);
+                $diffVal = $ageStmt->fetchColumn();
+                if ($diffVal !== false && $diffVal !== null) {
+                    $ageSeconds = (int)$diffVal;
+                }
+            } catch (\Throwable $e) {
+                $ageSeconds = time() - strtotime($oltDev['last_sync_at']);
+            }
+        }
 
         // Only connect to hardware if $force is true OR device has never synced OR interval has elapsed
-        $needsSync = $force || ($lastSyncTime === 0) || ($ageSeconds >= $intervalSeconds);
+        $needsSync = $force || empty($oltDev['last_sync_at']) || ($ageSeconds >= $intervalSeconds);
         if (!$needsSync) {
             return self::getLocalData($db, $tenantId, $deviceId, $oltDev);
         }
@@ -232,7 +242,8 @@ class OltSyncService {
         ]);
 
         // Upsert ONUs into olt_onus table with Router MAC and VLAN ID from Option 2
-        $syncStartTime = date('Y-m-d H:i:s');
+        // Anchor syncStartTime to MySQL NOW() so timezone differences between PHP and MariaDB never skew pruning
+        $syncStartTime = (string)($db->query("SELECT NOW()")->fetchColumn() ?: date('Y-m-d H:i:s'));
         if (!empty($onus)) {
             // Pre-load customer accounts to resolve PPPoE username by Router MAC
             $custMap = [];
@@ -358,7 +369,22 @@ class OltSyncService {
         $totalDuration = round(microtime(true) - $syncStartTimestamp, 2);
         error_log("[OLT SYNC] Device #{$deviceId} ({$vendor}) sync finished in {$totalDuration}s. ONUs: " . count($onus) . ", Pruned: " . ($prunedCount ?? 0));
 
-        // Update telemetry with execution duration
+        // Reconcile telemetry totals with actual deduplicated DB rows so device cards & /olt-status always match
+        $actualTotal = count($onus);
+        $actualOnline = $onlineCount;
+        try {
+            $cntStmt = $db->prepare("SELECT COUNT(*) AS cnt, SUM(CASE WHEN status = 'online' THEN 1 ELSE 0 END) AS on_cnt FROM olt_onus WHERE network_device_id = :did");
+            $cntStmt->execute(['did' => $deviceId]);
+            $cntRow = $cntStmt->fetch();
+            if ($cntRow && (int)$cntRow['cnt'] > 0) {
+                $actualTotal = (int)$cntRow['cnt'];
+                $actualOnline = (int)($cntRow['on_cnt'] ?? 0);
+            }
+        } catch (\Throwable $e) {}
+
+        // Update telemetry with reconciled totals and execution duration
+        $telemetry['totalOnus'] = $actualTotal;
+        $telemetry['totalOnusOnline'] = $actualOnline;
         $telemetry['syncDurationSeconds'] = $totalDuration;
         $telemetry['prunedOnus'] = $prunedCount ?? 0;
         try {
@@ -383,7 +409,19 @@ class OltSyncService {
     public static function getLocalData(PDO $db, int $tenantId, int $deviceId, array $oltDev): array {
         $telemetry = json_decode($oltDev['telemetry'] ?? '{}', true) ?: [];
         $lastSync = $oltDev['last_sync_at'] ?? null;
-        $syncAgeMinutes = $lastSync ? round((time() - strtotime($lastSync)) / 60) : null;
+        $syncAgeMinutes = null;
+        if ($lastSync) {
+            try {
+                $diffStmt = $db->prepare("SELECT TIMESTAMPDIFF(MINUTE, :ls, NOW())");
+                $diffStmt->execute(['ls' => $lastSync]);
+                $m = $diffStmt->fetchColumn();
+                if ($m !== false && $m !== null) {
+                    $syncAgeMinutes = max(0, (int)$m);
+                }
+            } catch (\Throwable $e) {
+                $syncAgeMinutes = max(0, (int)round((time() - strtotime($lastSync)) / 60));
+            }
+        }
 
         // Fetch stored ONUs count by PON port
         $devTid = (int)($oltDev['tenant_id'] ?? $tenantId);

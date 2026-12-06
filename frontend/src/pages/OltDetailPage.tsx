@@ -560,8 +560,14 @@ export default function OltDetailPage() {
     },
   });
 
-  const getPowerColor = (power: number | null | undefined) => {
-    if (power === null || power === undefined || isNaN(power)) {
+  const getPowerColor = (power: number | null | undefined, status?: string) => {
+    if (
+      (status && status.toLowerCase() !== 'online') ||
+      power === null ||
+      power === undefined ||
+      isNaN(power) ||
+      Math.abs(power) < 0.001
+    ) {
       return {
         badge: 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700',
         text: 'text-slate-500 dark:text-slate-400 font-medium',
@@ -1311,7 +1317,13 @@ export default function OltDetailPage() {
                 </tr>
               ) : (
                 sortedOnus.map((onu, idx) => {
-                  const pwr = getPowerColor(onu.rxPowerDbm);
+                  const pwr = getPowerColor(onu.rxPowerDbm, onu.status);
+                  const hasValidPower =
+                    onu.status?.toLowerCase() === 'online' &&
+                    onu.rxPowerDbm !== null &&
+                    onu.rxPowerDbm !== undefined &&
+                    !isNaN(onu.rxPowerDbm) &&
+                    Math.abs(onu.rxPowerDbm) >= 0.001;
                   const isMatched = !!onu.customer;
 
                   return (
@@ -1354,7 +1366,7 @@ export default function OltDetailPage() {
 
                       {/* Optical Rx Power */}
                       <td className="px-4 py-3">
-                        {onu.rxPowerDbm !== null && onu.rxPowerDbm !== undefined && !isNaN(onu.rxPowerDbm) ? (
+                        {hasValidPower && onu.rxPowerDbm !== null && onu.rxPowerDbm !== undefined ? (
                           <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs border ${pwr.badge}`}>
                             <span className={pwr.text}>{onu.rxPowerDbm.toFixed(2)} dBm</span>
                             <span className="text-[10px] opacity-75">({pwr.label})</span>
