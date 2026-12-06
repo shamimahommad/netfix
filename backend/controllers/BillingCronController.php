@@ -16,6 +16,13 @@ class BillingCronController {
     public static function status(): void {
         $user = AuthMiddleware::requireAuth();
         $tenantId = AuthMiddleware::getTenantId();
+        $role = strtolower($user['role'] ?? '');
+        $isLevel0 = (HierarchySecurityService::getHierarchyLevel($role) === 0 || $role === 'saas_admin');
+
+        if (!$isLevel0) {
+            Response::error('Access restricted to ISP Administrator', 403);
+            return;
+        }
 
         $res = BillingCronService::getStatus($tenantId ? (int)$tenantId : null);
         Response::json([

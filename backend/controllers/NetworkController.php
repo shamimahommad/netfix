@@ -23,28 +23,55 @@ class NetworkController {
     }
 
     /**
-     * Block SSRF targeting loopback, link-local/metadata, private networks, or internal service hostnames,
-     * while explicitly allowing configured SaaS VPN tunnel IPs (e.g. 10.99.x.y).
+     * Block SSRF targeting loopback, link-local/metadata, Hub infrastructure, cross-tenant VPN IPs,
+     * or internal service hostnames, while allowing the caller's own configured VPN tunnel IPs.
      */
-    private static function assertSafeTargetHost(string $hostOrIp, ?PDO $db = null): void {
+    private static function assertSafeTargetHost(
+        string $hostOrIp,
+        ?PDO $db = null,
+        ?array $user = null,
+        ?string $tenantId = null,
+        bool $allowLanIps = false
+    ): void {
         $host = trim(preg_replace('/:[0-9]+$/', '', $hostOrIp));
         $lower = strtolower($host);
         if ($host === '' || in_array($lower, ['localhost', 'localhost.localdomain', 'redis', 'db', 'victorialogs', 'metadata.google.internal'], true)) {
             Response::error('Target host is not permitted.', 400);
             exit;
         }
-        if ($db !== null && filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) && VpnHubService::isVpnTargetIp($db, $host)) {
+        $isSaasAdmin = ($user !== null && strtolower(trim((string)($user['role'] ?? ''))) === 'saas_admin');
+        $scopeTenantId = (!$isSaasAdmin || ($tenantId !== null && (int)$tenantId > 0)) ? (int)$tenantId : null;
+
+        if ($db !== null && !$isSaasAdmin && VpnHubService::isHubInfrastructureTarget($db, $host)) {
+            Response::error('Target host is not permitted.', 400);
+            exit;
+        }
+
+        if ($db !== null && filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) && VpnHubService::isVpnTargetIp($db, $host, $scopeTenantId)) {
             return;
         }
         $ips = filter_var($host, FILTER_VALIDATE_IP) ? [$host] : (gethostbynamel($host) ?: []);
         if (empty($ips)) {
+            if ($allowLanIps) {
+                return;
+            }
             Response::error('Unable to resolve target host.', 400);
             exit;
         }
         foreach ($ips as $ip) {
+            if ($db !== null && !$isSaasAdmin && VpnHubService::isHubInfrastructureTarget($db, $ip)) {
+                Response::error('Target host is not permitted.', 400);
+                exit;
+            }
             if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
-                if ($db !== null && VpnHubService::isVpnTargetIp($db, $ip)) {
+                if ($db !== null && VpnHubService::isVpnTargetIp($db, $ip, $scopeTenantId)) {
                     continue;
+                }
+                if ($allowLanIps) {
+                    $isLoopbackOrMetadata = (strpos($ip, '127.') === 0 || strpos($ip, '169.254.') === 0 || $ip === '0.0.0.0' || $ip === '::1');
+                    if (!$isLoopbackOrMetadata) {
+                        continue;
+                    }
                 }
                 Response::error('Private, loopback, or reserved IP addresses are not permitted.', 400);
                 exit;
@@ -150,6 +177,7 @@ class NetworkController {
 
     public static function show(string $id): void {
         $user = AuthMiddleware::requireAuth();
+        self::requireAdminOrCompanyRole($user);
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
         VpnHubService::ensureSchema($db);
@@ -211,6 +239,10 @@ class NetworkController {
 
     public static function dropdown(): void {
         $user = AuthMiddleware::requireAuth();
+        if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
+            Response::error('Access denied.', 403);
+            return;
+        }
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
@@ -333,6 +365,8 @@ class NetworkController {
         }
         if ($connectionMode === 'direct' && $ip === '') {
             $ip = '192.168.88.1';
+        } elseif ($connectionMode === 'direct' && $ip !== '') {
+            self::assertSafeTargetHost($ip, $db, $user, $tenantId ? (string)$tenantId : null, true);
         }
 
         $vpnIp = null;
@@ -585,8 +619,12 @@ class NetworkController {
             $params['vendor'] = $data['vendor'];
         }
         if (isset($data['managementIp']) && $targetMode === 'direct') {
+            $nextIp = trim((string)$data['managementIp']);
+            if ($nextIp !== '') {
+                self::assertSafeTargetHost($nextIp, $db, $user, $tenantId ? (string)$tenantId : null, true);
+            }
             $fields[] = "management_ip = :ip";
-            $params['ip'] = $data['managementIp'];
+            $params['ip'] = $nextIp;
         }
         if (isset($data['dnsName'])) {
             $fields[] = "dns_name = :dns";
@@ -822,6 +860,7 @@ class NetworkController {
 
     public static function pingNow(string $deviceId): void {
         $user = AuthMiddleware::requireAuth();
+        self::requireAdminOrCompanyRole($user);
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
@@ -1030,7 +1069,7 @@ class NetworkController {
             return;
         }
         $db = Database::getConnection();
-        self::assertSafeTargetHost($ip, $db);
+        self::assertSafeTargetHost($ip, $db, $user, $tenantId ? (string)$tenantId : null, false);
 
         // On Edit OLT Login Test with blank password ("keep current"), reuse stored credential for authorized tenant
         if ($testType === 'login' && $password === '' && $deviceId) {
@@ -1440,6 +1479,10 @@ class NetworkController {
 
     public static function getProfiles(string $deviceId): void {
         $user = AuthMiddleware::requireAuth();
+        if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
+            Response::error('Access denied.', 403);
+            return;
+        }
         $tenantId = AuthMiddleware::getTenantId();
         $protocol = strtolower(trim($_GET['protocol'] ?? 'pppoe'));
         $db = Database::getConnection();
@@ -1525,6 +1568,7 @@ class NetworkController {
 
     public static function pingStatus(): void {
         $user = AuthMiddleware::requireAuth();
+        self::requireAdminOrCompanyRole($user);
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
@@ -2253,6 +2297,7 @@ class NetworkController {
 
     public static function oltStatus(string $deviceId): void {
         $user = AuthMiddleware::requireAuth();
+        self::requireAdminOrCompanyRole($user);
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
@@ -2288,6 +2333,7 @@ class NetworkController {
 
     public static function oltOnus(string $deviceId): void {
         $user = AuthMiddleware::requireAuth();
+        self::requireAdminOrCompanyRole($user);
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
@@ -2458,6 +2504,7 @@ class NetworkController {
 
     public static function syncOlt(string $deviceId): void {
         $user = AuthMiddleware::requireAuth();
+        self::requireAdminOrCompanyRole($user);
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
@@ -2493,6 +2540,7 @@ class NetworkController {
      */
     public static function syncStatus(string $deviceId): void {
         $user = AuthMiddleware::requireAuth();
+        self::requireAdminOrCompanyRole($user);
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 

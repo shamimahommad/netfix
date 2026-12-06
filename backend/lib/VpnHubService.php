@@ -244,20 +244,57 @@ class VpnHubService {
     }
 
     /**
-     * Check whether a given IPv4 belongs to the configured VPN tunnel subnet or an assigned vpn_ip.
+     * Check whether a given IPv4 belongs to an authorized device's assigned vpn_ip (never the Hub gateway or another tenant).
      */
-    public static function isVpnTargetIp(PDO $db, string $ip): bool {
+    public static function isVpnTargetIp(PDO $db, string $ip, ?int $tenantId = null): bool {
         if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
             return false;
         }
         $cfg = self::getHubConfig($db, false);
-        if (self::ipInCidr($ip, $cfg['vpnSubnetCidr'])) {
-            return true;
+        if (strcasecmp($ip, trim((string)($cfg['vpnGatewayIp'] ?? self::DEFAULT_GATEWAY_IP))) === 0) {
+            return false;
         }
         self::ensureSchema($db);
-        $stmt = $db->prepare("SELECT 1 FROM network_devices WHERE vpn_ip = :ip LIMIT 1");
-        $stmt->execute(['ip' => $ip]);
+        if ($tenantId !== null && $tenantId > 0) {
+            $stmt = $db->prepare("SELECT 1 FROM network_devices WHERE vpn_ip = :ip AND tenant_id = :tid LIMIT 1");
+            $stmt->execute(['ip' => $ip, 'tid' => $tenantId]);
+        } else {
+            $stmt = $db->prepare("SELECT 1 FROM network_devices WHERE vpn_ip = :ip LIMIT 1");
+            $stmt->execute(['ip' => $ip]);
+        }
         return (bool)$stmt->fetchColumn();
+    }
+
+    /**
+     * Check whether a target host/IP points to the SaaS Main MikroTik Hub infrastructure itself.
+     */
+    public static function isHubInfrastructureTarget(PDO $db, string $hostOrIp): bool {
+        $host = strtolower(trim(preg_replace('/:[0-9]+$/', '', $hostOrIp)));
+        if ($host === '') return false;
+
+        $cfg = self::getHubConfig($db, false);
+        $blocked = array_filter([
+            strtolower(trim((string)($cfg['hubHost'] ?? ''))),
+            strtolower(trim((string)($cfg['vpnPublicDomain'] ?? ''))),
+            strtolower(trim((string)($cfg['vpnGatewayIp'] ?? ''))),
+            strtolower(trim((string)($cfg['serverLanIp'] ?? ''))),
+        ]);
+        if (in_array($host, $blocked, true)) {
+            return true;
+        }
+        if (!empty($cfg['vpnPublicDomain']) && filter_var($host, FILTER_VALIDATE_IP)) {
+            $domainIps = @gethostbynamel((string)$cfg['vpnPublicDomain']) ?: [];
+            if (in_array($host, $domainIps, true)) {
+                return true;
+            }
+        }
+        if (!empty($cfg['hubHost']) && !filter_var($cfg['hubHost'], FILTER_VALIDATE_IP) && filter_var($host, FILTER_VALIDATE_IP)) {
+            $hubIps = @gethostbynamel((string)$cfg['hubHost']) ?: [];
+            if (in_array($host, $hubIps, true)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static function ipInCidr(string $ip, string $cidr): bool {
@@ -276,7 +313,7 @@ class VpnHubService {
     /**
      * Connect to Main MikroTik Hub using existing MikrotikSyncService client adapters.
      */
-    public static function connectToHub(PDO $db, ?array $overrideInput = null, int $timeout = 4): array {
+    public static function connectToHub(PDO $db, ?array $overrideInput = null, int $timeout = 4, bool $exposeHostDetails = false): array {
         $cfg = self::getHubConfig($db, true);
 
         $host = trim((string)($overrideInput['hubHost'] ?? $cfg['hubHost']));
@@ -287,7 +324,12 @@ class VpnHubService {
         $password = ($passwordInput !== '') ? $passwordInput : $cfg['hubPassword'];
 
         if ($host === '' || $username === '') {
-            return ['success' => false, 'message' => 'Main MikroTik Hub LAN IP and API username are required.'];
+            return [
+                'success' => false,
+                'message' => $exposeHostDetails
+                    ? 'Main MikroTik Hub LAN IP and API username are required.'
+                    : 'VPN Hub service is not configured. Please contact support.',
+            ];
         }
 
         $pseudoRouter = [
@@ -303,9 +345,12 @@ class VpnHubService {
 
         $api = MikrotikSyncService::connect($pseudoRouter, $timeout, true);
         if (!$api) {
+            error_log("VpnHubService::connectToHub failed for {$host}:{$port} ({$apiType})");
             return [
                 'success' => false,
-                'message' => "Unable to connect to Main MikroTik Hub at {$host}:{$port} ({$apiType}). Verify LAN IP, API service port, and credentials.",
+                'message' => $exposeHostDetails
+                    ? "Unable to connect to Main MikroTik Hub at {$host}:{$port} ({$apiType}). Verify LAN IP, API service port, and credentials."
+                    : 'Main VPN Hub is temporarily unreachable. Please try again later.',
             ];
         }
 
@@ -392,7 +437,7 @@ class VpnHubService {
      * Inspect live Main MikroTik Hub health, RouterOS version, DDNS status, readiness, and active SSTP tunnels.
      */
     public static function testHubConnection(PDO $db, ?array $overrideInput = null): array {
-        $conn = self::connectToHub($db, $overrideInput);
+        $conn = self::connectToHub($db, $overrideInput, 4, true);
         if (!$conn['success']) {
             return $conn;
         }
@@ -643,7 +688,7 @@ class VpnHubService {
         $syslogPort = (int)($syslogCfg['syslogServerPort'] ?? 514) ?: 514;
         $profileName = self::DEFAULT_PPP_PROFILE;
 
-        $conn = self::connectToHub($db, $input, 10);
+        $conn = self::connectToHub($db, $input, 10, true);
         if (empty($conn['success'])) {
             return $conn;
         }
@@ -1429,7 +1474,7 @@ class VpnHubService {
             ];
         } catch (\Throwable $e) {
             error_log('VpnHubService::openRemoteWinbox error: ' . $e->getMessage());
-            return ['success' => false, 'message' => 'Failed to open Remote Winbox port on Main MikroTik Hub: ' . $e->getMessage()];
+            return ['success' => false, 'message' => 'Failed to open Remote Winbox port cleanly. Please verify VPN Hub status and try again.'];
         } finally {
             if (method_exists($hubApi, 'disconnect')) {
                 try { $hubApi->disconnect(); } catch (\Throwable $ignored) {}

@@ -21,8 +21,12 @@ class OltCronController {
 
         $role = strtolower($user['role'] ?? '');
         $isSaas = ($role === 'saas_admin');
+        if (!$isSaas) {
+            Response::error('Access restricted to SaaS Administrator', 403);
+            return;
+        }
 
-        $status = OltSyncService::getStatus($isSaas ? null : ($tenantId ? (int)$tenantId : null));
+        $status = OltSyncService::getStatus($tenantId ? (int)$tenantId : null);
 
         Response::json([
             'success' => true,
@@ -40,10 +44,9 @@ class OltCronController {
         $role = strtolower($user['role'] ?? '');
 
         $isSaas = ($role === 'saas_admin');
-        $isLevel0 = (HierarchySecurityService::getHierarchyLevel($role) === 0 || $isSaas);
 
-        if (!$isLevel0) {
-            Response::error('Access restricted to System Administrator', 403);
+        if (!$isSaas) {
+            Response::error('Access restricted to SaaS Administrator', 403);
             return;
         }
 
