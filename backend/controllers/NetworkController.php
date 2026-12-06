@@ -686,18 +686,18 @@ class NetworkController {
             $stmt->execute($params);
 
             // Invalidate cached ping status and unreachable marker so updated port/protocol takes effect immediately
+            require_once __DIR__ . '/../lib/RedisClient.php';
             $cacheDir = __DIR__ . '/../../cache';
+            $devTenantId = $existingDevice['tenant_id'] ?? $tenantId ?? null;
+            if ($devTenantId !== null) {
+                RedisClient::cacheDel('ping:status:' . (int)$devTenantId, $cacheDir . '/ping_status_' . (int)$devTenantId . '.json');
+            }
+            RedisClient::cacheDel('ping:status:all', $cacheDir . '/ping_status_all.json');
             foreach (glob($cacheDir . '/ping_*.json') ?: [] as $cf) {
                 @unlink($cf);
             }
-            $unreachableFile = __DIR__ . '/../cache/router_' . (int)$id . '_unreachable.txt';
-            if (file_exists($unreachableFile)) {
-                @unlink($unreachableFile);
-            }
-            $winboxCacheFile = __DIR__ . '/../cache/router_' . (int)$id . '_winbox_checked.txt';
-            if (file_exists($winboxCacheFile)) {
-                @unlink($winboxCacheFile);
-            }
+            RedisClient::cacheDel('router:unreachable:' . (int)$id, __DIR__ . '/../cache/router_' . (int)$id . '_unreachable.txt');
+            RedisClient::cacheDel('router:winbox_checked:' . (int)$id, __DIR__ . '/../cache/router_' . (int)$id . '_winbox_checked.txt');
 
             if ($vpnActionNeeded === 'remove' && !empty($existingDevice['vpn_username'])) {
                 VpnHubService::removeSecretFromHub($db, $existingDevice['vpn_username'], (int)$id);
@@ -1572,16 +1572,16 @@ class NetworkController {
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
+        require_once __DIR__ . '/../lib/RedisClient.php';
         $cacheDir = __DIR__ . '/../../cache';
-        if (!is_dir($cacheDir)) {
-            @mkdir($cacheDir, 0777, true);
-        }
-        $cacheKey = 'ping_status_' . ($tenantId ?? 'all');
-        $cacheFile = $cacheDir . '/' . $cacheKey . '.json';
+        $tenantScope = (string)($tenantId ?? 'all');
+        $pingCacheKey = 'ping:status:' . $tenantScope;
+        $cacheFile = $cacheDir . '/ping_status_' . $tenantScope . '.json';
 
-        // Fast path: Return cached status if verified within last 4 seconds
-        if (file_exists($cacheFile) && (time() - filemtime($cacheFile) < 4)) {
-            $cached = @json_decode(file_get_contents($cacheFile), true);
+        // Fast path: Return cached status from Redis (or file fallback) if verified within last 4 seconds
+        $cachedRaw = RedisClient::cacheGet($pingCacheKey, $cacheFile, 4);
+        if ($cachedRaw !== null) {
+            $cached = @json_decode($cachedRaw, true);
             if (!empty($cached) && is_array($cached)) {
                 Response::json([
                     'success' => true,
@@ -1599,10 +1599,12 @@ class NetworkController {
         }
         $devices = $stmt->fetchAll();
 
-        $stateFile = $cacheDir . '/ping_state_' . ($tenantId ?? 'all') . '.json';
+        $pingStateKey = 'ping:state:' . $tenantScope;
+        $stateFile = $cacheDir . '/ping_state_' . $tenantScope . '.json';
         $prevStates = [];
-        if (file_exists($stateFile)) {
-            $decodedStates = @json_decode(@file_get_contents($stateFile), true);
+        $stateRaw = RedisClient::cacheGet($pingStateKey, $stateFile);
+        if ($stateRaw !== null) {
+            $decodedStates = @json_decode($stateRaw, true);
             if (is_array($decodedStates)) {
                 $prevStates = $decodedStates;
             }
@@ -1852,10 +1854,10 @@ class NetworkController {
             ];
         }
 
-        @file_put_contents($stateFile, json_encode($newStates));
+        RedisClient::cacheSet($pingStateKey, json_encode($newStates) ?: '{}', 86400 * 7, $stateFile);
 
         $data = array_values($items);
-        @file_put_contents($cacheFile, json_encode($data));
+        RedisClient::cacheSet($pingCacheKey, json_encode($data) ?: '[]', 4, $cacheFile);
 
         Response::json([
             'success' => true,
@@ -1902,10 +1904,8 @@ class NetworkController {
         bool $useSharedBatchCache = false
     ): array {
 
+        require_once __DIR__ . '/../lib/RedisClient.php';
         $cacheDir = __DIR__ . '/../cache';
-        if (!is_dir($cacheDir)) {
-            @mkdir($cacheDir, 0777, true);
-        }
 
         $fetchDevice = function (?int $tid, string $whereSql, array $params) use ($db): ?array {
             $sql = "SELECT * FROM network_devices WHERE {$whereSql}";
@@ -1920,13 +1920,14 @@ class NetworkController {
             return $row ?: null;
         };
 
-        // 1. Check cached active router override for this user if previously resolved
+        // 1. Check cached active router override for this user if previously resolved (Redis-first)
         $router = null;
-        $userRouterCacheFile = !empty($username)
-            ? $cacheDir . '/live_user_router_' . md5(($effectiveTenantId ?? 'global') . '|' . strtolower($username)) . '.json'
-            : null;
-        if ($userRouterCacheFile && file_exists($userRouterCacheFile) && (time() - filemtime($userRouterCacheFile) < 60)) {
-            $cached = @json_decode(@file_get_contents($userRouterCacheFile), true);
+        $userHash = !empty($username) ? md5(($effectiveTenantId ?? 'global') . '|' . strtolower($username)) : null;
+        $userRouterRedisKey = $userHash ? "live_bw:user_router:{$userHash}" : null;
+        $userRouterCacheFile = $userHash ? ($cacheDir . '/live_user_router_' . $userHash . '.json') : null;
+        if ($userRouterRedisKey) {
+            $rawOverride = RedisClient::cacheGet($userRouterRedisKey, $userRouterCacheFile, 60);
+            $cached = $rawOverride ? @json_decode($rawOverride, true) : null;
             if (!empty($cached['router_id'])) {
                 $router = $fetchDevice($effectiveTenantId, "network_device_id = :id", ['id' => $cached['router_id']]);
             }
@@ -2031,15 +2032,15 @@ class NetworkController {
                         $api = $altApi;
                         $router = $altRouter;
                         $sessionInfo = $altSession;
-                        if ($userRouterCacheFile) {
-                            @file_put_contents($userRouterCacheFile, json_encode(['router_id' => $router['network_device_id']]));
+                        if ($userRouterRedisKey) {
+                            RedisClient::cacheSet($userRouterRedisKey, json_encode(['router_id' => $router['network_device_id']]) ?: '{}', 60, $userRouterCacheFile);
                         }
                         break;
                     }
                     $altApi->disconnect();
                 }
-            } elseif ($userRouterCacheFile) {
-                @file_put_contents($userRouterCacheFile, json_encode(['router_id' => $router['network_device_id']]));
+            } elseif ($userRouterRedisKey) {
+                RedisClient::cacheSet($userRouterRedisKey, json_encode(['router_id' => $router['network_device_id']]) ?: '{}', 60, $userRouterCacheFile);
             }
         }
 
@@ -2162,9 +2163,11 @@ class NetworkController {
                     $nowTs = microtime(true);
                     $curTxBytes = (float)($ifaceInfo['tx-byte'] ?? 0);
                     $curRxBytes = (float)($ifaceInfo['rx-byte'] ?? 0);
+                    $deltaKey = 'live_bw:delta:' . (int)$router['network_device_id'] . ':' . md5($targetIface);
                     $deltaFile = $cacheDir . '/live_traffic_delta_' . (int)$router['network_device_id'] . '_' . md5($targetIface) . '.json';
-                    if (file_exists($deltaFile)) {
-                        $prev = @json_decode(@file_get_contents($deltaFile), true);
+                    $prevRaw = RedisClient::cacheGet($deltaKey, $deltaFile, 20);
+                    if ($prevRaw !== null) {
+                        $prev = @json_decode($prevRaw, true);
                         if (!empty($prev['ts'])) {
                             $dt = $nowTs - (float)$prev['ts'];
                             if ($dt > 0.2 && $dt < 20) {
@@ -2176,11 +2179,11 @@ class NetworkController {
                             }
                         }
                     }
-                    @file_put_contents($deltaFile, json_encode([
+                    RedisClient::cacheSet($deltaKey, json_encode([
                         'ts' => $nowTs,
                         'tx' => $curTxBytes,
                         'rx' => $curRxBytes,
-                    ]));
+                    ]) ?: '{}', 20, $deltaFile);
                 }
             }
         } finally {
@@ -2792,14 +2795,14 @@ class NetworkController {
      * Write initial running state and spawn non-blocking background OLT sync worker.
      */
     private static function launchBackgroundOltSync(int $realDeviceId, string $deviceName, string $ip): array {
+        require_once __DIR__ . '/../lib/RedisClient.php';
         $cacheDir = __DIR__ . '/../cache';
-        if (!is_dir($cacheDir)) {
-            @mkdir($cacheDir, 0777, true);
-        }
+        $statusKey = 'olt:sync_status:' . $realDeviceId;
         $statusFile = $cacheDir . '/olt_sync_status_' . $realDeviceId . '.json';
 
-        if (file_exists($statusFile)) {
-            $existing = json_decode(@file_get_contents($statusFile), true) ?: [];
+        $existingRaw = RedisClient::cacheGet($statusKey, $statusFile);
+        if ($existingRaw !== null) {
+            $existing = json_decode($existingRaw, true) ?: [];
             $startedAt = (int)($existing['startedAt'] ?? 0);
             $updatedAt = (int)($existing['updatedAt'] ?? $startedAt);
             if (($existing['status'] ?? '') === 'running' && (time() - $startedAt) < 180 && (time() - $updatedAt) < 45) {
@@ -2817,7 +2820,7 @@ class NetworkController {
             'deviceName' => $deviceName,
             'ip' => $ip,
         ];
-        @file_put_contents($statusFile, json_encode($initialData, JSON_PRETTY_PRINT));
+        RedisClient::cacheSet($statusKey, json_encode($initialData) ?: '{}', 300, $statusFile);
 
         $workerScript = str_replace('\\', '/', realpath(__DIR__ . '/../cron/sync_single_device.php'));
         $phpBinary = Database::resolvePhpCliBinary();
@@ -2826,6 +2829,9 @@ class NetworkController {
             $cmd = 'cmd /c start /B "" ' . escapeshellarg($phpBinary) . ' ' . escapeshellarg($workerScript) . ' ' . $realDeviceId;
             pclose(popen($cmd, 'r'));
         } else {
+            if (!is_dir($cacheDir)) {
+                @mkdir($cacheDir, 0777, true);
+            }
             $workerLog = $cacheDir . '/olt_sync_worker_' . $realDeviceId . '.log';
             $cmd = 'nohup ' . escapeshellcmd($phpBinary) . ' ' . escapeshellarg($workerScript) . ' ' . $realDeviceId . ' > ' . escapeshellarg($workerLog) . ' 2>&1 &';
             exec($cmd);
@@ -2890,11 +2896,14 @@ class NetworkController {
             Response::error('OLT device not found', 404);
         }
 
+        require_once __DIR__ . '/../lib/RedisClient.php';
         $realDeviceId = (int)$device['network_device_id'];
+        $statusKey = 'olt:sync_status:' . $realDeviceId;
         $statusFile = __DIR__ . '/../cache/olt_sync_status_' . $realDeviceId . '.json';
 
-        if (file_exists($statusFile)) {
-            $statusData = json_decode(@file_get_contents($statusFile), true) ?: [];
+        $statusRaw = RedisClient::cacheGet($statusKey, $statusFile);
+        if ($statusRaw !== null) {
+            $statusData = json_decode($statusRaw, true) ?: [];
             $startedAt = (int)($statusData['startedAt'] ?? 0);
             $step = (string)($statusData['step'] ?? '');
             // Fail fast if worker never even entered phase 1 within 20s, or timed out after 240s
@@ -2902,7 +2911,7 @@ class NetworkController {
             if ($neverBooted || (($statusData['status'] ?? '') === 'running' && (time() - $startedAt) > 240)) {
                 $statusData['status'] = 'failed';
                 $statusData['error'] = $neverBooted ? 'Background sync worker failed to initialize.' : 'Hardware sync timed out.';
-                @file_put_contents($statusFile, json_encode($statusData, JSON_PRETTY_PRINT));
+                RedisClient::cacheSet($statusKey, json_encode($statusData) ?: '{}', 300, $statusFile);
             }
             Response::json([
                 'success' => true,
@@ -3403,13 +3412,10 @@ class NetworkController {
             }
         } catch (\Throwable $ignored) {}
 
-        // Fallback: Local file cache when Redis is unavailable (60s TTL)
+        // Fallback: Local file cache ONLY when Redis is unavailable (60s TTL)
         $cacheDir = __DIR__ . '/../../cache';
-        if (!is_dir($cacheDir)) {
-            @mkdir($cacheDir, 0777, true);
-        }
         $fileCacheKey = $cacheDir . '/pppoe_logs_known_v2_t' . ($tenantId ?? 0) . '_u' . $userId . '_r' . ($targetRouterId ?: 'all') . '.json';
-        if (!$forceReload && file_exists($fileCacheKey) && (time() - filemtime($fileCacheKey) < 60)) {
+        if ((!$redis || !$redis->isConnected()) && !$forceReload && file_exists($fileCacheKey) && (time() - filemtime($fileCacheKey) < 60)) {
             $fileCached = @json_decode(file_get_contents($fileCacheKey), true);
             if (!empty($fileCached) && is_array($fileCached) && isset($fileCached['logs'])) {
                 Response::json($fileCached);
@@ -3774,21 +3780,21 @@ class NetworkController {
             'status_message' => $anyOnline ? 'Logs retrieved from live router' : 'Router unreachable or API disconnected',
         ];
 
-        // Cache in Redis for 6 seconds so rapid auto-refresh doesn't overload router
-        if ($redis && $redis->isConnected() && !empty($cacheKey) && !empty($parsedLogs)) {
-            try {
-                $encodedPayload = json_encode($responsePayload, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
-                if (is_string($encodedPayload)) {
-                    $redis->set($cacheKey, $encodedPayload, 6);
+        // Cache in Redis for 6 seconds (zero SSD wear), falling back to local disk only if Redis is disconnected
+        if (!empty($parsedLogs)) {
+            $encodedPayload = json_encode($responsePayload, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+            if (is_string($encodedPayload)) {
+                if ($redis && $redis->isConnected() && !empty($cacheKey)) {
+                    try {
+                        $redis->set($cacheKey, $encodedPayload, 6);
+                    } catch (\Throwable $ignored) {}
+                } elseif (!empty($fileCacheKey)) {
+                    $fileCacheDir = dirname($fileCacheKey);
+                    if (!is_dir($fileCacheDir)) {
+                        @mkdir($fileCacheDir, 0777, true);
+                    }
+                    @file_put_contents($fileCacheKey, $encodedPayload);
                 }
-            } catch (\Throwable $ignored) {}
-        }
-
-        // Cache in local file (60s retention) for instant loading
-        if (!empty($fileCacheKey) && !empty($parsedLogs)) {
-            $encodedFile = json_encode($responsePayload, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
-            if (is_string($encodedFile)) {
-                @file_put_contents($fileCacheKey, $encodedFile);
             }
         }
 

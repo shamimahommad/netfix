@@ -13,6 +13,7 @@ ini_set('memory_limit', '512M');
 set_time_limit(300);
 
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../lib/RedisClient.php';
 require_once __DIR__ . '/../lib/OltSyncService.php';
 
 $deviceId = null;
@@ -29,16 +30,13 @@ if (!$deviceId) {
     exit(1);
 }
 
-$cacheDir = __DIR__ . '/../cache';
-if (!is_dir($cacheDir)) {
-    @mkdir($cacheDir, 0777, true);
-}
-$statusFile = $cacheDir . '/olt_sync_status_' . $deviceId . '.json';
+$statusKey = 'olt:sync_status:' . $deviceId;
+$statusFile = __DIR__ . '/../cache/olt_sync_status_' . $deviceId . '.json';
 
 $startTime = microtime(true);
 
-// Helper to update live progress status
-$updateStatus = function(string $status, string $step, array $extra = []) use ($statusFile, $deviceId, $startTime) {
+// Helper to update live progress status (Redis-first with disk fallback)
+$updateStatus = function(string $status, string $step, array $extra = []) use ($statusKey, $statusFile, $deviceId, $startTime) {
     $data = array_merge([
         'deviceId' => $deviceId,
         'status' => $status, // 'running', 'completed', 'failed'
@@ -47,7 +45,7 @@ $updateStatus = function(string $status, string $step, array $extra = []) use ($
         'updatedAt' => time(),
         'durationSeconds' => round(microtime(true) - $startTime, 1),
     ], $extra);
-    @file_put_contents($statusFile, json_encode($data, JSON_PRETTY_PRINT));
+    RedisClient::cacheSet($statusKey, json_encode($data) ?: '{}', 300, $statusFile);
 };
 
 try {

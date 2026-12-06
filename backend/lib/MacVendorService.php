@@ -133,8 +133,9 @@ class MacVendorService {
             return null;
         }
 
+        require_once __DIR__ . '/RedisClient.php';
         $rateLimitFlag = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mugdho_macvendor_429.flag';
-        if (@is_file($rateLimitFlag) && (time() - (int)@filemtime($rateLimitFlag)) < 15) {
+        if (RedisClient::cacheGet('macvendor:rate_limited', $rateLimitFlag, 15) !== null) {
             return null;
         }
 
@@ -156,7 +157,7 @@ class MacVendorService {
             curl_close($ch);
 
             if ($statusCode === 429) {
-                @touch($rateLimitFlag);
+                RedisClient::cacheSet('macvendor:rate_limited', '1', 15, $rateLimitFlag);
                 return null;
             }
 

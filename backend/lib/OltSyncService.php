@@ -97,11 +97,9 @@ class OltSyncService {
         $ponType = strtolower($oltDev['pon_type'] ?? 'epon');
 
         // Fast Pre-Flight Check: Verify OLT IP:Port responds to TCP socket (2.5s timeout for remote routed networks)
-        $cacheDir = __DIR__ . '/../cache';
-        if (!is_dir($cacheDir)) {
-            @mkdir($cacheDir, 0777, true);
-        }
-        $oltOfflineFile = $cacheDir . '/olt_' . $deviceId . '_unreachable.txt';
+        require_once __DIR__ . '/RedisClient.php';
+        $oltOfflineKey = "olt:unreachable:{$deviceId}";
+        $oltOfflineFile = __DIR__ . '/../cache/olt_' . $deviceId . '_unreachable.txt';
 
         $fp = @fsockopen($ip, $port, $errno, $errstr, 2.5);
         if (!$fp && $vendor === 'vsol') {
@@ -124,7 +122,7 @@ class OltSyncService {
         }
 
         if (!$fp) {
-            @file_put_contents($oltOfflineFile, time());
+            RedisClient::cacheSet($oltOfflineKey, (string)time(), 60, $oltOfflineFile);
             $local = self::getLocalData($db, $tenantId, $deviceId, $oltDev);
             $local['syncError'] = "OLT hardware at {$ip}:{$port} is currently unreachable or offline.";
             $local['isOnline'] = false;
@@ -134,9 +132,7 @@ class OltSyncService {
             fclose($fp);
         }
 
-        if (file_exists($oltOfflineFile)) {
-            @unlink($oltOfflineFile);
-        }
+        RedisClient::cacheDel($oltOfflineKey, $oltOfflineFile);
 
         // Dynamic timeout: 45s for 8+ port OLTs with hundreds of ONUs, 20s for 4-port
         $timeout = ($totalPonPorts > 4) ? 45 : 20;

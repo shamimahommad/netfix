@@ -349,5 +349,63 @@ class RedisClient {
         $res = $this->sendCommand($args);
         return is_numeric($res) ? (int)$res : 0;
     }
+
+    /**
+     * Read ephemeral cache from Redis first, falling back to a local file only when Redis is unavailable.
+     */
+    public static function cacheGet(string $key, ?string $fallbackFile = null, int $fallbackMaxAgeSeconds = 0): ?string {
+        try {
+            $r = self::getInstance();
+            if ($r && $r->isConnected()) {
+                return $r->get($key);
+            }
+        } catch (\Throwable $ignored) {}
+
+        if ($fallbackFile !== null && @is_file($fallbackFile)) {
+            if ($fallbackMaxAgeSeconds > 0 && (time() - (int)@filemtime($fallbackFile)) >= $fallbackMaxAgeSeconds) {
+                return null;
+            }
+            $raw = @file_get_contents($fallbackFile);
+            return is_string($raw) ? $raw : null;
+        }
+        return null;
+    }
+
+    /**
+     * Write ephemeral cache to Redis RAM (zero SSD wear), touching disk only if Redis is unavailable.
+     */
+    public static function cacheSet(string $key, string $value, int $ttlSeconds, ?string $fallbackFile = null): bool {
+        try {
+            $r = self::getInstance();
+            if ($r && $r->isConnected()) {
+                return $r->set($key, $value, max(1, $ttlSeconds));
+            }
+        } catch (\Throwable $ignored) {}
+
+        if ($fallbackFile !== null) {
+            $dir = dirname($fallbackFile);
+            if (!is_dir($dir)) {
+                @mkdir($dir, 0777, true);
+            }
+            return @file_put_contents($fallbackFile, $value) !== false;
+        }
+        return false;
+    }
+
+    /**
+     * Delete ephemeral cache key from Redis and any legacy fallback file.
+     */
+    public static function cacheDel(string $key, ?string $fallbackFile = null): void {
+        try {
+            $r = self::getInstance();
+            if ($r && $r->isConnected()) {
+                $r->del($key);
+            }
+        } catch (\Throwable $ignored) {}
+
+        if ($fallbackFile !== null && @is_file($fallbackFile)) {
+            @unlink($fallbackFile);
+        }
+    }
 }
 

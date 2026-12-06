@@ -150,48 +150,22 @@ class PlatformSettingsController {
             return;
         }
 
-        try {
-            $redis = RedisClient::getInstance();
-            if ($redis && $redis->isConnected()) {
-                $redis->set("cron:heartbeat:{$jobId}", $encoded, 86400 * 7);
-            }
-        } catch (\Throwable $ignored) {}
-
-        try {
-            $file = sys_get_temp_dir() . DIRECTORY_SEPARATOR . "mugdho_cron_{$jobId}.json";
-            @file_put_contents($file, $encoded);
-        } catch (\Throwable $ignored) {}
+        $file = sys_get_temp_dir() . DIRECTORY_SEPARATOR . "mugdho_cron_{$jobId}.json";
+        RedisClient::cacheSet("cron:heartbeat:{$jobId}", $encoded, 86400 * 7, $file);
     }
 
     /**
      * Read execution heartbeat for a cron job from Redis or /tmp fallback.
      */
     private static function readCronHeartbeat(string $jobId): ?array {
-        try {
-            $redis = RedisClient::getInstance();
-            if ($redis && $redis->isConnected()) {
-                $raw = $redis->get("cron:heartbeat:{$jobId}");
-                if (is_string($raw) && $raw !== '') {
-                    $decoded = json_decode($raw, true);
-                    if (is_array($decoded)) {
-                        return $decoded;
-                    }
-                }
+        $file = sys_get_temp_dir() . DIRECTORY_SEPARATOR . "mugdho_cron_{$jobId}.json";
+        $raw = RedisClient::cacheGet("cron:heartbeat:{$jobId}", $file);
+        if (is_string($raw) && $raw !== '') {
+            $decoded = json_decode($raw, true);
+            if (is_array($decoded)) {
+                return $decoded;
             }
-        } catch (\Throwable $ignored) {}
-
-        try {
-            $file = sys_get_temp_dir() . DIRECTORY_SEPARATOR . "mugdho_cron_{$jobId}.json";
-            if (is_file($file)) {
-                $raw = @file_get_contents($file);
-                if (is_string($raw) && $raw !== '') {
-                    $decoded = json_decode($raw, true);
-                    if (is_array($decoded)) {
-                        return $decoded;
-                    }
-                }
-            }
-        } catch (\Throwable $ignored) {}
+        }
 
         return null;
     }

@@ -123,22 +123,21 @@ class MikrotikSyncService {
             return null;
         }
 
+        require_once __DIR__ . '/RedisClient.php';
         $routerId = (int)($router['network_device_id'] ?? $router['id'] ?? 0);
         $currentPort = (int)($router['winbox_port'] ?? 0);
 
         $cacheDir = __DIR__ . '/../cache';
+        $winboxKey = $routerId > 0 ? "router:winbox_checked:{$routerId}" : null;
         $cacheFile = $routerId > 0 ? ($cacheDir . '/router_' . $routerId . '_winbox_checked.txt') : null;
 
-        if (!$forceCheck && $cacheFile && $currentPort > 0 && file_exists($cacheFile) && (time() - filemtime($cacheFile) < 600)) {
+        if (!$forceCheck && $winboxKey && $currentPort > 0 && RedisClient::cacheGet($winboxKey, $cacheFile, 600) !== null) {
             return $currentPort;
         }
 
         $detected = self::detectWinboxPort($api);
-        if ($cacheFile) {
-            if (!is_dir($cacheDir)) {
-                @mkdir($cacheDir, 0777, true);
-            }
-            @file_put_contents($cacheFile, (string)($detected ?? $currentPort));
+        if ($winboxKey) {
+            RedisClient::cacheSet($winboxKey, (string)($detected ?? $currentPort), 600, $cacheFile);
         }
 
         if ($detected !== null && $detected !== $currentPort && $routerId > 0) {
@@ -167,15 +166,13 @@ class MikrotikSyncService {
         $ip = trim($router['management_ip'] ?? '');
         if (empty($ip)) return null;
 
+        require_once __DIR__ . '/RedisClient.php';
         $routerId = (int)($router['network_device_id'] ?? $router['id'] ?? 0);
-        $cacheDir = __DIR__ . '/../cache';
-        if (!is_dir($cacheDir)) {
-            @mkdir($cacheDir, 0777, true);
-        }
-        $offlineFile = $cacheDir . '/router_' . $routerId . '_unreachable.txt';
+        $offlineKey = "router:unreachable:{$routerId}";
+        $offlineFile = __DIR__ . '/../cache/router_' . $routerId . '_unreachable.txt';
 
         // 1. Fast path: If recently verified offline (< 15 seconds) and not forced, return immediately
-        if (!$force && $routerId > 0 && file_exists($offlineFile) && (time() - filemtime($offlineFile) < 15)) {
+        if (!$force && $routerId > 0 && RedisClient::cacheGet($offlineKey, $offlineFile, 15) !== null) {
             return null;
         }
 
@@ -198,11 +195,11 @@ class MikrotikSyncService {
                 : ((in_array($port, [80, 443, 8080, 50000], true)) ? $port : 80);
             $fp = @fsockopen($ip, $restPort, $errno, $errstr, $preflightTimeout);
             if (!$fp) {
-                if ($routerId > 0) @file_put_contents($offlineFile, time());
+                if ($routerId > 0) RedisClient::cacheSet($offlineKey, (string)time(), 15, $offlineFile);
                 return null;
             }
             fclose($fp);
-            if ($routerId > 0 && file_exists($offlineFile)) @unlink($offlineFile);
+            if ($routerId > 0) RedisClient::cacheDel($offlineKey, $offlineFile);
 
             $client = new MikrotikRestClient();
             $client->timeout = $effectiveTimeout;
@@ -215,11 +212,11 @@ class MikrotikSyncService {
             $apiPort = $port > 0 ? $port : ($explicitApiType === 'api-ssl' ? 8729 : 8728);
             $fp = @fsockopen($ip, $apiPort, $errno, $errstr, $preflightTimeout);
             if (!$fp) {
-                if ($routerId > 0) @file_put_contents($offlineFile, time());
+                if ($routerId > 0) RedisClient::cacheSet($offlineKey, (string)time(), 15, $offlineFile);
                 return null;
             }
             fclose($fp);
-            if ($routerId > 0 && file_exists($offlineFile)) @unlink($offlineFile);
+            if ($routerId > 0) RedisClient::cacheDel($offlineKey, $offlineFile);
 
             $api = new RouterosAPI();
             $api->port = $apiPort;
@@ -250,14 +247,14 @@ class MikrotikSyncService {
 
         if (!$reachable) {
             if ($routerId > 0) {
-                @file_put_contents($offlineFile, time());
+                RedisClient::cacheSet($offlineKey, (string)time(), 15, $offlineFile);
             }
             return null;
         }
 
         // Router is reachable: clear unreachable marker
-        if ($routerId > 0 && file_exists($offlineFile)) {
-            @unlink($offlineFile);
+        if ($routerId > 0) {
+            RedisClient::cacheDel($offlineKey, $offlineFile);
         }
 
         $isRestPrimary = (in_array($port, [80, 443, 8080, 50000], true) || ($webPort > 0 && $port === $webPort) || (!$portReachable && $webPortReachable));
