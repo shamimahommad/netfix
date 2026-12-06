@@ -509,7 +509,7 @@ class VpnHubService {
                 try {
                     $api->comm("{$tablePath}/remove", ['=.id=' . $row['.id']]);
                 } catch (\Throwable $ignored) {}
-            } elseif ($firstRemainingId === null) {
+            } elseif ($firstRemainingId === null && ($row['dynamic'] ?? 'false') !== 'true') {
                 $firstRemainingId = (string)$row['.id'];
             }
         }
@@ -517,19 +517,50 @@ class VpnHubService {
     }
 
     /**
-     * Move a newly added firewall filter rule by exact comment above $beforeId (if any).
+     * Move a newly added firewall rule by exact comment above $beforeId (skipping dynamic rules).
      */
     private static function moveRuleToTopByComment(object $api, string $tablePath, string $comment, ?string $beforeId): void {
         if ($beforeId === null || $beforeId === '') return;
         try {
-            $found = $api->comm("{$tablePath}/print", ['?comment' => $comment]);
-            if (!empty($found[0]['.id']) && $found[0]['.id'] !== $beforeId) {
-                $api->comm("{$tablePath}/move", [
-                    '=numbers=' . $found[0]['.id'],
+            $rows = $api->comm("{$tablePath}/print");
+            if (!is_array($rows)) return;
+            $foundId = null;
+            foreach ($rows as $row) {
+                if (!is_array($row) || empty($row['.id'])) continue;
+                if (($row['dynamic'] ?? 'false') === 'true') continue;
+                if (trim((string)($row['comment'] ?? '')) === trim($comment)) {
+                    $foundId = (string)$row['.id'];
+                    break;
+                }
+            }
+            if ($foundId !== null && $foundId !== $beforeId) {
+                $res = $api->comm("{$tablePath}/move", [
+                    '=numbers=' . $foundId,
                     '=destination=' . $beforeId,
                 ]);
+                if (is_array($res) && (isset($res['error']) || !empty($res['!trap']))) {
+                    // Fallback payload for RouterOS REST builds expecting .id instead of numbers
+                    $api->comm("{$tablePath}/move", [
+                        '=.id=' . $foundId,
+                        '=destination=' . $beforeId,
+                    ]);
+                }
             }
         } catch (\Throwable $ignored) {}
+    }
+
+    /**
+     * Add a firewall rule directly before $beforeId (with fallback to add + move if place-before is rejected).
+     */
+    private static function execAddRuleBefore(object $api, string $tablePath, array $params, ?string $beforeId, string $comment): void {
+        if ($beforeId !== null && $beforeId !== '') {
+            try {
+                self::execRouterCmd($api, "{$tablePath}/add", array_merge($params, ['=place-before=' . $beforeId]));
+                return;
+            } catch (\Throwable $ignored) {}
+        }
+        self::execRouterCmd($api, "{$tablePath}/add", $params);
+        self::moveRuleToTopByComment($api, $tablePath, $comment, $beforeId);
     }
 
     /**
@@ -829,22 +860,20 @@ class VpnHubService {
 
                 $cIsolation = 'Mugdho Tenant Isolation: Block ISP-to-ISP tunnel traffic';
                 $cSstpPort = 'Mugdho SSTP VPN Server Port';
-                self::execRouterCmd($api, '/ip/firewall/filter/add', [
+                self::execAddRuleBefore($api, '/ip/firewall/filter', [
                     '=chain=input',
                     '=protocol=tcp',
                     '=dst-port=' . $sstpPort,
                     '=action=accept',
                     '=comment=' . $cSstpPort,
-                ]);
-                self::execRouterCmd($api, '/ip/firewall/filter/add', [
+                ], $firstFilterId, $cSstpPort);
+                self::execAddRuleBefore($api, '/ip/firewall/filter', [
                     '=chain=forward',
                     '=in-interface=all-ppp',
                     '=out-interface=all-ppp',
                     '=action=drop',
                     '=comment=' . $cIsolation,
-                ]);
-                self::moveRuleToTopByComment($api, '/ip/firewall/filter', $cIsolation, $firstFilterId);
-                self::moveRuleToTopByComment($api, '/ip/firewall/filter', $cSstpPort, $firstFilterId);
+                ], $firstFilterId, $cIsolation);
 
                 $ruleCount = 2;
                 if ($hasServerLanIp) {
@@ -1334,11 +1363,10 @@ class VpnHubService {
                 $db->prepare("UPDATE network_devices SET winbox_port = :wp WHERE network_device_id = :id")
                    ->execute(['wp' => $winboxPort, 'id' => $routerId]);
 
-                // Ensure Mugdho VPN Winbox Allow firewall rule exists on the remote router
-                self::removeMugdhoFirewallRules($rApi, '/ip/firewall/filter', ['Mugdho VPN Winbox Allow'], true);
-                $existingFilters = $rApi->comm('/ip/firewall/filter/print');
-                $firstId = (is_array($existingFilters) && !empty($existingFilters[0]['.id'])) ? (string)$existingFilters[0]['.id'] : null;
-                $hasNamedTunnel = (bool)self::findNamedRow($rApi, '/interface/sstp-client/print', 'mugdho-vpn-uplink');
+                // Ensure Mugdho VPN Winbox Allow firewall rule exists at top static position on the remote router
+                $firstId = self::removeMugdhoFirewallRules($rApi, '/ip/firewall/filter', ['Mugdho VPN Winbox Allow'], true);
+                $namedTunnel = self::findNamedRow($rApi, '/interface/sstp-client/print', 'mugdho-vpn-uplink');
+                $hasNamedTunnel = is_array($namedTunnel) && (($namedTunnel['disabled'] ?? 'false') !== 'true');
                 $wbComment = 'Mugdho VPN Winbox Allow';
                 $wbRule = [
                     '=chain=input',
@@ -1351,8 +1379,7 @@ class VpnHubService {
                 if ($hasNamedTunnel) {
                     $wbRule[] = '=in-interface=mugdho-vpn-uplink';
                 }
-                self::execRouterCmd($rApi, '/ip/firewall/filter/add', $wbRule);
-                self::moveRuleToTopByComment($rApi, '/ip/firewall/filter', $wbComment, $firstId);
+                self::execAddRuleBefore($rApi, '/ip/firewall/filter', $wbRule, $firstId, $wbComment);
             } catch (\Throwable $e) {
                 error_log("openRemoteWinbox remote check non-fatal: " . $e->getMessage());
             } finally {
@@ -1371,51 +1398,33 @@ class VpnHubService {
         }
         $hubApi = $conn['client'];
         try {
-            // Ensure established VPN return traffic & incoming Winbox dstnat forward traffic are allowed cleanly
+            // Ensure established VPN return traffic & incoming Winbox dstnat forward traffic are placed above all Hub drop rules
             $winboxFilterComment = "Mugdho Winbox Allow #{$routerId}";
-            $firstFilterId = self::removeMugdhoFirewallRules($hubApi, '/ip/firewall/filter', [$winboxFilterComment], true);
+            $estComment = 'Mugdho Allow Established VPN Reply';
+            $firstFilterId = self::removeMugdhoFirewallRules($hubApi, '/ip/firewall/filter', [$winboxFilterComment, $estComment], true);
 
-            $filters = $hubApi->comm('/ip/firewall/filter/print');
-            $hasEst = false;
-            $blockRuleId = null;
-            $topFilterId = null;
-            foreach (is_array($filters) ? $filters : [] as $fr) {
-                if (!is_array($fr)) continue;
-                if ($topFilterId === null && !empty($fr['.id'])) {
-                    $topFilterId = (string)$fr['.id'];
-                }
-                $c = (string)($fr['comment'] ?? '');
-                if (stripos($c, 'Mugdho Allow Established VPN Reply') === 0) {
-                    $hasEst = true;
-                }
-                if ($blockRuleId === null && stripos($c, 'Mugdho Block remote ISP tunnels') === 0 && !empty($fr['.id'])) {
-                    $blockRuleId = (string)$fr['.id'];
-                }
-            }
-            if (!$hasEst) {
-                $estComment = 'Mugdho Allow Established VPN Reply';
-                self::execRouterCmd($hubApi, '/ip/firewall/filter/add', [
-                    '=chain=forward',
-                    '=in-interface=all-ppp',
-                    '=connection-state=established,related',
-                    '=action=accept',
-                    '=comment=' . $estComment,
-                ]);
-                self::moveRuleToTopByComment($hubApi, '/ip/firewall/filter', $estComment, $blockRuleId);
-            }
+            $estParams = [
+                '=chain=forward',
+                '=in-interface=all-ppp',
+                '=connection-state=established,related',
+                '=action=accept',
+                '=comment=' . $estComment,
+            ];
+            self::execAddRuleBefore($hubApi, '/ip/firewall/filter', $estParams, $firstFilterId, $estComment);
 
+            $winboxFilterParams = [
+                '=chain=forward',
+                '=protocol=tcp',
+                '=dst-address=' . $vpnIp,
+                '=dst-port=' . $winboxPort,
+                '=connection-nat-state=dstnat',
+                '=action=accept',
+                '=comment=' . $winboxFilterComment,
+            ];
             try {
-                self::execRouterCmd($hubApi, '/ip/firewall/filter/add', [
-                    '=chain=forward',
-                    '=protocol=tcp',
-                    '=dst-address=' . $vpnIp,
-                    '=dst-port=' . $winboxPort,
-                    '=connection-nat-state=dstnat',
-                    '=action=accept',
-                    '=comment=' . $winboxFilterComment,
-                ]);
+                self::execAddRuleBefore($hubApi, '/ip/firewall/filter', $winboxFilterParams, $firstFilterId, $winboxFilterComment);
             } catch (\Throwable $fallbackErr) {
-                self::execRouterCmd($hubApi, '/ip/firewall/filter/add', [
+                self::execAddRuleBefore($hubApi, '/ip/firewall/filter', [
                     '=chain=forward',
                     '=in-interface=!all-ppp',
                     '=protocol=tcp',
@@ -1423,15 +1432,14 @@ class VpnHubService {
                     '=dst-port=' . $winboxPort,
                     '=action=accept',
                     '=comment=' . $winboxFilterComment,
-                ]);
+                ], $firstFilterId, $winboxFilterComment);
             }
-            self::moveRuleToTopByComment($hubApi, '/ip/firewall/filter', $winboxFilterComment, $topFilterId ?? $firstFilterId);
 
             $fwdComment = "Mugdho Winbox FWD #{$routerId}";
             $snatComment = "Mugdho Winbox SNAT #{$routerId}";
             $firstNatId = self::removeMugdhoFirewallRules($hubApi, '/ip/firewall/nat', [$fwdComment, $snatComment], true);
 
-            self::execRouterCmd($hubApi, '/ip/firewall/nat/add', [
+            self::execAddRuleBefore($hubApi, '/ip/firewall/nat', [
                 '=chain=dstnat',
                 '=protocol=tcp',
                 '=dst-address-type=local',
@@ -1441,8 +1449,8 @@ class VpnHubService {
                 '=to-addresses=' . $vpnIp,
                 '=to-ports=' . $winboxPort,
                 '=comment=' . $fwdComment,
-            ]);
-            self::execRouterCmd($hubApi, '/ip/firewall/nat/add', [
+            ], $firstNatId, $fwdComment);
+            self::execAddRuleBefore($hubApi, '/ip/firewall/nat', [
                 '=chain=srcnat',
                 '=protocol=tcp',
                 '=dst-address=' . $vpnIp,
@@ -1450,9 +1458,7 @@ class VpnHubService {
                 '=action=src-nat',
                 '=to-addresses=' . $gatewayIp,
                 '=comment=' . $snatComment,
-            ]);
-            self::moveRuleToTopByComment($hubApi, '/ip/firewall/nat', $fwdComment, $firstNatId);
-            self::moveRuleToTopByComment($hubApi, '/ip/firewall/nat', $snatComment, $firstNatId);
+            ], $firstNatId, $snatComment);
 
             $db->prepare("UPDATE network_devices SET remote_winbox_port = :rwp WHERE network_device_id = :id")
                ->execute(['rwp' => $publicPort, 'id' => $routerId]);

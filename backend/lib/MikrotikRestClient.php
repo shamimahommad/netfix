@@ -186,7 +186,7 @@ class MikrotikRestClient {
     private function request(string $method, string $path, array $query = [], array $body = []): array {
         $url = $this->proto . '://' . $this->ip . ':' . $this->port . '/rest' . $path;
         if (!empty($query)) {
-            $url .= '?' . http_build_query($query);
+            $url .= '?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986);
         }
 
         $ch = curl_init($url);
