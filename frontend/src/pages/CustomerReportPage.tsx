@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
+import { useCustomerLiveTraffic } from '@/hooks/useCustomerLiveTraffic';
 import { motion } from 'framer-motion';
 import {
   BarChart3,
@@ -80,29 +81,7 @@ export default function CustomerReportPage() {
   const [startDate, setStartDate] = useState<string>('');
   const [endDate, setEndDate] = useState<string>('');
   const { sortConfig, handleSort, sortedRows: sortedSessions } = useTableSort(sessions);
-  const [liveTraffic, setLiveTraffic] = useState<{
-    download_bps: number;
-    upload_bps: number;
-    status?: 'online' | 'offline';
-    timestamp?: string;
-    router_name?: string;
-  } | null>(null);
-  const liveTrafficIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const fetchLiveTraffic = () => {
-    customerPortalService
-      .getLiveTraffic()
-      .then((res) => setLiveTraffic(res.data))
-      .catch(() => setLiveTraffic({ download_bps: 0, upload_bps: 0, status: 'offline' }));
-  };
-
-  useEffect(() => {
-    fetchLiveTraffic();
-    liveTrafficIntervalRef.current = setInterval(fetchLiveTraffic, 2500);
-    return () => {
-      if (liveTrafficIntervalRef.current) clearInterval(liveTrafficIntervalRef.current);
-    };
-  }, []);
+  const liveTraffic = useCustomerLiveTraffic(true);
 
   useEffect(() => {
     customerPortalService

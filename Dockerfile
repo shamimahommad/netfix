@@ -42,6 +42,17 @@ RUN { \
         echo "session.cookie_samesite = Lax"; \
     } > /usr/local/etc/php/conf.d/security.ini
 
+# PHP-FPM pool concurrency tuning for multi-tenant & 1,000+ concurrent portal viewers
+RUN { \
+        echo "[www]"; \
+        echo "pm = dynamic"; \
+        echo "pm.max_children = 40"; \
+        echo "pm.start_servers = 8"; \
+        echo "pm.min_spare_servers = 5"; \
+        echo "pm.max_spare_servers = 16"; \
+        echo "pm.max_requests = 500"; \
+    } > /usr/local/etc/php-fpm.d/zz-mugdho-pool.conf
+
 WORKDIR /var/www/html
 
 # Copy compiled frontend from Stage 1

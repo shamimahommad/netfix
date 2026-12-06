@@ -657,7 +657,7 @@ class CustomerPortalController {
         if ($tenantId > 0 && $username !== '') {
             require_once __DIR__ . '/NetworkController.php';
             try {
-                $live = NetworkController::measureLiveTraffic($db, $tenantId, $username, $serverId);
+                $live = NetworkController::measureLiveTraffic($db, $tenantId, $username, $serverId, '', '', true);
                 if (!empty($live['ok']) && !empty($live['data'])) {
                     $payload = $live['data'];
                     $payload['download_bytes'] = $activeDown;

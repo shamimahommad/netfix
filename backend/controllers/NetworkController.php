@@ -1887,8 +1887,10 @@ class NetworkController {
     }
 
     /**
-     * Measure live interface/queue/session throughput directly from MikroTik for a tenant user.
+     * Measure live interface/queue/session throughput for a tenant user.
      * Shared by NetworkController::liveTraffic() and CustomerPortalController::liveTraffic().
+     * When $useSharedBatchCache is true (Customer Portal), uses single-flight Redis router batch
+     * caching so 1,000+ concurrent portal viewers trigger at most 1 MikroTik poll per 3s per router.
      */
     public static function measureLiveTraffic(
         PDO $db,
@@ -1896,7 +1898,8 @@ class NetworkController {
         string $username,
         string $serverId = '',
         string $serverName = '',
-        string $interfaceName = ''
+        string $interfaceName = '',
+        bool $useSharedBatchCache = false
     ): array {
 
         $cacheDir = __DIR__ . '/../cache';
@@ -1968,6 +1971,10 @@ class NetworkController {
                 'status' => 404,
                 'message' => 'MikroTik router not found or not configured',
             ];
+        }
+
+        if ($useSharedBatchCache) {
+            return self::measureLiveTrafficFromSharedCache($router, $username, $interfaceName, $cacheDir);
         }
 
         require_once __DIR__ . '/../lib/MikrotikSyncService.php';
@@ -2231,6 +2238,331 @@ class NetworkController {
                 'session' => $sessionInfo,
             ],
         ];
+    }
+
+    /**
+     * Serve customer portal live traffic from a single-flight per-router Redis snapshot.
+     * At most 1 MikroTik batch poll runs every 3s per router regardless of how many customers view live monitor.
+     */
+    private static function measureLiveTrafficFromSharedCache(
+        array $router,
+        string $username,
+        string $interfaceName,
+        string $cacheDir
+    ): array {
+        $routerId = (int)($router['network_device_id'] ?? 0);
+        $snap = self::getOrRefreshRouterTrafficSnapshot($router, $cacheDir);
+
+        if (!$snap || empty($snap['ok'])) {
+            return [
+                'ok' => false,
+                'status' => 503,
+                'message' => "Router live monitor temporarily unavailable",
+            ];
+        }
+
+        $unameLower = strtolower(trim($username));
+        $usersMap = $snap['users'] ?? [];
+        $entry = $usersMap[$unameLower] ?? null;
+
+        if (!$entry && $interfaceName !== '') {
+            $cleanIf = strtolower(trim($interfaceName, "<> \t\n\r"));
+            $stripped = preg_replace('/^(?:pppoe|pptp|sstp|l2tp|ovpn)-/i', '', $cleanIf);
+            if ($stripped !== '' && isset($usersMap[$stripped])) {
+                $entry = $usersMap[$stripped];
+            }
+        }
+
+        if (!$entry) {
+            return [
+                'ok' => true,
+                'data' => [
+                    'timestamp' => date('c'),
+                    'download_bps' => 0,
+                    'upload_bps' => 0,
+                    'rx_bps' => 0,
+                    'tx_bps' => 0,
+                    'rx_mbps' => 0,
+                    'tx_mbps' => 0,
+                    'router_name' => $router['device_name'] ?? 'Router',
+                    'router_id' => $routerId,
+                    'username' => $username,
+                    'interface' => $username !== '' ? "<pppoe-{$username}>" : '',
+                    'status' => 'offline',
+                    'session' => null,
+                ],
+            ];
+        }
+
+        $dlBps = max(0, (int)($entry['download_bps'] ?? 0));
+        $ulBps = max(0, (int)($entry['upload_bps'] ?? 0));
+
+        return [
+            'ok' => true,
+            'data' => [
+                'timestamp' => date('c'),
+                'download_bps' => $dlBps,
+                'upload_bps' => $ulBps,
+                'tx_bps' => $ulBps,
+                'rx_bps' => $dlBps,
+                'tx_mbps' => round($ulBps / 1000000, 2),
+                'rx_mbps' => round($dlBps / 1000000, 2),
+                'tx_packets' => 0,
+                'rx_packets' => 0,
+                'router_name' => $router['device_name'] ?? 'Router',
+                'router_id' => $routerId,
+                'username' => $entry['username'] ?? $username,
+                'interface' => $entry['interface'] ?? "<pppoe-{$username}>",
+                'status' => 'online',
+                'ip' => $entry['ip'] ?? null,
+                'mac' => $entry['mac'] ?? null,
+                'uptime' => $entry['uptime'] ?? null,
+                'session' => [
+                    'name' => $entry['username'] ?? $username,
+                    'address' => $entry['ip'] ?? null,
+                    'caller-id' => $entry['mac'] ?? null,
+                    'uptime' => $entry['uptime'] ?? null,
+                ],
+            ],
+        ];
+    }
+
+    /**
+     * Fetch or refresh the router-wide live bandwidth snapshot using Redis single-flight lock (3s fresh / 15s stale-while-revalidate).
+     */
+    private static function getOrRefreshRouterTrafficSnapshot(array $router, string $cacheDir): array {
+        $routerId = (int)($router['network_device_id'] ?? 0);
+        $freshSeconds = 3.0;
+        $snapKey = "live_bw:router:{$routerId}";
+        $lockKey = "live_bw:lock:{$routerId}";
+        $prevKey = "live_bw:if_prev:{$routerId}";
+        $snapFile = $cacheDir . "/live_bw_router_{$routerId}.json";
+        $prevFile = $cacheDir . "/live_bw_if_prev_{$routerId}.json";
+
+        $redis = null;
+        try {
+            require_once __DIR__ . '/../lib/RedisClient.php';
+            $r = RedisClient::getInstance();
+            if ($r && $r->isConnected()) {
+                $redis = $r;
+            }
+        } catch (\Throwable $ignored) {}
+
+        $readJson = static function (?RedisClient $r, string $rKey, string $fPath): ?array {
+            $raw = $r ? $r->get($rKey) : (@is_file($fPath) && (time() - (int)@filemtime($fPath) <= 15) ? @file_get_contents($fPath) : null);
+            if (!is_string($raw) || $raw === '') return null;
+            $dec = @json_decode($raw, true);
+            return is_array($dec) ? $dec : null;
+        };
+
+        $cachedSnap = $readJson($redis, $snapKey, $snapFile);
+        $now = microtime(true);
+        if ($cachedSnap && !empty($cachedSnap['ts']) && ($now - (float)$cachedSnap['ts']) < $freshSeconds) {
+            return $cachedSnap;
+        }
+
+        // Single-flight lock so concurrent requests never stampede the MikroTik router
+        $gotLock = false;
+        $lockHandle = null;
+        if ($redis) {
+            $gotLock = $redis->setNx($lockKey, '1', 6);
+        } else {
+            $lockHandle = @fopen($cacheDir . "/live_bw_lock_{$routerId}.lock", 'c');
+            if ($lockHandle) {
+                $gotLock = @flock($lockHandle, LOCK_EX | LOCK_NB);
+            }
+        }
+
+        if (!$gotLock) {
+            if ($lockHandle) {
+                @fclose($lockHandle);
+            }
+            // Return slightly stale snapshot immediately so zero PHP-FPM workers block waiting
+            if ($cachedSnap) {
+                return $cachedSnap;
+            }
+            // Cold cache: brief non-blocking backoff for the leader worker to finish
+            for ($w = 0; $w < 4; $w++) {
+                usleep(200000);
+                $ready = $readJson($redis, $snapKey, $snapFile);
+                if ($ready) {
+                    return $ready;
+                }
+            }
+            return ['ok' => false];
+        }
+
+        try {
+            require_once __DIR__ . '/../lib/MikrotikSyncService.php';
+            $api = MikrotikSyncService::connect($router, 3, true);
+            if (!$api) {
+                return $cachedSnap ?: ['ok' => false];
+            }
+
+            $sessions = [];
+            $queues = [];
+            $ifaces = [];
+            try {
+                $pppRows = $api->comm('/ppp/active/print');
+                if (is_array($pppRows)) {
+                    $sessions = $pppRows;
+                }
+                $ifaceRows = $api->comm('/interface/print');
+                if (is_array($ifaceRows)) {
+                    $ifaces = $ifaceRows;
+                }
+                $queueRows = $api->comm('/queue/simple/print');
+                if (is_array($queueRows)) {
+                    $queues = $queueRows;
+                }
+            } finally {
+                try { $api->disconnect(); } catch (\Throwable $ignored) {}
+            }
+
+            $sampleTs = microtime(true);
+            $prevRaw = $readJson($redis, $prevKey, $prevFile);
+            $prevTs = (float)($prevRaw['ts'] ?? 0);
+            $prevCounters = is_array($prevRaw['if'] ?? null) ? $prevRaw['if'] : [];
+            $dt = ($prevTs > 0) ? ($sampleTs - $prevTs) : 0.0;
+            $validDt = ($dt >= 0.5 && $dt <= 30.0);
+
+            // Build interface byte-delta rates indexed by lowercase interface name & stripped username
+            $ifaceRates = [];
+            $ifaceNamesByUser = [];
+            $newCounters = [];
+            foreach ($ifaces as $ifRow) {
+                if (!is_array($ifRow)) continue;
+                $ifName = trim((string)($ifRow['name'] ?? ''));
+                if ($ifName === '') continue;
+                $ifLower = strtolower($ifName);
+                $txB = (float)($ifRow['tx-byte'] ?? 0);
+                $rxB = (float)($ifRow['rx-byte'] ?? 0);
+                $newCounters[$ifLower] = ['tx' => $txB, 'rx' => $rxB];
+
+                $dl = 0;
+                $ul = 0;
+                if ($validDt && isset($prevCounters[$ifLower])) {
+                    $pTx = (float)$prevCounters[$ifLower]['tx'];
+                    $pRx = (float)$prevCounters[$ifLower]['rx'];
+                    if ($txB >= $pTx) {
+                        $dl = (int)round((($txB - $pTx) * 8) / $dt);
+                    }
+                    if ($rxB >= $pRx) {
+                        $ul = (int)round((($rxB - $pRx) * 8) / $dt);
+                    }
+                }
+                $ifaceRates[$ifLower] = ['dl' => $dl, 'ul' => $ul, 'name' => $ifName];
+
+                if (preg_match('/^<(?:pppoe|pptp|sstp|l2tp|ovpn)-([^>]+)>$/i', $ifName, $m) ||
+                    preg_match('/^(?:pppoe|pptp|sstp|l2tp|ovpn)-(.+)$/i', $ifName, $m)) {
+                    $uLower = strtolower(trim($m[1]));
+                    $ifaceNamesByUser[$uLower] = $ifaceRates[$ifLower];
+                }
+            }
+
+            // Build queue rate lookup by lowercase target username/IP
+            $queueRatesByUser = [];
+            $queueRatesByIp = [];
+            foreach ($queues as $q) {
+                if (!is_array($q) || empty($q['rate']) || !str_contains((string)$q['rate'], '/')) continue;
+                [$qUp, $qDown] = explode('/', (string)$q['rate'], 2);
+                $qUl = max(0, (int)$qUp);
+                $qDl = max(0, (int)$qDown);
+                $qName = trim((string)($q['name'] ?? ''));
+                if ($qName !== '') {
+                    $cleanQName = strtolower(trim($qName, "<> \t\n\r"));
+                    $strippedQUser = preg_replace('/^(?:pppoe|pptp|sstp|l2tp|ovpn)-/i', '', $cleanQName);
+                    $queueRatesByUser[$cleanQName] = ['dl' => $qDl, 'ul' => $qUl];
+                    if ($strippedQUser !== '') {
+                        $queueRatesByUser[$strippedQUser] = ['dl' => $qDl, 'ul' => $qUl];
+                    }
+                }
+                $qTarget = trim((string)($q['target'] ?? ''));
+                if ($qTarget !== '') {
+                    $targetIp = explode('/', $qTarget, 2)[0];
+                    if ($targetIp !== '') {
+                        $queueRatesByIp[$targetIp] = ['dl' => $qDl, 'ul' => $qUl];
+                    }
+                }
+            }
+
+            $users = [];
+            foreach ($sessions as $s) {
+                if (!is_array($s) || empty($s['name'])) continue;
+                $rawName = trim((string)$s['name']);
+                $uLower = strtolower($rawName);
+                $svc = strtolower(trim((string)($s['service'] ?? 'pppoe'))) ?: 'pppoe';
+                $sessIp = trim((string)($s['address'] ?? ''));
+                $candIf1 = "<{$svc}-{$uLower}>";
+                $candIf2 = "<pppoe-{$uLower}>";
+
+                $ifInfo = $ifaceRates[$candIf1] ?? $ifaceRates[$candIf2] ?? $ifaceNamesByUser[$uLower] ?? null;
+                $qInfo = $queueRatesByUser[$uLower] ?? ($sessIp !== '' ? ($queueRatesByIp[$sessIp] ?? null) : null);
+
+                // Prefer non-zero Simple Queue rate (immediate moving avg), else exact interface byte-delta
+                $dlBps = ($qInfo && ($qInfo['dl'] > 0 || $qInfo['ul'] > 0))
+                    ? $qInfo['dl']
+                    : ($ifInfo['dl'] ?? 0);
+                $ulBps = ($qInfo && ($qInfo['dl'] > 0 || $qInfo['ul'] > 0))
+                    ? $qInfo['ul']
+                    : ($ifInfo['ul'] ?? 0);
+
+                $users[$uLower] = [
+                    'username' => $rawName,
+                    'interface' => $ifInfo['name'] ?? "<{$svc}-{$rawName}>",
+                    'ip' => $sessIp ?: null,
+                    'mac' => !empty($s['caller-id']) ? (string)$s['caller-id'] : null,
+                    'uptime' => !empty($s['uptime']) ? (string)$s['uptime'] : null,
+                    'download_bps' => $dlBps,
+                    'upload_bps' => $ulBps,
+                ];
+            }
+
+            // Include interface-only entries when /ppp/active omitted a tunnel or hotspot queue matched
+            foreach ($ifaceNamesByUser as $uLower => $ifData) {
+                if (!isset($users[$uLower])) {
+                    $qInfo = $queueRatesByUser[$uLower] ?? null;
+                    $dlBps = ($qInfo && ($qInfo['dl'] > 0 || $qInfo['ul'] > 0)) ? $qInfo['dl'] : $ifData['dl'];
+                    $ulBps = ($qInfo && ($qInfo['dl'] > 0 || $qInfo['ul'] > 0)) ? $qInfo['ul'] : $ifData['ul'];
+                    $users[$uLower] = [
+                        'username' => $uLower,
+                        'interface' => $ifData['name'],
+                        'ip' => null,
+                        'mac' => null,
+                        'uptime' => null,
+                        'download_bps' => $dlBps,
+                        'upload_bps' => $ulBps,
+                    ];
+                }
+            }
+
+            $snapshot = [
+                'ok' => true,
+                'ts' => $sampleTs,
+                'users' => $users,
+            ];
+            $prevPayload = json_encode(['ts' => $sampleTs, 'if' => $newCounters]);
+            $snapPayload = json_encode($snapshot);
+
+            if ($redis) {
+                if ($prevPayload) $redis->set($prevKey, $prevPayload, 30);
+                if ($snapPayload) $redis->set($snapKey, $snapPayload, 15);
+            } else {
+                if ($prevPayload) @file_put_contents($prevFile, $prevPayload);
+                if ($snapPayload) @file_put_contents($snapFile, $snapPayload);
+            }
+
+            return $snapshot;
+        } catch (\Throwable $e) {
+            return $cachedSnap ?: ['ok' => false];
+        } finally {
+            if ($redis) {
+                $redis->del($lockKey);
+            } elseif ($lockHandle) {
+                @flock($lockHandle, LOCK_UN);
+                @fclose($lockHandle);
+            }
+        }
     }
 
     public static function activeSessions(?string $serverIdParam = null): void {

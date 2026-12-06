@@ -296,6 +296,22 @@ class RedisClient {
         return ($res === 'OK' || $res === true);
     }
 
+    /**
+     * Atomically set key with TTL only if it does not already exist (for distributed locks / single-flight).
+     */
+    public function setNx(string $key, string $value, int $ttlSeconds): bool {
+        $ttl = max(1, $ttlSeconds);
+        if ($this->nativeRedis) {
+            try {
+                return (bool)$this->nativeRedis->set($key, $value, ['nx', 'ex' => $ttl]);
+            } catch (\Throwable $e) {
+                return false;
+            }
+        }
+        $res = $this->sendCommand(['SET', $key, $value, 'EX', (string)$ttl, 'NX']);
+        return ($res === 'OK' || $res === true);
+    }
+
     public function incr(string $key): int|false {
         if ($this->nativeRedis) {
             try {

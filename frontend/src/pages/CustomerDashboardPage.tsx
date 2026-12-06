@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useCustomerLiveTraffic } from '@/hooks/useCustomerLiveTraffic';
 import { useNavigate, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
@@ -71,11 +72,7 @@ export default function CustomerDashboardPage() {
   const [error, setError] = useState<string | null>(null);
   const [copiedMac, setCopiedMac] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
-  const [liveTraffic, setLiveTraffic] = useState<{
-    download_bps: number;
-    upload_bps: number;
-    status?: 'online' | 'offline';
-  } | null>(null);
+  const liveTraffic = useCustomerLiveTraffic(false);
 
   const { sortConfig: paySort, handleSort: handlePaySort, sortedRows: sortedPayments } = useTableSort(payments);
   const { sortConfig: ticketSort, handleSort: handleTicketSort, sortedRows: sortedTickets } = useTableSort(tickets);
@@ -115,16 +112,6 @@ export default function CustomerDashboardPage() {
     loadDashboard();
     loadPayments();
     loadTickets();
-
-    const fetchLive = () => {
-      customerPortalService
-        .getLiveTraffic()
-        .then((res) => setLiveTraffic(res.data))
-        .catch(() => {});
-    };
-    fetchLive();
-    const timer = setInterval(fetchLive, 3000);
-    return () => clearInterval(timer);
   }, []);
 
   useEffect(() => {
