@@ -352,4 +352,25 @@ export const customerPortalService = {
     const response = await api.post<{ success: boolean; message: string; data?: any }>('/customer/update-profile', payload);
     return response.data;
   },
+
+  async getNotifications(): Promise<{
+    success: boolean;
+    unreadCount: number;
+    data: Array<{
+      id: number;
+      title: string;
+      message: string;
+      noticeType: 'info' | 'billing' | 'maintenance' | 'offer' | string;
+      isRead: boolean;
+      createdAt: string;
+    }>;
+  }> {
+    const response = await api.get('/customer/notifications');
+    return response.data;
+  },
+
+  async markNotificationsRead(id?: number | null): Promise<{ success: boolean }> {
+    const response = await api.post<{ success: boolean }>('/customer/notifications/read', id ? { id } : {});
+    return response.data;
+  },
 };

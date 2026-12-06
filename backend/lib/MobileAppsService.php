@@ -50,7 +50,7 @@ class MobileAppsService {
                 'latest_version_code' => 1,
                 'min_supported_version_code' => 1,
                 'force_update' => 0,
-                'download_url' => 'https://app.mugdho.net/downloads/mugdho-merchant.apk',
+                'download_url' => 'https://app.mugdho.net/api/v1/apps/download/merchant_app',
                 'update_title' => 'Update Required',
                 'update_message' => 'A mandatory update is required for the Merchant App.',
                 'maintenance_mode' => 0,

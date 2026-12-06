@@ -80,6 +80,17 @@ class SaaSAppsController {
             $payload['check_interval_minutes'] = $settings['checkIntervalMinutes'];
             $payload['global_notice'] = $settings['globalNotice'];
 
+            // Attach short-lived signed download grant for private Merchant APK only when authenticated
+            if ($appKey === 'merchant_app' && $authUser !== null && !empty($payload['download_url'])) {
+                require_once __DIR__ . '/../lib/MerchantMfsService.php';
+                if (MerchantMfsService::canUseMerchantApp($authUser)) {
+                    $exp = time() + 600;
+                    $grant = self::makeDownloadGrant($appKey, $exp);
+                    $sep = str_contains($payload['download_url'], '?') ? '&' : '?';
+                    $payload['download_url'] .= "{$sep}exp={$exp}&grant={$grant}";
+                }
+            }
+
             Response::json(array_merge(['success' => true], $payload));
         } catch (Throwable $e) {
             error_log('SaaSAppsController::publicAppConfig error: ' . $e->getMessage());
@@ -526,5 +537,91 @@ class SaaSAppsController {
             error_log('SaaSAppsController::pruneStaleDevices error: ' . $e->getMessage());
             Response::error('Service temporarily unavailable. Please try again later.', 500);
         }
+    }
+
+    private static function makeDownloadGrant(string $appKey, int $exp): string {
+        $secret = getenv('JWT_SECRET') ?: (defined('JWT_SECRET_FALLBACK') ? JWT_SECRET_FALLBACK : 'mugdho_app_dl_key');
+        return hash_hmac('sha256', $appKey . '|' . $exp, $secret);
+    }
+
+    /**
+     * Private authenticated APK download handler (GET /apps/download/:appKey).
+     * Public anonymous visitors are denied (401/403) for merchant_app and isp_app.
+     */
+    public static function downloadApp(string $appKey): void {
+        $appKey = strtolower(trim($appKey));
+        if (!in_array($appKey, ['customer_app', 'merchant_app', 'isp_app'], true)) {
+            Response::error('Application package not found.', 404);
+            return;
+        }
+
+        if ($appKey !== 'customer_app') {
+            $exp = (int)($_GET['exp'] ?? 0);
+            $grant = trim((string)($_GET['grant'] ?? ''));
+            $hasValidGrant = $exp > time() && $grant !== '' && hash_equals(self::makeDownloadGrant($appKey, $exp), $grant);
+
+            if (!$hasValidGrant) {
+                $user = AuthMiddleware::requireAuth();
+                if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
+                    Response::error('Forbidden', 403);
+                }
+                if ($appKey === 'merchant_app') {
+                    require_once __DIR__ . '/../lib/MerchantMfsService.php';
+                    $db = Database::getConnection();
+                    MerchantMfsService::ensureTables($db);
+                    if (!MerchantMfsService::canUseMerchantApp($user)) {
+                        Response::error('Permission denied to download Merchant App.', 403);
+                    }
+                } else {
+                    require_once __DIR__ . '/../lib/HierarchySecurityService.php';
+                    if (!HierarchySecurityService::isIspAdmin($user) && ($user['role'] ?? '') !== 'saas_admin') {
+                        Response::error('Administrator access required.', 403);
+                    }
+                }
+            }
+        }
+
+        $candidates = match ($appKey) {
+            'customer_app' => [
+                __DIR__ . '/../../frontend/public/downloads/mugdho-customer.apk',
+                __DIR__ . '/../../public/downloads/mugdho-customer.apk',
+            ],
+            'merchant_app' => [
+                __DIR__ . '/../storage/apps/mugdho-merchant.apk',
+            ],
+            'isp_app' => [
+                __DIR__ . '/../storage/apps/mugdho-isp-admin.apk',
+            ],
+        };
+
+        $filePath = null;
+        foreach ($candidates as $cand) {
+            if (is_file($cand)) {
+                $filePath = $cand;
+                break;
+            }
+        }
+
+        if (!$filePath) {
+            Response::error('Application package is not yet published.', 404);
+            return;
+        }
+
+        $downloadName = match ($appKey) {
+            'customer_app' => 'Mugdho-Customer-App.apk',
+            'merchant_app' => 'Mugdho-Merchant-App.apk',
+            'isp_app' => 'Mugdho-ISP-Admin-App.apk',
+        };
+
+        if (ob_get_level()) {
+            ob_end_clean();
+        }
+        header('Content-Type: application/vnd.android.package-archive');
+        header('Content-Disposition: attachment; filename="' . $downloadName . '"');
+        header('Content-Length: ' . filesize($filePath));
+        header('Cache-Control: no-store, no-cache, must-revalidate');
+        header('X-Content-Type-Options: nosniff');
+        readfile($filePath);
+        exit;
     }
 }

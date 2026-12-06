@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.ManageAccounts
 import androidx.compose.material.icons.rounded.NightsStay
+import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -224,7 +225,9 @@ fun StudioPortalTopBar(
     isOnline: Boolean,
     isDark: Boolean,
     palette: WebPortalPalette,
+    unreadNoticeCount: Int = 0,
     onToggleTheme: () -> Unit,
+    onOpenNotifications: () -> Unit = {},
     onOpenProfileMenu: () -> Unit,
 ) {
     Surface(
@@ -277,11 +280,49 @@ fun StudioPortalTopBar(
                 }
             }
 
-            // Right Controls: 3D Sun/Moon Toggle + Profile Pill
+            // Right Controls: Notification Bell + 3D Sun/Moon Toggle + Profile Pill
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                Box {
+                    Surface(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clickable(onClick = onOpenNotifications),
+                        shape = CircleShape,
+                        color = palette.pillSurface,
+                        border = BorderStroke(1.dp, palette.sheetBorder)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.NotificationsNone,
+                                contentDescription = "Notifications",
+                                tint = palette.primaryText,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    if (unreadNoticeCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(if (unreadNoticeCount > 9) 17.dp else 16.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFF43F5E)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (unreadNoticeCount > 9) "9+" else unreadNoticeCount.toString(),
+                                color = Color.White,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
                 Theme3DSwitch(isDark = isDark, onToggle = onToggleTheme)
 
                 Surface(

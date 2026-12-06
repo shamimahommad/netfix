@@ -9,6 +9,7 @@ import net.mugdho.customer.core.model.CreateTicketRequest
 import net.mugdho.customer.core.model.CustomerDashboardData
 import net.mugdho.customer.core.model.CustomerLoginRequest
 import net.mugdho.customer.core.model.CustomerLoginResponse
+import net.mugdho.customer.core.model.CustomerNotificationsResponse
 import net.mugdho.customer.core.model.CustomerProfile
 import net.mugdho.customer.core.model.CustomerTicket
 import net.mugdho.customer.core.model.InitiatePaymentRequest
@@ -17,6 +18,7 @@ import net.mugdho.customer.core.model.InitiateRenewRequest
 import net.mugdho.customer.core.model.InvoiceItem
 import net.mugdho.customer.core.model.LiveTrafficData
 import net.mugdho.customer.core.model.LogoutRequest
+import net.mugdho.customer.core.model.MarkNoticeReadRequest
 import net.mugdho.customer.core.model.PackageItem
 import net.mugdho.customer.core.model.PaymentHistoryItem
 import net.mugdho.customer.core.model.PaymentMethodItem
@@ -48,6 +50,12 @@ interface MugdhoApiService {
 
     @GET("customer/dashboard")
     suspend fun getDashboard(): ApiEnvelope<CustomerDashboardData>
+
+    @GET("customer/notifications")
+    suspend fun getNotifications(): CustomerNotificationsResponse
+
+    @POST("customer/notifications/read")
+    suspend fun markNotificationsRead(@Body body: MarkNoticeReadRequest): SimpleActionResponse
 
     @GET("customer/live-traffic")
     suspend fun getLiveTraffic(): ApiEnvelope<LiveTrafficData>

@@ -476,3 +476,25 @@ data class AppConfigResponse(
     @SerialName("maintenance_mode") val maintenanceMode: Boolean = false,
     @SerialName("maintenance_message") val maintenanceMessage: String = "",
 )
+
+@Serializable
+data class CustomerNoticeItem(
+    val id: Long = 0L,
+    val title: String = "",
+    val message: String = "",
+    val noticeType: String = "info",
+    val isRead: Boolean = false,
+    val createdAt: String = "",
+)
+
+@Serializable
+data class CustomerNotificationsResponse(
+    val success: Boolean = true,
+    val unreadCount: Int = 0,
+    val data: List<CustomerNoticeItem> = emptyList(),
+)
+
+@Serializable
+data class MarkNoticeReadRequest(
+    val id: Long? = null,
+)

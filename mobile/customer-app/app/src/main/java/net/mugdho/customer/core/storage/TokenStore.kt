@@ -136,5 +136,13 @@ class TokenStore(context: Context) {
             }
             return clean
         }
+
+        private const val KEY_LAST_SEEN_NOTICE_ID = "last_seen_notice_id"
+    }
+
+    fun getLastSeenNoticeId(): Long = prefs.getLong(KEY_LAST_SEEN_NOTICE_ID, 0L)
+
+    fun setLastSeenNoticeId(id: Long) {
+        prefs.edit().putLong(KEY_LAST_SEEN_NOTICE_ID, id).apply()
     }
 }

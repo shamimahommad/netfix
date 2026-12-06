@@ -16,6 +16,11 @@ import {
   Wifi,
   WifiOff,
   UserCog,
+  Bell,
+  CheckCheck,
+  Info,
+  Wrench,
+  Sparkles,
 } from 'lucide-react';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useAuthStore } from '@/stores/authStore';
@@ -205,6 +210,144 @@ function ProfileDropdown({
   );
 }
 
+interface CustomerNotice {
+  id: number;
+  title: string;
+  message: string;
+  noticeType: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
+function NotificationDropdown({
+  notices,
+  unreadCount,
+  onMarkRead,
+}: {
+  notices: CustomerNotice[];
+  unreadCount: number;
+  onMarkRead: (id?: number | null) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, []);
+
+  const getTypeIcon = (noticeType: string) => {
+    if (noticeType === 'billing') return <CreditCard className="w-4 h-4 text-emerald-500 shrink-0" />;
+    if (noticeType === 'maintenance') return <Wrench className="w-4 h-4 text-amber-500 shrink-0" />;
+    if (noticeType === 'offer') return <Sparkles className="w-4 h-4 text-violet-500 shrink-0" />;
+    return <Info className="w-4 h-4 text-sky-500 shrink-0" />;
+  };
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-label="Notifications"
+        className="relative flex items-center justify-center w-9 h-9 rounded-full bg-white dark:bg-[#161e2b] border border-slate-200/90 dark:border-white/[0.1] shadow-[0_3px_10px_-3px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_4px_12px_-3px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.08)] hover:border-slate-300 dark:hover:border-white/[0.18] text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
+      >
+        <Bell className="w-4 h-4" strokeWidth={2} />
+        {unreadCount > 0 && (
+          <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center border-2 border-[#eef2f7] dark:border-[#0b0f17]">
+            {unreadCount > 9 ? '9+' : unreadCount}
+          </span>
+        )}
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <>
+            <div
+              className="sm:hidden fixed inset-0 bg-slate-950/50 dark:bg-black/65 z-[90] backdrop-blur-[2px]"
+              onClick={() => setOpen(false)}
+            />
+            <motion.div
+              initial={{ opacity: 0, y: 8, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 8, scale: 0.97 }}
+              transition={{ duration: 0.16, ease: EASE_OUT }}
+              className="fixed inset-x-3 top-16 sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 w-auto sm:w-96 rounded-[24px] bg-white dark:bg-[#141a24] border border-slate-200/90 dark:border-white/[0.09] shadow-[0_24px_54px_-14px_rgba(15,23,42,0.22),inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-[0_28px_64px_-16px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.09)] z-[100] overflow-hidden text-slate-800 dark:text-slate-200"
+            >
+              <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Notifications</h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {unreadCount > 0 ? `${unreadCount} unread message${unreadCount > 1 ? 's' : ''}` : 'All caught up'}
+                  </p>
+                </div>
+                {unreadCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onMarkRead(null)}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                  >
+                    <CheckCheck className="w-3.5 h-3.5" />
+                    <span>Mark all read</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="max-h-80 overflow-y-auto divide-y divide-slate-200/60 dark:divide-white/[0.06]">
+                {notices.length === 0 ? (
+                  <div className="py-10 px-4 text-center">
+                    <Bell className="w-7 h-7 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
+                    <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                      No notifications right now
+                    </p>
+                  </div>
+                ) : (
+                  notices.map((notice) => (
+                    <button
+                      key={notice.id}
+                      type="button"
+                      onClick={() => {
+                        if (!notice.isRead) onMarkRead(notice.id);
+                      }}
+                      className={`w-full text-left px-4 py-3 transition-colors flex items-start gap-3 ${
+                        notice.isRead
+                          ? 'hover:bg-slate-50 dark:hover:bg-white/[0.03]'
+                          : 'bg-emerald-500/[0.05] dark:bg-emerald-500/[0.08] hover:bg-emerald-500/[0.09]'
+                      }`}
+                    >
+                      <div className="mt-0.5 p-2 rounded-xl bg-slate-100 dark:bg-[#1a2230] border border-slate-200/70 dark:border-white/[0.06]">
+                        {getTypeIcon(notice.noticeType)}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                            {notice.title}
+                          </p>
+                          {!notice.isRead && (
+                            <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed whitespace-pre-line">
+                          {notice.message}
+                        </p>
+                        <p className="text-[10px] text-slate-400 mt-1">
+                          {notice.createdAt ? new Date(notice.createdAt.replace(' ', 'T')).toLocaleString() : ''}
+                        </p>
+                      </div>
+                    </button>
+                  ))
+                )}
+              </div>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
 export default function CustomerPortalLayout() {
   const { theme, toggleTheme } = useTheme();
   const isDark = theme === 'dark';
@@ -212,6 +355,32 @@ export default function CustomerPortalLayout() {
   const { profile, setProfile } = useCustomerPortalProfile();
   const [copied, setCopied] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+  const [notices, setNotices] = useState<CustomerNotice[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  const loadNotifications = () => {
+    customerPortalService
+      .getNotifications()
+      .then((res) => {
+        if (res.success) {
+          setNotices(res.data || []);
+          setUnreadCount(res.unreadCount || 0);
+        }
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    loadNotifications();
+    const timer = window.setInterval(loadNotifications, 60000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const handleMarkNotificationsRead = (id?: number | null) => {
+    setNotices((prev) => prev.map((n) => (!id || n.id === id ? { ...n, isRead: true } : n)));
+    setUnreadCount((prev) => (!id ? 0 : Math.max(0, prev - 1)));
+    customerPortalService.markNotificationsRead(id).catch(() => {});
+  };
 
   useEffect(() => {
     customerPortalService
@@ -353,6 +522,12 @@ export default function CustomerPortalLayout() {
                   className="absolute top-1 left-1 w-7 h-7 rounded-full bg-white dark:bg-[#243044] border border-slate-200/80 dark:border-white/[0.12] shadow-[0_2px_6px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_3px_8px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.14)]"
                 />
               </button>
+
+              <NotificationDropdown
+                notices={notices}
+                unreadCount={unreadCount}
+                onMarkRead={handleMarkNotificationsRead}
+              />
 
               <ProfileDropdown
                 profile={profile}

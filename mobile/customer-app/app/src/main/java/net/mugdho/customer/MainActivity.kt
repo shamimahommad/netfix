@@ -224,14 +224,68 @@ private fun MugdhoCustomerApp(
         }
     }
 
+    var customerNotices by remember { mutableStateOf<List<net.mugdho.customer.core.model.CustomerNoticeItem>>(emptyList()) }
+    var unreadNoticeCount by remember { mutableStateOf(0) }
+    var showNotificationsSheet by remember { mutableStateOf(false) }
+    val noticeScope = rememberCoroutineScope()
+
+    net.mugdho.customer.ui.components.RequestNotificationPermissionOnLogin(isLoggedIn = isLoggedIn)
+
+    fun refreshNotifications(notifyDevice: Boolean = true) {
+        noticeScope.launch {
+            when (val res = repository.getNotifications()) {
+                is ApiResult.Success -> {
+                    val items = res.data.data
+                    customerNotices = items
+                    unreadNoticeCount = res.data.unreadCount
+                    if (notifyDevice) {
+                        val lastSeenId = tokenStore.getLastSeenNoticeId()
+                        val newestUnread = items.firstOrNull { !it.isRead && it.id > lastSeenId }
+                        if (newestUnread != null) {
+                            tokenStore.setLastSeenNoticeId(newestUnread.id)
+                            net.mugdho.customer.core.CustomerNotificationHelper.showLocalNotification(context, newestUnread)
+                        } else {
+                            val newestAny = items.maxOfOrNull { it.id } ?: 0L
+                            if (newestAny > lastSeenId) {
+                                tokenStore.setLastSeenNoticeId(newestAny)
+                            }
+                        }
+                    }
+                }
+                is ApiResult.Error -> Unit
+            }
+        }
+    }
+
+    fun markNotificationsRead(noticeId: Long?) {
+        customerNotices = customerNotices.map {
+            if (noticeId == null || it.id == noticeId) it.copy(isRead = true) else it
+        }
+        unreadNoticeCount = customerNotices.count { !it.isRead }
+        noticeScope.launch {
+            repository.markNotificationsRead(noticeId)
+        }
+    }
+
     LaunchedEffect(isLoggedIn) {
         if (isLoggedIn) {
             showQuickPay = false
             loadDashboard(fromPull = false)
+            refreshNotifications(notifyDevice = true)
         } else {
             dashboard = null
             liveTraffic = null
+            customerNotices = emptyList()
+            unreadNoticeCount = 0
+            showNotificationsSheet = false
             activeTab = PortalTab.HOME
+        }
+    }
+
+    LaunchedEffect(isLoggedIn, isForeground) {
+        while (isActive && isLoggedIn && isForeground) {
+            delay(45_000L)
+            refreshNotifications(notifyDevice = true)
         }
     }
 
@@ -334,7 +388,12 @@ private fun MugdhoCustomerApp(
                     isOnline = isOnline,
                     isDark = isDark,
                     palette = palette,
+                    unreadNoticeCount = unreadNoticeCount,
                     onToggleTheme = { tokenStore.setThemeMode(if (isDark) "light" else "dark") },
+                    onOpenNotifications = {
+                        showNotificationsSheet = true
+                        refreshNotifications(notifyDevice = false)
+                    },
                     onOpenProfileMenu = { showProfileMenu = true }
                 )
             },
@@ -457,6 +516,16 @@ private fun MugdhoCustomerApp(
                 }
             }
         }
+    }
+
+    if (showNotificationsSheet) {
+        net.mugdho.customer.ui.components.CustomerNotificationsSheet(
+            notices = customerNotices,
+            unreadCount = unreadNoticeCount,
+            palette = palette,
+            onMarkRead = ::markNotificationsRead,
+            onDismiss = { showNotificationsSheet = false },
+        )
     }
 
     // Top-right Profile Popover Sheet (matches ProfileDropdown in CustomerPortalLayout.tsx)

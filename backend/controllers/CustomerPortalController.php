@@ -964,4 +964,40 @@ class CustomerPortalController {
             ]
         ], 201);
     }
+
+    /**
+     * GET /customer/notifications
+     * Fetch announcements targeted ONLY to this subscriber's ISP tenant.
+     */
+    public static function getNotifications(): void {
+        [$customer, $db] = self::requireCustomerAuth();
+        require_once __DIR__ . '/../lib/CustomerNotificationsService.php';
+        $res = CustomerNotificationsService::getForCustomer(
+            $db,
+            (int)$customer['tenant_id'],
+            (int)$customer['customer_id']
+        );
+        Response::json([
+            'success' => true,
+            'unreadCount' => $res['unreadCount'],
+            'data' => $res['items'],
+        ]);
+    }
+
+    /**
+     * POST /customer/notifications/read
+     */
+    public static function markNotificationsRead(): void {
+        [$customer, $db] = self::requireCustomerAuth();
+        require_once __DIR__ . '/../lib/CustomerNotificationsService.php';
+        $data = json_decode(file_get_contents('php://input'), true) ?: [];
+        $nid = !empty($data['id']) ? (int)$data['id'] : null;
+        CustomerNotificationsService::markRead(
+            $db,
+            (int)$customer['tenant_id'],
+            (int)$customer['customer_id'],
+            $nid
+        );
+        Response::json(['success' => true]);
+    }
 }

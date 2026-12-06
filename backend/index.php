@@ -56,6 +56,7 @@ require_once __DIR__ . '/controllers/BtrcReportController.php';
 require_once __DIR__ . '/controllers/TicketController.php';
 require_once __DIR__ . '/controllers/SaaSAppsController.php';
 require_once __DIR__ . '/controllers/MerchantAppController.php';
+require_once __DIR__ . '/controllers/TenantAppsController.php';
 
 // Parse Request Path and Method
 $rawUri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
@@ -1026,6 +1027,12 @@ if ($method === 'GET' && $uri === '/customer/tickets') {
 if ($method === 'POST' && $uri === '/customer/tickets') {
     CustomerPortalController::createTicket();
 }
+if ($method === 'GET' && ($uri === '/customer/notifications' || $uri === '/customer-portal/notifications')) {
+    CustomerPortalController::getNotifications();
+}
+if ($method === 'POST' && ($uri === '/customer/notifications/read' || $uri === '/customer-portal/notifications/read')) {
+    CustomerPortalController::markNotificationsRead();
+}
 
 // ---------------------------------------------------------------------
 // SUPPORT & TICKET MANAGEMENT (ISP ADMIN / STAFF)
@@ -1111,6 +1118,22 @@ if ($method === 'GET' && ($uri === '/public/app-config' || $uri === '/apps/versi
 }
 if ($method === 'POST' && $uri === '/apps/heartbeat') {
     SaaSAppsController::heartbeat();
+}
+if ($method === 'GET' && preg_match('#^/apps/download/([a-z0-9_]+)$#', $uri, $m)) {
+    SaaSAppsController::downloadApp($m[1]);
+}
+
+// ---------------------------------------------------------------------
+// ISP ADMIN SETTINGS > APPS & CUSTOMER NOTIFICATIONS
+// ---------------------------------------------------------------------
+if ($method === 'GET' && $uri === '/tenant/apps') {
+    TenantAppsController::overview();
+}
+if ($method === 'POST' && $uri === '/tenant/apps/notifications') {
+    TenantAppsController::createNotification();
+}
+if ($method === 'DELETE' && preg_match('#^/tenant/apps/notifications/([0-9]+)$#', $uri, $m)) {
+    TenantAppsController::deleteNotification($m[1]);
 }
 
 // ---------------------------------------------------------------------

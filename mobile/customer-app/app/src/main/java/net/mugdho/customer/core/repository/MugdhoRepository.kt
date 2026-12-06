@@ -11,6 +11,7 @@ import net.mugdho.customer.core.model.CreateTicketRequest
 import net.mugdho.customer.core.model.CustomerDashboardData
 import net.mugdho.customer.core.model.CustomerLoginRequest
 import net.mugdho.customer.core.model.CustomerLoginResponse
+import net.mugdho.customer.core.model.CustomerNotificationsResponse
 import net.mugdho.customer.core.model.CustomerProfile
 import net.mugdho.customer.core.model.CustomerTicket
 import net.mugdho.customer.core.model.InitiatePaymentRequest
@@ -19,6 +20,7 @@ import net.mugdho.customer.core.model.InitiateRenewRequest
 import net.mugdho.customer.core.model.InvoiceItem
 import net.mugdho.customer.core.model.LiveTrafficData
 import net.mugdho.customer.core.model.LogoutRequest
+import net.mugdho.customer.core.model.MarkNoticeReadRequest
 import net.mugdho.customer.core.model.PackageItem
 import net.mugdho.customer.core.model.PaymentHistoryItem
 import net.mugdho.customer.core.model.PaymentMethodItem
@@ -113,6 +115,15 @@ class MugdhoRepository(
         }
         tokenStore.clearSession()
     }
+
+    suspend fun getNotifications(): ApiResult<CustomerNotificationsResponse> =
+        safeCall { network.service().getNotifications() }
+
+    suspend fun markNotificationsRead(id: Long? = null): ApiResult<Boolean> =
+        safeCall {
+            network.service().markNotificationsRead(MarkNoticeReadRequest(id = id))
+            true
+        }
 
     suspend fun getDashboard(): ApiResult<CustomerDashboardData> {
         val res = safeCall {
