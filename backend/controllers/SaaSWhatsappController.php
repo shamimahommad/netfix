@@ -44,7 +44,7 @@ class SaaSWhatsappController {
                 SELECT
                     t.`tenant_id`,
                     t.`tenant_name`,
-                    t.`company_code`,
+                    t.`tenant_code` AS company_code,
                     t.`status`,
                     g.`group_id`,
                     g.`group_name`,

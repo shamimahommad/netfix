@@ -39,7 +39,7 @@ try {
                 d.`management_ip`,
                 d.`vpn_ip`,
                 d.`connection_mode`,
-                d.`api_port`,
+                d.`management_port`,
                 d.`winbox_port`,
                 d.`web_port`,
                 d.`status`
@@ -59,7 +59,7 @@ try {
 
             $dtype = strtolower((string)($dev['device_type'] ?? 'router'));
             $ports = [];
-            if (!empty($dev['api_port'])) $ports[] = (int)$dev['api_port'];
+            if (!empty($dev['management_port'])) $ports[] = (int)$dev['management_port'];
             if (!empty($dev['winbox_port'])) $ports[] = (int)$dev['winbox_port'];
             if (!empty($dev['web_port'])) $ports[] = (int)$dev['web_port'];
             if ($dtype === 'olt') {
