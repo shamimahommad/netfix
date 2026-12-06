@@ -92,7 +92,7 @@ class TenantAppsController {
             $nStmt = $db->prepare("
                 SELECT
                     n.*,
-                    sa.`area_name` AS target_area_name,
+                    sa.`name` AS target_area_name,
                     c.`full_name` AS target_customer_name,
                     c.`customer_code` AS target_customer_code,
                     (SELECT COUNT(*) FROM `customer_app_notification_reads` r WHERE r.`notification_id` = n.`id`) AS read_count
@@ -124,7 +124,7 @@ class TenantAppsController {
             }, $notifRows);
 
             // Tenant service areas for targeted zone alerts
-            $areaStmt = $db->prepare("SELECT `service_area_id` AS id, `area_name` AS name FROM `service_areas` WHERE `tenant_id` = :tid ORDER BY `area_name` ASC");
+            $areaStmt = $db->prepare("SELECT `service_area_id` AS id, `name` FROM `service_areas` WHERE `tenant_id` = :tid ORDER BY `name` ASC");
             $areaStmt->execute(['tid' => $tenantId]);
             $areas = $areaStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 

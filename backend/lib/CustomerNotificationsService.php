@@ -47,7 +47,7 @@ class CustomerNotificationsService {
     public static function getForCustomer(PDO $db, int $tenantId, int $customerId): array {
         self::ensureTables($db);
 
-        $cStmt = $db->prepare("SELECT `customer_id`, `status`, `billing_status`, `service_area_id`
+        $cStmt = $db->prepare("SELECT `customer_id`, `status`, `billing_status`, `metadata`
             FROM `customers`
             WHERE `customer_id` = :cid AND `tenant_id` = :tid LIMIT 1");
         $cStmt->execute(['cid' => $customerId, 'tid' => $tenantId]);
@@ -56,7 +56,16 @@ class CustomerNotificationsService {
             return ['items' => [], 'unreadCount' => 0];
         }
 
-        $areaId = !empty($cust['service_area_id']) ? (int)$cust['service_area_id'] : 0;
+        $meta = !empty($cust['metadata']) ? (json_decode((string)$cust['metadata'], true) ?: []) : [];
+        $rawArea = $meta['service_area_id'] ?? $meta['area_id'] ?? $meta['area'] ?? null;
+        $areaId = 0;
+        if (is_numeric($rawArea)) {
+            $areaId = (int)$rawArea;
+        } elseif (is_string($rawArea) && trim($rawArea) !== '') {
+            $aStmt = $db->prepare("SELECT `service_area_id` FROM `service_areas` WHERE `tenant_id` = :tid AND `name` = :aname LIMIT 1");
+            $aStmt->execute(['tid' => $tenantId, 'aname' => trim($rawArea)]);
+            $areaId = (int)($aStmt->fetchColumn() ?: 0);
+        }
         $isActive = strtolower((string)($cust['status'] ?? '')) === 'active'
             && strtolower((string)($cust['billing_status'] ?? '')) === 'paid';
         $isExpired = strtolower((string)($cust['billing_status'] ?? '')) !== 'paid';
