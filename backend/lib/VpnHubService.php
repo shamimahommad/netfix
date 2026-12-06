@@ -444,7 +444,7 @@ class VpnHubService {
     /**
      * Remove previously tagged Mugdho rules from a firewall table (filter or nat) cleanly.
      */
-    private static function removeMugdhoFirewallRules(object $api, string $tablePath, array $prefixes): ?string {
+    private static function removeMugdhoFirewallRules(object $api, string $tablePath, array $prefixes, bool $exactMatch = false): ?string {
         $rows = $api->comm("{$tablePath}/print");
         if (!is_array($rows)) {
             return null;
@@ -455,7 +455,7 @@ class VpnHubService {
             $comment = (string)($row['comment'] ?? '');
             $matched = false;
             foreach ($prefixes as $prefix) {
-                if (stripos($comment, $prefix) === 0) {
+                if ($exactMatch ? (strcasecmp($comment, $prefix) === 0) : (stripos($comment, $prefix) === 0)) {
                     $matched = true;
                     break;
                 }
@@ -1187,7 +1187,10 @@ class VpnHubService {
                 self::removeMugdhoFirewallRules($api, '/ip/firewall/nat', [
                     "Mugdho Winbox FWD #{$deviceId}",
                     "Mugdho Winbox SNAT #{$deviceId}",
-                ]);
+                ], true);
+                self::removeMugdhoFirewallRules($api, '/ip/firewall/filter', [
+                    "Mugdho Winbox Allow #{$deviceId}",
+                ], true);
             }
         } catch (\Throwable $e) {
             error_log('VpnHubService::removeSecretFromHub error: ' . $e->getMessage());
@@ -1258,9 +1261,25 @@ class VpnHubService {
                     if (!empty($winboxSvc['port'])) {
                         $winboxPort = (int)$winboxSvc['port'];
                     }
-                    if (($winboxSvc['disabled'] ?? 'false') === 'true' && !empty($winboxSvc['.id'])) {
+                    $setParams = ['=.id=' . $winboxSvc['.id']];
+                    $needsUpdate = false;
+                    if (($winboxSvc['disabled'] ?? 'false') === 'true') {
+                        $setParams[] = '=disabled=no';
+                        $needsUpdate = true;
+                    }
+                    // If ISP restricted /ip/service winbox addresses, ensure Hub gateway IP is allowed without clearing existing IPs
+                    $allowedAddr = trim((string)($winboxSvc['address'] ?? ''));
+                    if ($allowedAddr !== '') {
+                        $addrParts = array_values(array_filter(array_map('trim', explode(',', $allowedAddr))));
+                        if (!in_array($gatewayIp, $addrParts, true) && !in_array($gatewayIp . '/32', $addrParts, true)) {
+                            $addrParts[] = $gatewayIp . '/32';
+                            $setParams[] = '=address=' . implode(',', $addrParts);
+                            $needsUpdate = true;
+                        }
+                    }
+                    if ($needsUpdate) {
                         try {
-                            self::execRouterCmd($rApi, '/ip/service/set', ['=.id=' . $winboxSvc['.id'], '=disabled=no']);
+                            self::execRouterCmd($rApi, '/ip/service/set', $setParams);
                         } catch (\Throwable $ignored) {}
                     }
                 }
@@ -1268,19 +1287,23 @@ class VpnHubService {
                    ->execute(['wp' => $winboxPort, 'id' => $routerId]);
 
                 // Ensure Mugdho VPN Winbox Allow firewall rule exists on the remote router
-                self::removeMugdhoFirewallRules($rApi, '/ip/firewall/filter', ['Mugdho VPN Winbox Allow']);
+                self::removeMugdhoFirewallRules($rApi, '/ip/firewall/filter', ['Mugdho VPN Winbox Allow'], true);
                 $existingFilters = $rApi->comm('/ip/firewall/filter/print');
                 $firstId = (is_array($existingFilters) && !empty($existingFilters[0]['.id'])) ? (string)$existingFilters[0]['.id'] : null;
+                $hasNamedTunnel = (bool)self::findNamedRow($rApi, '/interface/sstp-client/print', 'mugdho-vpn-uplink');
                 $wbComment = 'Mugdho VPN Winbox Allow';
-                self::execRouterCmd($rApi, '/ip/firewall/filter/add', [
+                $wbRule = [
                     '=chain=input',
-                    '=in-interface=mugdho-vpn-uplink',
                     '=src-address=' . $gatewayIp,
                     '=protocol=tcp',
                     '=dst-port=' . $winboxPort,
                     '=action=accept',
                     '=comment=' . $wbComment,
-                ]);
+                ];
+                if ($hasNamedTunnel) {
+                    $wbRule[] = '=in-interface=mugdho-vpn-uplink';
+                }
+                self::execRouterCmd($rApi, '/ip/firewall/filter/add', $wbRule);
                 self::moveRuleToTopByComment($rApi, '/ip/firewall/filter', $wbComment, $firstId);
             } catch (\Throwable $e) {
                 error_log("openRemoteWinbox remote check non-fatal: " . $e->getMessage());
@@ -1300,12 +1323,19 @@ class VpnHubService {
         }
         $hubApi = $conn['client'];
         try {
-            // Ensure established VPN return traffic is allowed above Drop Hub LAN rule
+            // Ensure established VPN return traffic & incoming Winbox dstnat forward traffic are allowed cleanly
+            $winboxFilterComment = "Mugdho Winbox Allow #{$routerId}";
+            $firstFilterId = self::removeMugdhoFirewallRules($hubApi, '/ip/firewall/filter', [$winboxFilterComment], true);
+
             $filters = $hubApi->comm('/ip/firewall/filter/print');
             $hasEst = false;
             $blockRuleId = null;
+            $topFilterId = null;
             foreach (is_array($filters) ? $filters : [] as $fr) {
                 if (!is_array($fr)) continue;
+                if ($topFilterId === null && !empty($fr['.id'])) {
+                    $topFilterId = (string)$fr['.id'];
+                }
                 $c = (string)($fr['comment'] ?? '');
                 if (stripos($c, 'Mugdho Allow Established VPN Reply') === 0) {
                     $hasEst = true;
@@ -1326,9 +1356,32 @@ class VpnHubService {
                 self::moveRuleToTopByComment($hubApi, '/ip/firewall/filter', $estComment, $blockRuleId);
             }
 
+            try {
+                self::execRouterCmd($hubApi, '/ip/firewall/filter/add', [
+                    '=chain=forward',
+                    '=protocol=tcp',
+                    '=dst-address=' . $vpnIp,
+                    '=dst-port=' . $winboxPort,
+                    '=connection-nat-state=dstnat',
+                    '=action=accept',
+                    '=comment=' . $winboxFilterComment,
+                ]);
+            } catch (\Throwable $fallbackErr) {
+                self::execRouterCmd($hubApi, '/ip/firewall/filter/add', [
+                    '=chain=forward',
+                    '=in-interface=!all-ppp',
+                    '=protocol=tcp',
+                    '=dst-address=' . $vpnIp,
+                    '=dst-port=' . $winboxPort,
+                    '=action=accept',
+                    '=comment=' . $winboxFilterComment,
+                ]);
+            }
+            self::moveRuleToTopByComment($hubApi, '/ip/firewall/filter', $winboxFilterComment, $topFilterId ?? $firstFilterId);
+
             $fwdComment = "Mugdho Winbox FWD #{$routerId}";
             $snatComment = "Mugdho Winbox SNAT #{$routerId}";
-            self::removeMugdhoFirewallRules($hubApi, '/ip/firewall/nat', [$fwdComment, $snatComment]);
+            $firstNatId = self::removeMugdhoFirewallRules($hubApi, '/ip/firewall/nat', [$fwdComment, $snatComment], true);
 
             self::execRouterCmd($hubApi, '/ip/firewall/nat/add', [
                 '=chain=dstnat',
@@ -1350,6 +1403,8 @@ class VpnHubService {
                 '=to-addresses=' . $gatewayIp,
                 '=comment=' . $snatComment,
             ]);
+            self::moveRuleToTopByComment($hubApi, '/ip/firewall/nat', $fwdComment, $firstNatId);
+            self::moveRuleToTopByComment($hubApi, '/ip/firewall/nat', $snatComment, $firstNatId);
 
             $db->prepare("UPDATE network_devices SET remote_winbox_port = :rwp WHERE network_device_id = :id")
                ->execute(['rwp' => $publicPort, 'id' => $routerId]);
@@ -1395,7 +1450,10 @@ class VpnHubService {
                     self::removeMugdhoFirewallRules($hubApi, '/ip/firewall/nat', [
                         "Mugdho Winbox FWD #{$routerId}",
                         "Mugdho Winbox SNAT #{$routerId}",
-                    ]);
+                    ], true);
+                    self::removeMugdhoFirewallRules($hubApi, '/ip/firewall/filter', [
+                        "Mugdho Winbox Allow #{$routerId}",
+                    ], true);
                 } catch (\Throwable $ignored) {
                 } finally {
                     if (method_exists($hubApi, 'disconnect')) {
