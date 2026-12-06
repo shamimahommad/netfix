@@ -172,6 +172,16 @@ class MobileAppsService {
                 'maintenance_message' => $meta['maintenance_message'],
             ]);
         }
+
+        // Automatically activate Merchant App when private APK binary is present
+        if (is_file(__DIR__ . '/../storage/apps/mugdho-merchant.apk')) {
+            $db->exec("UPDATE `mobile_app_configs`
+                SET `lifecycle_status` = 'active',
+                    `download_url` = 'https://app.mugdho.net/api/v1/apps/download/merchant_app',
+                    `maintenance_mode` = 0
+                WHERE `app_key` = 'merchant_app'
+                  AND (`lifecycle_status` = 'future' OR `download_url` = '' OR `download_url` LIKE '%/downloads/mugdho-merchant.apk%')");
+        }
     }
 
     public static function getSettings(PDO $db): array {
