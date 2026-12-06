@@ -83,6 +83,7 @@ import { CustomerPortalProvider } from './contexts/CustomerPortalContext';
 import ErrorPage from './pages/ErrorPage';
 import LandingPage from './pages/LandingPage';
 import { getPortalSurface } from './lib/domainRouting';
+import { useAuthStore } from './stores/authStore';
 
 /** Error page that reads status/message from location state (e.g. navigate('/error', { state: { status: 403 } })). */
 function ErrorPageFromLocation() {
@@ -104,7 +105,11 @@ function AppContent() {
   useEffect(() => {
     const checkAuthOnNavigation = () => {
       if (surface === 'landing') return;
-      const hasSession = typeof window !== 'undefined' ? !!localStorage.getItem('auth_user') : false;
+      const { isAuthenticated, user } = useAuthStore.getState();
+      const hasSession =
+        typeof window !== 'undefined'
+          ? Boolean((isAuthenticated && user) || localStorage.getItem('auth_user'))
+          : false;
       const path = window.location.pathname;
       if (surface === 'pay' && (path.startsWith('/dashboard') || path.startsWith('/saas'))) {
         window.location.replace('/');
@@ -122,9 +127,11 @@ function AppContent() {
       }
     };
 
-    const handlePageShow = (_event: PageTransitionEvent) => {
-      // Handles page restore from bfcache (Back-Forward Cache)
-      checkAuthOnNavigation();
+    const handlePageShow = (event: PageTransitionEvent) => {
+      // Only enforce redirect when restored from browser bfcache after logout
+      if (event.persisted) {
+        checkAuthOnNavigation();
+      }
     };
 
     window.addEventListener('pageshow', handlePageShow);

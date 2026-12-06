@@ -125,7 +125,7 @@ export const useAuthStore = create<AuthState>()(
                   }
                 : null,
           });
-          if (me.email) {
+          if (me.user_id) {
             try {
               localStorage.setItem('auth_user', JSON.stringify(userFromMe));
             } catch {

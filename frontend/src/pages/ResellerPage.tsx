@@ -580,6 +580,22 @@ export default function ResellerPage() {
     setImpersonating(true);
     try {
       const data = await authService.impersonate(target.userId);
+      const store = useAuthStore.getState();
+      if (data.user) {
+        store.setUser(data.user);
+        store.setImpersonation(
+          Boolean(data.user.impersonated),
+          data.user.impersonated_by
+            ? {
+                user_id: data.user.impersonated_by,
+                role_code: data.user.impersonated_by_role ?? '',
+                email: data.user.impersonated_by_email ?? undefined,
+              }
+            : null,
+        );
+      } else {
+        await store.refreshMe();
+      }
       toast.success('Switching account…');
       window.location.href = data.redirect_url || '/dashboard';
     } catch (e: any) {

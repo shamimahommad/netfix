@@ -726,6 +726,25 @@ class AuthController {
         Response::json(['allowed' => (object)$allowedMap]);
     }
 
+    private static function buildSwitchUserResponse(array $userRow, ?array $impersonator = null): array {
+        $userType = !empty($userRow['tenant_id']) ? 'isp' : 'saas';
+        return [
+            'user_id' => (string)$userRow['user_id'],
+            'email' => $userRow['email'] ?? '',
+            'username' => $userRow['username'] ?? '',
+            'first_name' => $userRow['first_name'] ?? '',
+            'last_name' => $userRow['last_name'] ?? '',
+            'tenant_id' => !empty($userRow['tenant_id']) ? (string)$userRow['tenant_id'] : null,
+            'user_type' => $userType,
+            'role_code' => $userRow['role'],
+            'role' => $userRow['role'],
+            'impersonated' => $impersonator !== null,
+            'impersonated_by' => $impersonator ? (string)$impersonator['user_id'] : null,
+            'impersonated_by_role' => $impersonator['role'] ?? null,
+            'impersonated_by_email' => $impersonator['email'] ?? null,
+        ];
+    }
+
     public static function impersonate(string $targetUserId): void {
         $currentUser = AuthMiddleware::requireAuth();
         $targetId = (int)$targetUserId;
@@ -765,7 +784,8 @@ class AuthController {
 
         Response::json([
             'authenticated' => true,
-            'redirect_url' => '/dashboard',
+            'redirect_url' => $userType === 'saas' ? '/saas/dashboard' : '/dashboard',
+            'user' => self::buildSwitchUserResponse($targetUser, $currentUser),
         ]);
     }
 
@@ -798,6 +818,7 @@ class AuthController {
         Response::json([
             'authenticated' => true,
             'redirect_url' => $userType === 'saas' ? '/saas/dashboard' : '/dashboard',
+            'user' => self::buildSwitchUserResponse($originalUser),
         ]);
     }
 }

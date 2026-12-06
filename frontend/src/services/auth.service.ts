@@ -57,9 +57,45 @@ export interface MeResponse {
   impersonated_by_email?: string;
 }
 
+export type SwitchedAuthUser = LoginResponse['user'] & {
+  role?: string;
+  username?: string;
+  impersonated?: boolean;
+  impersonated_by?: string | null;
+  impersonated_by_role?: string | null;
+  impersonated_by_email?: string | null;
+};
+
 export interface ImpersonateResponse {
+  authenticated?: boolean;
   redirect_url: string;
   access_token?: string;
+  user?: SwitchedAuthUser;
+}
+
+/**
+ * Synchronize both `auth_user` and Zustand `auth-storage` when switching accounts
+ * so route guards and bfcache checks never fall out of sync.
+ */
+export function syncSwitchedUserStorage(user?: SwitchedAuthUser | null): void {
+  if (typeof window === 'undefined') return;
+  if (user && user.user_id) {
+    try {
+      localStorage.setItem('auth_user', JSON.stringify(user));
+      localStorage.setItem(
+        'auth-storage',
+        JSON.stringify({
+          state: { user, isAuthenticated: true },
+          version: 0,
+        }),
+      );
+    } catch {
+      /* ignore storage errors */
+    }
+    return;
+  }
+  localStorage.removeItem('auth_user');
+  localStorage.removeItem('auth-storage');
 }
 
 export interface CanImpersonateResponse {
@@ -116,14 +152,14 @@ export const authService = {
   /** Start impersonation using HttpOnly session cookie rotation and redirect to dashboard. */
   async impersonate(targetUserId: string): Promise<ImpersonateResponse> {
     const response = await api.post<ImpersonateResponse>(`/auth/impersonate/${targetUserId}`);
-    localStorage.removeItem('auth_user');
+    syncSwitchedUserStorage(response.data?.user);
     return response.data;
   },
 
   /** Exit impersonation using HttpOnly session cookie rotation and redirect. */
   async exitImpersonation(): Promise<ImpersonateResponse> {
     const response = await api.post<ImpersonateResponse>('/auth/impersonate/exit');
-    localStorage.removeItem('auth_user');
+    syncSwitchedUserStorage(response.data?.user);
     return response.data;
   },
 

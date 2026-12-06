@@ -1,4 +1,5 @@
 import api from '@/lib/api';
+import { ImpersonateResponse, syncSwitchedUserStorage } from './auth.service';
 
 export type ResellerRole =
   | 'admin'
@@ -209,9 +210,9 @@ export const resellerService = {
     return res.data;
   },
 
-  async loginAs(id: string): Promise<{ authenticated?: boolean; redirect_url?: string }> {
-    const res = await api.post<{ authenticated?: boolean; redirect_url?: string }>(`/resellers/${id}/login-as`);
-    localStorage.removeItem('auth_user');
+  async loginAs(id: string): Promise<ImpersonateResponse> {
+    const res = await api.post<ImpersonateResponse>(`/resellers/${id}/login-as`);
+    syncSwitchedUserStorage(res.data?.user);
     return res.data;
   },
 

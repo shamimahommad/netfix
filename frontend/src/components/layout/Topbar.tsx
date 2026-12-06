@@ -419,6 +419,13 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
       setExitingImpersonation(true);
       const { authService } = await import('@/services/auth.service');
       const data = await authService.exitImpersonation();
+      const store = useAuthStore.getState();
+      if (data.user) {
+        store.setUser(data.user);
+        store.setImpersonation(false, null);
+      } else {
+        await store.refreshMe();
+      }
       window.location.href = data.redirect_url || '/dashboard';
     } catch {
       setExitingImpersonation(false);
