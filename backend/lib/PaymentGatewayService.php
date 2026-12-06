@@ -1059,6 +1059,11 @@ class PaymentGatewayService {
 
             $db->commit();
 
+            try {
+                require_once __DIR__ . '/WhatsappService.php';
+                WhatsappService::notifyCustomerPaymentReceipt($db, (int)$tenantId, (int)$customerId, (float)$amount);
+            } catch (\Throwable $waEx) {}
+
             return [
                 'success' => true,
                 'message' => 'Payment settled and verified successfully',

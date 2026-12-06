@@ -257,6 +257,13 @@ class BillingCronService {
                 $smsRes = SmsService::sendSingle($db, $tid, $phone, $message, 'billing_reminder');
                 $ok = !empty($smsRes['success']);
 
+                try {
+                    require_once __DIR__ . '/WhatsappService.php';
+                    $waCfg = WhatsappService::getTenantConfig($db, $tid, false);
+                    $waBody = WhatsappService::renderTemplate($waCfg['tplBillingReminder'], $replacements);
+                    WhatsappService::enqueueCustomerNotification($db, $tid, $phone, (string)($cand['full_name'] ?: 'Customer'), $waBody, 'billing_reminder', false);
+                } catch (\Throwable $waEx) {}
+
                 $logStmt->execute([
                     'tid' => $tid,
                     'cid' => $cid,
@@ -475,6 +482,20 @@ class BillingCronService {
                                 $cutoffMsg = "Dear {$u['full_name']}, your internet connection ({$code}) has been disconnected due to expiry. Pay now to reconnect instantly: {$payLink}";
                                 SmsService::sendSingle($db, $tid, (string)$u['phone'], $cutoffMsg, 'expiry_cutoff');
                             } catch (\Throwable $smsEx) {}
+                        }
+                        if (!empty($u['phone'])) {
+                            try {
+                                require_once __DIR__ . '/WhatsappService.php';
+                                $waCfg = WhatsappService::getTenantConfig($db, $tid, false);
+                                $payLink = $payLink ?? self::buildPublicPaymentUrl($tid, $code);
+                                $waCutoffMsg = WhatsappService::renderTemplate($waCfg['tplExpiryCutoff'], [
+                                    'name' => (string)($u['full_name'] ?: 'Customer'),
+                                    'customer_id' => $code,
+                                    'amount' => (string)($u['package_price'] ?? ''),
+                                    'payment_link' => $payLink,
+                                ]);
+                                WhatsappService::enqueueCustomerNotification($db, $tid, (string)$u['phone'], (string)($u['full_name'] ?: 'Customer'), $waCutoffMsg, 'expiry_cutoff', false);
+                            } catch (\Throwable $waEx) {}
                         }
 
                         // 4. Log Audit Activity

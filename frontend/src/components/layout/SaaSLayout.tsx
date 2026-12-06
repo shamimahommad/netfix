@@ -1,5 +1,5 @@
 import AppLayout, { SidebarItem } from './AppLayout';
-import { Package, Smartphone } from 'lucide-react';
+import { MessageSquare, Package, Smartphone } from 'lucide-react';
 import {
   DashboardIcon,
   UsersIcon,
@@ -32,6 +32,11 @@ const sidebarItems: SidebarItem[] = [
     label: 'Apps',
     icon: <Smartphone className="w-5 h-5 stroke-[1.8]" />,
     path: '/saas/apps',
+  },
+  {
+    label: 'WhatsApp NOC',
+    icon: <MessageSquare className="w-5 h-5 stroke-[1.8]" />,
+    path: '/saas/whatsapp',
   },
   {
     label: 'Settings',

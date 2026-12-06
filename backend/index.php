@@ -38,6 +38,8 @@ require_once __DIR__ . '/controllers/SmsController.php';
 require_once __DIR__ . '/controllers/TenantsController.php';
 require_once __DIR__ . '/controllers/CustomerPortalController.php';
 require_once __DIR__ . '/controllers/UsersController.php';
+require_once __DIR__ . '/controllers/SaaSWhatsappController.php';
+require_once __DIR__ . '/controllers/TenantWhatsappController.php';
 require_once __DIR__ . '/controllers/SearchController.php';
 require_once __DIR__ . '/controllers/TaskLogsController.php';
 require_once __DIR__ . '/controllers/CustomerLogsController.php';
@@ -202,6 +204,27 @@ if ($method === 'GET' && preg_match('#^/saas/apps/([a-z0-9_]+)/devices$#', $uri,
 }
 if ($method === 'PUT' && preg_match('#^/saas/apps/([a-z0-9_]+)$#', $uri, $m)) {
     SaaSAppsController::updateApp($m[1]);
+}
+if ($method === 'GET' && $uri === '/saas/whatsapp') {
+    SaaSWhatsappController::overview();
+}
+if ($method === 'PUT' && $uri === '/saas/whatsapp/config') {
+    SaaSWhatsappController::saveConfig();
+}
+if ($method === 'POST' && $uri === '/saas/whatsapp/master/connect') {
+    SaaSWhatsappController::connectMaster();
+}
+if ($method === 'POST' && $uri === '/saas/whatsapp/master/disconnect') {
+    SaaSWhatsappController::disconnectMaster();
+}
+if ($method === 'GET' && $uri === '/saas/whatsapp/master/groups') {
+    SaaSWhatsappController::listMasterGroups();
+}
+if ($method === 'PUT' && preg_match('#^/saas/whatsapp/tenants/([0-9]+)/group$#', $uri, $m)) {
+    SaaSWhatsappController::saveTenantGroup($m[1]);
+}
+if ($method === 'POST' && preg_match('#^/saas/whatsapp/tenants/([0-9]+)/test$#', $uri, $m)) {
+    SaaSWhatsappController::testGroupAlert($m[1]);
 }
 if ($method === 'GET' && $uri === '/dashboard/stats') {
     DashboardController::stats();
@@ -1134,6 +1157,28 @@ if ($method === 'POST' && $uri === '/tenant/apps/notifications') {
 }
 if ($method === 'DELETE' && preg_match('#^/tenant/apps/notifications/([0-9]+)$#', $uri, $m)) {
     TenantAppsController::deleteNotification($m[1]);
+}
+
+// ---------------------------------------------------------------------
+// ISP ADMIN SETTINGS > WHATSAPP NOTIFICATIONS
+// ---------------------------------------------------------------------
+if ($method === 'GET' && $uri === '/tenant/whatsapp') {
+    TenantWhatsappController::overview();
+}
+if ($method === 'PUT' && $uri === '/tenant/whatsapp/config') {
+    TenantWhatsappController::saveConfig();
+}
+if ($method === 'POST' && $uri === '/tenant/whatsapp/qr/connect') {
+    TenantWhatsappController::connectQr();
+}
+if ($method === 'GET' && $uri === '/tenant/whatsapp/qr/status') {
+    TenantWhatsappController::qrStatus();
+}
+if ($method === 'POST' && $uri === '/tenant/whatsapp/qr/disconnect') {
+    TenantWhatsappController::disconnectQr();
+}
+if ($method === 'POST' && $uri === '/tenant/whatsapp/send') {
+    TenantWhatsappController::sendMessage();
 }
 
 // ---------------------------------------------------------------------

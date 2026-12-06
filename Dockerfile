@@ -72,7 +72,8 @@ RUN echo "*/5 * * * * php /var/www/html/backend/cron/sync_pppoe_sessions.php --m
     && echo "*/30 * * * * php /var/www/html/backend/cron/sync_pppoe_sessions.php --mode=reconcile >> /var/log/cron.log 2>&1" >> /etc/crontabs/root \
     && echo "*/10 * * * * php /var/www/html/backend/cron/expire_worker.php >> /var/log/cron.log 2>&1" >> /etc/crontabs/root \
     && echo "0 */2 * * * php /var/www/html/backend/cron/sync_olt.php >> /etc/crontabs/root" >> /etc/crontabs/root \
-    && echo "0 0 * * * php /var/www/html/backend/cron/cleanup_logs.php >> /var/log/cron.log 2>&1" >> /etc/crontabs/root
+    && echo "0 0 * * * php /var/www/html/backend/cron/cleanup_logs.php >> /var/log/cron.log 2>&1" >> /etc/crontabs/root \
+    && echo "*/2 * * * * php /var/www/html/backend/cron/whatsapp_worker.php >> /var/log/cron.log 2>&1" >> /etc/crontabs/root
 
 # Set permissions
 RUN chown -R www-data:www-data /var/www/html \

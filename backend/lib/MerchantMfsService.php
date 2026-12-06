@@ -757,6 +757,11 @@ class MerchantMfsService {
                 $mtRes = ['success' => false];
             }
 
+            try {
+                require_once __DIR__ . '/WhatsappService.php';
+                WhatsappService::notifyCustomerPaymentReceipt($db, $tenantId, $customerId, (float)$amount);
+            } catch (Throwable $waEx) {}
+
             return [
                 'success' => true,
                 'transaction_id' => $txnId,

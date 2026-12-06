@@ -13,6 +13,7 @@ import SaaSPackagesPage from './pages/SaaSPackagesPage';
 import SaaSPlatformBillingPage from './pages/SaaSPlatformBillingPage';
 import SaaSSettingsPage from './pages/SaaSSettingsPage';
 import SaaSAppsPage from './pages/SaaSAppsPage';
+import SaaSWhatsappPage from './pages/SaaSWhatsappPage';
 import GlobalCustomersPage from './pages/GlobalCustomersPage';
 import GlobalNetworkPage from './pages/GlobalNetworkPage';
 import TenantDashboard from './pages/TenantDashboard';
@@ -60,6 +61,7 @@ import AreaWiseCustomersPage from './pages/AreaWiseCustomersPage';
 import ImportPage from './pages/ImportPage';
 import CompanyProfilePage from './pages/CompanyProfilePage';
 import TenantAppsPage from './pages/TenantAppsPage';
+import TenantWhatsappPage from './pages/TenantWhatsappPage';
 import ServerWiseCustomersPage from './pages/ServerWiseCustomersPage';
 import InvoicesReportPage from './pages/InvoicesReportPage';
 import FinancialLedgerPage from './pages/FinancialLedgerPage';
@@ -268,6 +270,7 @@ function AppContent() {
               <Route path="packages" element={<SaaSPackagesPage />} />
               <Route path="billing" element={<SaaSPlatformBillingPage />} />
               <Route path="apps" element={<SaaSAppsPage />} />
+              <Route path="whatsapp" element={<SaaSWhatsappPage />} />
               <Route path="customers" element={<GlobalCustomersPage />} />
               <Route path="network" element={<GlobalNetworkPage />} />
               <Route path="settings" element={<SaaSSettingsPage />} />
@@ -364,6 +367,7 @@ function AppContent() {
               <Route path="settings/company-profile" element={<AdminOnlyGuard><CompanyProfilePage /></AdminOnlyGuard>} />
               <Route path="settings/auto-cutoff" element={<AdminOnlyGuard><AutoCutoffEnginePage /></AdminOnlyGuard>} />
               <Route path="settings/apps" element={<AdminOnlyGuard><TenantAppsPage /></AdminOnlyGuard>} />
+              <Route path="settings/whatsapp" element={<AdminOnlyGuard><TenantWhatsappPage /></AdminOnlyGuard>} />
               <Route path="settings/company-setup" element={<Navigate to="/dashboard/settings/company-profile" replace />} />
               <Route path="settings/company" element={<Navigate to="/dashboard/settings/company-profile" replace />} />
               <Route path="settings/import" element={<AdminOnlyGuard><ImportPage /></AdminOnlyGuard>} />

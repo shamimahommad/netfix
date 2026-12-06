@@ -252,6 +252,7 @@ export default function TenantLayout() {
         submenu: [
           { label: 'Company Profile', path: '/dashboard/settings/company-profile' },
           { label: 'Expiry Control', path: '/dashboard/settings/auto-cutoff' },
+          { label: 'WhatsApp', path: '/dashboard/settings/whatsapp' },
           { label: 'Apps', path: '/dashboard/settings/apps' },
           { label: 'Import', path: '/dashboard/settings/import' },
         ],

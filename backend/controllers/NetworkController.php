@@ -1844,6 +1844,11 @@ class NetworkController {
                 ];
             }
 
+            try {
+                require_once __DIR__ . '/../lib/WhatsappService.php';
+                WhatsappService::evaluateDeviceHealth($db, $d, $probeOnline);
+            } catch (\Throwable $waEx) {}
+
             $items[$did] = [
                 'deviceId' => $did,
                 'pingStatus' => $status,

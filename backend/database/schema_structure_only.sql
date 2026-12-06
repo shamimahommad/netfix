@@ -325,6 +325,22 @@ CREATE TABLE `customers` (
   KEY `idx_cust_tenant_category` (`tenant_id`,`customer_category`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `device_alert_states`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `device_alert_states` (
+  `network_device_id` bigint(20) unsigned NOT NULL,
+  `tenant_id` bigint(20) unsigned NOT NULL,
+  `consecutive_failures` int(11) NOT NULL DEFAULT 0,
+  `alert_state` enum('up','down_alerted') NOT NULL DEFAULT 'up',
+  `last_down_alert_at` datetime DEFAULT NULL,
+  `last_recovery_alert_at` datetime DEFAULT NULL,
+  `last_checked_at` datetime DEFAULT NULL,
+  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`network_device_id`),
+  KEY `idx_dev_alert_tenant` (`tenant_id`,`alert_state`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `ftth_box_ports`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
@@ -884,6 +900,44 @@ CREATE TABLE `saas_packages` (
   UNIQUE KEY `uk_saas_pkg_code` (`code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `saas_whatsapp_config`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `saas_whatsapp_config` (
+  `id` tinyint(3) unsigned NOT NULL DEFAULT 1,
+  `is_enabled` tinyint(1) NOT NULL DEFAULT 0,
+  `gateway_driver` enum('standard','extended') NOT NULL DEFAULT 'standard',
+  `gateway_url_enc` text DEFAULT NULL,
+  `gateway_api_key_enc` text DEFAULT NULL,
+  `master_session_name` varchar(64) NOT NULL DEFAULT 'mugdho_master_noc',
+  `master_status` enum('disconnected','pending_qr','connected') NOT NULL DEFAULT 'disconnected',
+  `master_phone` varchar(32) DEFAULT NULL,
+  `device_alerts_enabled` tinyint(1) NOT NULL DEFAULT 1,
+  `debounce_failures` tinyint(3) unsigned NOT NULL DEFAULT 2,
+  `alert_cooldown_minutes` smallint(5) unsigned NOT NULL DEFAULT 15,
+  `send_recovery_alert` tinyint(1) NOT NULL DEFAULT 1,
+  `anti_ban_min_delay_sec` tinyint(3) unsigned NOT NULL DEFAULT 5,
+  `anti_ban_max_delay_sec` tinyint(3) unsigned NOT NULL DEFAULT 12,
+  `default_daily_limit` int(11) NOT NULL DEFAULT 250,
+  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `saas_whatsapp_tenant_groups`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `saas_whatsapp_tenant_groups` (
+  `tenant_id` bigint(20) unsigned NOT NULL,
+  `group_id` varchar(160) NOT NULL DEFAULT '',
+  `group_name` varchar(191) NOT NULL DEFAULT '',
+  `alerts_enabled` tinyint(1) NOT NULL DEFAULT 1,
+  `notify_router_down` tinyint(1) NOT NULL DEFAULT 1,
+  `notify_olt_down` tinyint(1) NOT NULL DEFAULT 1,
+  `notify_recovery` tinyint(1) NOT NULL DEFAULT 1,
+  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`tenant_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `service_areas`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
@@ -1004,6 +1058,31 @@ CREATE TABLE `tenant_settings` (
   `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_tenant_setting` (`tenant_id`,`setting_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `tenant_whatsapp_configs`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `tenant_whatsapp_configs` (
+  `tenant_id` bigint(20) unsigned NOT NULL,
+  `delivery_mode` enum('disabled','qr_own','cloud_api') NOT NULL DEFAULT 'disabled',
+  `qr_session_key` varchar(80) NOT NULL DEFAULT '',
+  `qr_status` enum('disconnected','pending_qr','connected') NOT NULL DEFAULT 'disconnected',
+  `qr_phone` varchar(32) DEFAULT NULL,
+  `cloud_phone_number_id` varchar(120) DEFAULT NULL,
+  `cloud_business_account_id` varchar(120) DEFAULT NULL,
+  `cloud_access_token_enc` text DEFAULT NULL,
+  `auto_notify_billing_reminder` tinyint(1) NOT NULL DEFAULT 1,
+  `auto_notify_payment_receipt` tinyint(1) NOT NULL DEFAULT 1,
+  `auto_notify_expiry_cutoff` tinyint(1) NOT NULL DEFAULT 1,
+  `daily_limit` int(11) NOT NULL DEFAULT 250,
+  `sent_today` int(11) NOT NULL DEFAULT 0,
+  `sent_today_date` date DEFAULT NULL,
+  `tpl_billing_reminder` text DEFAULT NULL,
+  `tpl_payment_receipt` text DEFAULT NULL,
+  `tpl_expiry_cutoff` text DEFAULT NULL,
+  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`tenant_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `tenants`;
@@ -1219,6 +1298,28 @@ CREATE TABLE `wallets` (
   UNIQUE KEY `user_id` (`user_id`),
   KEY `idx_wallets_tenant` (`tenant_id`),
   KEY `idx_wallets_status` (`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `whatsapp_message_queue`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `whatsapp_message_queue` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `tenant_id` bigint(20) unsigned NOT NULL DEFAULT 0,
+  `channel_scope` enum('master_noc','tenant_customer') NOT NULL DEFAULT 'tenant_customer',
+  `recipient` varchar(160) NOT NULL,
+  `recipient_name` varchar(160) DEFAULT NULL,
+  `message_type` varchar(40) NOT NULL DEFAULT 'manual',
+  `message_body` text NOT NULL,
+  `status` enum('queued','processing','sent','failed','skipped') NOT NULL DEFAULT 'queued',
+  `attempts` tinyint(3) unsigned NOT NULL DEFAULT 0,
+  `error_reason` varchar(255) DEFAULT NULL,
+  `scheduled_after` datetime NOT NULL DEFAULT current_timestamp(),
+  `sent_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_wa_queue_poll` (`status`,`channel_scope`,`scheduled_after`),
+  KEY `idx_wa_queue_tenant` (`tenant_id`,`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;
