@@ -382,6 +382,7 @@ export default function ResellerPage() {
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
   const [rowsPerPage, setRowsPerPage] = useState(20);
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchInputReady, setSearchInputReady] = useState(false);
   const [sortBy, setSortBy] = useState<string>('userId');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [canImpersonateMap, setCanImpersonateMap] = useState<Record<string, boolean>>({});
@@ -857,7 +858,14 @@ export default function ResellerPage() {
             <div className="relative">
               <input
                 id="reseller-search"
-                type="text"
+                name="reseller-filter-query"
+                type="search"
+                autoComplete="off"
+                data-lpignore="true"
+                data-1p-ignore="true"
+                readOnly={!searchInputReady}
+                onFocus={() => setSearchInputReady(true)}
+                onBlur={() => setSearchInputReady(false)}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search name, username..."
@@ -1785,6 +1793,9 @@ export default function ResellerPage() {
                       </span>
                       <input
                         type={showAddPassword ? 'text' : 'password'}
+                        name="add_reseller_password"
+                        autoComplete="new-password"
+                        data-lpignore="true"
                         value={addForm.password}
                         onChange={(e) => setAddForm((f) => ({ ...f, password: e.target.value }))}
                         className="w-full pl-9 pr-10 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/60 text-slate-900 dark:text-white placeholder:text-slate-400 focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all"
@@ -2072,6 +2083,9 @@ export default function ResellerPage() {
                 <div className="relative">
                   <input
                     type={showEditPassword ? 'text' : 'password'}
+                    name="edit_reseller_password"
+                    autoComplete="new-password"
+                    data-lpignore="true"
                     value={editForm.password ?? ''}
                     onChange={(e) => setEditForm((f) => ({ ...f, password: e.target.value }))}
                     placeholder="New password (leave blank to keep)"
@@ -2216,12 +2230,25 @@ export default function ResellerPage() {
               </button>
             </div>
 
+            <form
+              autoComplete="off"
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleDirectResetPassword();
+              }}
+            >
             <div className="p-5 space-y-4 bg-slate-50/20 dark:bg-slate-900/20">
               <div>
                 <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Username (Login ID)</label>
-                <div className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100/70 dark:bg-slate-800/50 font-mono text-sm text-slate-800 dark:text-slate-200 font-semibold select-all">
-                  {resetPasswordUser.username}
-                </div>
+                <input
+                  type="text"
+                  readOnly
+                  tabIndex={-1}
+                  name="reset_target_username"
+                  autoComplete="username"
+                  value={resetPasswordUser.username}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100/70 dark:bg-slate-800/50 font-mono text-sm text-slate-800 dark:text-slate-200 font-semibold cursor-default outline-none"
+                />
               </div>
 
               <div>
@@ -2244,6 +2271,10 @@ export default function ResellerPage() {
                 <div className="relative">
                   <input
                     type={showResetPassword ? 'text' : 'password'}
+                    name="reset_new_password"
+                    autoComplete="new-password"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
                     value={resetNewPassword}
                     onChange={(e) => setResetNewPassword(e.target.value)}
                     placeholder="Enter new login password"
@@ -2288,14 +2319,14 @@ export default function ResellerPage() {
                 Cancel
               </button>
               <button
-                type="button"
-                onClick={handleDirectResetPassword}
+                type="submit"
                 disabled={isResettingPassword || !resetNewPassword.trim()}
                 className="flex-1 py-2.5 rounded-xl font-semibold text-white bg-blue-600 hover:bg-blue-700 transition-colors disabled:opacity-50 shadow-sm"
               >
                 {isResettingPassword ? 'Saving...' : 'Save Password'}
               </button>
             </div>
+            </form>
           </div>
         </div>
       )}
