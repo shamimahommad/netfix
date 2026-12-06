@@ -305,6 +305,9 @@ class AuthController {
             : null;
         $hotspotEnabled = $featureFlags ? (bool)$featureFlags['hotspotEnabled'] : false;
 
+        require_once __DIR__ . '/../lib/MobileAppsService.php';
+        MobileAppsService::recordFromHeaders($db, $user);
+
         Response::json([
             'authenticated' => true,
             'user' => [
@@ -456,6 +459,13 @@ class AuthController {
             $resp['refresh_token'] = $tokens['refresh_token'];
             $resp['expires_in'] = $tokens['expires_in'];
         }
+        require_once __DIR__ . '/../lib/MobileAppsService.php';
+        MobileAppsService::recordFromHeaders($db, null, [
+            'user_id' => $customer['customer_id'],
+            'tenant_id' => $customer['tenant_id'],
+            'user_type' => 'customer',
+            'user_display' => $customer['full_name'] ?: ($customer['customer_code'] ?? ''),
+        ]);
         Response::json($resp);
     }
 

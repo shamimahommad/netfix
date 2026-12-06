@@ -457,6 +457,70 @@ CREATE TABLE `mac_vendor_cache` (
   KEY `idx_oui` (`oui`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `mobile_app_configs`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `mobile_app_configs` (
+  `app_key` varchar(40) NOT NULL,
+  `app_name` varchar(100) NOT NULL,
+  `package_id` varchar(120) NOT NULL,
+  `lifecycle_status` enum('active','future','beta','disabled') NOT NULL DEFAULT 'future',
+  `latest_version_name` varchar(32) NOT NULL DEFAULT '1.0.0',
+  `latest_version_code` int(11) NOT NULL DEFAULT 1,
+  `min_supported_version_code` int(11) NOT NULL DEFAULT 1,
+  `force_update` tinyint(1) NOT NULL DEFAULT 0,
+  `download_url` varchar(500) NOT NULL DEFAULT '',
+  `update_title` varchar(160) NOT NULL DEFAULT 'Update Required',
+  `update_message` text DEFAULT NULL,
+  `maintenance_mode` tinyint(1) NOT NULL DEFAULT 0,
+  `maintenance_message` varchar(500) DEFAULT NULL,
+  `updated_by` bigint(20) unsigned DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`app_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `mobile_app_devices`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `mobile_app_devices` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `app_key` varchar(40) NOT NULL,
+  `device_id` varchar(128) NOT NULL,
+  `tenant_id` bigint(20) unsigned DEFAULT NULL,
+  `user_id` bigint(20) unsigned DEFAULT NULL,
+  `user_type` varchar(32) DEFAULT NULL,
+  `user_display` varchar(160) DEFAULT NULL,
+  `version_name` varchar(32) NOT NULL DEFAULT '1.0.0',
+  `version_code` int(11) NOT NULL DEFAULT 1,
+  `platform` varchar(24) NOT NULL DEFAULT 'android',
+  `device_model` varchar(120) DEFAULT NULL,
+  `os_version` varchar(64) DEFAULT NULL,
+  `ip_address` varchar(45) DEFAULT NULL,
+  `first_seen_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `last_seen_at` datetime NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_mobile_app_device` (`app_key`,`device_id`),
+  KEY `idx_mobile_app_last_seen` (`app_key`,`last_seen_at`),
+  KEY `idx_mobile_app_version` (`app_key`,`version_code`,`version_name`),
+  KEY `idx_mobile_app_tenant` (`tenant_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `mobile_app_settings`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `mobile_app_settings` (
+  `id` tinyint(3) unsigned NOT NULL DEFAULT 1,
+  `telemetry_enabled` tinyint(1) NOT NULL DEFAULT 1,
+  `active_window_minutes` int(11) NOT NULL DEFAULT 15,
+  `stale_device_days` int(11) NOT NULL DEFAULT 90,
+  `check_interval_minutes` int(11) NOT NULL DEFAULT 30,
+  `default_download_base_url` varchar(255) NOT NULL DEFAULT 'https://app.mugdho.net/downloads',
+  `global_notice` varchar(500) DEFAULT NULL,
+  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `network_devices`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;

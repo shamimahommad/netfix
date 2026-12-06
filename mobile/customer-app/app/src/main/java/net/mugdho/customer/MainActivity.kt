@@ -33,6 +33,9 @@ import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -43,6 +46,8 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -58,6 +63,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -68,6 +74,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import net.mugdho.customer.BuildConfig
+import net.mugdho.customer.core.model.AppConfigResponse
 import net.mugdho.customer.core.model.CustomerDashboardData
 import net.mugdho.customer.core.model.LiveTrafficData
 import net.mugdho.customer.core.repository.ApiResult
@@ -134,9 +142,12 @@ private fun MugdhoCustomerApp(
     onDialNumber: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val snackbarHostState = remember { SnackbarHostState() }
     val isLoggedIn by tokenStore.isLoggedIn.collectAsState()
+    var appConfigState by remember { mutableStateOf<AppConfigResponse?>(null) }
+    var optionalUpdateDismissed by remember { mutableStateOf(false) }
     val themePref by tokenStore.themeMode.collectAsState()
     val systemDark = isSystemInDarkTheme()
     val isDark = when (themePref) {
@@ -202,6 +213,14 @@ private fun MugdhoCustomerApp(
                 dashboardRefreshing = false
                 dashboardPullRefreshing = false
             }
+        }
+    }
+
+    LaunchedEffect(isLoggedIn, isForeground) {
+        if (!isForeground) return@LaunchedEffect
+        val res = repository.checkAppConfig()
+        if (res is ApiResult.Success) {
+            appConfigState = res.data
         }
     }
 
@@ -565,5 +584,107 @@ private fun MugdhoCustomerApp(
                 )
             }
         }
+    }
+
+    val cfg = appConfigState
+    if (cfg != null && cfg.maintenanceMode) {
+        AlertDialog(
+            onDismissRequest = {},
+            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+            containerColor = palette.sheetBg,
+            titleContentColor = palette.primaryText,
+            textContentColor = palette.labelText,
+            title = {
+                Text(
+                    text = "Scheduled Maintenance",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Text(
+                    text = cfg.maintenanceMessage.ifBlank { "The app is temporarily unavailable while we perform system maintenance. Please try again shortly." },
+                    fontSize = 14.sp,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            val refreshed = repository.checkAppConfig()
+                            if (refreshed is ApiResult.Success) {
+                                appConfigState = refreshed.data
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.emeraldPrimary, contentColor = Color.White),
+                ) {
+                    Text("Check Again")
+                }
+            },
+        )
+    } else if (cfg != null && (cfg.forceUpdate || (cfg.updateAvailable && !optionalUpdateDismissed))) {
+        val isForced = cfg.forceUpdate
+        AlertDialog(
+            onDismissRequest = {
+                if (!isForced) optionalUpdateDismissed = true
+            },
+            properties = DialogProperties(dismissOnBackPress = !isForced, dismissOnClickOutside = !isForced),
+            containerColor = palette.sheetBg,
+            titleContentColor = palette.primaryText,
+            textContentColor = palette.labelText,
+            title = {
+                Text(
+                    text = cfg.updateTitle.ifBlank { if (isForced) "Update Required" else "Update Available" },
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = cfg.updateMessage.ifBlank {
+                            if (isForced) {
+                                "Please update the app to the latest version to continue."
+                            } else {
+                                "A new version of the app is ready to download."
+                            }
+                        },
+                        fontSize = 14.sp,
+                    )
+                    Text(
+                        text = "Current: v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE})  →  Latest: v${cfg.latestVersionName} (#${cfg.latestVersionCode})",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = palette.mutedText,
+                    )
+                }
+            },
+            confirmButton = {
+                val targetUrl = cfg.downloadUrl.ifBlank { "${tokenStore.getApiOrigin()}/downloads/mugdho-customer.apk" }
+                Button(
+                    onClick = {
+                        runCatching {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(intent)
+                        }.onFailure {
+                            showMessage("Unable to open update link.")
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.emeraldPrimary, contentColor = Color.White),
+                ) {
+                    Text("Update Now")
+                }
+            },
+            dismissButton = {
+                if (!isForced) {
+                    TextButton(onClick = { optionalUpdateDismissed = true }) {
+                        Text("Later", color = palette.mutedText)
+                    }
+                }
+            },
+        )
     }
 }

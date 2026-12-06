@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.UUID
 import net.mugdho.customer.BuildConfig
 
 class TokenStore(context: Context) {
@@ -88,6 +89,14 @@ class TokenStore(context: Context) {
         _themeMode.value = mode
     }
 
+    fun getOrCreateDeviceId(): String {
+        val existing = prefs.getString(KEY_DEVICE_ID, null)?.takeIf { it.isNotBlank() }
+        if (existing != null) return existing
+        val created = UUID.randomUUID().toString()
+        prefs.edit().putString(KEY_DEVICE_ID, created).apply()
+        return created
+    }
+
     fun saveCookies(entries: Set<String>) {
         prefs.edit().putStringSet(KEY_COOKIES, entries).apply()
     }
@@ -116,6 +125,7 @@ class TokenStore(context: Context) {
         private const val KEY_SAVED_LOGIN = "saved_login"
         private const val KEY_SAVED_SECRET = "saved_secret"
         private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_DEVICE_ID = "app_device_id"
 
         fun normalizeBaseUrl(raw: String): String {
             var clean = raw.trim()

@@ -77,6 +77,9 @@ class SaaSSchemaHelper {
         if ($pkgCount === 0 || $didAddLandingColumns) {
             self::seedLandingPackages($db);
         }
+
+        require_once __DIR__ . '/MobileAppsService.php';
+        MobileAppsService::ensureTables($db);
     }
 
     /**

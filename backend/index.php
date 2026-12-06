@@ -54,6 +54,7 @@ require_once __DIR__ . '/controllers/PlatformSettingsController.php';
 require_once __DIR__ . '/controllers/FtthController.php';
 require_once __DIR__ . '/controllers/BtrcReportController.php';
 require_once __DIR__ . '/controllers/TicketController.php';
+require_once __DIR__ . '/controllers/SaaSAppsController.php';
 
 // Parse Request Path and Method
 $rawUri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
@@ -184,6 +185,21 @@ if ($method === 'GET' && ($uri === '/saas/customers' || $uri === '/api/saas/cust
 }
 if ($method === 'GET' && ($uri === '/saas/network' || $uri === '/api/saas/network')) {
     NetworkController::saasIndex();
+}
+if ($method === 'GET' && $uri === '/saas/apps') {
+    SaaSAppsController::overview();
+}
+if ($method === 'PUT' && $uri === '/saas/apps/settings') {
+    SaaSAppsController::updateSettings();
+}
+if ($method === 'POST' && $uri === '/saas/apps/prune-stale') {
+    SaaSAppsController::pruneStaleDevices();
+}
+if ($method === 'GET' && preg_match('#^/saas/apps/([a-z0-9_]+)/devices$#', $uri, $m)) {
+    SaaSAppsController::devices($m[1]);
+}
+if ($method === 'PUT' && preg_match('#^/saas/apps/([a-z0-9_]+)$#', $uri, $m)) {
+    SaaSAppsController::updateApp($m[1]);
 }
 if ($method === 'GET' && $uri === '/dashboard/stats') {
     DashboardController::stats();
@@ -1056,6 +1072,16 @@ if ($method === 'POST' && ($uri === '/public/topup/initiate' || $uri === '/topup
 }
 if ($method === 'GET' && ($uri === '/public/topup' || $uri === '/topup' || $uri === '/customer/payment-callback')) {
     PaymentGatewayController::handlePublicTopupGetCallback();
+}
+
+// ---------------------------------------------------------------------
+// PUBLIC MOBILE APPS VERSION CHECK & TELEMETRY
+// ---------------------------------------------------------------------
+if ($method === 'GET' && ($uri === '/public/app-config' || $uri === '/apps/version-check')) {
+    SaaSAppsController::publicAppConfig();
+}
+if ($method === 'POST' && $uri === '/apps/heartbeat') {
+    SaaSAppsController::heartbeat();
 }
 
 // ---------------------------------------------------------------------

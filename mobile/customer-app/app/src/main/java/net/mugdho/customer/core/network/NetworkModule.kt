@@ -1,5 +1,6 @@
 package net.mugdho.customer.core.network
 
+import android.os.Build
 import kotlinx.serialization.json.Json
 import net.mugdho.customer.BuildConfig
 import net.mugdho.customer.core.model.RefreshRequest
@@ -65,9 +66,17 @@ class NetworkModule(private val tokenStore: TokenStore) {
 
     private val authInterceptor = Interceptor { chain ->
         val original = chain.request()
+        val deviceModel = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
+        val osVersion = "Android ${Build.VERSION.RELEASE}"
         val builder = original.newBuilder()
             .header("Accept", "application/json")
             .header("X-Client-Type", "mobile")
+            .header("X-App-Key", "customer_app")
+            .header("X-App-Version", BuildConfig.VERSION_NAME)
+            .header("X-App-Version-Code", BuildConfig.VERSION_CODE.toString())
+            .header("X-Device-Id", tokenStore.getOrCreateDeviceId())
+            .header("X-Device-Model", deviceModel)
+            .header("X-OS-Version", osVersion)
 
         val token = tokenStore.getAccessToken()
         if (!token.isNullOrBlank() && original.header("Authorization") == null) {

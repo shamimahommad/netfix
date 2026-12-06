@@ -3,6 +3,8 @@ package net.mugdho.customer.core.repository
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import net.mugdho.customer.BuildConfig
+import net.mugdho.customer.core.model.AppConfigResponse
 import net.mugdho.customer.core.model.ConfirmPaymentRequest
 import net.mugdho.customer.core.model.ConfirmPaymentResponse
 import net.mugdho.customer.core.model.CreateTicketRequest
@@ -217,6 +219,15 @@ class MugdhoRepository(
                 amount = amount,
                 gateway = gateway,
             )
+        )
+    }
+
+    suspend fun checkAppConfig(): ApiResult<AppConfigResponse> = safeCall {
+        network.service().getAppConfig(
+            appKey = "customer_app",
+            versionCode = BuildConfig.VERSION_CODE,
+            versionName = BuildConfig.VERSION_NAME,
+            deviceId = tokenStore.getOrCreateDeviceId(),
         )
     }
 }

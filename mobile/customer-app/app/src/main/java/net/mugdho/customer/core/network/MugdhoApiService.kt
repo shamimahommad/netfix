@@ -2,6 +2,7 @@ package net.mugdho.customer.core.network
 
 import kotlinx.serialization.json.JsonObject
 import net.mugdho.customer.core.model.ApiEnvelope
+import net.mugdho.customer.core.model.AppConfigResponse
 import net.mugdho.customer.core.model.ConfirmPaymentRequest
 import net.mugdho.customer.core.model.ConfirmPaymentResponse
 import net.mugdho.customer.core.model.CreateTicketRequest
@@ -110,4 +111,12 @@ interface MugdhoApiService {
 
     @GET("public/topup/tenants")
     suspend fun pingHealth(): List<JsonObject>
+
+    @GET("public/app-config")
+    suspend fun getAppConfig(
+        @Query("app_key") appKey: String = "customer_app",
+        @Query("version_code") versionCode: Int,
+        @Query("version_name") versionName: String,
+        @Query("device_id") deviceId: String,
+    ): AppConfigResponse
 }

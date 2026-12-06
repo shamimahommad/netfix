@@ -12,6 +12,7 @@ import SaaSDashboard from './pages/SaaSDashboard';
 import SaaSPackagesPage from './pages/SaaSPackagesPage';
 import SaaSPlatformBillingPage from './pages/SaaSPlatformBillingPage';
 import SaaSSettingsPage from './pages/SaaSSettingsPage';
+import SaaSAppsPage from './pages/SaaSAppsPage';
 import GlobalCustomersPage from './pages/GlobalCustomersPage';
 import GlobalNetworkPage from './pages/GlobalNetworkPage';
 import TenantDashboard from './pages/TenantDashboard';
@@ -250,6 +251,7 @@ function AppContent() {
               <Route path="tenants/:tenantId" element={<ISPProfilePage />} />
               <Route path="packages" element={<SaaSPackagesPage />} />
               <Route path="billing" element={<SaaSPlatformBillingPage />} />
+              <Route path="apps" element={<SaaSAppsPage />} />
               <Route path="customers" element={<GlobalCustomersPage />} />
               <Route path="network" element={<GlobalNetworkPage />} />
               <Route path="settings" element={<SaaSSettingsPage />} />

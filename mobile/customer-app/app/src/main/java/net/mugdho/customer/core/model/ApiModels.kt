@@ -458,3 +458,21 @@ data class PublicTopupInitiateResponse(
     @SerialName("transaction_ref") val transactionRef: String? = null,
     val message: String? = null,
 )
+
+@Serializable
+data class AppConfigResponse(
+    val success: Boolean = true,
+    @SerialName("app_key") val appKey: String = "customer_app",
+    @SerialName("app_name") val appName: String = "Customer App",
+    @SerialName("lifecycle_status") val lifecycleStatus: String = "active",
+    @SerialName("latest_version_name") val latestVersionName: String = "1.0.0",
+    @SerialName("latest_version_code") val latestVersionCode: Int = 1,
+    @SerialName("min_supported_version_code") val minSupportedVersionCode: Int = 1,
+    @SerialName("force_update") val forceUpdate: Boolean = false,
+    @SerialName("update_available") val updateAvailable: Boolean = false,
+    @SerialName("download_url") val downloadUrl: String = "",
+    @SerialName("update_title") val updateTitle: String = "Update Available",
+    @SerialName("update_message") val updateMessage: String = "",
+    @SerialName("maintenance_mode") val maintenanceMode: Boolean = false,
+    @SerialName("maintenance_message") val maintenanceMessage: String = "",
+)

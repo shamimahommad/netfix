@@ -1,5 +1,5 @@
 import AppLayout, { SidebarItem } from './AppLayout';
-import { Package } from 'lucide-react';
+import { Package, Smartphone } from 'lucide-react';
 import {
   DashboardIcon,
   UsersIcon,
@@ -27,6 +27,11 @@ const sidebarItems: SidebarItem[] = [
     label: 'Billing',
     icon: <BillingIcon />,
     path: '/saas/billing',
+  },
+  {
+    label: 'Apps',
+    icon: <Smartphone className="w-5 h-5 stroke-[1.8]" />,
+    path: '/saas/apps',
   },
   {
     label: 'Settings',
