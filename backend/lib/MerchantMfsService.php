@@ -859,8 +859,11 @@ class MerchantMfsService {
             : (!empty($trx['collector_user_id']) ? (int)$trx['collector_user_id'] : $actorUid);
         $receiverUser = HierarchySecurityService::getUser($receiverUid) ?: $actorUser;
 
-        if (!$actorIsAdmin && $receiverUid !== $actorUid && !HierarchySecurityService::isStrictSubordinate($actorUid, $receiverUid)) {
+        if (!$actorIsAdmin && $receiverUid !== $actorUid) {
             return ['success' => false, 'statusCode' => 403, 'message' => 'Access denied for this payment.'];
+        }
+        if ($actorIsAdmin && !HierarchySecurityService::isIspAdmin($receiverUser)) {
+            return ['success' => false, 'statusCode' => 403, 'message' => 'This payment belongs to a reseller account. Use Login As on that account to manage it.'];
         }
 
         // Locate target customer cleanly
@@ -1001,8 +1004,13 @@ class MerchantMfsService {
         }
 
         if ($ev) {
-            if (!$actorIsAdmin && (int)$ev['receiver_user_id'] !== $actorUid && !HierarchySecurityService::isStrictSubordinate($actorUid, (int)$ev['receiver_user_id'])) {
+            $evReceiverId = (int)$ev['receiver_user_id'];
+            $evReceiverUser = HierarchySecurityService::getUser($evReceiverId);
+            if (!$actorIsAdmin && $evReceiverId !== $actorUid) {
                 return ['success' => false, 'statusCode' => 403, 'message' => 'Access denied.'];
+            }
+            if ($actorIsAdmin && $evReceiverUser && !HierarchySecurityService::isIspAdmin($evReceiverUser)) {
+                return ['success' => false, 'statusCode' => 403, 'message' => 'This payment belongs to a reseller account. Use Login As on that account to manage it.'];
             }
             $db->prepare("UPDATE `merchant_mfs_events` SET `status` = 'ignored', `unmatched_reason` = 'ignored_personal', `reconciled_at` = NOW(), `reconciled_by` = :uid WHERE `id` = :id")
                ->execute(['uid' => $actorUid, 'id' => (int)$ev['id']]);

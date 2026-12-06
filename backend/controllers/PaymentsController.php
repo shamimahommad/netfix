@@ -175,17 +175,19 @@ class PaymentsController {
         $params = ['tid' => $tenantId];
 
         if (!$isLevel0) {
-            $rawPath = $user['hierarchy_path'] ?? "/{$callerId}/";
-            $userPath = '/' . trim($rawPath, '/') . '/';
             $params['scope_uid'] = $callerId;
-            $params['scope_path_wildcard'] = $userPath . '%';
+            $params['scope_uid2'] = $callerId;
+            $params['scope_uid3'] = $callerId;
             $where[] = "(
-                c.owner_id = :scope_uid 
-                OR u_owner.hierarchy_path LIKE :scope_path_wildcard 
-                OR c.owner_path LIKE :scope_path_wildcard 
-                OR CAST(JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.user_id')) AS UNSIGNED) = :scope_uid 
-                OR u_meta.hierarchy_path LIKE :scope_path_wildcard
-                OR tr.initiator_user_id = :scope_uid
+                CAST(JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.user_id')) AS UNSIGNED) = :scope_uid
+                OR tr.collector_user_id = :scope_uid2
+                OR tr.initiator_user_id = :scope_uid3
+            )";
+        } else {
+            // Keep lower-tier Merchant App collections strictly private to the owning reseller/agent
+            $where[] = "NOT (
+                JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.source')) = 'merchant_app'
+                AND LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.role')), u_meta.role, '')) IN ('reseller', 'sub_reseller', 'dealer', 'agent')
             )";
         }
 
@@ -1189,11 +1191,12 @@ class PaymentsController {
         $callerId = (int)$user['user_id'];
         $isLevel0 = HierarchySecurityService::isIspAdmin($user);
 
-        $scopeSql = $isLevel0 ? '1=1' : '(t.collector_user_id = :cuid OR e.receiver_user_id = :cuid2)';
+        $scopeSql = $isLevel0
+            ? "LOWER(COALESCE(e.receiver_role, u.role, t.initiator_role, 'isp_admin')) NOT IN ('reseller', 'sub_reseller', 'dealer', 'agent')"
+            : 'COALESCE(e.receiver_user_id, t.collector_user_id) = :cuid';
         $params = ['tid' => $tenantId, 'tid2' => $tenantId];
         if (!$isLevel0) {
             $params['cuid'] = $callerId;
-            $params['cuid2'] = $callerId;
         }
 
         $stmt = $db->prepare("SELECT

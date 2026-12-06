@@ -27,6 +27,13 @@ class MerchantAppController {
         return [$user, $tenantId, $db];
     }
 
+    private static function eventScopeCondition(array $user): string {
+        if (HierarchySecurityService::isIspAdmin($user)) {
+            return "LOWER(e.`receiver_role`) IN ('isp_admin', 'admin', 'manager', 'tenant_admin', 'saas_admin', 'super_admin')";
+        }
+        return 'e.`receiver_user_id` = ' . (int)$user['user_id'];
+    }
+
     public static function dashboard(): void {
         [$user, $tenantId, $db] = self::requireAuthorizedUser();
         MobileAppsService::recordFromHeaders($db, $user);
@@ -34,7 +41,7 @@ class MerchantAppController {
         try {
             $uid = (int)$user['user_id'];
             $isAdmin = HierarchySecurityService::isIspAdmin($user);
-            $scopeClause = $isAdmin ? '1=1' : 'e.`receiver_user_id` = ' . $uid;
+            $scopeClause = self::eventScopeCondition($user);
 
             $sumStmt = $db->prepare("SELECT
                 COALESCE(SUM(CASE WHEN e.`status` = 'matched' AND DATE(e.`received_at`) = CURDATE() THEN e.`amount` ELSE 0 END), 0) AS today_matched_amount,
@@ -47,12 +54,13 @@ class MerchantAppController {
             $sumStmt->execute(['tid' => $tenantId]);
             $sum = $sumStmt->fetch(PDO::FETCH_ASSOC) ?: [];
 
-            // Also include any unmatched transactions created outside merchant_mfs_events for admin visibility
+            // Also include any legacy unmatched transactions created outside merchant_mfs_events for admin visibility
             if ($isAdmin) {
                 $extraUnm = $db->prepare("SELECT COUNT(*) as cnt, COALESCE(SUM(t.`amount`), 0) as amt
                     FROM `transactions` t
                     LEFT JOIN `merchant_mfs_events` e ON e.`transaction_id` = t.`transaction_id`
-                    WHERE t.`tenant_id` = :tid AND t.`transaction_type` = 'UNMATCHED_PAYMENT' AND e.`id` IS NULL");
+                    WHERE t.`tenant_id` = :tid AND t.`transaction_type` = 'UNMATCHED_PAYMENT' AND e.`id` IS NULL
+                      AND LOWER(COALESCE(t.`initiator_role`, 'isp_admin')) NOT IN ('reseller', 'sub_reseller', 'dealer', 'agent')");
                 $extraUnm->execute(['tid' => $tenantId]);
                 $ex = $extraUnm->fetch(PDO::FETCH_ASSOC);
                 if ($ex) {
@@ -109,9 +117,7 @@ class MerchantAppController {
     public static function unmatched(): void {
         [$user, $tenantId, $db] = self::requireAuthorizedUser();
         try {
-            $uid = (int)$user['user_id'];
-            $isAdmin = HierarchySecurityService::isIspAdmin($user);
-            $scopeClause = $isAdmin ? '1=1' : 'e.`receiver_user_id` = ' . $uid;
+            $scopeClause = self::eventScopeCondition($user);
 
             $stmt = $db->prepare("SELECT
                 e.`id`, e.`gateway`, e.`payment_channel`, e.`source_type`, e.`sender_phone`,
@@ -154,17 +160,11 @@ class MerchantAppController {
     public static function history(): void {
         [$user, $tenantId, $db] = self::requireAuthorizedUser();
         try {
-            $uid = (int)$user['user_id'];
-            $isAdmin = HierarchySecurityService::isIspAdmin($user);
             $gateway = strtolower(trim((string)($_GET['gateway'] ?? 'all')));
             $search = trim((string)($_GET['search'] ?? ''));
 
-            $where = ['e.`tenant_id` = :tid', "e.`status` = 'matched'"];
+            $where = ['e.`tenant_id` = :tid', "e.`status` = 'matched'", self::eventScopeCondition($user)];
             $params = ['tid' => $tenantId];
-            if (!$isAdmin) {
-                $where[] = 'e.`receiver_user_id` = :uid';
-                $params['uid'] = $uid;
-            }
             if ($gateway !== '' && $gateway !== 'all') {
                 $where[] = 'LOWER(e.`gateway`) = :gw';
                 $params['gw'] = $gateway;
