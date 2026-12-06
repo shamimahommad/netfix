@@ -662,7 +662,7 @@ class NetworkController {
             }
 
             if ($vpnActionNeeded === 'remove' && !empty($existingDevice['vpn_username'])) {
-                VpnHubService::removeSecretFromHub($db, $existingDevice['vpn_username']);
+                VpnHubService::removeSecretFromHub($db, $existingDevice['vpn_username'], (int)$id);
             } elseif ($vpnActionNeeded === 'provision') {
                 $rStmt = $db->prepare("SELECT * FROM network_devices WHERE network_device_id = :id LIMIT 1");
                 $rStmt->execute(['id' => $id]);

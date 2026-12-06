@@ -100,7 +100,7 @@ export default function RemoteWinboxModal({
                     <span>{copiedField === 'connect' ? 'Copied' : 'Copy'}</span>
                   </button>
                 </div>
-                {data.mode === 'vpn_tunnel' && data.fallbackAddress && data.fallbackAddress !== data.connectAddress && (
+                {data.mode !== 'vpn_tunnel' && data.fallbackAddress && data.fallbackAddress !== data.connectAddress && (
                   <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-400 pt-1">
                     <span>
                       Direct IP Fallback:{' '}

@@ -1191,6 +1191,10 @@ class VpnHubService {
                 self::removeMugdhoFirewallRules($api, '/ip/firewall/filter', [
                     "Mugdho Winbox Allow #{$deviceId}",
                 ], true);
+                try {
+                    $db->prepare("UPDATE network_devices SET remote_winbox_port = NULL WHERE network_device_id = :id")
+                       ->execute(['id' => $deviceId]);
+                } catch (\Throwable $ignored) {}
             }
         } catch (\Throwable $e) {
             error_log('VpnHubService::removeSecretFromHub error: ' . $e->getMessage());
@@ -1249,7 +1253,6 @@ class VpnHubService {
 
         $gatewayIp = $cfg['vpnGatewayIp'];
         $domain = $cfg['vpnPublicDomain'];
-        $hubIp = $cfg['hubHost'];
         $winboxPort = (int)($router['winbox_port'] ?: 8291);
 
         // 1. Connect to remote ISP router via SSTP VPN to ensure Winbox service + firewall allow + detect exact Winbox port
@@ -1413,9 +1416,7 @@ class VpnHubService {
                 'success' => true,
                 'mode' => 'vpn_tunnel',
                 'connectAddress' => "{$domain}:{$publicPort}",
-                'fallbackAddress' => "{$hubIp}:{$publicPort}",
                 'host' => $domain,
-                'hubIp' => $hubIp,
                 'publicPort' => $publicPort,
                 'routerWinboxPort' => $winboxPort,
                 'username' => $apiUser,
@@ -1424,7 +1425,7 @@ class VpnHubService {
                 'routerReachable' => (bool)$rApi,
                 'message' => $rApi
                     ? "Remote Winbox opened! Connect using {$domain}:{$publicPort}"
-                    : "Hub port {$publicPort} mapped for {$vpnIp}:{$winboxPort}. Ensure router VPN tunnel is online.",
+                    : "Hub port {$publicPort} mapped. Ensure router VPN tunnel is online.",
             ];
         } catch (\Throwable $e) {
             error_log('VpnHubService::openRemoteWinbox error: ' . $e->getMessage());
