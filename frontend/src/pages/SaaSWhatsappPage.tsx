@@ -314,11 +314,15 @@ export default function SaaSWhatsappPage() {
               </div>
             )}
 
-            {!config?.gatewayConfigured && (
+            {config?.usingBuiltInGateway ? (
+              <div className="p-3.5 rounded-xl bg-blue-50/80 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/60 text-xs text-blue-800 dark:text-blue-300">
+                Built-in lightweight WhatsApp QR engine is active. Click Connect / Show QR to link your Master NOC phone.
+              </div>
+            ) : !config?.gatewayConfigured ? (
               <div className="p-3.5 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-800 dark:text-amber-300">
                 Save your Messaging Server Address on the right first, then click Connect Master WhatsApp.
               </div>
-            )}
+            ) : null}
 
             <div className="flex flex-wrap items-center gap-2.5">
               <button
@@ -391,13 +395,13 @@ export default function SaaSWhatsappPage() {
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Messaging Server Address
+                  External Messaging Server (Optional)
                 </label>
                 <input
                   type="url"
                   value={gatewayUrl}
                   onChange={(e) => setGatewayUrl(e.target.value)}
-                  placeholder="https://messaging.yourdomain.com"
+                  placeholder="Leave blank to use built-in engine"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-medium"
                 />
               </div>

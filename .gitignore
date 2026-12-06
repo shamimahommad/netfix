@@ -1,7 +1,11 @@
 # Dependencies
 node_modules/
 */node_modules/
+backend/whatsapp-daemon/node_modules/
 vendor/
+
+# WhatsApp live auth state
+backend/storage/wa-sessions/
 
 # Production builds
 dist/

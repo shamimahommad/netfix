@@ -13,14 +13,21 @@ ARG VITE_API_BASE_URL=/api/v1
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
 RUN npm run build
 
+# Stage 1b: Install production Node dependencies for lightweight internal WhatsApp daemon
+FROM node:24-alpine AS wa-builder
+WORKDIR /app/wa
+COPY backend/whatsapp-daemon/package*.json ./
+RUN npm ci --omit=dev
+
 # Stage 2: Production Latest Patched PHP 8.5 + Nginx Web Server
 FROM php:8.5-fpm-alpine
 
-# Install Nginx, supervisor, curl, tzdata, and compile required PHP extensions
+# Install Nginx, supervisor, curl, nodejs, tzdata, and compile required PHP extensions
 RUN apk add --no-cache \
         nginx \
         supervisor \
         curl \
+        nodejs \
         tzdata \
         bash \
         linux-headers \
@@ -58,8 +65,10 @@ WORKDIR /var/www/html
 # Copy compiled frontend from Stage 1
 COPY --from=frontend-builder /app/dist /var/www/html/public
 
-# Copy backend PHP code
+# Copy backend PHP code & built-in WhatsApp daemon dependencies
 COPY backend/ /var/www/html/backend
+COPY --from=wa-builder /app/wa/node_modules /var/www/html/backend/whatsapp-daemon/node_modules
+RUN mkdir -p /var/www/html/backend/storage/wa-sessions
 
 # Configure Nginx
 COPY docker/nginx.conf /etc/nginx/http.d/default.conf

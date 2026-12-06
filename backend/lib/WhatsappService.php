@@ -149,7 +149,7 @@ class WhatsappService {
             PRIMARY KEY (`id`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
-        $db->exec("INSERT IGNORE INTO `saas_whatsapp_config` (`id`, `is_enabled`, `gateway_driver`, `master_session_name`) VALUES (1, 0, 'standard', 'mugdho_master_noc')");
+        $db->exec("INSERT IGNORE INTO `saas_whatsapp_config` (`id`, `is_enabled`, `gateway_driver`, `master_session_name`) VALUES (1, 1, 'standard', 'mugdho_master_noc')");
 
         $db->exec("CREATE TABLE IF NOT EXISTS `saas_whatsapp_tenant_groups` (
             `tenant_id` bigint(20) unsigned NOT NULL,
@@ -220,25 +220,35 @@ class WhatsappService {
         self::$tablesEnsured = true;
     }
 
+    private static function getInternalDaemonSecret(): string {
+        $raw = (string)(getenv('JWT_SECRET') ?: ($_ENV['JWT_SECRET'] ?? 'mugdho-wa-fallback-secret-key'));
+        return hash('sha256', $raw . '|mugdho-wa-daemon-v1');
+    }
+
     public static function getSaasConfig(PDO $db, bool $includeSecrets = false): array {
         self::ensureTables($db);
         $row = $db->query("SELECT * FROM `saas_whatsapp_config` WHERE `id` = 1 LIMIT 1")->fetch(PDO::FETCH_ASSOC) ?: [];
 
         $storedUrl = self::decryptSecret($row['gateway_url_enc'] ?? '');
         $envUrl = trim((string)(getenv('WHATSAPP_GATEWAY_URL') ?: ''));
-        $effectiveUrl = $storedUrl !== '' ? $storedUrl : $envUrl;
+        $usingBuiltIn = ($storedUrl === '' && $envUrl === '');
+        $builtInPort = (int)(getenv('WA_DAEMON_PORT') ?: 3100);
+        $effectiveUrl = $usingBuiltIn ? ('http://127.0.0.1:' . $builtInPort) : ($storedUrl !== '' ? $storedUrl : $envUrl);
 
         $storedKey = self::decryptSecret($row['gateway_api_key_enc'] ?? '');
         $envKey = trim((string)(getenv('WHATSAPP_GATEWAY_KEY') ?: ''));
-        $effectiveKey = $storedKey !== '' ? $storedKey : $envKey;
+        $effectiveKey = $usingBuiltIn
+            ? self::getInternalDaemonSecret()
+            : ($storedKey !== '' ? $storedKey : $envKey);
 
         $out = [
             'isEnabled' => !empty($row['is_enabled']),
-            'gatewayDriver' => ($row['gateway_driver'] ?? 'standard') === 'extended' ? 'extended' : 'standard',
+            'gatewayDriver' => $usingBuiltIn ? 'standard' : (($row['gateway_driver'] ?? 'standard') === 'extended' ? 'extended' : 'standard'),
+            'usingBuiltInGateway' => $usingBuiltIn,
             'gatewayConfigured' => $effectiveUrl !== '',
-            'gatewayUrl' => $effectiveUrl,
-            'hasApiKey' => $effectiveKey !== '',
-            'apiKeyHint' => $effectiveKey !== '' ? self::maskSecretHint($effectiveKey) : '',
+            'gatewayUrl' => $usingBuiltIn ? '' : $effectiveUrl,
+            'hasApiKey' => !$usingBuiltIn && $effectiveKey !== '',
+            'apiKeyHint' => (!$usingBuiltIn && $effectiveKey !== '') ? self::maskSecretHint($effectiveKey) : '',
             'masterSessionName' => (string)($row['master_session_name'] ?? 'mugdho_master_noc'),
             'masterStatus' => (string)($row['master_status'] ?? 'disconnected'),
             'masterPhone' => $row['master_phone'] ?: null,
@@ -423,7 +433,7 @@ class WhatsappService {
         }
         if ($st === 'WORKING') {
             $phone = (string)($info['data']['me']['id'] ?? '');
-            $phone = preg_replace('/@.*$/', '', $phone);
+            $phone = preg_replace('/[:@].*$/', '', $phone);
             return ['ok' => true, 'status' => 'connected', 'phone' => $phone ?: null, 'qrDataUri' => null];
         }
 
@@ -471,7 +481,7 @@ class WhatsappService {
         $info = self::gatewayRequest($saas, 'GET', '/api/sessions/' . rawurlencode($sessionName));
         $st = strtoupper((string)($info['data']['status'] ?? ''));
         if ($st === 'WORKING') {
-            $phone = preg_replace('/@.*$/', '', (string)($info['data']['me']['id'] ?? ''));
+            $phone = preg_replace('/[:@].*$/', '', (string)($info['data']['me']['id'] ?? ''));
             return ['status' => 'connected', 'phone' => $phone ?: null];
         }
         if ($st === 'SCAN_QR_CODE' || $st === 'STARTING') {

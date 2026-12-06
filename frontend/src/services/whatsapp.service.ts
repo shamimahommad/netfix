@@ -3,6 +3,7 @@ import api from '@/lib/api';
 export interface SaasWhatsappConfig {
   isEnabled: boolean;
   gatewayDriver: 'standard' | 'extended';
+  usingBuiltInGateway?: boolean;
   gatewayConfigured: boolean;
   gatewayUrl: string;
   hasApiKey: boolean;

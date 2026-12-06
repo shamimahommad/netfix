@@ -1,0 +1,15 @@
+{
+  "name": "mugdho-whatsapp-daemon",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Internal lightweight multi-session WhatsApp WebSocket daemon",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --max-old-space-size=256 server.js"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^6.7.16",
+    "pino": "^9.6.0",
+    "qrcode": "^1.5.4"
+  }
+}

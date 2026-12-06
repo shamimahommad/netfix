@@ -8,9 +8,11 @@
 # Dependencies & Build Artifacts
 node_modules
 */node_modules
+backend/whatsapp-daemon/node_modules
 frontend/node_modules
 frontend/dist
 vendor
+backend/storage/wa-sessions
 
 # Local Environment Files (Docker / Coolify injects runtime env vars directly)
 .env
