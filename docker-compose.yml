@@ -34,6 +34,8 @@ services:
       - REDIS_PASSWORD=${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
       - VICTORIALOGS_URL=${VICTORIALOGS_URL:-http://victorialogs:9428}
       - MIKROTIK_TIMEOUT=${MIKROTIK_TIMEOUT:-3}
+    volumes:
+      - wa_sessions:/var/www/html/backend/storage/wa-sessions
     depends_on:
       db:
         condition: service_healthy
@@ -104,3 +106,4 @@ services:
 volumes:
   db_data:
   victorialogs_data:
+  wa_sessions:
