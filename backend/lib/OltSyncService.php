@@ -962,22 +962,29 @@ class OltSyncService {
         $db->beginTransaction();
         try {
             foreach ($onus as $onu) {
-                $pName = !empty($onu['ponPortName']) ? $onu['ponPortName'] : (!empty($onu['portName']) ? $onu['portName'] : ("EPON 0/{$ponPort}"));
+                $mac = trim((string)($onu['macAddress'] ?? ($onu['mac'] ?? '')));
+                if ($mac === '') {
+                    continue;
+                }
+                $pName = !empty($onu['ponPortName']) ? (string)$onu['ponPortName'] : (!empty($onu['portName']) ? (string)$onu['portName'] : ("EPON 0/{$ponPort}"));
+                $rawRx = $onu['rxPowerDbm'] ?? null;
+                $rxDbm = ($rawRx !== null && is_numeric($rawRx)) ? round((float)$rawRx, 2) : null;
                 $stmt->execute([
                     'tid' => $tenantId,
                     'did' => $deviceId,
-                    'pon' => $onu['ponPort'] ?? $ponPort,
-                    'pname' => $pName,
-                    'onuid' => $onu['onuId'] ?? 1,
-                    'mac' => $onu['macAddress'] ?? ($onu['mac'] ?? ''),
-                    'rx' => $onu['rxPowerDbm'] ?? null,
-                    'status' => $onu['status'] ?? 'online',
-                    'uptime' => !empty($onu['aliveTime']) ? $onu['aliveTime'] : (!empty($onu['uptime']) ? $onu['uptime'] : null),
+                    'pon' => (int)($onu['ponPort'] ?? $ponPort),
+                    'pname' => substr($pName, 0, 20),
+                    'onuid' => (string)($onu['onuId'] ?? 1),
+                    'mac' => substr($mac, 0, 30),
+                    'rx' => $rxDbm,
+                    'status' => substr((string)($onu['status'] ?? 'online'), 0, 30),
+                    'uptime' => !empty($onu['aliveTime']) ? substr((string)$onu['aliveTime'], 0, 60) : (!empty($onu['uptime']) ? substr((string)$onu['uptime'], 0, 60) : null),
                 ]);
             }
             $db->commit();
         } catch (\Throwable $e) {
             if ($db->inTransaction()) $db->rollBack();
+            error_log('OLT syncSinglePon DB error: ' . $e->getMessage());
             return ['success' => false, 'message' => 'Service temporarily unavailable.'];
         }
 
@@ -1022,7 +1029,7 @@ class OltSyncService {
             return ['success' => false, 'message' => 'No MAC or PPPoE mapping found for this subscriber.'];
         }
 
-        $sql = "SELECT o.id AS row_id, o.pon_port, nd.*
+        $sql = "SELECT o.onu_record_id AS row_id, o.pon_port, nd.*
                 FROM olt_onus o
                 JOIN network_devices nd ON nd.network_device_id = o.network_device_id
                 WHERE (o.tenant_id = :tid OR o.tenant_id = :ctid)
@@ -1041,7 +1048,7 @@ class OltSyncService {
             return $syncRes;
         }
 
-        $reStmt = $db->prepare("SELECT o.*, nd.device_name FROM olt_onus o JOIN network_devices nd ON nd.network_device_id = o.network_device_id WHERE o.id = :rid LIMIT 1");
+        $reStmt = $db->prepare("SELECT o.*, nd.device_name FROM olt_onus o JOIN network_devices nd ON nd.network_device_id = o.network_device_id WHERE o.onu_record_id = :rid LIMIT 1");
         $reStmt->execute(['rid' => (int)$matched['row_id']]);
         $fresh = $reStmt->fetch(PDO::FETCH_ASSOC) ?: $matched;
 
@@ -1063,9 +1070,16 @@ class OltSyncService {
             'onuVendor' => !empty($fresh['mac_address']) ? MacVendorService::resolveVendor((string)$fresh['mac_address'], $db) : null,
         ];
 
+        $statusText = strtoupper((string)($fresh['status'] ?? 'unknown'));
+        $rxText = $fresh['rx_power_dbm'] !== null ? ($fresh['rx_power_dbm'] . ' dBm') : 'N/A';
+
         return [
             'success' => true,
+            'ponPort' => $pon,
+            'elapsedMs' => $syncRes['durationMs'] ?? 0,
             'durationMs' => $syncRes['durationMs'] ?? 0,
+            'message' => "Live ONU status: {$statusText} (Rx: {$rxText})",
+            'onu' => $onuObj,
             'data' => $onuObj,
         ];
     }

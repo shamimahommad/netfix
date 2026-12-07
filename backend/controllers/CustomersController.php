@@ -2275,7 +2275,7 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
         }
 
         // Resolve actual customer tenant_id for saas_admin cross-tenant inspections
-        $stmtT = $db->prepare('SELECT tenant_id FROM customers WHERE id = ? LIMIT 1');
+        $stmtT = $db->prepare('SELECT tenant_id FROM customers WHERE customer_id = ? LIMIT 1');
         $stmtT->execute([$realCid]);
         $custTenant = (int)($stmtT->fetchColumn() ?: $tenantId);
 
