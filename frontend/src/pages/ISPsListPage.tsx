@@ -798,8 +798,9 @@ export default function ISPsListPage() {
                 {sortedTenants.map((t, idx) => {
                   const st = getStatusBadge(t.status);
                   const maxSubs = t.limits?.maxCustomers || 5000;
-                  const currentSubs = t.totalCustomers || 0;
-                  const pct = Math.min(100, Math.round((currentSubs / maxSubs) * 100));
+                  const activeSubs = t.activeCustomers ?? t.totalCustomers ?? 0;
+                  const totalSubs = t.totalCustomers || 0;
+                  const pct = Math.min(100, Math.round((activeSubs / maxSubs) * 100));
                   const gradient = CARD_COLORS[idx % CARD_COLORS.length];
 
                   return (
@@ -848,8 +849,10 @@ export default function ISPsListPage() {
                       {/* Customers */}
                       <td className="px-4 py-3 font-mono">
                         <div className="flex items-center justify-between text-[11px] mb-1 font-semibold text-slate-700 dark:text-slate-300">
-                          <span>{currentSubs.toLocaleString()}</span>
-                          <span className="text-slate-400 text-[10px]">Max: {maxSubs.toLocaleString()}</span>
+                          <span>{activeSubs.toLocaleString()} active</span>
+                          <span className="text-slate-400 text-[10px]">
+                            Max: {maxSubs.toLocaleString()} · {totalSubs.toLocaleString()} total
+                          </span>
                         </div>
                         <div className="w-full bg-slate-100 dark:bg-slate-700 h-1.5 rounded-full overflow-hidden">
                           <div

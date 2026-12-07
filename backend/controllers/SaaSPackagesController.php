@@ -156,6 +156,9 @@ class SaaSPackagesController {
         $stmt = $db->query("SELECT * FROM saas_packages ORDER BY price ASC, id ASC");
         $packages = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
+        require_once __DIR__ . '/../lib/SaaSPackageAutoUpgradeService.php';
+        $activeCustomersSub = SaaSPackageAutoUpgradeService::activeCustomersSubquery('t.tenant_id');
+
         // Fetch tenants with their assigned package
         $tStmt = $db->query("SELECT 
             t.tenant_id,
@@ -167,6 +170,7 @@ class SaaSPackagesController {
             t.saas_package_id,
             t.trial_ends_at,
             (SELECT COUNT(*) FROM customers c WHERE c.tenant_id = t.tenant_id) as total_customers,
+            {$activeCustomersSub} as active_customers,
             (SELECT COUNT(*) FROM network_devices nd WHERE nd.tenant_id = t.tenant_id AND nd.device_type = 'router') as total_routers,
             (SELECT COUNT(*) FROM network_devices nd WHERE nd.tenant_id = t.tenant_id AND nd.device_type = 'olt') as total_olts
             FROM tenants t
@@ -186,6 +190,7 @@ class SaaSPackagesController {
                 'businessPhone' => $t['business_phone'],
                 'status' => $t['status'],
                 'totalCustomers' => (int)($t['total_customers'] ?? 0),
+                'activeCustomers' => (int)($t['active_customers'] ?? 0),
                 'totalRouters' => (int)($t['total_routers'] ?? 0),
                 'totalOlts' => (int)($t['total_olts'] ?? 0),
                 'trialEndsAt' => $t['trial_ends_at'],

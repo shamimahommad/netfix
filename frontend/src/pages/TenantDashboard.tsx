@@ -38,7 +38,10 @@ import {
   Server,
   Layers,
   Sparkles,
+  X,
 } from 'lucide-react';
+import api from '@/lib/api';
+import { SaaSPackageAutoUpgradeLogItem } from '@/services/saas-billing.service';
 import { dashboardService, DashboardStats, DashboardCharts, RecentActivityItem } from '@/services/dashboard.service';
 import { billingService, InvoiceDto } from '@/services/billing.service';
 import { formatInvoiceIdDisplay } from '@/lib/formatInvoiceId';
@@ -89,6 +92,7 @@ export default function TenantDashboard() {
   const [recentActivity, setRecentActivity] = useState<RecentActivityItem[]>([]);
   const [activityError, setActivityError] = useState<string | null>(null);
   const [charts, setCharts] = useState<DashboardCharts | null>(null);
+  const [upgradeAlerts, setUpgradeAlerts] = useState<SaaSPackageAutoUpgradeLogItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshingAll, setIsRefreshingAll] = useState(false);
 
@@ -322,21 +326,38 @@ export default function TenantDashboard() {
     setIsLoading(true);
     setActivityError(null);
     try {
-      const [statsData, activityData, chartsData] = await Promise.all([
+      const [statsData, activityData, chartsData, upgradeRes] = await Promise.all([
         dashboardService.getStats(),
         dashboardService.getRecentActivity(15).catch((err: any) => {
           setActivityError(err?.message || 'Failed to load recent activity');
           return [];
         }),
         dashboardService.getCharts().catch(() => null),
+        isIspAdmin
+          ? api.get<{ success: boolean; unread?: SaaSPackageAutoUpgradeLogItem[] }>('/tenants/upgrade-notifications').catch(() => null)
+          : Promise.resolve(null),
       ]);
       setStats(statsData);
       setRecentActivity(Array.isArray(activityData) ? activityData : []);
       setCharts(chartsData);
+      if (upgradeRes?.data?.success && Array.isArray(upgradeRes.data.unread)) {
+        setUpgradeAlerts(upgradeRes.data.unread);
+      } else {
+        setUpgradeAlerts([]);
+      }
     } catch (error) {
       console.error('Error loading dashboard:', error);
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const dismissUpgradeAlert = async (logId: number) => {
+    try {
+      await api.post(`/tenants/upgrade-notifications/${logId}/dismiss`);
+      setUpgradeAlerts((prev) => prev.filter((item) => item.id !== logId));
+    } catch {
+      // keep existing alerts if request fails
     }
   };
 
@@ -455,6 +476,43 @@ export default function TenantDashboard() {
           </div>
         }
       />
+
+      {/* Auto-Upgrade Notification Banner for ISP Admins */}
+      {isIspAdmin && upgradeAlerts.length > 0 && (
+        <div className="space-y-2.5">
+          {upgradeAlerts.map((alert) => (
+            <div
+              key={alert.id}
+              className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-blue-50/90 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/80 shadow-sm"
+            >
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
+                  <Sparkles className="w-4 h-4" />
+                </div>
+                <div className="space-y-0.5 text-xs">
+                  <p className="font-bold text-slate-900 dark:text-slate-100">
+                    Plan Auto-Upgraded: {alert.fromPackageName} → {alert.toPackageName}
+                  </p>
+                  <p className="text-slate-600 dark:text-slate-300">
+                    Active subscribers reached <strong>{alert.activeCustomersCount.toLocaleString()}</strong> (exceeded{' '}
+                    {alert.fromMaxCustomers.toLocaleString()} plan limit). Your capacity is now{' '}
+                    <strong>{alert.toMaxCustomers.toLocaleString()} active users</strong>. New rate (৳
+                    {alert.toPrice.toLocaleString()}) applies from your next billing cycle.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => dismissUpgradeAlert(alert.id)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border border-blue-200 dark:border-blue-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors self-end sm:self-center shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Acknowledge</span>
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* 2. Executive Highlights / KPI Hero Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">

@@ -80,6 +80,9 @@ class SaaSSchemaHelper {
 
         require_once __DIR__ . '/MobileAppsService.php';
         MobileAppsService::ensureTables($db);
+
+        require_once __DIR__ . '/SaaSPackageAutoUpgradeService.php';
+        SaaSPackageAutoUpgradeService::ensureTable($db);
     }
 
     /**

@@ -915,6 +915,8 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
             $leaseToken = trim($data['leaseToken'] ?? $data['lease_token'] ?? $data['session_token'] ?? '');
             CustomerIdReservationService::markUsed($db, $customerCode, $leaseToken ?: null);
 
+            self::evaluateSaasAutoUpgrade($db, (int)$tenantId, isset($user['user_id']) ? (int)$user['user_id'] : null, 'customer_create');
+
             Response::json([
                 'success' => true,
                 'message' => 'Customer created successfully',
@@ -1197,6 +1199,8 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
                     ],
                 ]);
             } catch (\Throwable $actErr) {}
+
+            self::evaluateSaasAutoUpgrade($db, (int)$tenantId, isset($user['user_id']) ? (int)$user['user_id'] : null, 'customer_onboard');
 
             Response::json([
                 'success' => true,
@@ -1584,6 +1588,10 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
                     'metadata' => ['customer_id' => $realCid, 'new_expiry' => $expDate],
                 ]);
             } catch (\Throwable $actErr) {}
+        }
+
+        if (!empty($customerTenantId)) {
+            self::evaluateSaasAutoUpgrade($db, (int)$customerTenantId, isset($user['user_id']) ? (int)$user['user_id'] : null, 'customer_update');
         }
 
         Response::json([
@@ -2372,6 +2380,10 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
             ]);
         } catch (\Throwable $actErr) {}
 
+        if (($res['newStatus'] ?? ($res['status'] ?? '')) === 'active' || !empty($res['success'])) {
+            self::evaluateSaasAutoUpgrade($db, (int)$tenantId, isset($user['user_id']) ? (int)$user['user_id'] : null, 'customer_unsuspend');
+        }
+
         Response::json($res);
     }
 
@@ -2634,6 +2646,10 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
                 'metadata' => ['customer_id' => $realCid, 'status' => 'active'],
             ]);
         } catch (\Throwable $actErr) {}
+
+        if ($tenantId) {
+            self::evaluateSaasAutoUpgrade($db, (int)$tenantId, isset($user['user_id']) ? (int)$user['user_id'] : null, 'customer_reactivate');
+        }
 
         Response::json([
             'success' => true,
@@ -2943,6 +2959,8 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
                 ]);
             } catch (Throwable $ignore) {}
 
+            self::evaluateSaasAutoUpgrade($db, (int)$tenantId, isset($user['user_id']) ? (int)$user['user_id'] : null, 'batch_import');
+
             Response::json([
                 'success' => true,
                 'message' => "Successfully imported {$imported} client(s)" . ($skipped > 0 ? " ({$skipped} skipped)" : ""),
@@ -3144,6 +3162,19 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
                 'newThisMonth' => (int)($metrics['new_this_month'] ?? 0),
             ]
         ]);
+    }
+
+    private static function evaluateSaasAutoUpgrade(PDO $db, int $tenantId, ?int $actorUserId, string $triggerSource): ?array {
+        if ($tenantId <= 0) {
+            return null;
+        }
+        try {
+            require_once __DIR__ . '/../lib/SaaSPackageAutoUpgradeService.php';
+            return SaaSPackageAutoUpgradeService::evaluateAndAutoUpgrade($db, $tenantId, $actorUserId, $triggerSource);
+        } catch (\Throwable $e) {
+            error_log('SaaS auto-upgrade hook note: ' . $e->getMessage());
+            return null;
+        }
     }
 }
 

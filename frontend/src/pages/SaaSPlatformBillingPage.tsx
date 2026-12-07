@@ -25,6 +25,7 @@ import {
   ISPSubscriptionItem,
   SaaSInvoiceItem,
 } from '@/services/saas-billing.service';
+import api from '@/lib/api';
 import { useToastContext } from '@/contexts/ToastContext';
 import { PageHeader, SortableTableHeader } from '@/components/common';
 import { useTableSort } from '@/hooks/useTableSort';
@@ -101,6 +102,17 @@ export default function SaaSPlatformBillingPage() {
 
   const subscriptions = data?.ispSubscriptions || [];
   const invoices = data?.invoices || [];
+  const autoUpgradeLogs = data?.autoUpgradeLogs || [];
+  const unreadUpgrades = autoUpgradeLogs.filter((l) => !l.saasNotifiedRead);
+
+  const handleDismissUpgradeLog = async (logId: number) => {
+    try {
+      await api.post(`/tenants/upgrade-notifications/${logId}/dismiss`);
+      loadBillingData(true);
+    } catch {
+      toast.error('Failed to dismiss notification');
+    }
+  };
 
   // Filtered Subscriptions
   const filteredSubscriptions = useMemo(() => {
@@ -498,8 +510,8 @@ export default function SaaSPlatformBillingPage() {
                             <span className="font-bold text-slate-900 dark:text-slate-100 block">
                               {sub.package.name}
                             </span>
-                            <span className="font-mono text-[10px] text-slate-500">
-                              ৳{sub.package.price.toLocaleString()}/mo · {sub.package.limits.maxCustomers} subs
+                            <span className="font-mono text-[10px] text-slate-500 block">
+                              ৳{sub.package.price.toLocaleString()}/mo · {(sub.activeCustomers ?? sub.totalCustomers).toLocaleString()} / {sub.package.limits.maxCustomers.toLocaleString()} active
                             </span>
                           </div>
                         ) : (
@@ -684,6 +696,82 @@ export default function SaaSPlatformBillingPage() {
           )}
         </div>
       </div>
+
+      {/* SECTION 4: Automatic Package Upgrades Log */}
+      {autoUpgradeLogs.length > 0 && (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden">
+          <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                <span>Automatic Package Upgrade Log</span>
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Triggered when active subscriber count exceeds package limits (pricing applies from next billing cycle)
+              </p>
+            </div>
+            {unreadUpgrades.length > 0 && (
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                {unreadUpgrades.length} New Upgrade{unreadUpgrades.length > 1 ? 's' : ''}
+              </span>
+            )}
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50/80 dark:bg-slate-950/50 border-b border-slate-200/80 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider">
+                <tr>
+                  <th className="px-4 py-3">Date</th>
+                  <th className="px-4 py-3">ISP Tenant</th>
+                  <th className="px-4 py-3">Plan Transition</th>
+                  <th className="px-4 py-3">Active Customers</th>
+                  <th className="px-4 py-3">Next Cycle Price</th>
+                  <th className="px-4 py-3 text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                {autoUpgradeLogs.map((upg) => (
+                  <tr key={upg.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
+                    <td className="px-4 py-3 font-mono text-[11px] text-slate-500">{upg.createdAt}</td>
+                    <td className="px-4 py-3">
+                      <span className="font-bold text-slate-900 dark:text-slate-100 block">{upg.tenantName}</span>
+                      <span className="font-mono text-[10px] text-slate-400">{upg.tenantCode}</span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-1.5 font-semibold">
+                        <span className="text-slate-600 dark:text-slate-400">{upg.fromPackageName}</span>
+                        <ArrowRight className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                        <span className="text-emerald-600 dark:text-emerald-400">{upg.toPackageName}</span>
+                      </div>
+                      <span className="text-[10px] text-slate-400">
+                        Limit {upg.fromMaxCustomers.toLocaleString()} → {upg.toMaxCustomers.toLocaleString()}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 font-mono font-bold text-slate-900 dark:text-slate-100">
+                      {upg.activeCustomersCount.toLocaleString()}
+                    </td>
+                    <td className="px-4 py-3 font-mono font-bold text-blue-600 dark:text-blue-400">
+                      ৳{upg.toPrice.toLocaleString()}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      {!upg.saasNotifiedRead ? (
+                        <button
+                          type="button"
+                          onClick={() => handleDismissUpgradeLog(upg.id)}
+                          className="px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800 font-semibold text-[11px] hover:bg-blue-100 transition-colors"
+                        >
+                          Mark Reviewed
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-slate-400">Reviewed</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* MODAL 1: Record Subscription Payment */}
       {isPaymentModalOpen && selectedTenant && (

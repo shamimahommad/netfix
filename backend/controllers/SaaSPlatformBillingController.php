@@ -31,6 +31,9 @@ class SaaSPlatformBillingController {
         self::checkSaasAdmin();
         $db = Database::getConnection();
 
+        require_once __DIR__ . '/../lib/SaaSPackageAutoUpgradeService.php';
+        $activeCustomersSub = SaaSPackageAutoUpgradeService::activeCustomersSubquery('t.tenant_id');
+
         // 1. Fetch all tenants with package and invoice aggregates
         $stmt = $db->query("SELECT 
             t.tenant_id,
@@ -56,6 +59,7 @@ class SaaSPlatformBillingController {
             p.customer_portal_enabled,
             p.reseller_enabled,
             (SELECT COUNT(*) FROM customers c WHERE c.tenant_id = t.tenant_id) as total_customers,
+            {$activeCustomersSub} as active_customers,
             (SELECT COUNT(*) FROM network_devices nd WHERE nd.tenant_id = t.tenant_id AND nd.device_type = 'router') as total_routers,
             (SELECT COALESCE(SUM(amount), 0) FROM saas_invoices si WHERE si.tenant_id = t.tenant_id) as total_invoiced,
             (SELECT COALESCE(SUM(paid_amount), 0) FROM saas_invoices si WHERE si.tenant_id = t.tenant_id) as total_paid,
@@ -145,6 +149,7 @@ class SaaSPlatformBillingController {
                     ]
                 ] : null,
                 'totalCustomers' => (int)$r['total_customers'],
+                'activeCustomers' => (int)($r['active_customers'] ?? 0),
                 'totalRouters' => (int)$r['total_routers'],
                 'totalInvoiced' => (float)$r['total_invoiced'],
                 'totalPaid' => $totalPaid,
@@ -213,7 +218,8 @@ class SaaSPlatformBillingController {
                 'trialCount' => $trialCount,
             ],
             'ispSubscriptions' => $ispSubscriptions,
-            'invoices' => $invoices
+            'invoices' => $invoices,
+            'autoUpgradeLogs' => SaaSPackageAutoUpgradeService::getRecentUpgradeLogs($db, null, 20, false, true),
         ]);
     }
 

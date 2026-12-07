@@ -28,6 +28,7 @@ export interface Tenant {
   updatedAt: string;
   limits?: TenantLimits | null;
   totalCustomers?: number;
+  activeCustomers?: number;
   totalRouters?: number;
   totalOlts?: number;
   totalUsers?: number;

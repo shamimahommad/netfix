@@ -23,6 +23,7 @@ export interface SaaSTenantSummary {
   businessPhone: string | null;
   status: string;
   totalCustomers: number;
+  activeCustomers?: number;
   totalRouters: number;
   totalOlts: number;
   trialEndsAt: string | null;
@@ -84,6 +85,7 @@ export interface ISPSubscriptionItem {
     permissions: SaaSPackagePermissions;
   } | null;
   totalCustomers: number;
+  activeCustomers?: number;
   totalRouters: number;
   totalInvoiced: number;
   totalPaid: number;
@@ -114,6 +116,26 @@ export interface SaaSInvoiceItem {
   createdAt: string;
 }
 
+export interface SaaSPackageAutoUpgradeLogItem {
+  id: number;
+  tenantId: string;
+  tenantName: string;
+  tenantCode: string;
+  fromPackageName: string;
+  fromMaxCustomers: number;
+  fromPrice: number;
+  toPackageName: string;
+  toMaxCustomers: number;
+  toPrice: number;
+  activeCustomersCount: number;
+  billingCycle: string;
+  triggerSource: string;
+  ispNotifiedRead: boolean;
+  saasNotifiedRead: boolean;
+  effectiveNote: string;
+  createdAt: string;
+}
+
 export interface SaaSPlatformBillingOverview {
   success: boolean;
   metrics: {
@@ -127,6 +149,7 @@ export interface SaaSPlatformBillingOverview {
   };
   ispSubscriptions: ISPSubscriptionItem[];
   invoices: SaaSInvoiceItem[];
+  autoUpgradeLogs?: SaaSPackageAutoUpgradeLogItem[];
 }
 
 export const saasBillingService = {

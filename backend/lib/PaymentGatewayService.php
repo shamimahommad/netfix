@@ -1089,6 +1089,11 @@ class PaymentGatewayService {
                 WhatsappService::notifyCustomerPaymentReceipt($db, (int)$tenantId, (int)$customerId, (float)$amount);
             } catch (\Throwable $waEx) {}
 
+            try {
+                require_once __DIR__ . '/SaaSPackageAutoUpgradeService.php';
+                SaaSPackageAutoUpgradeService::evaluateAndAutoUpgrade($db, (int)$tenantId, null, 'gateway_payment_renew');
+            } catch (\Throwable $upgEx) {}
+
             return [
                 'success' => true,
                 'message' => 'Payment settled and verified successfully',

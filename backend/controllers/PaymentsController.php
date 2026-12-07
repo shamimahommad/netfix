@@ -1488,6 +1488,15 @@ class PaymentsController {
             try { MikrotikSyncService::disableCustomer($db, $sourceCid, $effectiveTid); } catch (\Throwable $e) {}
         }
         try { MikrotikSyncService::enableCustomer($db, $targetCid); } catch (\Throwable $e) {}
+        try {
+            require_once __DIR__ . '/../lib/SaaSPackageAutoUpgradeService.php';
+            SaaSPackageAutoUpgradeService::evaluateAndAutoUpgrade(
+                $db,
+                (int)$effectiveTid,
+                isset($user['user_id']) ? (int)$user['user_id'] : null,
+                'online_payment_transfer'
+            );
+        } catch (\Throwable $upgErr) {}
 
         Response::json([
             'success' => true,

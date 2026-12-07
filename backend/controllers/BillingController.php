@@ -550,6 +550,16 @@ class BillingController {
                 ]);
             } catch (\Throwable $actErr) {}
 
+            try {
+                require_once __DIR__ . '/../lib/SaaSPackageAutoUpgradeService.php';
+                SaaSPackageAutoUpgradeService::evaluateAndAutoUpgrade(
+                    $db,
+                    (int)$tenantId,
+                    isset($user['user_id']) ? (int)$user['user_id'] : null,
+                    'billing_renew'
+                );
+            } catch (\Throwable $upgErr) {}
+
             $successMsg = !empty($res['isCreditDue'])
                 ? 'Service renewed on credit (Due recorded). Line activated and synchronized.'
                 : 'Service renewed and secret synchronized';
@@ -673,6 +683,18 @@ class BillingController {
                 ];
                 $failCount++;
             }
+        }
+
+        if ($successCount > 0 && $tenantId) {
+            try {
+                require_once __DIR__ . '/../lib/SaaSPackageAutoUpgradeService.php';
+                SaaSPackageAutoUpgradeService::evaluateAndAutoUpgrade(
+                    $db,
+                    (int)$tenantId,
+                    isset($user['user_id']) ? (int)$user['user_id'] : null,
+                    'billing_bulk_renew'
+                );
+            } catch (\Throwable $upgErr) {}
         }
 
         Response::json([

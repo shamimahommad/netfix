@@ -971,6 +971,12 @@ if ($method === 'GET' && $uri === '/tenants/sms-providers') {
 if ($method === 'GET' && $uri === '/tenants/my/settings') {
     TenantsController::mySettings();
 }
+if ($method === 'GET' && $uri === '/tenants/upgrade-notifications') {
+    TenantsController::packageUpgradeNotifications();
+}
+if ($method === 'POST' && preg_match('#^/tenants/upgrade-notifications/([^/]+)/dismiss$#', $uri, $m)) {
+    TenantsController::dismissPackageUpgradeNotification($m[1]);
+}
 if ($method === 'POST' && $uri === '/tenants') {
     TenantsController::create();
 }

@@ -77,17 +77,25 @@ class TenantsController {
         $user = self::requireSaasAdmin();
         $db = Database::getConnection();
 
+        require_once __DIR__ . '/../lib/SaaSPackageAutoUpgradeService.php';
+        $activeCustomersSub = SaaSPackageAutoUpgradeService::activeCustomersSubquery('t.tenant_id');
+
         $stmt = $db->query("SELECT 
             t.*,
             tl.max_customers,
             tl.max_routers,
             tl.max_resellers,
+            p.max_olts as pkg_max_olts,
+            p.name as saas_package_name,
+            p.price as saas_package_price,
             (SELECT COUNT(*) FROM customers c WHERE c.tenant_id = t.tenant_id) as total_customers,
+            {$activeCustomersSub} as active_customers,
             (SELECT COUNT(*) FROM network_devices nd WHERE nd.tenant_id = t.tenant_id AND nd.device_type = 'router') as total_routers,
             (SELECT COUNT(*) FROM network_devices nd WHERE nd.tenant_id = t.tenant_id AND nd.device_type = 'olt') as total_olts,
             (SELECT COUNT(*) FROM users u WHERE u.tenant_id = t.tenant_id) as total_users
             FROM tenants t
             LEFT JOIN tenant_limits tl ON tl.tenant_id = t.tenant_id
+            LEFT JOIN saas_packages p ON p.id = t.saas_package_id
             ORDER BY t.tenant_id DESC");
         $rows = $stmt->fetchAll();
 
@@ -111,7 +119,7 @@ class TenantsController {
 
             $limits = [
                 'maxRouters'            => (int)($r['max_routers'] ?? 10),
-                'maxOlts'               => 5,
+                'maxOlts'               => (int)($r['pkg_max_olts'] ?? 5),
                 'maxUsers'              => (int)($r['max_resellers'] ?? 50),
                 'maxCustomers'          => (int)($r['max_customers'] ?? 5000),
                 'mapEnabled'            => $fVal('map_enabled', true),
@@ -140,6 +148,9 @@ class TenantsController {
                 'createdAt' => $r['created_at'],
                 'updatedAt' => $r['updated_at'] ?? $r['created_at'],
                 'totalCustomers' => (int)($r['total_customers'] ?? 0),
+                'activeCustomers' => (int)($r['active_customers'] ?? 0),
+                'saasPackageId' => $r['saas_package_id'] ? (int)$r['saas_package_id'] : null,
+                'saasPackageName' => $r['saas_package_name'] ?? null,
                 'totalRouters' => (int)($r['total_routers'] ?? 0),
                 'totalOlts' => (int)($r['total_olts'] ?? 0),
                 'totalUsers' => (int)($r['total_users'] ?? 0),
@@ -162,6 +173,7 @@ class TenantsController {
                 'max_live_logs' => (int)($r['max_live_logs'] ?? 1000),
                 'pppoe_sync_mode' => $r['pppoe_sync_mode'] ?? 'polling_5m',
                 'total_customers' => (int)($r['total_customers'] ?? 0),
+                'active_customers' => (int)($r['active_customers'] ?? 0),
                 'total_routers' => (int)($r['total_routers'] ?? 0),
                 'total_olts' => (int)($r['total_olts'] ?? 0),
                 'total_users' => (int)($r['total_users'] ?? 0),
@@ -183,15 +195,22 @@ class TenantsController {
         $user = self::requireSaasAdmin();
         $db = Database::getConnection();
 
+        require_once __DIR__ . '/../lib/SaaSPackageAutoUpgradeService.php';
+        $activeCustomersSub = SaaSPackageAutoUpgradeService::activeCustomersSubquery('t.tenant_id');
+
         $stmt = $db->prepare("SELECT 
             t.*,
             tl.max_customers,
             tl.max_routers,
             tl.max_resellers,
+            p.max_olts as pkg_max_olts,
+            p.name as saas_package_name,
             (SELECT COUNT(*) FROM customers c WHERE c.tenant_id = t.tenant_id) as total_customers,
-            (SELECT COUNT(*) FROM network_devices nd WHERE nd.tenant_id = t.tenant_id) as total_routers
+            {$activeCustomersSub} as active_customers,
+            (SELECT COUNT(*) FROM network_devices nd WHERE nd.tenant_id = t.tenant_id AND nd.device_type = 'router') as total_routers
             FROM tenants t
             LEFT JOIN tenant_limits tl ON tl.tenant_id = t.tenant_id
+            LEFT JOIN saas_packages p ON p.id = t.saas_package_id
             WHERE t.tenant_id = :id LIMIT 1");
         $stmt->execute(['id' => $id]);
         $tenant = $stmt->fetch();
@@ -203,7 +222,7 @@ class TenantsController {
         $flags = self::getTenantFeatureFlags($db, (int)$tenant['tenant_id']);
         $limits = array_merge([
             'maxRouters'   => (int)($tenant['max_routers'] ?? 10),
-            'maxOlts'      => 5,
+            'maxOlts'      => (int)($tenant['pkg_max_olts'] ?? 5),
             'maxUsers'     => (int)($tenant['max_resellers'] ?? 50),
             'maxCustomers' => (int)($tenant['max_customers'] ?? 5000),
         ], $flags);
@@ -226,6 +245,8 @@ class TenantsController {
             'createdAt' => $tenant['created_at'],
             'updatedAt' => $tenant['updated_at'] ?? $tenant['created_at'],
             'totalCustomers' => (int)$tenant['total_customers'],
+            'activeCustomers' => (int)($tenant['active_customers'] ?? 0),
+            'saasPackageName' => $tenant['saas_package_name'] ?? null,
             'totalRouters' => (int)$tenant['total_routers'],
             'logStorageMode' => $tenant['log_storage_mode'] ?? 'short_term_redis',
             'logRetentionDays' => (int)($tenant['log_retention_days'] ?? 365),
@@ -257,15 +278,22 @@ class TenantsController {
         $user = self::requireSaasAdmin();
         $db = Database::getConnection();
 
+        require_once __DIR__ . '/../lib/SaaSPackageAutoUpgradeService.php';
+        $activeCustomersSub = SaaSPackageAutoUpgradeService::activeCustomersSubquery('t.tenant_id');
+
         $stmt = $db->prepare("SELECT 
             t.*,
             tl.max_customers,
             tl.max_routers,
             tl.max_resellers,
+            p.max_olts as pkg_max_olts,
+            p.name as saas_package_name,
             (SELECT COUNT(*) FROM customers c WHERE c.tenant_id = t.tenant_id) as total_customers,
-            (SELECT COUNT(*) FROM network_devices nd WHERE nd.tenant_id = t.tenant_id) as total_routers
+            {$activeCustomersSub} as active_customers,
+            (SELECT COUNT(*) FROM network_devices nd WHERE nd.tenant_id = t.tenant_id AND nd.device_type = 'router') as total_routers
             FROM tenants t
             LEFT JOIN tenant_limits tl ON tl.tenant_id = t.tenant_id
+            LEFT JOIN saas_packages p ON p.id = t.saas_package_id
             WHERE t.tenant_id = :id LIMIT 1");
         $stmt->execute(['id' => $id]);
         $tenant = $stmt->fetch();
@@ -277,7 +305,7 @@ class TenantsController {
         $flags = self::getTenantFeatureFlags($db, (int)$tenant['tenant_id']);
         $limits = array_merge([
             'maxRouters'   => (int)($tenant['max_routers'] ?? 10),
-            'maxOlts'      => 5,
+            'maxOlts'      => (int)($tenant['pkg_max_olts'] ?? 5),
             'maxUsers'     => (int)($tenant['max_resellers'] ?? 50),
             'maxCustomers' => (int)($tenant['max_customers'] ?? 5000),
         ], $flags);
@@ -299,6 +327,8 @@ class TenantsController {
             'createdAt' => $tenant['created_at'],
             'updatedAt' => $tenant['updated_at'] ?? $tenant['created_at'],
             'totalCustomers' => (int)$tenant['total_customers'],
+            'activeCustomers' => (int)($tenant['active_customers'] ?? 0),
+            'saasPackageName' => $tenant['saas_package_name'] ?? null,
             'totalRouters' => (int)$tenant['total_routers'],
             'logStorageMode' => $tenant['log_storage_mode'] ?? 'short_term_redis',
             'logRetentionDays' => (int)($tenant['log_retention_days'] ?? 365),
@@ -1505,5 +1535,65 @@ class TenantsController {
             'success' => true,
             'message' => 'ISP and all associated records permanently deleted',
         ]);
+    }
+
+    public static function packageUpgradeNotifications(): void {
+        $user = AuthMiddleware::requireAuth();
+        $role = strtolower(trim($user['role'] ?? ''));
+        if (!in_array($role, ['saas_admin', 'super_admin', 'admin', 'isp_admin', 'tenant_admin', 'manager'], true)) {
+            Response::error('Forbidden', 403);
+            return;
+        }
+        $db = Database::getConnection();
+        $isSaasAdmin = ($role === 'saas_admin' || ($user['user_type'] ?? '') === 'saas');
+        $tenantId = $isSaasAdmin ? null : (int)(AuthMiddleware::getTenantId() ?: 0);
+
+        require_once __DIR__ . '/../lib/SaaSPackageAutoUpgradeService.php';
+        $unread = SaaSPackageAutoUpgradeService::getRecentUpgradeLogs($db, $tenantId, 10, true, $isSaasAdmin);
+        $recent = SaaSPackageAutoUpgradeService::getRecentUpgradeLogs($db, $tenantId, 15, false, $isSaasAdmin);
+
+        $quota = null;
+        if (!$isSaasAdmin && $tenantId > 0) {
+            $qStmt = $db->prepare("SELECT p.id, p.name, p.price, p.billing_cycle, COALESCE(tl.max_customers, p.max_customers) as max_customers
+                FROM tenants t
+                LEFT JOIN saas_packages p ON p.id = t.saas_package_id
+                LEFT JOIN tenant_limits tl ON tl.tenant_id = t.tenant_id
+                WHERE t.tenant_id = :tid LIMIT 1");
+            $qStmt->execute(['tid' => $tenantId]);
+            $q = $qStmt->fetch(PDO::FETCH_ASSOC);
+            if ($q && !empty($q['id'])) {
+                $quota = [
+                    'packageName' => $q['name'],
+                    'packagePrice' => (float)$q['price'],
+                    'billingCycle' => $q['billing_cycle'],
+                    'maxCustomers' => (int)$q['max_customers'],
+                    'activeCustomers' => SaaSPackageAutoUpgradeService::countActiveCustomers($db, $tenantId),
+                ];
+            }
+        }
+
+        Response::json([
+            'success' => true,
+            'unread' => $unread,
+            'recent' => $recent,
+            'quota' => $quota,
+        ]);
+    }
+
+    public static function dismissPackageUpgradeNotification(string $logId): void {
+        $user = AuthMiddleware::requireAuth();
+        $role = strtolower(trim($user['role'] ?? ''));
+        if (!in_array($role, ['saas_admin', 'super_admin', 'admin', 'isp_admin', 'tenant_admin', 'manager'], true)) {
+            Response::error('Forbidden', 403);
+            return;
+        }
+        $db = Database::getConnection();
+        $isSaasAdmin = ($role === 'saas_admin' || ($user['user_type'] ?? '') === 'saas');
+        $tenantId = $isSaasAdmin ? null : (int)(AuthMiddleware::getTenantId() ?: 0);
+
+        require_once __DIR__ . '/../lib/SaaSPackageAutoUpgradeService.php';
+        SaaSPackageAutoUpgradeService::markNotificationRead($db, (int)$logId, $tenantId, $isSaasAdmin);
+
+        Response::json(['success' => true]);
     }
 }

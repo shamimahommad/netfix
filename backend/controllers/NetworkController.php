@@ -4345,6 +4345,16 @@ class NetworkController {
                 ]);
             } catch (Throwable $ignore) {}
 
+            try {
+                require_once __DIR__ . '/../lib/SaaSPackageAutoUpgradeService.php';
+                SaaSPackageAutoUpgradeService::evaluateAndAutoUpgrade(
+                    $db,
+                    (int)$effectiveTenantId,
+                    isset($user['user_id']) ? (int)$user['user_id'] : null,
+                    'mikrotik_import'
+                );
+            } catch (Throwable $ignore) {}
+
             Response::json([
                 'success' => true,
                 'message' => "Successfully imported {$imported} PPPoE user(s) from MikroTik" . ($skipped > 0 ? " ({$skipped} existing users skipped)" : ""),

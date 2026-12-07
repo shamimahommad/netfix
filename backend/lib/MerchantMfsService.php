@@ -846,6 +846,11 @@ class MerchantMfsService {
                 WhatsappService::notifyCustomerPaymentReceipt($db, $tenantId, $customerId, (float)$amount);
             } catch (Throwable $waEx) {}
 
+            try {
+                require_once __DIR__ . '/SaaSPackageAutoUpgradeService.php';
+                SaaSPackageAutoUpgradeService::evaluateAndAutoUpgrade($db, (int)$tenantId, $receiverUid > 0 ? $receiverUid : null, 'merchant_mfs_renew');
+            } catch (Throwable $upgEx) {}
+
             return [
                 'success' => true,
                 'transaction_id' => $txnId,

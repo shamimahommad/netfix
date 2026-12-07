@@ -389,6 +389,13 @@ class PaybillController {
             $mtMsg = 'Mikrotik sync queued.';
         }
 
+        if (!$isNested) {
+            try {
+                require_once __DIR__ . '/../lib/SaaSPackageAutoUpgradeService.php';
+                SaaSPackageAutoUpgradeService::evaluateAndAutoUpgrade($db, (int)$tenantId, null, 'paybill_renew');
+            } catch (\Throwable $upgErr) {}
+        }
+
         // Fetch updated expiry date
         $stmtExp = $db->prepare("SELECT expires_at FROM customer_services WHERE customer_id = :cid ORDER BY customer_service_id DESC LIMIT 1");
         $stmtExp->execute(['cid' => $customerId]);
