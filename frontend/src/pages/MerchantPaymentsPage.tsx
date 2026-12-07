@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Wallet, Search, Download, Plus, RefreshCw, X, Hash, CreditCard, User, CheckCircle2, RotateCw, AlertTriangle, Link2, EyeOff } from 'lucide-react';
+import { Wallet, Search, Download, Plus, RefreshCw, X, Hash, CreditCard, User, CheckCircle2, RotateCw, AlertTriangle, Link2, EyeOff, ArrowRightLeft, XCircle } from 'lucide-react';
+import Swal from 'sweetalert2';
+import { escapeHtml } from '@/lib/swal';
 import { paymentsService, type OnlineTransactionItem, type OnlineTransactionsSummary, type PopInChargeItem } from '@/services/payments.service';
 import { customersService } from '@/services/customers.service';
 import { formatInvoiceIdDisplay } from '@/lib/formatInvoiceId';
@@ -95,6 +97,14 @@ export default function MerchantPaymentsPage() {
   const [assignMonths, setAssignMonths] = useState(1);
   const [assignSubmitting, setAssignSubmitting] = useState(false);
 
+  // Transfer Paid Payment Modal State (ISP Admin)
+  const [transferTarget, setTransferTarget] = useState<OnlineTransactionItem | null>(null);
+  const [transferCustomerSearch, setTransferCustomerSearch] = useState('');
+  const [transferCustomerOptions, setTransferCustomerOptions] = useState<Array<{ id: string; code: string; name: string; phone: string }>>([]);
+  const [transferCustomerId, setTransferCustomerId] = useState('');
+  const [transferSubmitting, setTransferSubmitting] = useState(false);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+
   // Add Payment Modal State
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -156,8 +166,12 @@ export default function MerchantPaymentsPage() {
   }, [fetchUnmatched]);
 
   useEffect(() => {
-    if (!addModalOpen && !assignTarget) return;
-    const query = assignTarget ? assignCustomerSearch : customerSearch;
+    if (!addModalOpen && !assignTarget && !transferTarget) return;
+    const query = transferTarget
+      ? transferCustomerSearch
+      : assignTarget
+        ? assignCustomerSearch
+        : customerSearch;
     let cancelled = false;
     const timer = setTimeout(async () => {
       try {
@@ -169,14 +183,17 @@ export default function MerchantPaymentsPage() {
           name: String(c.fullName || c.full_name || ''),
           phone: String(c.phone || ''),
         })).filter((c: any) => c.id);
-        if (assignTarget) {
+        if (transferTarget) {
+          setTransferCustomerOptions(rows);
+        } else if (assignTarget) {
           setAssignCustomerOptions(rows);
         } else {
           setCustomerOptions(rows);
         }
       } catch {
         if (!cancelled) {
-          if (assignTarget) setAssignCustomerOptions([]);
+          if (transferTarget) setTransferCustomerOptions([]);
+          else if (assignTarget) setAssignCustomerOptions([]);
           else setCustomerOptions([]);
         }
       }
@@ -185,7 +202,7 @@ export default function MerchantPaymentsPage() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [addModalOpen, customerSearch, assignTarget, assignCustomerSearch]);
+  }, [addModalOpen, customerSearch, assignTarget, assignCustomerSearch, transferTarget, transferCustomerSearch]);
 
   const handleSearch = () => {
     setPage(1);
@@ -324,6 +341,61 @@ export default function MerchantPaymentsPage() {
       fetchUnmatched();
     } catch (err: any) {
       toast.error(err?.response?.data?.message || 'Unable to update payment');
+    }
+  };
+
+  const openTransferModal = (item: OnlineTransactionItem) => {
+    setTransferTarget(item);
+    setTransferCustomerId('');
+    setTransferCustomerSearch('');
+  };
+
+  const handleTransferSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!transferTarget || !transferCustomerId) {
+      toast.error('Please select a target customer');
+      return;
+    }
+    setTransferSubmitting(true);
+    try {
+      const res = await paymentsService.transferOnlinePayment(transferTarget.paymentIntentId, transferCustomerId);
+      toast.success(res?.message || 'Payment transferred successfully');
+      setTransferTarget(null);
+      setTransferCustomerId('');
+      setTransferCustomerSearch('');
+      fetchData();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || err?.message || 'Unable to transfer payment');
+    } finally {
+      setTransferSubmitting(false);
+    }
+  };
+
+  const handleCancelOnlinePayment = async (item: OnlineTransactionItem) => {
+    const confirm = await Swal.fire({
+      title: 'Reverse Payment?',
+      html: `<div style="font-size:13px;color:#475569;text-align:left;line-height:1.6;">
+        Reverse <b>${escapeHtml(item.gatewayPaymentId || item.merchantInvoiceNumber)}</b>
+        (<b>${escapeHtml(formatCurrency(item.amount))}</b>) for <b>${escapeHtml(item.payeeName)}</b>?<br/>
+        <span style="font-size:12px;color:#64748b;">This will cancel the duplicate/mistaken payment record and revert the added service validity days.</span>
+      </div>`,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonColor: '#ef4444',
+      cancelButtonColor: '#64748b',
+      confirmButtonText: 'Yes, reverse it',
+    });
+    if (!confirm.isConfirmed) return;
+
+    setCancellingId(item.paymentIntentId);
+    try {
+      const res = await paymentsService.cancelOnlinePayment(item.paymentIntentId);
+      toast.success(res?.message || 'Payment reversed successfully');
+      fetchData();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || err?.message || 'Unable to reverse payment');
+    } finally {
+      setCancellingId(null);
     }
   };
 
@@ -764,15 +836,40 @@ export default function MerchantPaymentsPage() {
                       {formatDateTime(r.paidAt || r.createdAt)}
                     </td>
                     <td className="py-3 px-4">
-                      <StatusBadge
-                        status={
-                          r.status === 'PAID'
-                            ? 'paid'
-                            : r.status === 'FAILED' || r.status === 'EXPIRED'
-                              ? 'failed'
-                              : 'pending'
-                        }
-                      />
+                      <div className="flex items-center gap-1.5 whitespace-nowrap">
+                        <StatusBadge
+                          status={
+                            r.status === 'PAID'
+                              ? 'paid'
+                              : r.status === 'FAILED' || r.status === 'EXPIRED'
+                                ? 'failed'
+                                : 'pending'
+                          }
+                        />
+                        {isLevel0 && r.status === 'PAID' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openTransferModal(r)}
+                              disabled={cancellingId === r.paymentIntentId}
+                              title="Transfer payment to another customer"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-indigo-200 dark:border-indigo-900 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-[11px] font-semibold transition-colors disabled:opacity-50"
+                            >
+                              <ArrowRightLeft className="w-3 h-3" />
+                              <span>Transfer</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleCancelOnlinePayment(r)}
+                              disabled={cancellingId === r.paymentIntentId}
+                              title="Reverse / cancel duplicate or mistaken payment"
+                              className="p-1.5 rounded-lg border border-rose-200 dark:border-rose-900 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors disabled:opacity-50"
+                            >
+                              <XCircle className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -900,6 +997,104 @@ export default function MerchantPaymentsPage() {
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   <span>{assignSubmitting ? 'Assigning...' : 'Assign & Activate'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Transfer Payment Modal (ISP Admin) */}
+      {transferTarget && (
+        <div
+          className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/50 animate-in fade-in duration-150"
+          onClick={() => !transferSubmitting && setTransferTarget(null)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col border border-slate-200 dark:border-slate-800"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-gradient-to-r from-indigo-600 via-blue-600 to-indigo-700 px-5 sm:px-6 py-4 text-white flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base sm:text-lg font-bold flex items-center gap-2">
+                  <ArrowRightLeft className="w-4 h-4" />
+                  <span>Transfer Payment</span>
+                </h2>
+                <p className="text-xs text-indigo-100 mt-0.5">
+                  {transferTarget.gateway.toUpperCase()} • {formatCurrency(transferTarget.amount)} • Txn: {transferTarget.gatewayPaymentId || transferTarget.merchantInvoiceNumber}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTransferTarget(null)}
+                disabled={transferSubmitting}
+                className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleTransferSubmit}>
+              <div className="p-5 sm:p-6 space-y-4">
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 space-y-1">
+                  <p>
+                    <span className="font-semibold">Current Customer:</span> {transferTarget.payeeName || '—'}
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Reverts added days on the current customer and credits this payment &amp; validity to the selected target customer.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Select Target Customer (Name, Code, PPPoE, or Phone) <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="relative mb-2">
+                    <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                      <Search className="w-3.5 h-3.5" />
+                    </span>
+                    <input
+                      type="text"
+                      value={transferCustomerSearch}
+                      onChange={(e) => setTransferCustomerSearch(e.target.value)}
+                      placeholder="Type customer name, ID, PPPoE or mobile..."
+                      className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                    />
+                  </div>
+                  <select
+                    required
+                    value={transferCustomerId}
+                    onChange={(e) => setTransferCustomerId(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-medium"
+                  >
+                    <option value="">— Select target customer —</option>
+                    {transferCustomerOptions
+                      .filter((c) => !transferTarget.customerId || String(c.id) !== String(transferTarget.customerId))
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          #{c.code} — {c.name} ({c.phone})
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="px-5 sm:px-6 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/80 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setTransferTarget(null)}
+                  disabled={transferSubmitting}
+                  className="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={transferSubmitting || !transferCustomerId}
+                  className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-sm disabled:opacity-50"
+                >
+                  <ArrowRightLeft className="w-4 h-4" />
+                  <span>{transferSubmitting ? 'Transferring...' : 'Transfer Payment'}</span>
                 </button>
               </div>
             </form>

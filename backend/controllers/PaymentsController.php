@@ -193,7 +193,7 @@ class PaymentsController {
 
         if ($statusFilter !== 'all' && $statusFilter !== '') {
             if ($statusFilter === 'success' || $statusFilter === 'paid') {
-                $where[] = "(pi.status = 'completed' OR tr.transaction_id IS NOT NULL)";
+                $where[] = "(pi.status = 'completed' OR (pi.status != 'cancelled' AND tr.transaction_id IS NOT NULL))";
             } elseif ($statusFilter === 'failed') {
                 $where[] = "(pi.status IN ('failed', 'cancelled') AND tr.transaction_id IS NULL)";
             } elseif ($statusFilter === 'pending') {
@@ -238,12 +238,20 @@ class PaymentsController {
 
         $whereSql = implode(' AND ', $where);
 
-        // Count total matching
+        $txSubquery = "SELECT tenant_id, transaction_ref,
+                MAX(transaction_id) AS transaction_id,
+                MAX(collector_user_id) AS collector_user_id,
+                MAX(initiator_user_id) AS initiator_user_id
+            FROM transactions
+            WHERE transaction_type NOT IN ('REFUND', 'VOID')
+            GROUP BY tenant_id, transaction_ref";
+
+        // Count total matching (deduplicated per payment_intent row)
         $countStmt = $db->prepare("SELECT COUNT(*) FROM payment_intents pi
             LEFT JOIN customers c ON c.customer_id = pi.customer_id
             LEFT JOIN users u_owner ON u_owner.user_id = c.owner_id
             LEFT JOIN users u_meta ON u_meta.user_id = CAST(JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.user_id')) AS UNSIGNED)
-            LEFT JOIN transactions tr ON (tr.transaction_ref = pi.transaction_ref OR tr.transaction_ref = pi.gateway_payment_id)
+            LEFT JOIN ({$txSubquery}) tr ON tr.tenant_id = pi.tenant_id AND tr.transaction_ref = COALESCE(NULLIF(pi.transaction_ref, ''), pi.gateway_payment_id)
             WHERE {$whereSql}");
         $countStmt->execute($params);
         $total = (int)$countStmt->fetchColumn();
@@ -258,13 +266,13 @@ class PaymentsController {
             COALESCE(pi.gateway_payment_id, pi.transaction_ref) as gatewayPaymentId,
             pi.amount,
             CASE 
-                WHEN pi.status = 'completed' OR tr.transaction_id IS NOT NULL THEN 'PAID'
+                WHEN pi.status = 'completed' OR (pi.status != 'cancelled' AND tr.transaction_id IS NOT NULL) THEN 'PAID'
                 WHEN pi.status IN ('failed', 'cancelled') THEN 'FAILED'
                 WHEN pi.status = 'expired' THEN 'EXPIRED'
                 ELSE 'PENDING'
             END as status,
             CASE 
-                WHEN pi.status = 'completed' OR tr.transaction_id IS NOT NULL THEN 'Done'
+                WHEN pi.status = 'completed' OR (pi.status != 'cancelled' AND tr.transaction_id IS NOT NULL) THEN 'Done'
                 WHEN pi.status IN ('failed', 'cancelled', 'expired') THEN 'Failed'
                 ELSE 'Pending'
             END as processed,
@@ -302,14 +310,14 @@ class PaymentsController {
             pi.created_at as createdAt,
             pi.created_at as reqTime,
             pi.created_at as updatedAt,
-            CASE WHEN pi.status = 'completed' OR tr.transaction_id IS NOT NULL THEN pi.created_at ELSE NULL END as paidAt,
-            CASE WHEN pi.status = 'completed' OR tr.transaction_id IS NOT NULL THEN pi.created_at ELSE NULL END as payTime
+            CASE WHEN pi.status = 'completed' OR (pi.status != 'cancelled' AND tr.transaction_id IS NOT NULL) THEN pi.created_at ELSE NULL END as paidAt,
+            CASE WHEN pi.status = 'completed' OR (pi.status != 'cancelled' AND tr.transaction_id IS NOT NULL) THEN pi.created_at ELSE NULL END as payTime
             FROM payment_intents pi
             LEFT JOIN customers c ON c.customer_id = pi.customer_id
             LEFT JOIN users u_owner ON u_owner.user_id = c.owner_id
             LEFT JOIN users u_meta ON u_meta.user_id = CAST(JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.user_id')) AS UNSIGNED)
             LEFT JOIN invoices i ON i.invoice_id = pi.invoice_id
-            LEFT JOIN transactions tr ON (tr.transaction_ref = pi.transaction_ref OR tr.transaction_ref = pi.gateway_payment_id)
+            LEFT JOIN ({$txSubquery}) tr ON tr.tenant_id = pi.tenant_id AND tr.transaction_ref = COALESCE(NULLIF(pi.transaction_ref, ''), pi.gateway_payment_id)
             WHERE {$whereSql}
             ORDER BY pi.id DESC
             LIMIT :lim OFFSET :off");
@@ -323,16 +331,16 @@ class PaymentsController {
 
         // Overall Summary
         $stmtSum = $db->prepare("SELECT 
-            SUM(CASE WHEN DATE(pi.created_at) = CURDATE() AND (pi.status = 'completed' OR tr.transaction_id IS NOT NULL) THEN pi.amount ELSE 0 END) as today,
-            SUM(CASE WHEN DATE(pi.created_at) = DATE_SUB(CURDATE(), INTERVAL 1 DAY) AND (pi.status = 'completed' OR tr.transaction_id IS NOT NULL) THEN pi.amount ELSE 0 END) as yesterday,
-            SUM(CASE WHEN pi.created_at >= DATE_FORMAT(NOW(), '%Y-%m-01') AND (pi.status = 'completed' OR tr.transaction_id IS NOT NULL) THEN pi.amount ELSE 0 END) as this_month,
-            SUM(CASE WHEN pi.created_at >= DATE_SUB(CURDATE(), INTERVAL 1 MONTH) AND pi.created_at < DATE_FORMAT(NOW(), '%Y-%m-01') AND (pi.status = 'completed' OR tr.transaction_id IS NOT NULL) THEN pi.amount ELSE 0 END) as last_month,
-            SUM(CASE WHEN pi.status = 'completed' OR tr.transaction_id IS NOT NULL THEN pi.amount ELSE 0 END) as filtered_total
+            SUM(CASE WHEN DATE(pi.created_at) = CURDATE() AND (pi.status = 'completed' OR (pi.status != 'cancelled' AND tr.transaction_id IS NOT NULL)) THEN pi.amount ELSE 0 END) as today,
+            SUM(CASE WHEN DATE(pi.created_at) = DATE_SUB(CURDATE(), INTERVAL 1 DAY) AND (pi.status = 'completed' OR (pi.status != 'cancelled' AND tr.transaction_id IS NOT NULL)) THEN pi.amount ELSE 0 END) as yesterday,
+            SUM(CASE WHEN pi.created_at >= DATE_FORMAT(NOW(), '%Y-%m-01') AND (pi.status = 'completed' OR (pi.status != 'cancelled' AND tr.transaction_id IS NOT NULL)) THEN pi.amount ELSE 0 END) as this_month,
+            SUM(CASE WHEN pi.created_at >= DATE_SUB(CURDATE(), INTERVAL 1 MONTH) AND pi.created_at < DATE_FORMAT(NOW(), '%Y-%m-01') AND (pi.status = 'completed' OR (pi.status != 'cancelled' AND tr.transaction_id IS NOT NULL)) THEN pi.amount ELSE 0 END) as last_month,
+            SUM(CASE WHEN pi.status = 'completed' OR (pi.status != 'cancelled' AND tr.transaction_id IS NOT NULL) THEN pi.amount ELSE 0 END) as filtered_total
             FROM payment_intents pi
             LEFT JOIN customers c ON c.customer_id = pi.customer_id
             LEFT JOIN users u_owner ON u_owner.user_id = c.owner_id
             LEFT JOIN users u_meta ON u_meta.user_id = CAST(JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.user_id')) AS UNSIGNED)
-            LEFT JOIN transactions tr ON (tr.transaction_ref = pi.transaction_ref OR tr.transaction_ref = pi.gateway_payment_id)
+            LEFT JOIN ({$txSubquery}) tr ON tr.tenant_id = pi.tenant_id AND tr.transaction_ref = COALESCE(NULLIF(pi.transaction_ref, ''), pi.gateway_payment_id)
             WHERE {$whereSql}");
         $stmtSum->execute($params);
         $sum = $stmtSum->fetch(PDO::FETCH_ASSOC) ?: [];
@@ -340,16 +348,16 @@ class PaymentsController {
         // Gateway-wise Summaries (grouped by gateway)
         $stmtSumByGw = $db->prepare("SELECT 
             LOWER(pi.gateway) as gateway,
-            SUM(CASE WHEN DATE(pi.created_at) = CURDATE() AND (pi.status = 'completed' OR tr.transaction_id IS NOT NULL) THEN pi.amount ELSE 0 END) as today,
-            SUM(CASE WHEN DATE(pi.created_at) = DATE_SUB(CURDATE(), INTERVAL 1 DAY) AND (pi.status = 'completed' OR tr.transaction_id IS NOT NULL) THEN pi.amount ELSE 0 END) as yesterday,
-            SUM(CASE WHEN pi.created_at >= DATE_FORMAT(NOW(), '%Y-%m-01') AND (pi.status = 'completed' OR tr.transaction_id IS NOT NULL) THEN pi.amount ELSE 0 END) as this_month,
-            SUM(CASE WHEN pi.created_at >= DATE_SUB(CURDATE(), INTERVAL 1 MONTH) AND pi.created_at < DATE_FORMAT(NOW(), '%Y-%m-01') AND (pi.status = 'completed' OR tr.transaction_id IS NOT NULL) THEN pi.amount ELSE 0 END) as last_month,
-            SUM(CASE WHEN pi.status = 'completed' OR tr.transaction_id IS NOT NULL THEN pi.amount ELSE 0 END) as filtered_total
+            SUM(CASE WHEN DATE(pi.created_at) = CURDATE() AND (pi.status = 'completed' OR (pi.status != 'cancelled' AND tr.transaction_id IS NOT NULL)) THEN pi.amount ELSE 0 END) as today,
+            SUM(CASE WHEN DATE(pi.created_at) = DATE_SUB(CURDATE(), INTERVAL 1 DAY) AND (pi.status = 'completed' OR (pi.status != 'cancelled' AND tr.transaction_id IS NOT NULL)) THEN pi.amount ELSE 0 END) as yesterday,
+            SUM(CASE WHEN pi.created_at >= DATE_FORMAT(NOW(), '%Y-%m-01') AND (pi.status = 'completed' OR (pi.status != 'cancelled' AND tr.transaction_id IS NOT NULL)) THEN pi.amount ELSE 0 END) as this_month,
+            SUM(CASE WHEN pi.created_at >= DATE_SUB(CURDATE(), INTERVAL 1 MONTH) AND pi.created_at < DATE_FORMAT(NOW(), '%Y-%m-01') AND (pi.status = 'completed' OR (pi.status != 'cancelled' AND tr.transaction_id IS NOT NULL)) THEN pi.amount ELSE 0 END) as last_month,
+            SUM(CASE WHEN pi.status = 'completed' OR (pi.status != 'cancelled' AND tr.transaction_id IS NOT NULL) THEN pi.amount ELSE 0 END) as filtered_total
             FROM payment_intents pi
             LEFT JOIN customers c ON c.customer_id = pi.customer_id
             LEFT JOIN users u_owner ON u_owner.user_id = c.owner_id
             LEFT JOIN users u_meta ON u_meta.user_id = CAST(JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.user_id')) AS UNSIGNED)
-            LEFT JOIN transactions tr ON (tr.transaction_ref = pi.transaction_ref OR tr.transaction_ref = pi.gateway_payment_id)
+            LEFT JOIN ({$txSubquery}) tr ON tr.tenant_id = pi.tenant_id AND tr.transaction_ref = COALESCE(NULLIF(pi.transaction_ref, ''), pi.gateway_payment_id)
             WHERE {$whereSql}
             GROUP BY LOWER(pi.gateway)");
         $stmtSumByGw->execute($params);
@@ -1292,6 +1300,298 @@ class PaymentsController {
             return;
         }
         Response::json($res);
+    }
+
+    private static function findLinkedInvoiceForIntent(PDO $db, array $pi): ?array {
+        $tid = (int)$pi['tenant_id'];
+        if (!empty($pi['invoice_id'])) {
+            $st = $db->prepare("SELECT * FROM invoices WHERE invoice_id = :iid AND tenant_id = :tid LIMIT 1");
+            $st->execute(['iid' => (int)$pi['invoice_id'], 'tid' => $tid]);
+            $row = $st->fetch(PDO::FETCH_ASSOC);
+            if ($row) return $row;
+        }
+        $cid = !empty($pi['customer_id']) ? (int)$pi['customer_id'] : 0;
+        if ($cid <= 0) return null;
+
+        $ref = trim((string)($pi['transaction_ref'] ?: $pi['gateway_payment_id'] ?: ''));
+        if ($ref !== '') {
+            $st = $db->prepare("SELECT * FROM invoices
+                WHERE tenant_id = :tid AND customer_id = :cid AND status = 'paid' AND notes LIKE :lk
+                ORDER BY invoice_id DESC LIMIT 1");
+            $st->execute(['tid' => $tid, 'cid' => $cid, 'lk' => '%' . $ref . '%']);
+            $row = $st->fetch(PDO::FETCH_ASSOC);
+            if ($row) return $row;
+        }
+
+        $st2 = $db->prepare("SELECT * FROM invoices
+            WHERE tenant_id = :tid AND customer_id = :cid AND status = 'paid'
+              AND ABS(paid_amount - :amt) < 0.05
+              AND ABS(TIMESTAMPDIFF(SECOND, COALESCE(paid_at, created_at), :ptime)) <= 600
+            ORDER BY invoice_id DESC LIMIT 1");
+        $st2->execute([
+            'tid' => $tid,
+            'cid' => $cid,
+            'amt' => (float)($pi['amount'] ?? 0),
+            'ptime' => $pi['created_at'],
+        ]);
+        $row2 = $st2->fetch(PDO::FETCH_ASSOC);
+        return $row2 ?: null;
+    }
+
+    /**
+     * POST /payments/online/{id}/transfer
+     * ISP Admin action to transfer a Merchant/Online payment (and its service validity) to any customer.
+     */
+    public static function transferOnlinePayment(string $id): void {
+        $user = AuthMiddleware::requireAuth();
+        $tenantId = (int)(AuthMiddleware::getTenantId() ?? 0);
+        $role = strtolower(trim($user['role'] ?? ''));
+        $isLevel0 = (HierarchySecurityService::getHierarchyLevel($role) === 0 || $role === 'saas_admin');
+        if (!$isLevel0) {
+            Response::error('Access denied. Only ISP administrators can transfer online payments.', 403);
+            return;
+        }
+
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        $targetInput = trim((string)($input['targetCustomer'] ?? $input['targetCustomerId'] ?? $input['customerId'] ?? ''));
+        if ($targetInput === '') {
+            Response::error('Target customer ID, code, or username is required.', 400);
+            return;
+        }
+
+        require_once __DIR__ . '/BillingController.php';
+        require_once __DIR__ . '/../lib/MikrotikSyncService.php';
+        $db = Database::getConnection();
+
+        $piStmt = $db->prepare("SELECT * FROM payment_intents WHERE id = :id AND (tenant_id = :tid OR :tid2 = 0) LIMIT 1");
+        $piStmt->execute(['id' => (int)$id, 'tid' => $tenantId, 'tid2' => $tenantId]);
+        $pi = $piStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$pi) {
+            Response::error('Payment record not found.', 404);
+            return;
+        }
+        if (strtolower((string)($pi['status'] ?? '')) === 'cancelled') {
+            Response::error('Cancelled payments cannot be transferred.', 400);
+            return;
+        }
+
+        $effectiveTid = (int)($pi['tenant_id'] ?? $tenantId);
+        $sourceCid = !empty($pi['customer_id']) ? (int)$pi['customer_id'] : 0;
+
+        $tStmt = $db->prepare("SELECT c.*, na.username
+            FROM customers c
+            LEFT JOIN customer_network_accounts na ON na.customer_id = c.customer_id
+            WHERE c.tenant_id = :tid AND (c.customer_id = :cid OR c.customer_code = :code OR na.username = :uname)
+            LIMIT 1");
+        $tStmt->execute([
+            'tid' => $effectiveTid,
+            'cid' => ctype_digit($targetInput) ? (int)$targetInput : 0,
+            'code' => $targetInput,
+            'uname' => $targetInput,
+        ]);
+        $targetCust = $tStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$targetCust) {
+            Response::error("Target customer '{$targetInput}' not found.", 404);
+            return;
+        }
+        $targetCid = (int)$targetCust['customer_id'];
+        if ($sourceCid > 0 && $targetCid === $sourceCid) {
+            Response::error('Source customer and target customer cannot be the same.', 400);
+            return;
+        }
+
+        $sourceRevert = ['isExpired' => false];
+        $newTargetExp = null;
+
+        $db->beginTransaction();
+        try {
+            $inv = self::findLinkedInvoiceForIntent($db, $pi);
+            if ($sourceCid > 0) {
+                $sourceRevert = BillingController::revertCustomerAfterInvoiceRemoval(
+                    $db,
+                    $sourceCid,
+                    $inv ?: ['invoice_id' => 0, 'notes' => '1 Month']
+                );
+            }
+
+            $addDays = $inv ? BillingController::parseInvoiceDurationDays($inv) : 30;
+            $csStmt = $db->prepare("SELECT * FROM customer_services WHERE customer_id = :cid ORDER BY customer_service_id DESC LIMIT 1");
+            $csStmt->execute(['cid' => $targetCid]);
+            $targetCs = $csStmt->fetch(PDO::FETCH_ASSOC);
+
+            $now = time();
+            $targetPrevExp = $targetCs['expires_at'] ?? null;
+            if ($targetCs) {
+                $curExp = !empty($targetCs['expires_at']) ? strtotime((string)$targetCs['expires_at']) : false;
+                $base = ($curExp && $curExp > $now) ? $curExp : $now;
+                $newTargetExp = date('Y-m-d H:i:s', strtotime("+{$addDays} days", $base));
+                $db->prepare("UPDATE customer_services SET expires_at = :exp, status = 'active', updated_at = NOW() WHERE customer_service_id = :sid")
+                   ->execute(['exp' => $newTargetExp, 'sid' => $targetCs['customer_service_id']]);
+            } else {
+                $newTargetExp = date('Y-m-d H:i:s', strtotime("+{$addDays} days", $now));
+            }
+
+            $db->prepare("UPDATE customers SET status = 'active', billing_status = 'Paid', updated_at = NOW() WHERE customer_id = :cid")
+               ->execute(['cid' => $targetCid]);
+
+            $targetDisplay = trim((string)($targetCust['full_name'] ?? '')) ?: ($targetCust['username'] ?? $targetCust['customer_code']);
+            $transferNote = " [Payment transferred to {$targetDisplay} (#{$targetCust['customer_code']}) by {$user['username']} on " . date('Y-m-d H:i') . "]";
+
+            if ($inv) {
+                $db->prepare("UPDATE invoices SET customer_id = :tcid, previous_expire_date = :pexp, notes = CONCAT(COALESCE(notes, ''), :note), updated_at = NOW() WHERE invoice_id = :iid")
+                   ->execute([
+                       'tcid' => $targetCid,
+                       'pexp' => $targetPrevExp,
+                       'note' => $transferNote,
+                       'iid' => (int)$inv['invoice_id'],
+                   ]);
+            }
+
+            $meta = !empty($pi['metadata']) ? json_decode((string)$pi['metadata'], true) : [];
+            if (!is_array($meta)) $meta = [];
+            $meta['sender_name'] = $targetDisplay;
+            $meta['transferred_by'] = $user['username'] ?? 'admin';
+            $meta['transferred_at'] = date('Y-m-d H:i:s');
+
+            $db->prepare("UPDATE payment_intents SET customer_id = :tcid, metadata = :meta WHERE id = :pid")
+               ->execute([
+                   'tcid' => $targetCid,
+                   'meta' => json_encode($meta, JSON_UNESCAPED_UNICODE),
+                   'pid' => (int)$pi['id'],
+               ]);
+
+            $ref = trim((string)($pi['transaction_ref'] ?: $pi['gateway_payment_id'] ?: ''));
+            if ($ref !== '') {
+                $txWhere = $sourceCid > 0 ? "customer_id = :scid" : "customer_id IS NULL";
+                $txUp = $db->prepare("UPDATE transactions SET customer_id = :tcid, description = CONCAT(COALESCE(description, ''), :note)
+                    WHERE tenant_id = :tid AND transaction_ref = :ref AND {$txWhere}
+                    ORDER BY transaction_id DESC LIMIT 1");
+                $txBind = ['tcid' => $targetCid, 'note' => $transferNote, 'tid' => $effectiveTid, 'ref' => $ref];
+                if ($sourceCid > 0) $txBind['scid'] = $sourceCid;
+                $txUp->execute($txBind);
+
+                try {
+                    $db->prepare("UPDATE merchant_mfs_events SET matched_customer_id = :tcid, sender_name = :sname WHERE tenant_id = :tid AND trx_id = :trx")
+                       ->execute(['tcid' => $targetCid, 'sname' => $targetDisplay, 'tid' => $effectiveTid, 'trx' => $ref]);
+                } catch (\Throwable $ignore) {}
+            }
+
+            $db->commit();
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) $db->rollBack();
+            error_log('transferOnlinePayment error: ' . $e->getMessage());
+            Response::error('Failed to transfer payment. Please try again later.', 500);
+            return;
+        }
+
+        if ($sourceCid > 0 && !empty($sourceRevert['isExpired'])) {
+            try { MikrotikSyncService::disableCustomer($db, $sourceCid, $effectiveTid); } catch (\Throwable $e) {}
+        }
+        try { MikrotikSyncService::enableCustomer($db, $targetCid); } catch (\Throwable $e) {}
+
+        Response::json([
+            'success' => true,
+            'message' => "Payment transferred cleanly to {$targetDisplay} ({$targetCust['customer_code']}).",
+            'data' => [
+                'paymentIntentId' => (string)$pi['id'],
+                'targetCustomerId' => (string)$targetCid,
+                'targetCustomerName' => $targetDisplay,
+                'newTargetExpiry' => $newTargetExp,
+            ],
+        ]);
+    }
+
+    /**
+     * POST /payments/online/{id}/cancel
+     * ISP Admin action to reverse/cancel a duplicate or mistaken online payment and revert customer expiry.
+     */
+    public static function cancelOnlinePayment(string $id): void {
+        $user = AuthMiddleware::requireAuth();
+        $tenantId = (int)(AuthMiddleware::getTenantId() ?? 0);
+        $role = strtolower(trim($user['role'] ?? ''));
+        $isLevel0 = (HierarchySecurityService::getHierarchyLevel($role) === 0 || $role === 'saas_admin');
+        if (!$isLevel0) {
+            Response::error('Access denied. Only ISP administrators can reverse online payments.', 403);
+            return;
+        }
+
+        require_once __DIR__ . '/BillingController.php';
+        require_once __DIR__ . '/../lib/MikrotikSyncService.php';
+        $db = Database::getConnection();
+
+        $piStmt = $db->prepare("SELECT * FROM payment_intents WHERE id = :id AND (tenant_id = :tid OR :tid2 = 0) LIMIT 1");
+        $piStmt->execute(['id' => (int)$id, 'tid' => $tenantId, 'tid2' => $tenantId]);
+        $pi = $piStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$pi) {
+            Response::error('Payment record not found.', 404);
+            return;
+        }
+        if (strtolower((string)($pi['status'] ?? '')) === 'cancelled') {
+            Response::error('This payment is already cancelled.', 400);
+            return;
+        }
+
+        $effectiveTid = (int)($pi['tenant_id'] ?? $tenantId);
+        $sourceCid = !empty($pi['customer_id']) ? (int)$pi['customer_id'] : 0;
+        $revertResult = ['isExpired' => false];
+
+        $db->beginTransaction();
+        try {
+            $inv = self::findLinkedInvoiceForIntent($db, $pi);
+            if ($sourceCid > 0) {
+                $revertResult = BillingController::revertCustomerAfterInvoiceRemoval(
+                    $db,
+                    $sourceCid,
+                    $inv ?: ['invoice_id' => 0, 'notes' => '1 Month']
+                );
+            }
+
+            if ($inv) {
+                $db->prepare("UPDATE invoices SET status = 'cancelled', paid_amount = 0.00, balance_due = 0.00, notes = CONCAT(COALESCE(notes, ''), :note), updated_at = NOW() WHERE invoice_id = :iid")
+                   ->execute([
+                       'note' => " [Reversed via Payments by {$user['username']} on " . date('Y-m-d H:i') . "]",
+                       'iid' => (int)$inv['invoice_id'],
+                   ]);
+            }
+
+            $db->prepare("UPDATE payment_intents SET status = 'cancelled' WHERE id = :pid")->execute(['pid' => (int)$pi['id']]);
+
+            $ref = trim((string)($pi['transaction_ref'] ?: $pi['gateway_payment_id'] ?: ''));
+            if ($ref !== '') {
+                $txWhere = $sourceCid > 0 ? "customer_id = :scid" : "customer_id IS NULL";
+                $txDel = $db->prepare("DELETE FROM transactions
+                    WHERE tenant_id = :tid AND transaction_ref = :ref AND transaction_type = 'GATEWAY_PAYMENT' AND {$txWhere}
+                    ORDER BY transaction_id DESC LIMIT 1");
+                $txBind = ['tid' => $effectiveTid, 'ref' => $ref];
+                if ($sourceCid > 0) $txBind['scid'] = $sourceCid;
+                $txDel->execute($txBind);
+
+                try {
+                    $remStmt = $db->prepare("SELECT COUNT(*) FROM payment_intents WHERE tenant_id = :tid AND (transaction_ref = :r1 OR gateway_payment_id = :r2) AND status = 'completed' AND id != :pid");
+                    $remStmt->execute(['tid' => $effectiveTid, 'r1' => $ref, 'r2' => $ref, 'pid' => (int)$pi['id']]);
+                    if ((int)$remStmt->fetchColumn() === 0) {
+                        $db->prepare("UPDATE merchant_mfs_events SET status = 'ignored', unmatched_reason = 'reversed_by_admin' WHERE tenant_id = :tid AND trx_id = :trx")
+                           ->execute(['tid' => $effectiveTid, 'trx' => $ref]);
+                    }
+                } catch (\Throwable $ignore) {}
+            }
+
+            $db->commit();
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) $db->rollBack();
+            error_log('cancelOnlinePayment error: ' . $e->getMessage());
+            Response::error('Failed to reverse payment. Please try again later.', 500);
+            return;
+        }
+
+        if ($sourceCid > 0 && !empty($revertResult['isExpired'])) {
+            try { MikrotikSyncService::disableCustomer($db, $sourceCid, $effectiveTid); } catch (\Throwable $e) {}
+        }
+
+        Response::json([
+            'success' => true,
+            'message' => 'Payment reversed and customer service validity adjusted.',
+        ]);
     }
 }
 

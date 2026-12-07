@@ -427,6 +427,12 @@ if ($method === 'GET' && $uri === '/payments/merchant-payments') {
 if ($method === 'POST' && $uri === '/payments/merchant-payments') {
     PaymentsController::createMerchantPayment();
 }
+if ($method === 'POST' && preg_match('#^/payments/online/(\d+)/transfer$#', $uri, $m)) {
+    PaymentsController::transferOnlinePayment($m[1]);
+}
+if ($method === 'POST' && preg_match('#^/payments/online/(\d+)/cancel$#', $uri, $m)) {
+    PaymentsController::cancelOnlinePayment($m[1]);
+}
 if ($method === 'GET' && $uri === '/payments/recharge-history') {
     PaymentsController::rechargeHistory();
 }

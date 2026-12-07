@@ -1488,7 +1488,7 @@ class BillingController {
         ]);
     }
 
-    private static function parseInvoiceDurationDays(array $inv): int {
+    public static function parseInvoiceDurationDays(array $inv): int {
         $notes = (string)($inv['notes'] ?? '');
         if (preg_match('/(\d+)\s*Day/i', $notes, $dm)) {
             return max(1, (int)$dm[1]);
@@ -1499,7 +1499,7 @@ class BillingController {
         return 30;
     }
 
-    private static function revertCustomerAfterInvoiceRemoval(PDO $db, int $customerId, array $inv): array {
+    public static function revertCustomerAfterInvoiceRemoval(PDO $db, int $customerId, array $inv): array {
         $invId = (int)($inv['invoice_id'] ?? 0);
         $revertDays = self::parseInvoiceDurationDays($inv);
 

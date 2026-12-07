@@ -405,4 +405,21 @@ export const paymentsService = {
     const res = await api.post('/payments/ignore-unmatched', payload);
     return res.data;
   },
+
+  /** ISP Admin: Transfer an online/merchant payment to another customer */
+  async transferOnlinePayment(
+    paymentIntentId: string | number,
+    targetCustomer: string
+  ): Promise<{ success: boolean; message: string; data?: any }> {
+    const res = await api.post(`/payments/online/${paymentIntentId}/transfer`, { targetCustomer });
+    return res.data;
+  },
+
+  /** ISP Admin: Reverse / cancel a duplicate or mistaken online payment */
+  async cancelOnlinePayment(
+    paymentIntentId: string | number
+  ): Promise<{ success: boolean; message: string }> {
+    const res = await api.post(`/payments/online/${paymentIntentId}/cancel`);
+    return res.data;
+  },
 };
