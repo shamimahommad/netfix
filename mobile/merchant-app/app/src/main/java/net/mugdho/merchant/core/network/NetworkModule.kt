@@ -179,14 +179,26 @@ class NetworkModule(private val tokenStore: TokenStore) {
             .build()
     }
 
+    private val cachedClient: OkHttpClient by lazy {
+        buildOkHttpClient()
+    }
+
+    private val cachedDownloadClient: OkHttpClient by lazy {
+        cachedClient.newBuilder()
+            .connectTimeout(25, TimeUnit.SECONDS)
+            .readTimeout(120, TimeUnit.SECONDS)
+            .build()
+    }
+
     private val cachedService: MerchantApiService by lazy {
         Retrofit.Builder()
             .baseUrl(tokenStore.getApiBaseUrl())
-            .client(buildOkHttpClient())
+            .client(cachedClient)
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(MerchantApiService::class.java)
     }
 
     fun service(): MerchantApiService = cachedService
+    fun downloadClient(): OkHttpClient = cachedDownloadClient
 }

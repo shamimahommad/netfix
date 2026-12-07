@@ -20,7 +20,10 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Dashboard
@@ -33,6 +36,7 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -70,6 +74,7 @@ import net.mugdho.merchant.core.model.MatchedEventItem
 import net.mugdho.merchant.core.model.MerchantDashboardData
 import net.mugdho.merchant.core.model.UnmatchedEventItem
 import net.mugdho.merchant.core.repository.ApiResult
+import net.mugdho.merchant.core.update.InAppUpdater
 import net.mugdho.merchant.service.MerchantKeepAliveService
 import net.mugdho.merchant.ui.components.StudioTopBar
 import net.mugdho.merchant.ui.components.WebStudioBackdrop
@@ -135,6 +140,8 @@ private fun MugdhoMerchantRoot(app: MerchantApplication) {
 
     var appConfigState by remember { mutableStateOf<AppConfigResponse?>(null) }
     var optionalUpdateDismissed by remember { mutableStateOf(false) }
+    var downloadState by remember { mutableStateOf<InAppUpdater.DownloadState>(InAppUpdater.DownloadState.Idle) }
+    var awaitingInstallPerm by remember { mutableStateOf(false) }
     var isForeground by remember { mutableStateOf(true) }
 
     fun hasSmsPerm(): Boolean =
@@ -224,6 +231,11 @@ private fun MugdhoMerchantRoot(app: MerchantApplication) {
                 smsGranted = hasSmsPerm()
                 notifGranted = hasNotifPerm()
                 batteryExempt = hasBatteryExempt()
+                val readyState = downloadState as? InAppUpdater.DownloadState.Ready
+                if (awaitingInstallPerm && readyState != null && !InAppUpdater.needsInstallPermission(context)) {
+                    awaitingInstallPerm = false
+                    InAppUpdater.launchInstaller(context, readyState.apkFile)
+                }
             } else if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
                 isForeground = false
             }
@@ -450,6 +462,22 @@ private fun MugdhoMerchantRoot(app: MerchantApplication) {
                             onOpenAppSettings = { openAppDetailsSettings() },
                             onOpenMiuiAutostart = { openMiuiAutostart() },
                             onOpenMiuiPermissions = { openMiuiPermissions() },
+                            onCheckUpdate = {
+                                scope.launch {
+                                    when (val r = repository.checkAppConfig()) {
+                                        is ApiResult.Success -> {
+                                            appConfigState = r.data
+                                            downloadState = InAppUpdater.DownloadState.Idle
+                                            if (r.data.updateAvailable || r.data.forceUpdate) {
+                                                optionalUpdateDismissed = false
+                                            } else {
+                                                showMessage("You are already on the latest version (v${BuildConfig.VERSION_NAME}).")
+                                            }
+                                        }
+                                        is ApiResult.Error -> showMessage(r.message)
+                                    }
+                                }
+                            },
                             onSignOut = {
                                 MerchantKeepAliveService.stop(context)
                                 scope.launch { repository.logout() }
@@ -490,9 +518,23 @@ private fun MugdhoMerchantRoot(app: MerchantApplication) {
         )
     } else if (cfg != null && (cfg.forceUpdate || (cfg.updateAvailable && !optionalUpdateDismissed))) {
         val isForced = cfg.forceUpdate
+        val dlState = downloadState
+        val isDownloading = dlState is InAppUpdater.DownloadState.Downloading
+        val url = cfg.downloadUrl.ifBlank { "${tokenStore.getApiBaseUrl()}apps/download/merchant_app" }
+
+        fun installReadyApk(file: java.io.File) {
+            if (InAppUpdater.needsInstallPermission(context)) {
+                awaitingInstallPerm = true
+                showMessage("Allow 'Install unknown apps' for Mugdho Merchant to complete update.")
+                InAppUpdater.openInstallPermissionSettings(context)
+            } else if (!InAppUpdater.launchInstaller(context, file)) {
+                downloadState = InAppUpdater.DownloadState.Failed("Unable to launch Android package installer.")
+            }
+        }
+
         AlertDialog(
-            onDismissRequest = { if (!isForced) optionalUpdateDismissed = true },
-            properties = DialogProperties(dismissOnBackPress = !isForced, dismissOnClickOutside = !isForced),
+            onDismissRequest = { if (!isForced && !isDownloading) optionalUpdateDismissed = true },
+            properties = DialogProperties(dismissOnBackPress = !isForced && !isDownloading, dismissOnClickOutside = !isForced && !isDownloading),
             containerColor = palette.sheetBg,
             titleContentColor = palette.primaryText,
             textContentColor = palette.labelText,
@@ -517,24 +559,98 @@ private fun MugdhoMerchantRoot(app: MerchantApplication) {
                         fontSize = 12.sp,
                         color = palette.mutedText
                     )
+                    when (dlState) {
+                        is InAppUpdater.DownloadState.Downloading -> {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            if (dlState.percent > 0) {
+                                LinearProgressIndicator(
+                                    progress = { dlState.percent / 100f },
+                                    color = palette.emeraldPrimary,
+                                    trackColor = palette.wellBg,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Text(
+                                    "Downloading update inside app... ${dlState.percent}%",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.emeraldText
+                                )
+                            } else {
+                                LinearProgressIndicator(
+                                    color = palette.emeraldPrimary,
+                                    trackColor = palette.wellBg,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Text(
+                                    "Connecting and downloading update...",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.emeraldText
+                                )
+                            }
+                        }
+                        is InAppUpdater.DownloadState.Ready -> {
+                            Text(
+                                "Update package ready. Tap Install Update to apply.",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.emeraldText
+                            )
+                        }
+                        is InAppUpdater.DownloadState.Failed -> {
+                            Text(
+                                dlState.message,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = palette.roseText
+                            )
+                        }
+                        InAppUpdater.DownloadState.Idle -> Unit
+                    }
                 }
             },
             confirmButton = {
-                val url = cfg.downloadUrl.ifBlank { "${tokenStore.getApiOrigin()}/downloads/mugdho-merchant.apk" }
                 Button(
+                    enabled = !isDownloading,
                     onClick = {
-                        runCatching {
-                            val i = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        if (dlState is InAppUpdater.DownloadState.Ready) {
+                            installReadyApk(dlState.apkFile)
+                        } else {
+                            downloadState = InAppUpdater.DownloadState.Downloading(0)
+                            scope.launch {
+                                val res = InAppUpdater.downloadApk(
+                                    context = context,
+                                    client = app.networkModule.downloadClient(),
+                                    url = url,
+                                    onProgress = { pct ->
+                                        downloadState = InAppUpdater.DownloadState.Downloading(pct)
+                                    }
+                                )
+                                res.onSuccess { apkFile ->
+                                    downloadState = InAppUpdater.DownloadState.Ready(apkFile)
+                                    installReadyApk(apkFile)
+                                }.onFailure { err ->
+                                    downloadState = InAppUpdater.DownloadState.Failed(
+                                        err.message ?: "Unable to download update."
+                                    )
+                                }
                             }
-                            context.startActivity(i)
-                        }.onFailure { showMessage("Unable to open update link.") }
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = palette.emeraldPrimary, contentColor = Color.White)
-                ) { Text("Update Now") }
+                ) {
+                    Text(
+                        when (dlState) {
+                            is InAppUpdater.DownloadState.Downloading -> "Downloading..."
+                            is InAppUpdater.DownloadState.Ready -> "Install Update"
+                            is InAppUpdater.DownloadState.Failed -> "Retry Update"
+                            InAppUpdater.DownloadState.Idle -> "Update Now"
+                        }
+                    )
+                }
             },
             dismissButton = {
-                if (!isForced) {
+                if (!isForced && !isDownloading) {
                     TextButton(onClick = { optionalUpdateDismissed = true }) {
                         Text("Later", color = palette.mutedText)
                     }

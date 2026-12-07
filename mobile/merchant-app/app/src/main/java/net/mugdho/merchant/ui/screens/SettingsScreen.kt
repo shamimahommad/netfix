@@ -48,6 +48,7 @@ fun SettingsScreen(
     onOpenAppSettings: () -> Unit,
     onOpenMiuiAutostart: () -> Unit,
     onOpenMiuiPermissions: () -> Unit,
+    onCheckUpdate: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     var smsEnabled by remember { mutableStateOf(tokenStore.isSmsListenerEnabled()) }
@@ -254,9 +255,16 @@ fun SettingsScreen(
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("App Version", fontSize = 12.sp, color = palette.mutedText)
-                Text("v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryText)
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable { onCheckUpdate() },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text("App Version", fontSize = 12.sp, color = palette.mutedText)
+                    Text("v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryText)
+                }
+                Text("Check Update", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.emeraldText)
             }
             Spacer(modifier = Modifier.height(14.dp))
             Surface(

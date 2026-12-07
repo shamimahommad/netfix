@@ -46,8 +46,8 @@ class MobileAppsService {
                 'app_name' => 'Merchant App',
                 'package_id' => 'net.mugdho.merchant',
                 'lifecycle_status' => 'active',
-                'latest_version_name' => '1.2.3',
-                'latest_version_code' => 6,
+                'latest_version_name' => '1.2.4',
+                'latest_version_code' => 7,
                 'min_supported_version_code' => 1,
                 'force_update' => 0,
                 'download_url' => 'https://app.mugdho.net/api/v1/apps/download/merchant_app',
@@ -179,8 +179,8 @@ class MobileAppsService {
                 SET `lifecycle_status` = 'active',
                     `download_url` = 'https://app.mugdho.net/api/v1/apps/download/merchant_app',
                     `maintenance_mode` = 0,
-                    `latest_version_name` = IF(`latest_version_code` < 6, '1.2.3', `latest_version_name`),
-                    `latest_version_code` = GREATEST(`latest_version_code`, 6)
+                    `latest_version_name` = IF(`latest_version_code` < 7, '1.2.4', `latest_version_name`),
+                    `latest_version_code` = GREATEST(`latest_version_code`, 7)
                 WHERE `app_key` = 'merchant_app'");
         }
     }
