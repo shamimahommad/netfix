@@ -31,7 +31,9 @@ object SmsInboxScanner {
             return 0
         }
 
-        val cutoffMs = System.currentTimeMillis() - (lookbackHours.coerceIn(1, 72) * 3_600_000L)
+        val lookbackCutoff = System.currentTimeMillis() - (lookbackHours.coerceIn(1, 72) * 3_600_000L)
+        val captureStartMs = app.tokenStore.getOrInitCaptureStartMs()
+        val cutoffMs = maxOf(lookbackCutoff, captureStartMs)
         val candidates = mutableListOf<Pair<String, String>>()
         val seenRaw = hashSetOf<String>()
         var totalRowsRead = 0
@@ -95,13 +97,13 @@ object SmsInboxScanner {
         if (newlySubmitted == 0) {
             val statusMsg = when {
                 totalRowsRead == 0 ->
-                    "0 SMS readable in last ${lookbackHours}h — On Redmi/MIUI allow 'Service SMS' & 'Other Permissions'"
+                    "0 new SMS since activation (pre-login SMS are safely ignored)"
                 candidates.isEmpty() ->
-                    "Scanned $totalRowsRead SMS in last ${lookbackHours}h • 0 from bKash/Nagad/Rocket/Upay"
+                    "Scanned $totalRowsRead new SMS since activation • 0 from bKash/Nagad/Rocket/Upay"
                 parsedCredits == 0 ->
-                    "Found ${candidates.size} SMS from '$lastSenderMatched' • 0 matched incoming payment format"
+                    "Found ${candidates.size} new SMS from '$lastSenderMatched' • 0 matched incoming payment format"
                 else ->
-                    "Scanned $totalRowsRead SMS • $parsedCredits MFS credit(s) already synced"
+                    "Scanned $totalRowsRead new SMS • $parsedCredits MFS credit(s) already synced"
             }
             // Only overwrite if we don't already have an active sync/error message from this run
             if (totalRowsRead == 0 || !app.tokenStore.lastDiagnostic.value.contains("Sync error")) {

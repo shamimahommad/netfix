@@ -119,13 +119,30 @@ class TokenStore(context: Context) {
         prefs.edit().apply {
             if (!accessToken.isNullOrBlank()) putString(KEY_ACCESS_TOKEN, KeystoreCipher.encrypt(accessToken))
             if (!refreshToken.isNullOrBlank()) putString(KEY_REFRESH_TOKEN, KeystoreCipher.encrypt(refreshToken))
+            if (prefs.getLong(KEY_CAPTURE_START_MS, 0L) <= 0L) {
+                putLong(KEY_CAPTURE_START_MS, System.currentTimeMillis())
+            }
         }.apply()
         _isLoggedIn.value = hasActiveSession()
     }
 
     fun markCookieAuthenticated() {
-        prefs.edit().putBoolean(KEY_COOKIE_SESSION, true).apply()
+        prefs.edit().apply {
+            putBoolean(KEY_COOKIE_SESSION, true)
+            if (prefs.getLong(KEY_CAPTURE_START_MS, 0L) <= 0L) {
+                putLong(KEY_CAPTURE_START_MS, System.currentTimeMillis())
+            }
+        }.apply()
         _isLoggedIn.value = true
+    }
+
+    @Synchronized
+    fun getOrInitCaptureStartMs(): Long {
+        val existing = prefs.getLong(KEY_CAPTURE_START_MS, 0L)
+        if (existing > 0L) return existing
+        val now = System.currentTimeMillis()
+        prefs.edit().putLong(KEY_CAPTURE_START_MS, now).apply()
+        return now
     }
 
     fun hasActiveSession(): Boolean {
@@ -247,6 +264,7 @@ class TokenStore(context: Context) {
             .remove(KEY_ACCESS_TOKEN)
             .remove(KEY_REFRESH_TOKEN)
             .remove(KEY_COOKIES)
+            .remove(KEY_CAPTURE_START_MS)
             .putBoolean(KEY_COOKIE_SESSION, false)
             .apply()
         _isLoggedIn.value = false
@@ -271,6 +289,7 @@ class TokenStore(context: Context) {
         private const val KEY_PROCESSED_TRX = "mfs_processed_trx"
         private const val KEY_PENDING_QUEUE = "mfs_pending_queue"
         private const val KEY_LAST_DIAG = "mfs_last_diagnostic"
+        private const val KEY_CAPTURE_START_MS = "mfs_capture_start_ms"
 
         fun normalizeBaseUrl(raw: String): String {
             var clean = raw.trim()
