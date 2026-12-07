@@ -297,7 +297,7 @@ export default function PppoeLogsPage() {
 
       if (response.data.success) {
         const rawLogs = (response.data.data || response.data.logs || []).filter(
-          (l) => Boolean(l.customer && l.customer.customer_id)
+          (l) => Boolean((l.customer && l.customer.customer_id) || l.event_type === 'auth_failed' || l.action === 'failed')
         );
         setLogs(rawLogs);
         setRouters(response.data.routers || []);
@@ -330,10 +330,23 @@ export default function PppoeLogsPage() {
           params: { router_id: selectedRouterId, ...(isForce ? { force: 1 } : {}) } 
         });
         if (fallbackRes.data.success) {
-          const fallbackLogs = (fallbackRes.data.logs || []).filter(
-            (l) => Boolean(l.customer && l.customer.customer_id)
+          let fallbackLogs = (fallbackRes.data.logs || []).filter(
+            (l) => Boolean((l.customer && l.customer.customer_id) || l.event_type === 'auth_failed' || l.action === 'failed')
           );
-          const tot = fallbackRes.data.total ?? fallbackLogs.length;
+          if (eventTypeFilter !== 'all') {
+            fallbackLogs = fallbackLogs.filter((l) => {
+              const ev = (l.event_type || l.action || '').toLowerCase();
+              if (eventTypeFilter === 'auth_failed') return ev === 'auth_failed' || ev === 'failed';
+              if (eventTypeFilter === 'disconnected') return ev === 'disconnected' || ev === 'logout';
+              if (eventTypeFilter === 'connected') return ev === 'connected' || ev === 'login' || ev === 'authenticated';
+              return ev === eventTypeFilter;
+            });
+          }
+          if (userFilter) {
+            const uf = userFilter.toLowerCase();
+            fallbackLogs = fallbackLogs.filter((l) => (l.username || '').toLowerCase() === uf);
+          }
+          const tot = fallbackRes.data.logs ? fallbackLogs.length : (fallbackRes.data.total ?? fallbackLogs.length);
           setLogs(fallbackLogs);
           setRouters(fallbackRes.data.routers || []);
           setTotalRecords(tot);
@@ -1116,7 +1129,10 @@ export default function PppoeLogsPage() {
                       </td>
                       <td className="py-3 px-3.5 whitespace-nowrap">
                         {isAuthFailed ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                          <span
+                            title={item.disconnect_reason || item.raw_message || item.message || 'Authentication failed'}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800"
+                          >
                             <ShieldAlert className="w-3 h-3" />
                             <span>{remarksVal}</span>
                           </span>
@@ -1176,6 +1192,11 @@ export default function PppoeLogsPage() {
                               {item.customer.full_name}
                             </Link>
                           </div>
+                        ) : isAuthFailed ? (
+                          <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-600 dark:text-amber-400">
+                            <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                            <span>Unregistered PPPoE User</span>
+                          </span>
                         ) : (
                           <span className="text-xs text-slate-400">{item.username || '—'}</span>
                         )}
@@ -1362,7 +1383,7 @@ export default function PppoeLogsPage() {
                                 </span>
                               )}
                             </div>
-                            {item.customer && (
+                            {item.customer ? (
                               <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
                                 <span className="font-medium text-slate-700 dark:text-slate-300 truncate max-w-[160px]">
                                   {item.customer.full_name}
@@ -1371,7 +1392,11 @@ export default function PppoeLogsPage() {
                                   <span className="text-slate-400">• {item.customer.owner_name}</span>
                                 )}
                               </div>
-                            )}
+                            ) : (ev === 'auth_failed' || ev === 'failed') ? (
+                              <div className="text-[11px] text-amber-600 dark:text-amber-400 font-medium">
+                                Unregistered / Wrong username
+                              </div>
+                            ) : null}
                           </div>
                         ) : (
                           <span className="text-slate-400 text-xs">—</span>

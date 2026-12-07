@@ -134,9 +134,12 @@ try {
         // Apply filters (known customer ownership, router selector)
         $targetRouterId = $_GET['router_id'] ?? null;
 
-        $filtered = array_filter($redisLogs, function ($log) use ($customerMap, $search, $usernameFilter, $eventType, $targetRouterId, $dateFrom, $dateTo) {
+        $filtered = array_filter($redisLogs, function ($log) use ($customerMap, $isLevel0, $search, $usernameFilter, $eventType, $targetRouterId, $dateFrom, $dateTo) {
             $uname = strtolower(trim($log['username'] ?? ''));
-            if ($uname === '' || !isset($customerMap[$uname])) {
+            $evLower = strtolower(trim($log['event_type'] ?? ($log['action'] ?? '')));
+            $isAuthFailure = ($evLower === 'auth_failed' || $evLower === 'failed');
+            $isKnownCustomer = ($uname !== '' && isset($customerMap[$uname]));
+            if (!$isKnownCustomer && !($isLevel0 && $isAuthFailure && $uname !== '')) {
                 return false;
             }
             if ($usernameFilter !== '' && $uname !== $usernameFilter) {
@@ -148,7 +151,7 @@ try {
                 }
             }
             if (!empty($eventType) && $eventType !== 'all') {
-                if (strtolower($log['event_type'] ?? '') !== $eventType) {
+                if ($evLower !== $eventType && !($eventType === 'auth_failed' && $evLower === 'failed')) {
                     return false;
                 }
             }
@@ -165,11 +168,12 @@ try {
                 }
             }
             if (!empty($search)) {
-                $cRow = $customerMap[$uname];
+                $cRow = $customerMap[$uname] ?? null;
                 $haystack = strtolower(
                     ($log['username'] ?? '') . ' ' .
                     ($cRow['full_name'] ?? '') . ' ' .
                     ($cRow['customer_code'] ?? '') . ' ' .
+                    ($log['disconnect_reason'] ?? '') . ' ' .
                     ($log['raw_message'] ?? '') . ' ' .
                     ($log['assigned_ip'] ?? '') . ' ' .
                     ($log['caller_mac'] ?? '')
@@ -186,10 +190,10 @@ try {
         $disconnected = 0;
         $authFailed = 0;
         foreach ($filtered as $l) {
-            $et = strtolower($l['event_type'] ?? '');
-            if ($et === 'connected') $connected++;
-            elseif ($et === 'disconnected') $disconnected++;
-            elseif ($et === 'auth_failed') $authFailed++;
+            $et = strtolower($l['event_type'] ?? ($l['action'] ?? ''));
+            if ($et === 'connected' || $et === 'login' || $et === 'authenticated') $connected++;
+            elseif ($et === 'disconnected' || $et === 'logout') $disconnected++;
+            elseif ($et === 'auth_failed' || $et === 'failed') $authFailed++;
         }
 
         $page = max(1, (int)($_GET['page'] ?? 1));
@@ -200,16 +204,19 @@ try {
         $enrichedPaginated = [];
         foreach ($paginated as $item) {
             $uname = strtolower(trim($item['username'] ?? ''));
+            $evType = strtolower($item['event_type'] ?? $item['action'] ?? '');
+            $isAuthFail = ($evType === 'auth_failed' || $evType === 'failed');
             $cRow = $customerMap[$uname] ?? null;
-            if (!$cRow) {
+            if (!$cRow && !($isLevel0 && $isAuthFail && $uname !== '')) {
                 continue;
             }
-            $evType = strtolower($item['event_type'] ?? $item['action'] ?? '');
             
             $isExpired = false;
-            $remarks = ($evType === 'auth_failed' || $evType === 'failed') ? 'Auth Failed' : (($evType === 'disconnected' || $evType === 'logout') ? 'Disconnected' : 'OK');
+            $remarks = $isAuthFail
+                ? ($cRow ? 'Auth Failed' : 'Unknown User · Auth Failed')
+                : (($evType === 'disconnected' || $evType === 'logout') ? 'Disconnected' : 'OK');
             $packageLabel = '';
-            $zoneCode = 'ZONE-01';
+            $zoneCode = $cRow ? 'ZONE-01' : 'Unregistered';
             $allowedMik = $item['router_name'] ?? 'PPPoE-Server';
             $vlanMik = '@ ' . ($item['router_name'] ?? 'PPPoE-Server');
             $customerData = null;
@@ -221,9 +228,9 @@ try {
                 $isExpired = ($statusLabel === 'Expired' || $serviceStatus === 'expired' || ($expiresAt && strtotime($expiresAt) < time()));
                 if ($isExpired) {
                     $statusLabel = 'Expired';
-                    $remarks = 'Expired';
+                    $remarks = $isAuthFail ? 'Auth Failed (Expired)' : 'Expired';
                 } elseif ($statusLabel === 'Suspended' || $serviceStatus === 'suspended') {
-                    $remarks = 'Suspended';
+                    $remarks = $isAuthFail ? 'Auth Failed (Suspended)' : 'Suspended';
                 }
 
                 $meta = [];

@@ -3516,13 +3516,17 @@ class NetworkController {
             $rId = $item['_router_id'] ?? ($targetRouter ? (string)$targetRouter['network_device_id'] : '');
             $rName = $item['_router_name'] ?? ($targetRouter ? $targetRouter['device_name'] : '');
 
-            // Robust Username parsing across MikroTik formats
+            // Robust Username parsing across MikroTik formats (ignore <pppoe-0> anonymous auth-fail prefix)
             $username = null;
             if (preg_match('/<(?:pppoe|pptp|ovpn|l2tp)-([^>]+)>:\s*(.*)/i', $msg, $m)) {
+                $candUser = trim($m[1]);
+                if ($candUser !== '' && $candUser !== '0') {
+                    $username = $candUser;
+                }
+            }
+            if (!$username && preg_match('/(?:^|\s)user\s+["\']?([a-zA-Z0-9_.@-]+)["\']?/i', $msg, $m)) {
                 $username = trim($m[1]);
-            } elseif (preg_match('/(?:^|\s)user\s+([a-zA-Z0-9_.@-]+)/i', $msg, $m)) {
-                $username = trim($m[1]);
-            } elseif (preg_match('/^([a-zA-Z0-9_.@-]+)\s+logged\s+(?:in|out)/i', $msg, $m)) {
+            } elseif (!$username && preg_match('/^["\']?([a-zA-Z0-9_.@-]+)["\']?\s+logged\s+(?:in|out)/i', $msg, $m)) {
                 $username = trim($m[1]);
             }
 
@@ -3558,12 +3562,21 @@ class NetworkController {
             }
 
             $action = 'info';
-            if (stripos($msg, 'logged in') !== false) {
+            $disconnectReason = null;
+            if (stripos($msg, 'authentication failed') !== false || stripos($msg, 'failed to authenticate') !== false) {
+                $action = 'failed';
+                if (preg_match('/authentication failed\s*[-:]\s*(.+)$/i', $msg, $rm)) {
+                    $disconnectReason = trim($rm[1]);
+                } else {
+                    $disconnectReason = 'Wrong password / Auth failed';
+                }
+            } elseif (stripos($msg, 'logged in') !== false) {
                 $action = 'login';
             } elseif (stripos($msg, 'logged out') !== false || stripos($msg, 'disconnected') !== false || stripos($msg, 'terminated') !== false) {
                 $action = 'logout';
-            } elseif (stripos($msg, 'authentication failed') !== false || stripos($msg, 'failed') !== false) {
+            } elseif (stripos($msg, 'failed') !== false) {
                 $action = 'failed';
+                $disconnectReason = 'Auth failed';
             } elseif (stripos($msg, 'connected') !== false || stripos($msg, 'connection established') !== false) {
                 $action = 'connected';
             } elseif (stripos($msg, 'authenticated') !== false) {
@@ -3610,7 +3623,9 @@ class NetworkController {
                     $packageLabel = $customerInfo['package_name'];
                 }
 
-                $remarks = $isExpired ? 'Expired' : ($statusLabel === 'Suspended' ? 'Suspended' : ($action === 'failed' ? 'Failed' : ($action === 'logout' ? 'Disconnected' : 'OK')));
+                $remarks = $action === 'failed'
+                    ? ($isExpired ? 'Auth Failed (Expired)' : ($statusLabel === 'Suspended' ? 'Auth Failed (Suspended)' : 'Auth Failed'))
+                    : ($isExpired ? 'Expired' : ($statusLabel === 'Suspended' ? 'Suspended' : ($action === 'logout' ? 'Disconnected' : 'OK')));
 
                 $customerData = [
                     'customer_id' => (string)$customerInfo['customer_id'],
@@ -3631,19 +3646,24 @@ class NetworkController {
                 ];
             } else {
                 $isExpired = false;
-                $remarks = ($action === 'failed') ? 'Auth Failed' : (($action === 'logout') ? 'Disconnected' : (($action === 'login' || $action === 'connected') ? 'OK' : 'Unknown'));
+                $remarks = ($action === 'failed') ? 'Unknown User · Auth Failed' : (($action === 'logout') ? 'Disconnected' : (($action === 'login' || $action === 'connected') ? 'OK' : 'Unknown'));
                 $packageLabel = '';
                 $zoneCode = '';
             }
 
             $finalMac = $mac ?: $registeredMac;
+            $eventTypeMapped = $action === 'failed'
+                ? 'auth_failed'
+                : (in_array($action, ['logout'], true) ? 'disconnected' : (in_array($action, ['login', 'connected', 'authenticated'], true) ? 'connected' : 'info'));
 
             $parsedLogs[] = [
                 'id' => $item['.id'] ?? uniqid(),
                 'time' => $time,
                 'topics' => $topics,
+                'event_type' => $eventTypeMapped,
                 'action' => $action,
                 'remarks' => $remarks,
+                'disconnect_reason' => $disconnectReason,
                 'is_expired' => $isExpired,
                 'username' => $username,
                 'customer' => $customerData,
@@ -3703,9 +3723,12 @@ class NetworkController {
             }
         }
 
-        // Strictly exclude unknown logs: show ONLY logs linked to customers existing in software
-        $parsedLogs = array_values(array_filter($parsedLogs, function ($pl) {
-            return !empty($pl['customer']) && !empty($pl['customer']['customer_id']);
+        // Show logs linked to known customers, plus unknown-username Auth Failed attempts for Level-0 admins
+        $parsedLogs = array_values(array_filter($parsedLogs, function ($pl) use ($isLevel0) {
+            if (!empty($pl['customer']) && !empty($pl['customer']['customer_id'])) {
+                return true;
+            }
+            return $isLevel0 && ($pl['action'] ?? '') === 'failed' && !empty($pl['username']);
         }));
 
         $currentRouterData = null;

@@ -600,10 +600,17 @@ class MikrotikSyslogCollector {
         }
 
         // 1. Auth Failed check
-        if (stripos($msg, 'authentication failed') !== false) {
+        if (stripos($msg, 'authentication failed') !== false || stripos($msg, 'failed to authenticate') !== false) {
             $eventType = 'auth_failed';
-            if (preg_match('/user\s+([a-zA-Z0-9_.@-]+)\s+authentication failed/i', $msg, $um)) {
+            if (preg_match('/user\s+["\']?([a-zA-Z0-9_.@-]+)["\']?\s+(?:authentication failed|failed to authenticate)/i', $msg, $um)) {
                 $username = trim($um[1]);
+            } elseif (preg_match('/user\s+["\']?([a-zA-Z0-9_.@-]+)["\']?/i', $msg, $um)) {
+                $username = trim($um[1]);
+            }
+            if (preg_match('/authentication failed\s*[-:]\s*(.+)$/i', $msg, $rm)) {
+                $disconnectReason = trim($rm[1]);
+            } else {
+                $disconnectReason = 'Wrong password / Auth failed';
             }
         }
         // 2. Disconnected / Terminating / Logout check (must be checked BEFORE 'connected')
