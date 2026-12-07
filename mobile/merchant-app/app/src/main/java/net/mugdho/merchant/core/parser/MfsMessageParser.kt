@@ -26,11 +26,23 @@ object MfsMessageParser {
     private val allowedNotificationPackages = mapOf(
         "com.bKash.customerapp" to "bkash",
         "com.bKash.businessapp" to "bkash",
+        "com.bKash.merchantapp" to "bkash",
         "com.konasl.nagad" to "nagad",
         "com.konasl.nagad.uddokta" to "nagad",
         "com.dbbl.nexus.pay" to "rocket",
         "bd.com.upay.customer" to "upay",
         "bd.com.upay.merchant" to "upay",
+    )
+
+    private val smsNotificationPackages = setOf(
+        "com.google.android.apps.messaging",
+        "com.android.mms",
+        "com.miui.mms",
+        "com.samsung.android.messaging",
+        "com.oneplus.mms",
+        "com.coloros.mms",
+        "com.oppo.mms",
+        "com.vivo.message",
     )
 
     fun isAllowedSmsSender(sender: String?): Boolean {
@@ -39,10 +51,24 @@ object MfsMessageParser {
         return allowedSmsSenders.any { clean == it || clean.contains(it) }
     }
 
+    fun isSmsAppPackage(pkg: String?): Boolean {
+        if (pkg.isNullOrBlank()) return false
+        return smsNotificationPackages.any { pkg.equals(it, ignoreCase = true) } ||
+            pkg.contains("messaging", ignoreCase = true) ||
+            pkg.contains(".mms", ignoreCase = true)
+    }
+
     fun detectGatewayFromPackage(pkg: String?): String? {
         if (pkg.isNullOrBlank()) return null
         return allowedNotificationPackages[pkg]
             ?: allowedNotificationPackages.entries.firstOrNull { pkg.contains(it.key, ignoreCase = true) }?.value
+            ?: when {
+                pkg.contains("bkash", ignoreCase = true) -> "bkash"
+                pkg.contains("nagad", ignoreCase = true) -> "nagad"
+                pkg.contains("rocket", ignoreCase = true) || pkg.contains("dbbl", ignoreCase = true) -> "rocket"
+                pkg.contains("upay", ignoreCase = true) -> "upay"
+                else -> null
+            }
     }
 
     fun parse(body: String, gatewayHint: String? = null): ParsedMfsPayment? {
@@ -51,11 +77,11 @@ object MfsMessageParser {
 
         // Block OTP, verification, and outgoing payment messages
         val isOtpOrOutgoing = Regex(
-            "\\b(otp|one[\\s-]?time|verification\\s+code|pin\\s+is|cash\\s+out|you\\s+have\\s+sent|payment\\s+of\\s+tk[\\s.,0-9]+\\s+to)\\b",
+            "\\b(otp|one[\\s-]?time|verification\\s+code|pin\\s+is|cash\\s+out|you\\s+have\\s+sent|payment\\s+of\\s+(?:tk|bdt)[\\s.,0-9]+\\s+to)\\b",
             RegexOption.IGNORE_CASE
         ).containsMatchIn(text)
         val hasIncomingCredit = Regex(
-            "(you\\s+have\\s+received|received\\s+payment|money\\s+received|payment\\s+received|credited)",
+            "(you\\s+(?:have\\s+)?received|received\\s+(?:payment|tk|bdt|৳|money|from)|payment\\s+received|money\\s+received|payment\\s+(?:of\\s+)?(?:tk|bdt|৳)[\\s.,0-9]+\\s+received|credited)",
             RegexOption.IGNORE_CASE
         ).containsMatchIn(text)
 
@@ -74,14 +100,15 @@ object MfsMessageParser {
         }
 
         val paymentChannel = when {
-            Regex("(received\\s+payment|payment\\s+received|customer\\s+payment|merchant)", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "merchant_payment"
+            Regex("(received\\s+payment|payment\\s+received|customer\\s+payment|merchant|payment\\s+(?:of\\s+)?(?:tk|bdt|৳)[\\s.,0-9]+\\s+received)", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "merchant_payment"
             Regex("cash\\s*in", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "cash_in"
             else -> "send_money"
         }
 
-        val amtMatch = Regex("(?:amount[:\\s]*)?(?:tk|bdt|৳)\\.?\\s*([0-9][0-9,]*(?:\\.\\d{1,2})?)", RegexOption.IGNORE_CASE)
-            .find(text) ?: return null
-        val amount = amtMatch.groupValues[1].replace(",", "").toDoubleOrNull() ?: return null
+        val amtPrefixMatch = Regex("(?:amount[:\\s]*)?(?:tk|bdt|৳)\\.?\\s*([0-9][0-9,]*(?:\\.\\d{1,2})?)", RegexOption.IGNORE_CASE).find(text)
+        val amtSuffixMatch = Regex("(?:amount[:\\s]*)?([0-9][0-9,]*(?:\\.\\d{1,2})?)\\s*(?:tk|bdt|৳)\\b", RegexOption.IGNORE_CASE).find(text)
+        val rawAmt = amtPrefixMatch?.groupValues?.getOrNull(1) ?: amtSuffixMatch?.groupValues?.getOrNull(1) ?: return null
+        val amount = rawAmt.replace(",", "").toDoubleOrNull() ?: return null
         if (amount <= 0.0) return null
 
         val trxMatch = Regex("(?:trx\\s*id|txn\\s*id|txnid|trxid|trans(?:action)?\\s*id)\\s*[:.#-]?\\s*([A-Z0-9]{6,32})", RegexOption.IGNORE_CASE)

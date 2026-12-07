@@ -67,11 +67,13 @@ fun DashboardScreen(
     pendingOfflineCount: Int,
     smsPermissionGranted: Boolean,
     notifPermissionGranted: Boolean,
+    batteryOptimizationIgnored: Boolean,
     repository: MerchantRepository,
     tokenStore: TokenStore,
     palette: WebPortalPalette,
     onRequestSmsPermission: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
+    onRequestBatteryOptimization: () -> Unit,
     onNavigateToUnmatched: () -> Unit,
     onRefreshAll: () -> Unit,
     onShowMessage: (String) -> Unit,
@@ -139,37 +141,57 @@ fun DashboardScreen(
                 }
             }
 
-            if (!smsPermissionGranted || !notifPermissionGranted) {
+            if (!smsPermissionGranted || !notifPermissionGranted || !batteryOptimizationIgnored) {
                 Spacer(modifier = Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (!smsPermissionGranted) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = palette.emeraldPrimary.copy(alpha = 0.14f),
-                            border = BorderStroke(1.dp, palette.emeraldPrimary.copy(alpha = 0.35f)),
-                            modifier = Modifier.weight(1f).clickable { onRequestSmsPermission() }
-                        ) {
-                            Text(
-                                "Allow SMS",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = palette.emeraldText,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                            )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!smsPermissionGranted || !notifPermissionGranted) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (!smsPermissionGranted) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = palette.emeraldPrimary.copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, palette.emeraldPrimary.copy(alpha = 0.35f)),
+                                    modifier = Modifier.weight(1f).clickable { onRequestSmsPermission() }
+                                ) {
+                                    Text(
+                                        "Allow SMS",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = palette.emeraldText,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                            if (!notifPermissionGranted) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = palette.skyText.copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, palette.skyText.copy(alpha = 0.35f)),
+                                    modifier = Modifier.weight(1f).clickable { onOpenNotificationSettings() }
+                                ) {
+                                    Text(
+                                        "Allow Notifications",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = palette.skyText,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
                         }
                     }
-                    if (!notifPermissionGranted) {
+                    if (!batteryOptimizationIgnored) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = palette.skyText.copy(alpha = 0.14f),
-                            border = BorderStroke(1.dp, palette.skyText.copy(alpha = 0.35f)),
-                            modifier = Modifier.weight(1f).clickable { onOpenNotificationSettings() }
+                            color = palette.amberText.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, palette.amberText.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth().clickable { onRequestBatteryOptimization() }
                         ) {
                             Text(
-                                "Allow Notifications",
+                                "Allow Unrestricted Background & Battery Access (Recommended)",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = palette.skyText,
+                                color = palette.amberText,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                             )
                         }

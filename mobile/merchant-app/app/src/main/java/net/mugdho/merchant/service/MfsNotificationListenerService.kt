@@ -1,6 +1,8 @@
 package net.mugdho.merchant.service
 
 import android.app.Notification
+import android.content.ComponentName
+import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import kotlinx.coroutines.launch
@@ -13,20 +15,38 @@ class MfsNotificationListenerService : NotificationListenerService() {
         val app = applicationContext as? MerchantApplication ?: return
         if (!app.tokenStore.hasActiveSession() || !app.tokenStore.isNotificationListenerEnabled()) return
 
-        val gatewayHint = MfsMessageParser.detectGatewayFromPackage(sbn.packageName) ?: return
         val extras = sbn.notification?.extras ?: return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
+
+        val walletGateway = MfsMessageParser.detectGatewayFromPackage(sbn.packageName)
+        val isSmsAppNotif = walletGateway == null &&
+            MfsMessageParser.isSmsAppPackage(sbn.packageName) &&
+            MfsMessageParser.isAllowedSmsSender(title)
+
+        if (walletGateway == null && !isSmsAppNotif) return
 
         val combined = listOf(title, bigText.ifBlank { text })
             .filter { it.isNotBlank() }
             .joinToString(" ")
         if (combined.isBlank()) return
 
-        val parsed = MfsMessageParser.parse(combined, gatewayHint = gatewayHint) ?: return
+        val parsed = MfsMessageParser.parse(combined, gatewayHint = walletGateway) ?: return
         app.appScope.launch {
-            app.handleIncomingParsedPayment(parsed, sourceType = "notification")
+            app.handleIncomingParsedPayment(
+                parsed,
+                sourceType = if (isSmsAppNotif) "sms_notification" else "notification",
+            )
+        }
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            runCatching {
+                requestRebind(ComponentName(this, MfsNotificationListenerService::class.java))
+            }
         }
     }
 }

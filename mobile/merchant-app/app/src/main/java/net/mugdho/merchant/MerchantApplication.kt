@@ -12,6 +12,8 @@ import net.mugdho.merchant.core.repository.ApiResult
 import net.mugdho.merchant.core.repository.MerchantRepository
 import net.mugdho.merchant.core.storage.PendingMfsPayload
 import net.mugdho.merchant.core.storage.TokenStore
+import net.mugdho.merchant.service.MerchantKeepAliveService
+import net.mugdho.merchant.service.SmsInboxScanner
 
 class MerchantApplication : Application() {
     lateinit var tokenStore: TokenStore
@@ -31,6 +33,15 @@ class MerchantApplication : Application() {
         tokenStore = TokenStore(applicationContext)
         networkModule = NetworkModule(tokenStore)
         repository = MerchantRepository(networkModule, tokenStore)
+        if (tokenStore.hasActiveSession() && tokenStore.isKeepAliveEnabled()) {
+            MerchantKeepAliveService.start(applicationContext)
+        }
+    }
+
+    suspend fun syncPendingAndInbox() {
+        if (!tokenStore.hasActiveSession()) return
+        repository.flushPendingQueue()
+        SmsInboxScanner.scanRecentInbox(this, lookbackHours = 12)
     }
 
     suspend fun handleIncomingParsedPayment(
@@ -39,6 +50,7 @@ class MerchantApplication : Application() {
     ) {
         if (!tokenStore.hasActiveSession()) return
         if (!tokenStore.isProviderEnabled(parsed.gateway)) return
+        if (tokenStore.hasProcessedTrx(parsed.gateway, parsed.trxId)) return
 
         val isMerchantChannel = parsed.paymentChannel == "merchant_payment"
         val isSendMoney = parsed.paymentChannel == "send_money" || parsed.paymentChannel == "cash_in"
@@ -58,6 +70,7 @@ class MerchantApplication : Application() {
 
         when (val res = repository.ingestOrQueue(payload)) {
             is ApiResult.Success -> {
+                tokenStore.markTrxProcessed(parsed.gateway, parsed.trxId)
                 _liveEvents.tryEmit(res.data.message ?: "Payment synced: ${parsed.trxId}")
             }
             is ApiResult.Error -> {

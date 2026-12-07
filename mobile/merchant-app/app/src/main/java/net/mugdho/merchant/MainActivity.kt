@@ -1,10 +1,13 @@
 package net.mugdho.merchant
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -66,6 +69,7 @@ import net.mugdho.merchant.core.model.MatchedEventItem
 import net.mugdho.merchant.core.model.MerchantDashboardData
 import net.mugdho.merchant.core.model.UnmatchedEventItem
 import net.mugdho.merchant.core.repository.ApiResult
+import net.mugdho.merchant.service.MerchantKeepAliveService
 import net.mugdho.merchant.ui.components.StudioTopBar
 import net.mugdho.merchant.ui.components.WebStudioBackdrop
 import net.mugdho.merchant.ui.components.webPortalPalette
@@ -127,18 +131,69 @@ private fun MugdhoMerchantRoot(app: MerchantApplication) {
     var isForeground by remember { mutableStateOf(true) }
 
     fun hasSmsPerm(): Boolean =
-        ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
+        ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
 
     fun hasNotifPerm(): Boolean =
         NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
 
+    fun hasBatteryExempt(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
+        return pm.isIgnoringBatteryOptimizations(context.packageName)
+    }
+
     var smsGranted by remember { mutableStateOf(hasSmsPerm()) }
     var notifGranted by remember { mutableStateOf(hasNotifPerm()) }
+    var batteryExempt by remember { mutableStateOf(hasBatteryExempt()) }
 
-    val smsPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        smsGranted = granted
+    val permsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        smsGranted = hasSmsPerm()
+        if (isLoggedIn && tokenStore.isKeepAliveEnabled()) {
+            MerchantKeepAliveService.start(context)
+        }
+    }
+
+    fun requestSmsAndNotifPermissions() {
+        val perms = buildList {
+            add(Manifest.permission.RECEIVE_SMS)
+            add(Manifest.permission.READ_SMS)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }.toTypedArray()
+        permsLauncher.launch(perms)
+    }
+
+    fun requestBatteryExemption() {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val i = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                    data = Uri.parse("package:${context.packageName}")
+                }
+                context.startActivity(i)
+            }
+        }.onFailure {
+            runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.parse("package:${context.packageName}")
+                    }
+                )
+            }
+        }
+    }
+
+    fun openAppDetailsSettings() {
+        runCatching {
+            context.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:${context.packageName}")
+                }
+            )
+        }
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -148,6 +203,7 @@ private fun MugdhoMerchantRoot(app: MerchantApplication) {
                 isForeground = true
                 smsGranted = hasSmsPerm()
                 notifGranted = hasNotifPerm()
+                batteryExempt = hasBatteryExempt()
             } else if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
                 isForeground = false
             }
@@ -168,7 +224,7 @@ private fun MugdhoMerchantRoot(app: MerchantApplication) {
         loadingAll = true
         scope.launch {
             try {
-                repository.flushPendingQueue()
+                app.syncPendingAndInbox()
                 val dashRes = repository.getDashboard()
                 if (dashRes is ApiResult.Success) dashboard = dashRes.data
                 val unmRes = repository.getUnmatched()
@@ -178,6 +234,24 @@ private fun MugdhoMerchantRoot(app: MerchantApplication) {
             } finally {
                 loadingAll = false
             }
+        }
+    }
+
+    LaunchedEffect(isLoggedIn) {
+        if (isLoggedIn) {
+            if (tokenStore.isKeepAliveEnabled()) {
+                MerchantKeepAliveService.start(context)
+            }
+            if (!hasSmsPerm() || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)) {
+                requestSmsAndNotifPermissions()
+            }
+        } else {
+            MerchantKeepAliveService.stop(context)
+            dashboard = MerchantDashboardData()
+            unmatchedList = emptyList()
+            historyList = emptyList()
+            activeTab = MerchantTab.HOME
         }
     }
 
@@ -196,15 +270,6 @@ private fun MugdhoMerchantRoot(app: MerchantApplication) {
         }
         if (isLoggedIn) {
             refreshAll()
-        }
-    }
-
-    LaunchedEffect(isLoggedIn) {
-        if (!isLoggedIn) {
-            dashboard = MerchantDashboardData()
-            unmatchedList = emptyList()
-            historyList = emptyList()
-            activeTab = MerchantTab.HOME
         }
     }
 
@@ -277,13 +342,15 @@ private fun MugdhoMerchantRoot(app: MerchantApplication) {
                             pendingOfflineCount = pendingOfflineCount,
                             smsPermissionGranted = smsGranted,
                             notifPermissionGranted = notifGranted,
+                            batteryOptimizationIgnored = batteryExempt,
                             repository = repository,
                             tokenStore = tokenStore,
                             palette = palette,
-                            onRequestSmsPermission = { smsPermissionLauncher.launch(Manifest.permission.RECEIVE_SMS) },
+                            onRequestSmsPermission = { requestSmsAndNotifPermissions() },
                             onOpenNotificationSettings = {
                                 context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                             },
+                            onRequestBatteryOptimization = { requestBatteryExemption() },
                             onNavigateToUnmatched = { activeTab = MerchantTab.UNMATCHED },
                             onRefreshAll = { refreshAll() },
                             onShowMessage = { showMessage(it) },
@@ -306,12 +373,21 @@ private fun MugdhoMerchantRoot(app: MerchantApplication) {
                             themePreference = themePref,
                             smsPermissionGranted = smsGranted,
                             notifPermissionGranted = notifGranted,
+                            batteryOptimizationIgnored = batteryExempt,
                             palette = palette,
-                            onRequestSmsPermission = { smsPermissionLauncher.launch(Manifest.permission.RECEIVE_SMS) },
+                            onRequestSmsPermission = { requestSmsAndNotifPermissions() },
                             onOpenNotificationSettings = {
                                 context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                             },
-                            onSignOut = { scope.launch { repository.logout() } },
+                            onToggleKeepAlive = { enabled ->
+                                if (enabled) MerchantKeepAliveService.start(context) else MerchantKeepAliveService.stop(context)
+                            },
+                            onRequestBatteryOptimization = { requestBatteryExemption() },
+                            onOpenAppSettings = { openAppDetailsSettings() },
+                            onSignOut = {
+                                MerchantKeepAliveService.stop(context)
+                                scope.launch { repository.logout() }
+                            },
                         )
                     }
                 }

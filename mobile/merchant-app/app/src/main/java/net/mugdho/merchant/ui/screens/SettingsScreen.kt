@@ -39,13 +39,18 @@ fun SettingsScreen(
     themePreference: String,
     smsPermissionGranted: Boolean,
     notifPermissionGranted: Boolean,
+    batteryOptimizationIgnored: Boolean,
     palette: WebPortalPalette,
     onRequestSmsPermission: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
+    onToggleKeepAlive: (Boolean) -> Unit,
+    onRequestBatteryOptimization: () -> Unit,
+    onOpenAppSettings: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     var smsEnabled by remember { mutableStateOf(tokenStore.isSmsListenerEnabled()) }
     var notifEnabled by remember { mutableStateOf(tokenStore.isNotificationListenerEnabled()) }
+    var keepAliveEnabled by remember { mutableStateOf(tokenStore.isKeepAliveEnabled()) }
     var merchantPayEnabled by remember { mutableStateOf(tokenStore.isMerchantPaymentEnabled()) }
     var sendMoneyEnabled by remember { mutableStateOf(tokenStore.isSendMoneyEnabled()) }
     var matchByPhone by remember { mutableStateOf(tokenStore.isMatchByPhoneEnabled()) }
@@ -94,6 +99,51 @@ fun SettingsScreen(
                     if (it && !notifPermissionGranted) onOpenNotificationSettings()
                 }
             )
+            HorizontalDivider(color = palette.fieldBorder, modifier = Modifier.padding(vertical = 8.dp))
+            SettingSwitchRow(
+                title = "Keep Background Service Active",
+                subtitle = "Prevents capture from stopping when swiped from Recents",
+                checked = keepAliveEnabled,
+                palette = palette,
+                onCheckedChange = {
+                    keepAliveEnabled = it
+                    tokenStore.setKeepAliveEnabled(it)
+                    onToggleKeepAlive(it)
+                }
+            )
+            HorizontalDivider(color = palette.fieldBorder, modifier = Modifier.padding(vertical = 8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable { onRequestBatteryOptimization() },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text("Unrestricted Battery Access", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryText)
+                    Text(
+                        if (batteryOptimizationIgnored) "Enabled — background sync runs unrestricted" else "Tap to disable battery restriction",
+                        fontSize = 11.sp,
+                        color = if (batteryOptimizationIgnored) palette.emeraldText else palette.amberText
+                    )
+                }
+                Text(
+                    if (batteryOptimizationIgnored) "OK" else "Enable",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.emeraldText
+                )
+            }
+            HorizontalDivider(color = palette.fieldBorder, modifier = Modifier.padding(vertical = 8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable { onOpenAppSettings() },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text("Autostart & App Info Settings", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryText)
+                    Text("Allow Autostart & Lock app in Recents on Xiaomi/Realme/Oppo", fontSize = 11.sp, color = palette.mutedText)
+                }
+                Text("Open", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.skyText)
+            }
         }
 
         StudioCard(palette = palette) {

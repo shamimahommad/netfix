@@ -105,8 +105,8 @@ class MerchantMfsService {
         }
 
         // Security filter: never process OTPs or outgoing debits
-        if (preg_match('/\b(otp|one[\s-]?time|verification\s+code|pin\s+is|you\s+have\s+sent|cash\s+out|payment\s+of\s+tk[\s.,0-9]+\s+to)\b/i', $text)) {
-            if (!preg_match('/(you\s+have\s+received|received\s+payment|money\s+received|payment\s+received|credited)/i', $text)) {
+        if (preg_match('/\b(otp|one[\s-]?time|verification\s+code|pin\s+is|you\s+have\s+sent|cash\s+out|payment\s+of\s+(?:tk|bdt)[\s.,0-9]+\s+to)\b/i', $text)) {
+            if (!preg_match('/(you\s+(?:have\s+)?received|received\s+(?:payment|tk|bdt|৳|money|from)|payment\s+received|money\s+received|payment\s+(?:of\s+)?(?:tk|bdt|৳)[\s.,0-9]+\s+received|credited)/i', $text)) {
                 return null;
             }
         }
@@ -127,21 +127,23 @@ class MerchantMfsService {
 
         // Determine channel: Merchant Payment vs Personal Send Money
         $channel = 'other';
-        if (preg_match('/(received\s+payment|payment\s+received|customer\s+payment|merchant)/i', $text)) {
+        if (preg_match('/(received\s+payment|payment\s+received|customer\s+payment|merchant|payment\s+(?:of\s+)?(?:tk|bdt|৳)[\s.,0-9]+\s+received)/i', $text)) {
             $channel = 'merchant_payment';
         } elseif (preg_match('/(cash\s*in)/i', $text)) {
             $channel = 'cash_in';
-        } elseif (preg_match('/(have\s+received\s+tk|money\s+received|received\s+tk|sent\s+you)/i', $text)) {
+        } elseif (preg_match('/(have\s+received\s+tk|you\s+received|money\s+received|received\s+(?:tk|bdt|৳)|sent\s+you|credited)/i', $text)) {
             $channel = 'send_money';
         }
         if ($channel === 'other') {
             return null;
         }
 
-        // Amount: e.g. Tk 500.00 or BDT 1,200.50 or Amount: Tk 500
+        // Amount: e.g. Tk 500.00, BDT 1,200.50, or 500.00 Tk
         $amount = 0.0;
         if (preg_match('/(?:amount[:\s]*)?(?:tk|bdt|৳)\.?\s*([0-9][0-9,]*(?:\.\d{1,2})?)/i', $text, $mAmt)) {
             $amount = (float)str_replace(',', '', $mAmt[1]);
+        } elseif (preg_match('/(?:amount[:\s]*)?([0-9][0-9,]*(?:\.\d{1,2})?)\s*(?:tk|bdt|৳)\b/i', $text, $mAmt2)) {
+            $amount = (float)str_replace(',', '', $mAmt2[1]);
         }
         if ($amount <= 0) {
             return null;

@@ -181,9 +181,29 @@ class TokenStore(context: Context) {
     fun isMatchByPhoneEnabled(): Boolean = prefs.getBoolean(KEY_MATCH_BY_PHONE, false)
     fun setMatchByPhoneEnabled(enabled: Boolean) { prefs.edit().putBoolean(KEY_MATCH_BY_PHONE, enabled).apply() }
 
+    fun isKeepAliveEnabled(): Boolean = prefs.getBoolean(KEY_KEEP_ALIVE, true)
+    fun setKeepAliveEnabled(enabled: Boolean) { prefs.edit().putBoolean(KEY_KEEP_ALIVE, enabled).apply() }
+
     fun isProviderEnabled(provider: String): Boolean = prefs.getBoolean("prov_${provider.lowercase()}", true)
     fun setProviderEnabled(provider: String, enabled: Boolean) {
         prefs.edit().putBoolean("prov_${provider.lowercase()}", enabled).apply()
+    }
+
+    @Synchronized
+    fun hasProcessedTrx(gateway: String, trxId: String): Boolean {
+        val key = "${gateway.lowercase()}:${trxId.uppercase()}"
+        val existing = prefs.getStringSet(KEY_PROCESSED_TRX, emptySet()) ?: emptySet()
+        return existing.contains(key)
+    }
+
+    @Synchronized
+    fun markTrxProcessed(gateway: String, trxId: String) {
+        val key = "${gateway.lowercase()}:${trxId.uppercase()}"
+        val list = (prefs.getStringSet(KEY_PROCESSED_TRX, emptySet()) ?: emptySet()).toMutableList()
+        if (list.contains(key)) return
+        list.add(key)
+        val trimmed = if (list.size > 150) list.takeLast(150) else list
+        prefs.edit().putStringSet(KEY_PROCESSED_TRX, trimmed.toSet()).apply()
     }
 
     // Encrypted offline retry queue
@@ -239,6 +259,8 @@ class TokenStore(context: Context) {
         private const val KEY_CH_MERCHANT = "mfs_channel_merchant"
         private const val KEY_CH_SEND_MONEY = "mfs_channel_send_money"
         private const val KEY_MATCH_BY_PHONE = "mfs_match_by_phone"
+        private const val KEY_KEEP_ALIVE = "mfs_keep_alive"
+        private const val KEY_PROCESSED_TRX = "mfs_processed_trx"
         private const val KEY_PENDING_QUEUE = "mfs_pending_queue"
 
         fun normalizeBaseUrl(raw: String): String {
