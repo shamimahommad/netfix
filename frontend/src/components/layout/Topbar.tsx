@@ -80,15 +80,21 @@ const getPageTitle = (pathname: string): string => {
     'dashboard/settings': 'System Settings',
 
     // SaaS Admin routes
-    'saas/dashboard': 'SaaS Dashboard',
+    'saas/dashboard': 'SaaS Control Center',
     'saas/tenants': 'ISP Tenants & Providers',
     'saas/packages': 'SaaS Subscription Packages',
     'saas/billing': 'Platform Billing',
+    'saas/global-gateway': 'Global Gateway & Payouts',
+    'saas/sms': 'Global SMS Pool',
+    'saas/finance': 'Profit & Cashflow',
+    'saas/apps': 'Mobile Apps Control',
+    'saas/whatsapp': 'WhatsApp NOC',
     'saas/customers': 'Global Customers',
     'saas/network': 'Network Telemetry',
     'saas/settings': 'Platform Settings',
     'saas/profile': 'SaaS Admin Profile',
     'saas/change-password': 'Change Password',
+    'dashboard/saas-billing': 'SaaS Plan & Payouts',
 
     // Customer Portal routes
     'customer/dashboard': 'Customer Dashboard',

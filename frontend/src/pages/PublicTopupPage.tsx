@@ -813,6 +813,15 @@ export default function PublicTopupPage() {
       <footer className="hidden sm:flex relative z-10 w-full max-w-6xl mx-auto px-8 py-5 text-xs text-slate-400 dark:text-slate-500 items-center justify-between">
         <span>© {new Date().getFullYear()} Mugdho Technologies</span>
         <div className="flex items-center gap-4">
+          <Link to="/terms" className="hover:text-slate-700 dark:hover:text-slate-300 transition-colors">
+            Terms
+          </Link>
+          <Link to="/privacy" className="hover:text-slate-700 dark:hover:text-slate-300 transition-colors">
+            Privacy
+          </Link>
+          <Link to="/refund-policy" className="hover:text-slate-700 dark:hover:text-slate-300 transition-colors">
+            Refund
+          </Link>
           <Link to="/customer/login" className="hover:text-slate-700 dark:hover:text-slate-300 transition-colors">
             Customer Portal
           </Link>

@@ -18,6 +18,7 @@ import {
   ShieldAlert,
   Send,
   HelpCircle,
+  Play,
 } from 'lucide-react';
 import {
   saasBillingService,
@@ -25,6 +26,7 @@ import {
   ISPSubscriptionItem,
   SaaSInvoiceItem,
 } from '@/services/saas-billing.service';
+import { saasFinanceService } from '@/services/saas-finance.service';
 import api from '@/lib/api';
 import { useToastContext } from '@/contexts/ToastContext';
 import { PageHeader, SortableTableHeader } from '@/components/common';
@@ -269,6 +271,26 @@ export default function SaaSPlatformBillingPage() {
               <span>Refresh</span>
             </button>
             <button
+              onClick={async () => {
+                try {
+                  const res = await saasFinanceService.runAutoBilling();
+                  const sm = res?.summary;
+                  toast.success(
+                    sm
+                      ? `Cycle done: ${sm.generatedInvoices} invoiced, ${sm.remindersSent} reminded, ${sm.tenantsSuspended} suspended`
+                      : 'Auto-billing cycle executed'
+                  );
+                  loadBillingData(true);
+                } catch {
+                  toast.error('Failed to execute auto-billing cycle');
+                }
+              }}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 text-xs font-semibold transition-all"
+            >
+              <Play className="w-3.5 h-3.5" />
+              <span>Run Auto-Billing</span>
+            </button>
+            <button
               onClick={() => handleOpenInvoice()}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-sm transition-all active:scale-95"
             >
@@ -428,7 +450,7 @@ export default function SaaSPlatformBillingPage() {
           </div>
 
           {/* Quick Filter Tabs */}
-          <div className="flex items-center gap-2 border-t border-slate-100 dark:border-slate-800/80 pt-3 flex-wrap">
+          <div className="flex items-center gap-2 border-t border-slate-100 dark:border-slate-800/80 pt-3 overflow-x-auto no-scrollbar pb-1">
             {[
               { id: 'all', label: 'All Tenants', count: subscriptions.length },
               { id: 'paid', label: 'Paid / Active', count: metrics.paidCount },
@@ -439,7 +461,7 @@ export default function SaaSPlatformBillingPage() {
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id as FilterTab)}
-                className={`px-3 py-1 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                   activeTab === tab.id
                     ? 'bg-blue-600 text-white shadow-xs'
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
@@ -458,8 +480,75 @@ export default function SaaSPlatformBillingPage() {
           </div>
         </div>
 
+        {/* Mobile Subscriptions Card List */}
+        <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+          {isLoading ? (
+            <div className="p-10 flex justify-center">
+              <div className="w-8 h-8 border-2 border-slate-200 border-t-blue-600 rounded-full animate-spin" />
+            </div>
+          ) : filteredSubscriptions.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-400">No subscriptions matched your query</div>
+          ) : (
+            sortedSubscriptions.map((sub) => (
+              <div key={sub.tenantId} className="p-4 space-y-3 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-slate-900 dark:text-white truncate">{sub.tenantName}</p>
+                    <p className="text-[11px] text-slate-400">
+                      #{sub.tenantCode} · {sub.package?.name || 'No Plan'}
+                    </p>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase shrink-0 ${
+                      sub.billingStatus === 'paid'
+                        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
+                        : sub.billingStatus === 'trial'
+                        ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300'
+                        : 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300'
+                    }`}
+                  >
+                    {sub.billingStatus}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2 bg-slate-50 dark:bg-slate-950/50 rounded-xl p-2.5 border border-slate-100 dark:border-slate-800">
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">Due</span>
+                    <span className={`font-bold ${sub.balanceDue > 0 ? 'text-rose-600' : 'text-slate-600 dark:text-slate-300'}`}>
+                      ৳{sub.balanceDue.toLocaleString()}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">Total Paid</span>
+                    <span className="font-bold text-emerald-600">৳{sub.totalPaid.toLocaleString()}</span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => handleOpenPayment(sub)}
+                    className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                  >
+                    {sub.balanceDue > 0 ? 'Record Payment' : 'Renew'}
+                  </button>
+                  <button
+                    onClick={() => handleOpenTrial(sub)}
+                    className="px-3.5 py-2 rounded-xl bg-blue-50 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 font-semibold"
+                  >
+                    Trial
+                  </button>
+                  <button
+                    onClick={() => handleOpenInvoice(sub)}
+                    className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-semibold"
+                  >
+                    Invoice
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
         {/* Subscriptions Table */}
-        <div className="overflow-x-auto">
+        <div className="hidden md:block overflow-x-auto">
           {isLoading ? (
             <div className="p-12 flex flex-col items-center justify-center text-slate-400">
               <div className="w-8 h-8 border-2 border-slate-200 border-t-blue-600 rounded-full animate-spin mb-3" />
@@ -775,8 +864,8 @@ export default function SaaSPlatformBillingPage() {
 
       {/* MODAL 1: Record Subscription Payment */}
       {isPaymentModalOpen && selectedTenant && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl overflow-hidden p-6 space-y-5">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+          <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-2xl shadow-xl overflow-y-auto max-h-[90vh] p-5 sm:p-6 space-y-5">
             <div className="border-b border-slate-100 dark:border-slate-800 pb-3">
               <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <CreditCard className="w-4 h-4 text-emerald-600" />
@@ -872,8 +961,8 @@ export default function SaaSPlatformBillingPage() {
 
       {/* MODAL 2: Extend Free Trial */}
       {isTrialModalOpen && selectedTenant && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl overflow-hidden p-6 space-y-5">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+          <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-2xl shadow-xl overflow-y-auto max-h-[90vh] p-5 sm:p-6 space-y-5">
             <div className="border-b border-slate-100 dark:border-slate-800 pb-3">
               <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-cyan-500" />
@@ -944,8 +1033,8 @@ export default function SaaSPlatformBillingPage() {
 
       {/* MODAL 3: Generate Invoice */}
       {isInvoiceModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl overflow-hidden p-6 space-y-5">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+          <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-2xl shadow-xl overflow-y-auto max-h-[90vh] p-5 sm:p-6 space-y-5">
             <div className="border-b border-slate-100 dark:border-slate-800 pb-3">
               <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <Receipt className="w-4 h-4 text-blue-600" />

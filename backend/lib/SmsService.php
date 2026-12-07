@@ -5,6 +5,7 @@
  */
 
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/CryptoService.php';
 
 class SmsService {
 
@@ -24,22 +25,67 @@ class SmsService {
     }
 
     /**
-     * Get active SMS gateway settings strictly for the given tenant
+     * Get tenant SMS mode ('own' or 'global')
      */
-    public static function getGatewaySettings(PDO $db, int $tenantId): ?array {
-        $stmt = $db->prepare("SELECT * FROM sms_gateway_settings WHERE tenant_id = :tid AND is_active = 1 LIMIT 1");
-        $stmt->execute(['tid' => $tenantId]);
-        $row = $stmt->fetch(PDO::FETCH_ASSOC);
-        return $row ?: null;
+    public static function getTenantSmsMode(PDO $db, int $tenantId): string {
+        if ($tenantId <= 0) {
+            return 'own';
+        }
+        try {
+            $stmt = $db->prepare("SELECT sms_mode FROM tenants WHERE tenant_id = :tid LIMIT 1");
+            $stmt->execute(['tid' => $tenantId]);
+            $mode = strtolower(trim((string)($stmt->fetchColumn() ?: 'own')));
+            return $mode === 'global' ? 'global' : 'own';
+        } catch (\Throwable $e) {
+            return 'own';
+        }
     }
 
     /**
-     * Send a single SMS via configured provider
+     * Calculate SMS parts (supports GSM-7 160 chars & Unicode/Bangla 70 chars)
+     */
+    public static function countSmsParts(string $message): int {
+        $isAscii = preg_match('/^[\x00-\x7F]*$/', $message) === 1;
+        $len = mb_strlen($message, 'UTF-8');
+        if ($len === 0) {
+            return 1;
+        }
+        if ($isAscii) {
+            return $len <= 160 ? 1 : (int)ceil($len / 153);
+        }
+        return $len <= 70 ? 1 : (int)ceil($len / 67);
+    }
+
+    /**
+     * Get active SMS gateway settings for the given tenant (with secret decrypted)
+     */
+    public static function getGatewaySettings(PDO $db, int $tenantId, bool $forceOwn = false): ?array {
+        $targetTenantId = $tenantId;
+        if ($tenantId > 0 && !$forceOwn && self::getTenantSmsMode($db, $tenantId) === 'global') {
+            $targetTenantId = 0;
+        }
+        $stmt = $db->prepare("SELECT * FROM sms_gateway_settings WHERE tenant_id = :tid AND is_active = 1 LIMIT 1");
+        $stmt->execute(['tid' => $targetTenantId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
+            return null;
+        }
+        if (isset($row['api_key'])) {
+            $row['api_key'] = CryptoService::decrypt((string)$row['api_key']);
+        }
+        $row['is_global_sms'] = ($targetTenantId === 0);
+        return $row;
+    }
+
+    /**
+     * Send a single SMS via configured provider (supports tenant own gateway & SaaS Global SMS wallet)
      */
     public static function sendSingle(PDO $db, int $tenantId, string $toNumber, string $message, ?string $smsType = 'general'): array {
-        require_once __DIR__ . '/../controllers/TenantsController.php';
-        if (!TenantsController::isFeatureEnabled($db, $tenantId, 'sms_enabled', true)) {
-            return ['success' => false, 'error' => 'SMS module is disabled for this ISP'];
+        if ($tenantId > 0) {
+            require_once __DIR__ . '/../controllers/TenantsController.php';
+            if (!TenantsController::isFeatureEnabled($db, $tenantId, 'sms_enabled', true)) {
+                return ['success' => false, 'error' => 'SMS module is disabled for this ISP'];
+            }
         }
         $cleanPhone = self::formatPhoneNumber($toNumber, '880');
         if (empty($cleanPhone) || strlen($cleanPhone) < 11) {
@@ -49,7 +95,63 @@ class SmsService {
             ];
         }
 
+        $smsMode = ($tenantId > 0) ? self::getTenantSmsMode($db, $tenantId) : 'own';
         $settings = self::getGatewaySettings($db, $tenantId);
+        $isGlobalSms = ($tenantId > 0 && $smsMode === 'global');
+
+        $smsParts = self::countSmsParts($message);
+        $smsCost = 0.0;
+        $smsRate = 0.0;
+
+        if ($isGlobalSms) {
+            if (!$settings) {
+                return ['success' => false, 'error' => 'Platform Global SMS gateway is not configured or active'];
+            }
+            $db->beginTransaction();
+            try {
+                $stmtT = $db->prepare("SELECT sms_balance, sms_rate_per_sms FROM tenants WHERE tenant_id = :tid LIMIT 1 FOR UPDATE");
+                $stmtT->execute(['tid' => $tenantId]);
+                $tRow = $stmtT->fetch(PDO::FETCH_ASSOC);
+                $beforeBal = (float)($tRow['sms_balance'] ?? 0);
+
+                $defRateStmt = $db->query("SELECT setting_value FROM tenant_settings WHERE tenant_id = 0 AND setting_key = 'global_sms_rate' LIMIT 1");
+                $defRate = (float)($defRateStmt->fetchColumn() ?: 0.35);
+                $smsRate = !empty($tRow['sms_rate_per_sms']) ? (float)$tRow['sms_rate_per_sms'] : $defRate;
+                $smsCost = round($smsParts * $smsRate, 2);
+
+                if ($beforeBal < $smsCost) {
+                    $db->rollBack();
+                    return [
+                        'success' => false,
+                        'error' => 'Insufficient SMS credit balance. Please top up SMS credits.',
+                    ];
+                }
+
+                $afterBal = round($beforeBal - $smsCost, 2);
+                $db->prepare("UPDATE tenants SET sms_balance = :bal WHERE tenant_id = :tid")
+                   ->execute(['bal' => $afterBal, 'tid' => $tenantId]);
+                $db->prepare("INSERT INTO sms_credit_transactions 
+                    (tenant_id, txn_type, amount, sms_count, rate_per_sms, balance_before, balance_after, reference, notes)
+                    VALUES (:tid, 'sms_deduct', :amt, :cnt, :rate, :bb, :ba, :ref, :notes)")
+                   ->execute([
+                       'tid' => $tenantId,
+                       'amt' => $smsCost,
+                       'cnt' => $smsParts,
+                       'rate' => $smsRate,
+                       'bb' => $beforeBal,
+                       'ba' => $afterBal,
+                       'ref' => $cleanPhone,
+                       'notes' => "SMS dispatch ({$smsParts} part(s), {$smsType})",
+                   ]);
+                $db->commit();
+            } catch (\Throwable $walletErr) {
+                if ($db->inTransaction()) {
+                    $db->rollBack();
+                }
+                return ['success' => false, 'error' => 'Unable to process SMS credit balance'];
+            }
+        }
+
         $provider = $settings['provider'] ?? 'mim_sms';
         $apiUsername = trim((string)($settings['api_username'] ?? ''));
         $apiKey = trim($settings['api_key'] ?? '');
@@ -144,13 +246,44 @@ class SmsService {
             }
         }
 
+        // Refund SMS credit automatically if Global SMS delivery failed
+        if ($isGlobalSms && $status !== 'success' && $smsCost > 0) {
+            try {
+                $db->beginTransaction();
+                $stmtT = $db->prepare("SELECT sms_balance FROM tenants WHERE tenant_id = :tid LIMIT 1 FOR UPDATE");
+                $stmtT->execute(['tid' => $tenantId]);
+                $beforeBal = (float)$stmtT->fetchColumn();
+                $afterBal = round($beforeBal + $smsCost, 2);
+                $db->prepare("UPDATE tenants SET sms_balance = :bal WHERE tenant_id = :tid")
+                   ->execute(['bal' => $afterBal, 'tid' => $tenantId]);
+                $db->prepare("INSERT INTO sms_credit_transactions 
+                    (tenant_id, txn_type, amount, sms_count, rate_per_sms, balance_before, balance_after, reference, notes)
+                    VALUES (:tid, 'refund', :amt, :cnt, :rate, :bb, :ba, :ref, :notes)")
+                   ->execute([
+                       'tid' => $tenantId,
+                       'amt' => $smsCost,
+                       'cnt' => $smsParts,
+                       'rate' => $smsRate,
+                       'bb' => $beforeBal,
+                       'ba' => $afterBal,
+                       'ref' => $trxnId,
+                       'notes' => "Auto refund for failed SMS to {$cleanPhone}",
+                   ]);
+                $db->commit();
+            } catch (\Throwable $refErr) {
+                if ($db->inTransaction()) {
+                    $db->rollBack();
+                }
+            }
+        }
+
         // Insert into sms_log
         try {
             $stmtLog = $db->prepare("INSERT INTO sms_log (tenant_id, provider_name, to_number, message, status, sms_type, trxn_id, error_message, created_at)
                 VALUES (:tid, :p, :to, :msg, :st, :type, :trx, :err, NOW())");
             $stmtLog->execute([
                 'tid' => $tenantId,
-                'p' => $provider,
+                'p' => $isGlobalSms ? ("global:{$provider}") : $provider,
                 'to' => $cleanPhone,
                 'msg' => $message,
                 'st' => $status,
@@ -167,6 +300,8 @@ class SmsService {
             'to' => $cleanPhone,
             'trxn_id' => $trxnId,
             'status' => $status,
+            'cost' => $smsCost,
+            'parts' => $smsParts,
             'error' => $errorMessage,
         ];
     }
@@ -205,6 +340,19 @@ class SmsService {
      * Get live balance from provider or database
      */
     public static function getBalance(PDO $db, int $tenantId): array {
+        if ($tenantId > 0 && self::getTenantSmsMode($db, $tenantId) === 'global') {
+            $stmtT = $db->prepare("SELECT sms_balance, sms_rate_per_sms FROM tenants WHERE tenant_id = :tid LIMIT 1");
+            $stmtT->execute(['tid' => $tenantId]);
+            $tRow = $stmtT->fetch(PDO::FETCH_ASSOC);
+            $defRateStmt = $db->query("SELECT setting_value FROM tenant_settings WHERE tenant_id = 0 AND setting_key = 'global_sms_rate' LIMIT 1");
+            $defRate = (float)($defRateStmt->fetchColumn() ?: 0.35);
+            return [
+                'balance' => (float)($tRow['sms_balance'] ?? 0.00),
+                'provider' => 'global_sms',
+                'mode' => 'global',
+                'ratePerSms' => !empty($tRow['sms_rate_per_sms']) ? (float)$tRow['sms_rate_per_sms'] : $defRate,
+            ];
+        }
         $settings = self::getGatewaySettings($db, $tenantId);
         if (!$settings) {
             return ['balance' => 0.00, 'provider' => 'none'];

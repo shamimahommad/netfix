@@ -214,8 +214,8 @@ function EditISPModal({ isOpen, tenant, onClose, onSuccess }: EditISPModalProps)
   if (!isOpen || !tenant) return null;
 
   return (
-    <div className="fixed inset-0 bg-black/60 dark:bg-black/80 backdrop-blur-xs flex items-center justify-center z-50 p-4 overflow-y-auto">
-      <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl max-w-2xl w-full border border-slate-200 dark:border-slate-700 max-h-[92vh] flex flex-col overflow-hidden my-auto">
+    <div className="fixed inset-0 bg-black/60 dark:bg-black/80 backdrop-blur-xs flex items-end sm:items-center justify-center z-50 p-0 sm:p-4 overflow-y-auto">
+      <div className="bg-white dark:bg-slate-800 rounded-t-3xl sm:rounded-2xl shadow-2xl max-w-2xl w-full border border-slate-200 dark:border-slate-700 max-h-[92vh] flex flex-col overflow-hidden sm:my-auto">
         <div className="p-5 sm:p-6 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
@@ -777,9 +777,48 @@ export default function ISPsListPage() {
           </button>
         </div>
       ) : (
-        /* DENSE TABLE VIEW */
+        /* DENSE TABLE VIEW (Desktop) + Mobile Cards */
         <div className="rounded-2xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 shadow-sm overflow-hidden">
-          <div className="overflow-x-auto">
+          <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-700/60">
+            {sortedTenants.map((t) => {
+              const st = getStatusBadge(t.status);
+              return (
+                <div key={t.tenantId} onClick={() => navigate(`/saas/tenants/${t.tenantId}`)} className="p-4 space-y-2.5 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-slate-900 dark:text-white truncate">{t.tenantName}</p>
+                      <p className="font-mono text-[11px] text-slate-400">#{t.tenantCode} · {t.businessEmail}</p>
+                    </div>
+                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${st.badge}`}>
+                      <span className={`w-1.5 h-1.5 rounded-full ${st.dot}`} />
+                      {st.label}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-slate-500">
+                    <span>Subs: {t.activeCustomers ?? t.totalCustomers ?? 0}</span>
+                    <span>Routers: {t.totalRouters || 0} · OLTs: {t.totalOlts || 0}</span>
+                  </div>
+                  <div className="flex items-center gap-2 pt-1" onClick={(e) => e.stopPropagation()}>
+                    <button
+                      type="button"
+                      onClick={() => handleLoginToTenant(t)}
+                      className="flex-1 py-2 rounded-xl bg-blue-600 text-white font-semibold text-xs"
+                    >
+                      Open Workspace
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingTenant(t)}
+                      className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold text-xs"
+                    >
+                      Edit
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full min-w-[860px] text-left text-xs">
               <thead className="bg-slate-50/80 dark:bg-slate-900/70 border-b border-slate-200/80 dark:border-slate-700/80 text-slate-600 dark:text-slate-400 font-semibold uppercase tracking-wider">
                 <tr>

@@ -6,6 +6,7 @@
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../lib/Response.php';
 require_once __DIR__ . '/../lib/AuthMiddleware.php';
+require_once __DIR__ . '/../lib/CryptoService.php';
 
 class TenantsController {
     private static function requireSaasAdmin(): array {
@@ -919,7 +920,7 @@ class TenantsController {
                 'username' => strtolower($code) . '_admin',
                 'hash' => $passwordHash,
                 'fn' => $name,
-                'ln' => 'Admin',
+                'ln' => '',
                 'phone' => $phone,
             ]);
         }
@@ -944,6 +945,8 @@ class TenantsController {
         $db = Database::getConnection();
 
         $name = $data['tenantName'] ?? $data['tenant_name'] ?? null;
+        $emailRaw = $data['businessEmail'] ?? $data['business_email'] ?? null;
+        $email = $emailRaw !== null ? trim((string)$emailRaw) : null;
         $phone = $data['businessPhone'] ?? $data['business_phone'] ?? null;
         $address = $data['businessAddress'] ?? $data['business_address'] ?? null;
         $status = $data['status'] ?? null;
@@ -953,6 +956,11 @@ class TenantsController {
         if ($rawCode !== null && trim((string)$rawCode) !== '') {
             $code = preg_replace('/\D/', '', trim((string)$rawCode));
         }
+
+        $stmtCur = $db->prepare("SELECT tenant_id, business_email FROM tenants WHERE tenant_id = :id LIMIT 1");
+        $stmtCur->execute(['id' => $id]);
+        $currentTenant = $stmtCur->fetch(PDO::FETCH_ASSOC);
+        $oldEmail = $currentTenant ? (string)($currentTenant['business_email'] ?? '') : '';
 
         $updates = [];
         $params = ['id' => $id];
@@ -968,6 +976,21 @@ class TenantsController {
             $params['code'] = $code;
         }
 
+        if ($email !== null && $email !== '') {
+            if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                Response::error('Please enter a valid business email address.', 400);
+                return;
+            }
+            $chkEmail = $db->prepare("SELECT COUNT(*) FROM tenants WHERE LOWER(business_email) = LOWER(:em) AND tenant_id != :id");
+            $chkEmail->execute(['em' => $email, 'id' => $id]);
+            if ((int)$chkEmail->fetchColumn() > 0) {
+                Response::error("The business email '{$email}' is already registered to another ISP.", 400);
+                return;
+            }
+            $updates[] = "business_email = :email";
+            $params['email'] = $email;
+        }
+
         if ($name !== null) { $updates[] = "tenant_name = :name"; $params['name'] = $name; }
         if ($phone !== null) { $updates[] = "business_phone = :phone"; $params['phone'] = $phone; }
         if ($address !== null) { $updates[] = "business_address = :addr"; $params['addr'] = $address; }
@@ -978,6 +1001,18 @@ class TenantsController {
             $sql = "UPDATE tenants SET " . implode(', ', $updates) . " WHERE tenant_id = :id";
             $stmt = $db->prepare($sql);
             $stmt->execute($params);
+        }
+
+        // Sync primary ISP admin email if business_email changed and matched the previous tenant email
+        if ($email !== null && $email !== '' && strcasecmp($email, $oldEmail) !== 0) {
+            try {
+                $chkUserEmail = $db->prepare("SELECT COUNT(*) FROM users WHERE LOWER(email) = LOWER(:em) AND tenant_id != :tid");
+                $chkUserEmail->execute(['em' => $email, 'tid' => $id]);
+                if ((int)$chkUserEmail->fetchColumn() === 0) {
+                    $db->prepare("UPDATE users SET email = :em, updated_at = NOW() WHERE tenant_id = :tid AND role IN ('admin', 'isp_admin') AND LOWER(email) = LOWER(:old_em) LIMIT 1")
+                       ->execute(['em' => $email, 'tid' => $id, 'old_em' => $oldEmail]);
+                }
+            } catch (\Throwable $ignore) {}
         }
 
         // Handle limits update if sent inside update payload
@@ -1135,8 +1170,12 @@ class TenantsController {
             $exists = $stmt->fetch();
 
             if ($exists) {
-                $finalAppSecret = ($appSecret === '' || $appSecret === '********') ? ($exists['app_secret'] ?? '') : $appSecret;
-                $finalPassword = ($password === '' || $password === '********') ? ($exists['password'] ?? '') : $password;
+                $finalAppSecret = ($appSecret === '' || $appSecret === '********')
+                    ? ($exists['app_secret'] ?? '')
+                    : CryptoService::encrypt($appSecret);
+                $finalPassword = ($password === '' || $password === '********')
+                    ? ($exists['password'] ?? '')
+                    : CryptoService::encrypt($password);
                 $stmtUp = $db->prepare("UPDATE payment_gateway_settings 
                     SET is_active = :act, 
                         app_key = :ak, 
@@ -1165,9 +1204,9 @@ class TenantsController {
                     'tid' => $realTenantId,
                     'gw' => $name,
                     'ak' => $appKey,
-                    'as' => ($appSecret === '********' ? '' : $appSecret),
+                    'as' => ($appSecret === '********' ? '' : (CryptoService::encrypt($appSecret) ?? '')),
                     'un' => $username,
-                    'pw' => ($password === '********' ? '' : $password),
+                    'pw' => ($password === '********' ? '' : (CryptoService::encrypt($password) ?? '')),
                     'acr' => $apiContextRoot,
                     'sb' => $isSandbox,
                     'act' => $enabled,
@@ -1221,7 +1260,9 @@ class TenantsController {
         $exists = $stmt->fetch();
 
         if ($exists) {
-            $finalApiKey = ($apiKey === '' || $apiKey === '********') ? ($exists['api_key'] ?? '') : $apiKey;
+            $finalApiKey = ($apiKey === '' || $apiKey === '********')
+                ? ($exists['api_key'] ?? '')
+                : CryptoService::encrypt($apiKey);
             $stmtUp = $db->prepare("UPDATE sms_gateway_settings 
                 SET provider = :p, api_username = :au, is_active = :act, api_key = :ak, sender_id = :sid
                 WHERE id = :id");
@@ -1240,7 +1281,7 @@ class TenantsController {
                 'tid' => $realTenantId,
                 'p' => $provider,
                 'au' => $apiUsername !== '' ? $apiUsername : null,
-                'ak' => ($apiKey === '********' ? '' : $apiKey),
+                'ak' => ($apiKey === '********' ? '' : (CryptoService::encrypt($apiKey) ?? '')),
                 'sid' => $senderId,
                 'act' => $enabled,
             ]);

@@ -73,6 +73,9 @@ class SaaSSchemaHelper {
             $db->exec("ALTER TABLE `saas_packages` ADD COLUMN `show_on_landing` tinyint(1) NOT NULL DEFAULT 1 AFTER `is_popular`");
         }
 
+        self::ensureTenantGlobalColumns($db);
+        self::ensureGlobalFinanceTables($db);
+
         $pkgCount = (int)$db->query("SELECT COUNT(*) FROM `saas_packages`")->fetchColumn();
         if ($pkgCount === 0 || $didAddLandingColumns) {
             self::seedLandingPackages($db);
@@ -83,6 +86,113 @@ class SaaSSchemaHelper {
 
         require_once __DIR__ . '/SaaSPackageAutoUpgradeService.php';
         SaaSPackageAutoUpgradeService::ensureTable($db);
+    }
+
+    private static function ensureTenantGlobalColumns(PDO $db): void {
+        $columns = [
+            'gateway_mode' => "ALTER TABLE `tenants` ADD COLUMN `gateway_mode` enum('own','global') NOT NULL DEFAULT 'own' AFTER `saas_package_id`",
+            'global_gateway_fee_pct' => "ALTER TABLE `tenants` ADD COLUMN `global_gateway_fee_pct` decimal(5,2) DEFAULT NULL AFTER `gateway_mode`",
+            'sms_mode' => "ALTER TABLE `tenants` ADD COLUMN `sms_mode` enum('own','global') NOT NULL DEFAULT 'own' AFTER `global_gateway_fee_pct`",
+            'sms_balance' => "ALTER TABLE `tenants` ADD COLUMN `sms_balance` decimal(12,2) NOT NULL DEFAULT 0.00 AFTER `sms_mode`",
+            'sms_rate_per_sms' => "ALTER TABLE `tenants` ADD COLUMN `sms_rate_per_sms` decimal(8,4) DEFAULT NULL AFTER `sms_balance`",
+            'next_billing_date' => "ALTER TABLE `tenants` ADD COLUMN `next_billing_date` date DEFAULT NULL AFTER `trial_ends_at`",
+            'grace_days' => "ALTER TABLE `tenants` ADD COLUMN `grace_days` int(11) NOT NULL DEFAULT 5 AFTER `next_billing_date`",
+        ];
+        foreach ($columns as $col => $sql) {
+            $exists = (bool)$db->query("SHOW COLUMNS FROM `tenants` LIKE '{$col}'")->fetchColumn();
+            if (!$exists) {
+                $db->exec($sql);
+            }
+        }
+    }
+
+    private static function ensureGlobalFinanceTables(PDO $db): void {
+        $db->exec("CREATE TABLE IF NOT EXISTS `global_gateway_ledger` (
+            `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            `tenant_id` bigint(20) unsigned NOT NULL,
+            `payment_intent_id` bigint(20) unsigned DEFAULT NULL,
+            `transaction_id` bigint(20) unsigned DEFAULT NULL,
+            `customer_id` bigint(20) unsigned DEFAULT NULL,
+            `invoice_id` bigint(20) unsigned DEFAULT NULL,
+            `gateway` varchar(50) NOT NULL,
+            `gateway_trx_id` varchar(150) NOT NULL,
+            `gross_amount` decimal(12,2) NOT NULL DEFAULT 0.00,
+            `gateway_fee_pct` decimal(5,2) NOT NULL DEFAULT 0.00,
+            `gateway_fee_amount` decimal(12,2) NOT NULL DEFAULT 0.00,
+            `platform_fee_pct` decimal(5,2) NOT NULL DEFAULT 0.00,
+            `platform_fee_amount` decimal(12,2) NOT NULL DEFAULT 0.00,
+            `net_isp_amount` decimal(12,2) NOT NULL DEFAULT 0.00,
+            `settlement_status` enum('pending','settled','adjusted','refunded') NOT NULL DEFAULT 'pending',
+            `payout_id` bigint(20) unsigned DEFAULT NULL,
+            `billing_month` char(7) NOT NULL,
+            `notes` text DEFAULT NULL,
+            `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+            `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `uq_ggl_intent` (`payment_intent_id`),
+            UNIQUE KEY `uq_ggl_trx` (`gateway`, `gateway_trx_id`),
+            KEY `idx_ggl_tenant_month` (`tenant_id`, `billing_month`),
+            KEY `idx_ggl_status` (`settlement_status`),
+            KEY `idx_ggl_payout` (`payout_id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+        $db->exec("CREATE TABLE IF NOT EXISTS `global_gateway_payouts` (
+            `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            `payout_ref` varchar(80) NOT NULL,
+            `tenant_id` bigint(20) unsigned NOT NULL,
+            `requested_by_user_id` bigint(20) unsigned DEFAULT NULL,
+            `processed_by_user_id` bigint(20) unsigned DEFAULT NULL,
+            `amount` decimal(12,2) NOT NULL DEFAULT 0.00,
+            `payout_method` enum('bkash','nagad','bank','saas_invoice_adjust','sms_credit_adjust') NOT NULL DEFAULT 'bkash',
+            `account_number` varchar(120) DEFAULT NULL,
+            `account_details` varchar(255) DEFAULT NULL,
+            `transaction_ref` varchar(150) DEFAULT NULL,
+            `status` enum('requested','approved','paid','rejected') NOT NULL DEFAULT 'paid',
+            `period_month` char(7) DEFAULT NULL,
+            `notes` text DEFAULT NULL,
+            `requested_at` datetime DEFAULT NULL,
+            `paid_at` datetime DEFAULT NULL,
+            `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+            `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `uq_ggp_ref` (`payout_ref`),
+            KEY `idx_ggp_tenant` (`tenant_id`),
+            KEY `idx_ggp_status` (`status`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+        $db->exec("CREATE TABLE IF NOT EXISTS `sms_credit_transactions` (
+            `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            `tenant_id` bigint(20) unsigned NOT NULL,
+            `txn_type` enum('topup','sms_deduct','refund','admin_adjust') NOT NULL,
+            `amount` decimal(12,4) NOT NULL DEFAULT 0.0000,
+            `sms_count` int(11) NOT NULL DEFAULT 0,
+            `rate_per_sms` decimal(8,4) NOT NULL DEFAULT 0.0000,
+            `balance_before` decimal(12,2) NOT NULL DEFAULT 0.00,
+            `balance_after` decimal(12,2) NOT NULL DEFAULT 0.00,
+            `reference` varchar(150) DEFAULT NULL,
+            `notes` text DEFAULT NULL,
+            `created_by` bigint(20) unsigned DEFAULT NULL,
+            `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+            PRIMARY KEY (`id`),
+            KEY `idx_sct_tenant` (`tenant_id`),
+            KEY `idx_sct_type` (`txn_type`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+        $db->exec("CREATE TABLE IF NOT EXISTS `saas_expenses` (
+            `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            `title` varchar(200) NOT NULL,
+            `category` enum('server','sms_vendor','gateway_fee','marketing','salary','other') NOT NULL DEFAULT 'other',
+            `amount` decimal(12,2) NOT NULL DEFAULT 0.00,
+            `expense_date` date NOT NULL,
+            `reference` varchar(120) DEFAULT NULL,
+            `notes` text DEFAULT NULL,
+            `created_by` bigint(20) unsigned DEFAULT NULL,
+            `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+            `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+            PRIMARY KEY (`id`),
+            KEY `idx_se_date` (`expense_date`),
+            KEY `idx_se_cat` (`category`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
     }
 
     /**

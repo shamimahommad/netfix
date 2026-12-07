@@ -414,5 +414,160 @@ class SaaSPlatformBillingController {
             'invoiceNo' => $invNo
         ], 201);
     }
+
+    /**
+     * POST /saas/billing/run-auto
+     * Trigger SaaS Auto-Billing, Overdue Check, Reminders & Auto-Suspension
+     */
+    public static function runAutoBilling(): void {
+        self::checkSaasAdmin();
+        $db = Database::getConnection();
+        $summary = self::executeAutoBillingCycle($db);
+        Response::json([
+            'success' => true,
+            'message' => 'SaaS billing cycle executed successfully',
+            'summary' => $summary,
+        ]);
+    }
+
+    /**
+     * Core SaaS Auto-Billing & Suspension Engine (safe for cron and manual execution)
+     */
+    public static function executeAutoBillingCycle(PDO $db): array {
+        require_once __DIR__ . '/../lib/SaaSSchemaHelper.php';
+        require_once __DIR__ . '/../lib/SmsService.php';
+        require_once __DIR__ . '/../lib/EmailService.php';
+        SaaSSchemaHelper::ensureTables($db);
+
+        $generated = 0;
+        $markedOverdue = 0;
+        $reminded = 0;
+        $suspended = 0;
+        $trialsExpired = 0;
+        $currentMonth = date('Y-m');
+
+        // 1. Expire finished trials that have no paid invoice
+        $trialsExpired = (int)$db->exec("UPDATE tenants 
+            SET status = 'expired', updated_at = NOW()
+            WHERE status = 'trial' AND trial_ends_at IS NOT NULL AND trial_ends_at < NOW()");
+
+        // 2. Auto-generate invoices for active tenants due for billing
+        $stmtTenants = $db->query("SELECT t.*, p.name as pkg_name, p.price as pkg_price, p.billing_cycle
+            FROM tenants t
+            INNER JOIN saas_packages p ON p.id = t.saas_package_id
+            WHERE t.status = 'active' AND p.price > 0
+              AND (t.next_billing_date IS NULL OR t.next_billing_date <= CURDATE())");
+        $dueTenants = $stmtTenants->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+        foreach ($dueTenants as $t) {
+            $tid = (int)$t['tenant_id'];
+            // Avoid duplicate auto-invoice in same billing month
+            $chk = $db->prepare("SELECT COUNT(*) FROM saas_invoices WHERE tenant_id = :tid AND DATE_FORMAT(billing_period_start, '%Y-%m') = :ym");
+            $chk->execute(['tid' => $tid, 'ym' => $currentMonth]);
+            if ((int)$chk->fetchColumn() > 0) {
+                continue;
+            }
+
+            $cycle = ($t['billing_cycle'] ?? 'monthly') === 'yearly' ? 'yearly' : 'monthly';
+            $intervalSql = $cycle === 'yearly' ? 'INTERVAL 1 YEAR' : 'INTERVAL 1 MONTH';
+            $invNo = 'INV-SAAS-' . date('Ymd') . '-' . $tid . rand(10, 99);
+            $amt = (float)$t['pkg_price'];
+            $dueDate = date('Y-m-d', strtotime('+7 days'));
+
+            $db->prepare("INSERT INTO saas_invoices
+                (invoice_no, tenant_id, package_id, package_name, amount, paid_amount, balance_due, status, billing_period_start, billing_period_end, due_date, notes)
+                VALUES (:no, :tid, :pid, :pname, :amt, 0.00, :due, 'due', CURDATE(), DATE_ADD(CURDATE(), {$intervalSql}), :dd, 'Auto-generated subscription invoice')")
+               ->execute([
+                   'no' => $invNo,
+                   'tid' => $tid,
+                   'pid' => $t['saas_package_id'],
+                   'pname' => $t['pkg_name'],
+                   'amt' => $amt,
+                   'due' => $amt,
+                   'dd' => $dueDate,
+               ]);
+
+            $db->prepare("UPDATE tenants SET next_billing_date = DATE_ADD(CURDATE(), {$intervalSql}), updated_at = NOW() WHERE tenant_id = :tid")
+               ->execute(['tid' => $tid]);
+            $generated++;
+        }
+
+        // 3. Mark past-due invoices as overdue
+        $markedOverdue = (int)$db->exec("UPDATE saas_invoices 
+            SET status = 'overdue', updated_at = NOW()
+            WHERE status = 'due' AND balance_due > 0 AND due_date IS NOT NULL AND due_date < CURDATE()");
+
+        // 4. Send billing reminders for due/overdue invoices (max once per day via tenant_settings marker)
+        $stmtDueInvs = $db->query("SELECT si.*, t.tenant_name, t.business_email, t.business_phone
+            FROM saas_invoices si
+            INNER JOIN tenants t ON t.tenant_id = si.tenant_id
+            WHERE si.status IN ('due', 'overdue') AND si.balance_due > 0
+              AND si.due_date IS NOT NULL AND si.due_date <= DATE_ADD(CURDATE(), INTERVAL 3 DAY)");
+        $dueInvs = $stmtDueInvs->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        $today = date('Y-m-d');
+
+        foreach ($dueInvs as $inv) {
+            $tid = (int)$inv['tenant_id'];
+            $remKey = 'saas_billing_reminded_' . $inv['id'];
+            $chkR = $db->prepare("SELECT setting_value FROM tenant_settings WHERE tenant_id = :tid AND setting_key = :k LIMIT 1");
+            $chkR->execute(['tid' => $tid, 'k' => $remKey]);
+            if ($chkR->fetchColumn() === $today) {
+                continue;
+            }
+
+            $sentAny = false;
+            if (!empty($inv['business_email'])) {
+                $mailRes = EmailService::send(
+                    $db,
+                    $inv['business_email'],
+                    "SaaS Subscription Invoice {$inv['invoice_no']} Reminder",
+                    "<p>Hello <strong>{$inv['tenant_name']}</strong>,</p><p>Your subscription invoice <strong>{$inv['invoice_no']}</strong> for <strong>BDT " . number_format((float)$inv['balance_due'], 2) . "</strong> is due on <strong>{$inv['due_date']}</strong>. Please pay online from your ISP portal to avoid service interruption.</p>"
+                );
+                if (!empty($mailRes['success'])) $sentAny = true;
+            }
+            if (!empty($inv['business_phone'])) {
+                $smsRes = SmsService::sendSingle(
+                    $db,
+                    0,
+                    $inv['business_phone'],
+                    "Mugdho SaaS Alert: Invoice {$inv['invoice_no']} (BDT {$inv['balance_due']}) due on {$inv['due_date']}. Pay via portal to stay active.",
+                    'saas_billing_reminder'
+                );
+                if (!empty($smsRes['success'])) $sentAny = true;
+            }
+
+            if ($sentAny) {
+                $db->prepare("INSERT INTO tenant_settings (tenant_id, setting_key, setting_value, created_at, updated_at)
+                    VALUES (:tid, :k, :v, NOW(), NOW()) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_at = NOW()")
+                   ->execute(['tid' => $tid, 'k' => $remKey, 'v' => $today]);
+                $reminded++;
+            }
+        }
+
+        // 5. Auto-suspend tenants past grace period
+        $stmtSusp = $db->query("SELECT DISTINCT t.tenant_id
+            FROM tenants t
+            INNER JOIN saas_invoices si ON si.tenant_id = t.tenant_id
+            WHERE t.status = 'active'
+              AND si.status = 'overdue'
+              AND si.balance_due > 0
+              AND si.due_date IS NOT NULL
+              AND DATE_ADD(si.due_date, INTERVAL COALESCE(t.grace_days, 5) DAY) < CURDATE()");
+        $toSuspend = $stmtSusp->fetchAll(PDO::FETCH_COLUMN) ?: [];
+        foreach ($toSuspend as $sTid) {
+            $db->prepare("UPDATE tenants SET status = 'suspended', suspended_at = NOW(), updated_at = NOW() WHERE tenant_id = :tid")
+               ->execute(['tid' => (int)$sTid]);
+            $suspended++;
+        }
+
+        return [
+            'generatedInvoices' => $generated,
+            'markedOverdue' => $markedOverdue,
+            'remindersSent' => $reminded,
+            'tenantsSuspended' => $suspended,
+            'trialsExpired' => $trialsExpired,
+            'executedAt' => date('Y-m-d H:i:s'),
+        ];
+    }
 }
 

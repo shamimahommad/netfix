@@ -251,6 +251,7 @@ export default function TenantLayout() {
         icon: <SettingsIcon />,
         submenu: [
           { label: 'Company Profile', path: '/dashboard/settings/company-profile' },
+          { label: 'SaaS Plan & Payouts', path: '/dashboard/saas-billing' },
           { label: 'Expiry Control', path: '/dashboard/settings/auto-cutoff' },
           { label: 'WhatsApp', path: '/dashboard/settings/whatsapp' },
           { label: 'Apps', path: '/dashboard/settings/apps' },

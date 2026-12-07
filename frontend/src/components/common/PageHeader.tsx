@@ -76,7 +76,7 @@ export default function PageHeader({
               )}
             </div>
             {subtitle && (
-              <p className="mt-0.5 text-xs sm:text-sm font-normal text-slate-500 dark:text-slate-400 flex items-center gap-2 truncate">
+              <p className="mt-0.5 text-xs sm:text-sm font-normal text-slate-500 dark:text-slate-400 leading-relaxed line-clamp-2 sm:line-clamp-none">
                 {subtitle}
               </p>
             )}
@@ -85,7 +85,7 @@ export default function PageHeader({
 
         {/* Right: Actions bar */}
         {actions && (
-          <div className="flex items-center gap-2.5 flex-wrap shrink-0 self-stretch md:self-auto justify-end">
+          <div className="flex items-center gap-2 flex-wrap shrink-0 w-full md:w-auto justify-start md:justify-end">
             {actions}
           </div>
         )}

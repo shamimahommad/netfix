@@ -490,6 +490,12 @@
     }
   }
 
+  html,
+  body {
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
   body {
     @apply antialiased;
     background-color: #F8FAFC;

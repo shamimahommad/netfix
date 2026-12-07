@@ -35,7 +35,6 @@ import {
   Copy,
   Hash,
   Share2,
-  Sparkles,
   Eye,
   EyeOff,
   X,
@@ -970,71 +969,86 @@ export default function ISPProfilePage() {
   return (
     <div className="w-full space-y-6">
       {/* Top Header Card */}
-      <div className="rounded-2xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 p-6 shadow-sm">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="flex items-start sm:items-center gap-4">
-            <button
-              onClick={() => navigateBack(navigate, '/saas/tenants')}
-              className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors shrink-0"
-              title="Go back"
-            >
-              <ArrowLeft className="w-5 h-5" />
-            </button>
+      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 sm:p-6 shadow-sm">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-6">
+          <div className="space-y-3 min-w-0">
+            {/* Row 1: Back + Avatar + Title/ID/Status + Mobile Refresh */}
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+                <button
+                  onClick={() => navigateBack(navigate, '/saas/tenants')}
+                  className="p-2 sm:p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors shrink-0"
+                  title="Go back"
+                >
+                  <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5" />
+                </button>
 
-            <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center font-bold text-xl shadow-md shrink-0">
-              {(tenant.tenantName || 'I').charAt(0).toUpperCase()}
+                <div className="w-11 h-11 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center font-bold text-lg sm:text-xl shadow-md shrink-0">
+                  {(tenant.tenantName || 'I').charAt(0).toUpperCase()}
+                </div>
+
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5">
+                    <h1 className="text-lg sm:text-2xl font-bold text-slate-900 dark:text-slate-100 truncate">
+                      {tenant.tenantName}
+                    </h1>
+                    <span className="font-mono text-[11px] sm:text-xs font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 shrink-0">
+                      #{tenant.tenantCode}
+                    </span>
+                    <span
+                      className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] sm:text-xs font-semibold capitalize shrink-0 ${
+                        tenant.status === 'active'
+                          ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400'
+                          : tenant.status === 'trial'
+                          ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400'
+                          : 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400'
+                      }`}
+                    >
+                      {tenant.status}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                onClick={() => loadProfile(true)}
+                disabled={isRefreshing}
+                className="sm:hidden p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors disabled:opacity-50 shrink-0"
+                title="Refresh profile data"
+              >
+                <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-blue-600' : ''}`} />
+              </button>
             </div>
 
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100 truncate">
-                  {tenant.tenantName}
-                </h1>
-                <span className="font-mono text-xs font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-600">
-                  ID #{tenant.tenantCode}
-                </span>
-                <span
-                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold capitalize ${
-                    tenant.status === 'active'
-                      ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400'
-                      : tenant.status === 'trial'
-                      ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400'
-                      : 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400'
-                  }`}
-                >
-                  {tenant.status}
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-4 mt-2 text-xs text-slate-500 dark:text-slate-400">
-                <span className="flex items-center gap-1.5 truncate max-w-[200px]">
-                  <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  {tenant.businessEmail}
-                </span>
-                {tenant.businessPhone && (
-                  <span className="flex items-center gap-1.5 shrink-0">
-                    <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    {tenant.businessPhone}
-                  </span>
-                )}
+            {/* Row 2: Structured Metadata */}
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-500 dark:text-slate-400 sm:pl-[124px]">
+              <span className="flex items-center gap-1.5 truncate col-span-2 sm:col-span-1 sm:max-w-[220px]">
+                <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <span className="truncate">{tenant.businessEmail}</span>
+              </span>
+              {tenant.businessPhone && (
                 <span className="flex items-center gap-1.5 shrink-0">
-                  <Globe className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  {tenant.countryCode || 'BD'} · {tenant.currencyCode || 'BDT'}
+                  <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <span>{tenant.businessPhone}</span>
                 </span>
-                <span className="flex items-center gap-1.5 shrink-0">
-                  <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  Joined {new Date(tenant.createdAt).toLocaleDateString()}
-                </span>
-              </div>
+              )}
+              <span className="flex items-center gap-1.5 shrink-0">
+                <Globe className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <span>{tenant.countryCode || 'BD'} · {tenant.currencyCode || 'BDT'}</span>
+              </span>
+              <span className="flex items-center gap-1.5 shrink-0 col-span-2 sm:col-span-1">
+                <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <span>Joined {new Date(tenant.createdAt).toLocaleDateString()}</span>
+              </span>
             </div>
           </div>
 
           {/* Header Action Buttons */}
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-100 dark:border-slate-800">
             <button
               onClick={() => loadProfile(true)}
               disabled={isRefreshing}
-              className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors disabled:opacity-50"
+              className="hidden sm:inline-flex p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors disabled:opacity-50"
               title="Refresh profile data"
             >
               <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-blue-600' : ''}`} />
@@ -1042,26 +1056,26 @@ export default function ISPProfilePage() {
 
             <button
               onClick={() => setShowResetPasswordModal(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors"
             >
-              <Key className="w-3.5 h-3.5 text-amber-500" />
-              Reset Admin Password
+              <Key className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+              <span className="truncate">Reset Password</span>
             </button>
 
             <button
               onClick={() => setShowEditTenantModal(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors"
             >
-              <Edit className="w-3.5 h-3.5 text-blue-500" />
-              Edit ISP Info
+              <Edit className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+              <span className="truncate">Edit ISP Info</span>
             </button>
 
             <button
               onClick={handleImpersonateLogin}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm hover:shadow transition-all active:scale-95"
+              className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 sm:py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm hover:shadow transition-all active:scale-95"
             >
               <LogIn className="w-4 h-4" />
-              Login to Tenant
+              <span>Login to Tenant</span>
             </button>
           </div>
         </div>
@@ -1504,241 +1518,197 @@ export default function ISPProfilePage() {
 
       {/* Tab 3: Feature Toggles */}
       {activeTab === 'features' && (
-        <motion.div {...itemUp} className="rounded-2xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 shadow-sm overflow-hidden">
-          <div className="p-5 border-b border-slate-200/80 dark:border-slate-700/80">
-            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-              <Activity className="w-5 h-5 text-indigo-600" />
-              Tenant Feature Flags
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Enable or disable optional software modules for this specific ISP
-            </p>
+        <motion.div
+          {...itemUp}
+          className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden"
+        >
+          <div className="p-4 sm:p-6 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <Activity className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                <span>ISP Feature Modules</span>
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Enable or restrict optional platform modules and workspace layouts for this ISP
+              </p>
+            </div>
+            <span className="self-start sm:self-auto inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+              {[
+                features.mapEnabled,
+                features.hotspotEnabled,
+                features.smsEnabled,
+                features.customerPortalEnabled,
+                features.resellerEnabled,
+              ].filter(Boolean).length}{' '}
+              of 5 Active
+            </span>
           </div>
 
-          <div className="p-6 space-y-4">
-            <div className="flex items-center justify-between p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/30">
-              <div className="flex items-center gap-4">
-                <div className="w-12 h-12 rounded-xl bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 flex items-center justify-center">
-                  <Map className="w-6 h-6" />
-                </div>
-                <div>
-                  <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">Interactive Map / GIS Service</h4>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">Allows customer location tagging and optic fiber cable mapping on Leaflet</p>
-                </div>
-              </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={features.mapEnabled}
-                  onChange={(e) => setFeatures({ ...features, mapEnabled: e.target.checked })}
-                  className="sr-only peer"
-                />
-                <div className="w-12 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600" />
-              </label>
-            </div>
+          <div className="p-4 sm:p-6 space-y-6">
+            {/* Modular 2-Column Feature Grid */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {[
+                {
+                  key: 'mapEnabled' as const,
+                  title: 'Interactive Map & FTTH GIS',
+                  desc: 'Customer GPS tagging and optical splitter/cable mapping.',
+                  icon: Map,
+                },
+                {
+                  key: 'hotspotEnabled' as const,
+                  title: 'Hotspot & Voucher Module',
+                  desc: 'Hotspot cards, voucher generator, and MikroTik hotspot profiles.',
+                  icon: Radio,
+                },
+                {
+                  key: 'smsEnabled' as const,
+                  title: 'SMS Gateway & Alerts',
+                  desc: 'Manual & automated billing reminders, templates, and SMS logs.',
+                  icon: MessageSquare,
+                },
+                {
+                  key: 'customerPortalEnabled' as const,
+                  title: 'Customer Self-Care Portal',
+                  desc: 'Subscriber login for online bill pay, traffic view, and tickets.',
+                  icon: Globe,
+                },
+                {
+                  key: 'resellerEnabled' as const,
+                  title: 'Multi-Tier Reseller Engine',
+                  desc: 'Reseller/Sub-Reseller hierarchy, wallets, margins, and reports.',
+                  icon: Users,
+                },
+              ].map((mod) => {
+                const Icon = mod.icon;
+                const enabled = features[mod.key];
+                return (
+                  <label
+                    key={mod.key}
+                    className={`flex items-start justify-between gap-3 p-4 rounded-2xl border cursor-pointer transition-all select-none ${
+                      enabled
+                        ? 'border-blue-200 dark:border-blue-800/80 bg-blue-50/40 dark:bg-blue-950/20'
+                        : 'border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 hover:border-slate-300 dark:hover:border-slate-700'
+                    }`}
+                  >
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div
+                        className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
+                          enabled
+                            ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                            : 'bg-white dark:bg-slate-900 text-slate-400 border-slate-200 dark:border-slate-800'
+                        }`}
+                      >
+                        <Icon className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">{mod.title}</h4>
+                          <span
+                            className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                              enabled
+                                ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-slate-200/80 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                            }`}
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full ${enabled ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                            {enabled ? 'Enabled' : 'Disabled'}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">{mod.desc}</p>
+                      </div>
+                    </div>
 
-            <div className="flex items-center justify-between p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/30">
-              <div className="flex items-center gap-4">
-                <div className="w-12 h-12 rounded-xl bg-orange-50 dark:bg-orange-900/30 text-orange-600 dark:text-orange-400 flex items-center justify-center">
-                  <Radio className="w-6 h-6" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">Hotspot Module (Card / Voucher)</h4>
-                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                      features.hotspotEnabled
-                        ? 'bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300'
-                        : 'bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
-                    }`}>
-                      {features.hotspotEnabled ? 'Enabled' : 'Off by default'}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Controls Hotspot sidebar menu, voucher/card tools, Hotspot profiles, and MikroTik Hotspot actions for this ISP
-                  </p>
-                </div>
-              </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={features.hotspotEnabled}
-                  onChange={(e) => setFeatures({ ...features, hotspotEnabled: e.target.checked })}
-                  className="sr-only peer"
-                />
-                <div className="w-12 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-orange-600" />
-              </label>
-            </div>
-
-            <div className="flex items-center justify-between p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/30">
-              <div className="flex items-center gap-4">
-                <div className="w-12 h-12 rounded-xl bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
-                  <MessageSquare className="w-6 h-6" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">SMS Module (Gateway & Notifications)</h4>
-                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                      features.smsEnabled
-                        ? 'bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300'
-                        : 'bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
-                    }`}>
-                      {features.smsEnabled ? 'Enabled' : 'Disabled'}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Controls Send SMS, SMS Templates, SMS Logs, topbar SMS balance, and automated SMS dispatch
-                  </p>
-                </div>
-              </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={features.smsEnabled}
-                  onChange={(e) => setFeatures({ ...features, smsEnabled: e.target.checked })}
-                  className="sr-only peer"
-                />
-                <div className="w-12 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600" />
-              </label>
-            </div>
-
-            <div className="flex items-center justify-between p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/30">
-              <div className="flex items-center gap-4">
-                <div className="w-12 h-12 rounded-xl bg-cyan-50 dark:bg-cyan-900/30 text-cyan-600 dark:text-cyan-400 flex items-center justify-center">
-                  <Globe className="w-6 h-6" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">Customer Self-Care Portal</h4>
-                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                      features.customerPortalEnabled
-                        ? 'bg-cyan-100 dark:bg-cyan-900/40 text-cyan-700 dark:text-cyan-300'
-                        : 'bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
-                    }`}>
-                      {features.customerPortalEnabled ? 'Enabled' : 'Disabled'}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Allows subscribers to log in to the customer portal, view bills, live traffic, and submit tickets
-                  </p>
-                </div>
-              </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={features.customerPortalEnabled}
-                  onChange={(e) => setFeatures({ ...features, customerPortalEnabled: e.target.checked })}
-                  className="sr-only peer"
-                />
-                <div className="w-12 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-cyan-600" />
-              </label>
-            </div>
-
-            <div className="flex items-center justify-between p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/30">
-              <div className="flex items-center gap-4">
-                <div className="w-12 h-12 rounded-xl bg-purple-50 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 flex items-center justify-center">
-                  <Users className="w-6 h-6" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">Reseller & Multi-Tier Module</h4>
-                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                      features.resellerEnabled
-                        ? 'bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300'
-                        : 'bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
-                    }`}>
-                      {features.resellerEnabled ? 'Enabled' : 'Disabled'}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Controls Reseller/Sub-Reseller/Agent management, balance transfers, plan permissions, and reseller reports
-                  </p>
-                </div>
-              </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={features.resellerEnabled}
-                  onChange={(e) => setFeatures({ ...features, resellerEnabled: e.target.checked })}
-                  className="sr-only peer"
-                />
-                <div className="w-12 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-purple-600" />
-              </label>
+                    <div className="relative inline-flex items-center shrink-0 pt-0.5">
+                      <input
+                        type="checkbox"
+                        checked={enabled}
+                        onChange={(e) => setFeatures({ ...features, [mod.key]: e.target.checked })}
+                        className="sr-only peer"
+                      />
+                      <div className="w-11 h-6 bg-slate-200 dark:bg-slate-700 rounded-full peer peer-checked:bg-blue-600 after:content-[''] after:absolute after:top-[4px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:shadow-2xs after:transition-all peer-checked:after:translate-x-5" />
+                    </div>
+                  </label>
+                );
+              })}
             </div>
 
             {/* Customer View Page Design Layout */}
-            <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/30 space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-purple-50 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 flex items-center justify-center">
-                    <Sparkles className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">Customer View Page Design Layout</h4>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">Configure which customer profile layout template is assigned to this ISP tenant</p>
-                  </div>
+            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">Customer Profile Template</h4>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Select the layout used when viewing individual subscriber profiles
+                  </p>
                 </div>
-                <span className="text-xs font-semibold px-2.5 py-1 rounded-md bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800">
-                  SaaS Controlled
+                <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                  Workspace UI
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                <label className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition-all ${
-                  customerViewLayout === 'modern'
-                    ? 'border-blue-500 bg-blue-50/50 dark:bg-blue-950/20 ring-1 ring-blue-500'
-                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:bg-slate-50'
-                }`}>
-                  <input
-                    type="radio"
-                    name="customerViewLayout"
-                    value="modern"
-                    checked={customerViewLayout === 'modern'}
-                    onChange={() => setCustomerViewLayout('modern')}
-                    className="mt-1 text-blue-600 focus:ring-blue-500"
-                  />
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-sm font-bold text-slate-900 dark:text-slate-100">Modern Pro (Recommended)</span>
-                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300">NEW</span>
-                    </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                      High-tech Bento grid, unified command center, live telemetry cards, optical health gauge & instant copy notice tools.
-                    </p>
-                  </div>
-                </label>
-
-                <label className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition-all ${
-                  customerViewLayout === 'classic'
-                    ? 'border-blue-500 bg-blue-50/50 dark:bg-blue-950/20 ring-1 ring-blue-500'
-                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:bg-slate-50'
-                }`}>
-                  <input
-                    type="radio"
-                    name="customerViewLayout"
-                    value="classic"
-                    checked={customerViewLayout === 'classic'}
-                    onChange={() => setCustomerViewLayout('classic')}
-                    className="mt-1 text-blue-600 focus:ring-blue-500"
-                  />
-                  <div>
-                    <span className="text-sm font-bold text-slate-900 dark:text-slate-100">Classic Layout</span>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                      Traditional 3-column layout with compact embedded buttons inside cards.
-                    </p>
-                  </div>
-                </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {[
+                  {
+                    value: 'modern' as const,
+                    title: 'Modern Pro',
+                    tag: 'Recommended',
+                    desc: 'Unified command grid with live telemetry cards, optical gauge, and quick copy tools.',
+                  },
+                  {
+                    value: 'classic' as const,
+                    title: 'Classic Layout',
+                    tag: 'Compact',
+                    desc: 'Traditional 3-column layout with embedded card action buttons.',
+                  },
+                ].map((tpl) => {
+                  const selected = customerViewLayout === tpl.value;
+                  return (
+                    <label
+                      key={tpl.value}
+                      className={`flex items-start gap-3 p-4 rounded-2xl border cursor-pointer transition-all ${
+                        selected
+                          ? 'border-blue-500 bg-blue-50/40 dark:bg-blue-950/20 ring-1 ring-blue-500/40'
+                          : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 hover:border-slate-300 dark:hover:border-slate-700'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="customerViewLayout"
+                        value={tpl.value}
+                        checked={selected}
+                        onChange={() => setCustomerViewLayout(tpl.value)}
+                        className="mt-1 text-blue-600 focus:ring-blue-500"
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-bold text-slate-900 dark:text-slate-100">{tpl.title}</span>
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                              selected
+                                ? 'bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300'
+                                : 'bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                            }`}
+                          >
+                            {tpl.tag}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">{tpl.desc}</p>
+                      </div>
+                    </label>
+                  );
+                })}
               </div>
             </div>
           </div>
 
-          <div className="p-5 border-t border-slate-200/80 dark:border-slate-700/80 flex justify-end">
+          <div className="p-4 sm:p-5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/30 flex justify-end">
             <button
               onClick={handleSaveFeatures}
               disabled={isSavingFeatures}
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-all disabled:opacity-50"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-semibold shadow-sm transition-all active:scale-95 disabled:opacity-50"
             >
               {isSavingFeatures ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-              {isSavingFeatures ? 'Saving...' : 'Save Feature Flags'}
+              <span>{isSavingFeatures ? 'Saving...' : 'Save Feature Flags'}</span>
             </button>
           </div>
         </motion.div>
@@ -2459,12 +2429,12 @@ Domain / Host:       ${window.location.origin}
       {/* Edit Tenant Modal */}
       <AnimatePresence>
         {showEditTenantModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/50 backdrop-blur-sm">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white dark:bg-slate-800 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-700 p-6 w-full max-w-lg"
+              className="bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl shadow-xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 w-full max-w-lg max-h-[90vh] overflow-y-auto"
             >
               <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100 mb-4">Edit ISP Tenant Details</h3>
               <form onSubmit={handleSaveTenantInfo} className="space-y-4">
@@ -2475,7 +2445,18 @@ Domain / Host:       ${window.location.origin}
                     required
                     value={tenantEditForm.tenantName}
                     onChange={(e) => setTenantEditForm({ ...tenantEditForm, tenantName: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Business Email</label>
+                  <input
+                    type="email"
+                    required
+                    value={tenantEditForm.businessEmail}
+                    onChange={(e) => setTenantEditForm({ ...tenantEditForm, businessEmail: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                   />
                 </div>
 

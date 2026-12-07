@@ -14,6 +14,11 @@ import SaaSPlatformBillingPage from './pages/SaaSPlatformBillingPage';
 import SaaSSettingsPage from './pages/SaaSSettingsPage';
 import SaaSAppsPage from './pages/SaaSAppsPage';
 import SaaSWhatsappPage from './pages/SaaSWhatsappPage';
+import SaaSGlobalGatewayPage from './pages/SaaSGlobalGatewayPage';
+import SaaSSmsPage from './pages/SaaSSmsPage';
+import SaaSFinancePage from './pages/SaaSFinancePage';
+import TenantSaasBillingPage from './pages/TenantSaasBillingPage';
+import LegalPolicyPage from './pages/LegalPolicyPage';
 import GlobalCustomersPage from './pages/GlobalCustomersPage';
 import GlobalNetworkPage from './pages/GlobalNetworkPage';
 import TenantDashboard from './pages/TenantDashboard';
@@ -232,6 +237,9 @@ function AppContent() {
             <Routes>
               {/* App / Local Public & Auth routes */}
               <Route path="/landing" element={<LandingPage />} />
+              <Route path="/terms" element={<LegalPolicyPage />} />
+              <Route path="/privacy" element={<LegalPolicyPage />} />
+              <Route path="/refund-policy" element={<LegalPolicyPage />} />
               <Route
                 path="/login"
                 element={
@@ -269,6 +277,9 @@ function AppContent() {
               <Route path="tenants/:tenantId" element={<ISPProfilePage />} />
               <Route path="packages" element={<SaaSPackagesPage />} />
               <Route path="billing" element={<SaaSPlatformBillingPage />} />
+              <Route path="global-gateway" element={<SaaSGlobalGatewayPage />} />
+              <Route path="sms" element={<SaaSSmsPage />} />
+              <Route path="finance" element={<SaaSFinancePage />} />
               <Route path="apps" element={<SaaSAppsPage />} />
               <Route path="whatsapp" element={<SaaSWhatsappPage />} />
               <Route path="customers" element={<GlobalCustomersPage />} />
@@ -365,6 +376,7 @@ function AppContent() {
               <Route path="service-area/sub-areas" element={<SubAreasPage />} />
               <Route path="settings" element={<Navigate to="/dashboard/settings/company-profile" replace />} />
               <Route path="settings/company-profile" element={<AdminOnlyGuard><CompanyProfilePage /></AdminOnlyGuard>} />
+              <Route path="saas-billing" element={<AdminOnlyGuard><TenantSaasBillingPage /></AdminOnlyGuard>} />
               <Route path="settings/auto-cutoff" element={<AdminOnlyGuard><AutoCutoffEnginePage /></AdminOnlyGuard>} />
               <Route path="settings/apps" element={<AdminOnlyGuard><TenantAppsPage /></AdminOnlyGuard>} />
               <Route path="settings/whatsapp" element={<AdminOnlyGuard><TenantWhatsappPage /></AdminOnlyGuard>} />

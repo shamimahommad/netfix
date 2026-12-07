@@ -19,7 +19,7 @@ class PublicTopupController {
     public static function tenants(): void {
         $db = Database::getConnection();
         try {
-            $stmt = $db->query("SELECT tenant_id, tenant_code, tenant_name FROM tenants WHERE status = 'active' ORDER BY tenant_id ASC");
+            $stmt = $db->query("SELECT tenant_id, tenant_code, tenant_name, tenant_slug FROM tenants WHERE status = 'active' ORDER BY tenant_id ASC");
             $rows = $stmt->fetchAll();
 
             $data = array_map(function($t) {
@@ -27,14 +27,15 @@ class PublicTopupController {
                     'tenant_id' => (string)$t['tenant_id'],
                     'tenant_code' => (string)$t['tenant_code'],
                     'tenant_name' => (string)$t['tenant_name'],
+                    'tenant_slug' => (string)($t['tenant_slug'] ?? ''),
                 ];
             }, $rows);
 
             Response::json($data);
         } catch (\Throwable $e) {
             Response::json([
-                ['tenant_id' => '1', 'tenant_code' => '1001', 'tenant_name' => 'Mugdho Cloud Network'],
-                ['tenant_id' => '2', 'tenant_code' => '1002', 'tenant_name' => 'SpeedNet Fiber Broadband'],
+                ['tenant_id' => '1', 'tenant_code' => '1001', 'tenant_name' => 'Mugdho Cloud Network', 'tenant_slug' => 'mugdho'],
+                ['tenant_id' => '2', 'tenant_code' => '1002', 'tenant_name' => 'SpeedNet Fiber Broadband', 'tenant_slug' => 'speednet'],
             ]);
         }
     }

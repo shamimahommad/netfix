@@ -2,7 +2,6 @@ import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Building2,
-  Server,
   ShieldCheck,
   Activity,
   ArrowRight,
@@ -12,32 +11,24 @@ import {
   AlertCircle,
   Search,
   ExternalLink,
-  Cpu,
   Wallet,
   Sliders,
   Package,
-  Receipt,
-  Database,
-  HardDrive,
   TrendingUp,
-  Zap,
-  Layers,
+  Globe,
+  MessageSquare,
+  Receipt,
+  CheckCircle2,
 } from 'lucide-react';
 import { dashboardService, SaaSDashboardResponse, SaaSTenantItem } from '@/services/dashboard.service';
+import { saasFinanceService, SaasFinanceOverviewResponse } from '@/services/saas-finance.service';
 import { useTenantStore } from '@/stores/tenantStore';
 import { useToastContext } from '@/contexts/ToastContext';
 import { PageHeader, SortableTableHeader } from '@/components/common';
 import { useTableSort } from '@/hooks/useTableSort';
 import AddISPModal from '@/components/AddISPModal';
-import { TenantStatus } from '@/types/tenant.types';
 
-const CARD_COLORS = [
-  'from-blue-600 to-indigo-600',
-  'from-emerald-500 to-teal-600',
-  'from-amber-500 to-orange-600',
-  'from-cyan-500 to-blue-600',
-  'from-slate-600 to-slate-800',
-];
+const formatBdt = (n: number) => `৳${Number(n || 0).toLocaleString('en-BD')}`;
 
 export default function SaaSDashboard() {
   const navigate = useNavigate();
@@ -45,13 +36,12 @@ export default function SaaSDashboard() {
   const { setSelectedTenant } = useTenantStore();
 
   const [data, setData] = useState<SaaSDashboardResponse | null>(null);
+  const [finance, setFinance] = useState<SaasFinanceOverviewResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  // Filters for tenant preview table
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter] = useState<'all' | TenantStatus>('all');
+  const [statusFilter, setStatusFilter] = useState<string>('all');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
 
   const loadData = async (refresh = false) => {
@@ -60,18 +50,20 @@ export default function SaaSDashboard() {
     setError(null);
 
     try {
-      const response = await dashboardService.getSaaSStats();
-      if (response && response.success) {
-        setData(response);
+      const [dashRes, finRes] = await Promise.all([
+        dashboardService.getSaaSStats(),
+        saasFinanceService.getFinanceOverview().catch(() => null),
+      ]);
+      if (dashRes && dashRes.success) {
+        setData(dashRes);
       } else {
-        setError('Unable to load SaaS platform metrics');
+        setError('Unable to load SaaS platform overview');
+      }
+      if (finRes) {
+        setFinance(finRes);
       }
     } catch (err: any) {
-      console.error('Error loading SaaS dashboard:', err);
-      const msg =
-        err.response?.data?.message ||
-        err.message ||
-        'Service temporarily unavailable. Please try again later.';
+      const msg = err?.response?.data?.message || 'Service temporarily unavailable. Please try again later.';
       setError(msg);
       toast.error(msg);
     } finally {
@@ -87,34 +79,24 @@ export default function SaaSDashboard() {
   const overview = data?.overview;
   const tenants = data?.tenants || [];
   const recentLogs = data?.recentLogs || [];
-  const health = data?.health;
   const telemetry = data?.telemetry;
+  const health = data?.health;
 
-  // Filtered tenants for preview table
   const filteredTenants = useMemo(() => {
     return tenants.filter((t) => {
       if (statusFilter !== 'all' && t.status !== statusFilter) return false;
       if (!searchQuery.trim()) return true;
       const q = searchQuery.toLowerCase().trim();
-      const nameMatch = t.tenantName?.toLowerCase().includes(q);
-      const codeMatch = t.tenantCode?.toLowerCase().includes(q);
-      const emailMatch = t.businessEmail?.toLowerCase().includes(q);
-      const phoneMatch = t.businessPhone?.toLowerCase().includes(q);
-      const pkgMatch = t.packageName?.toLowerCase().includes(q);
-      return nameMatch || codeMatch || emailMatch || phoneMatch || pkgMatch;
+      return (
+        t.tenantName?.toLowerCase().includes(q) ||
+        t.tenantCode?.toLowerCase().includes(q) ||
+        t.businessEmail?.toLowerCase().includes(q) ||
+        t.packageName?.toLowerCase().includes(q)
+      );
     });
   }, [tenants, statusFilter, searchQuery]);
 
-  const {
-    sortConfig: tenantSort,
-    handleSort: handleTenantSort,
-    sortedRows: sortedTenants,
-  } = useTableSort(filteredTenants);
-  const {
-    sortConfig: logSort,
-    handleSort: handleLogSort,
-    sortedRows: sortedLogs,
-  } = useTableSort(recentLogs);
+  const { sortConfig: tenantSort, handleSort: handleTenantSort, sortedRows: sortedTenants } = useTableSort(filteredTenants);
 
   const handleLoginToTenant = (tenant: SaaSTenantItem) => {
     setSelectedTenant({
@@ -128,737 +110,405 @@ export default function SaaSDashboard() {
       status: tenant.status,
       createdAt: tenant.createdAt,
     } as any);
-    toast.success(`Switched context to ${tenant.tenantName}`);
+    toast.success(`Switched workspace to ${tenant.tenantName}`);
     navigate('/dashboard');
   };
 
-  const getStatusBadge = (status: string) => {
+  const getStatusChip = (status: string) => {
     switch (status) {
       case 'paid':
       case 'active':
-        return {
-          badge:
-            'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800',
-          dot: 'bg-emerald-500',
-          label: status === 'paid' ? 'Paid' : 'Active',
-        };
+        return 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800';
       case 'trial':
-        return {
-          badge:
-            'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-400 border-blue-200 dark:border-blue-800',
-          dot: 'bg-blue-500',
-          label: 'Trial',
-        };
+        return 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800';
       case 'due':
-        return {
-          badge:
-            'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800',
-          dot: 'bg-amber-500',
-          label: 'Due',
-        };
       case 'suspended':
-        return {
-          badge:
-            'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800',
-          dot: 'bg-amber-500',
-          label: 'Suspended',
-        };
-      case 'expired':
-        return {
-          badge:
-            'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-800',
-          dot: 'bg-rose-500',
-          label: 'Expired',
-        };
+        return 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800';
       default:
-        return {
-          badge:
-            'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700',
-          dot: 'bg-slate-400',
-          label: status,
-        };
+        return 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800';
     }
   };
 
   return (
-    <div className="w-full min-w-0 space-y-6 pb-12">
-      {/* Unified Page Header */}
+    <div className="w-full min-w-0 space-y-6">
       <PageHeader
         icon={<ShieldCheck className="w-5 h-5 text-blue-600 dark:text-blue-400" />}
-        title="SaaS Platform Overview"
-        subtitle="Subscribed ISP companies, software plans sold, subscription revenue, and platform health"
+        title="SaaS Control Center"
+        subtitle="Executive overview of ISP tenants, subscription revenue, Global Gateway settlements, SMS pool, and platform health"
         badge="Mugdho SaaS"
         actions={
           <div className="flex items-center gap-2.5">
             <button
+              type="button"
               onClick={() => loadData(true)}
               disabled={isRefreshing || isLoading}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 text-xs font-semibold transition-all shadow-2xs active:scale-95 disabled:opacity-50"
-              title="Refresh platform metrics"
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 text-xs font-semibold transition-all disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-blue-600' : ''}`} />
               <span>Refresh</span>
             </button>
             <button
-              onClick={() => navigate('/saas/tenants')}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 text-xs font-semibold transition-all shadow-2xs"
-            >
-              <Building2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-              <span>ISPs</span>
-            </button>
-            <button
-              onClick={() => navigate('/saas/packages')}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/60 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 text-xs font-semibold transition-all shadow-2xs"
-            >
-              <Package className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-              <span>Packages</span>
-            </button>
-            <button
-              onClick={() => navigate('/saas/billing')}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 text-xs font-semibold transition-all shadow-2xs"
-            >
-              <Receipt className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-              <span>Billing</span>
-            </button>
-            <button
+              type="button"
               onClick={() => setIsAddModalOpen(true)}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-sm transition-all active:scale-95"
             >
-              <Plus className="w-3.5 h-3.5 stroke-[3]" />
-              <span>Add New ISP</span>
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add ISP Tenant</span>
             </button>
           </div>
         }
       />
 
-      {/* Error Banner */}
       {error && (
-        <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/60 flex items-center justify-between gap-3 text-rose-700 dark:text-rose-300 shadow-2xs">
-          <div className="flex items-center gap-2 text-xs font-semibold">
-            <AlertCircle className="w-4 h-4 shrink-0" />
+        <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 flex items-center justify-between text-rose-700 dark:text-rose-300 text-xs font-semibold">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4" />
             <span>{error}</span>
           </div>
           <button
+            type="button"
             onClick={() => loadData()}
-            className="px-3 py-1.5 text-xs font-bold bg-white dark:bg-slate-800 border border-rose-300 dark:border-rose-700 rounded-xl hover:bg-rose-100 transition-colors"
+            className="px-3 py-1 bg-white dark:bg-slate-800 border border-rose-300 rounded-lg"
           >
             Retry
           </button>
         </div>
       )}
 
-      {/* Top 5 SaaS Software Business KPIs */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        {/* 1. Registered / Sold ISPs */}
-        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">
-              <span className="flex items-center gap-1.5">
-                <span className="p-1 rounded-lg bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400">
-                  <Building2 className="w-3.5 h-3.5" />
-                </span>
-                Total ISPs
-              </span>
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400">
-                {overview?.activeTenants ?? 0} Active
-              </span>
-            </div>
-            <div className="text-2xl font-bold text-slate-900 dark:text-slate-100 mt-1 tabular-nums">
-              {isLoading ? '...' : overview?.totalTenants ?? 0}
-            </div>
+      {/* Executive 4-Card KPI Grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500">Subscribed ISPs</span>
+            <span className="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+              <Building2 className="w-4 h-4" />
+            </span>
           </div>
-          <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-2 font-medium">
+          <p className="text-2xl font-bold text-slate-900 dark:text-white mt-2 tabular-nums">
+            {isLoading ? '—' : overview?.totalTenants ?? 0}
+          </p>
+          <p className="text-xs text-slate-500 mt-1">
+            <span className="text-emerald-600 font-semibold">{overview?.activeTenants ?? 0} Active</span> ·{' '}
             {overview?.trialTenants ?? 0} Trial · {overview?.suspendedTenants ?? 0} Suspended
           </p>
         </div>
 
-        {/* 2. Subscribed Plans & Paid ISPs */}
-        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">
-              <span className="flex items-center gap-1.5">
-                <span className="p-1 rounded-lg bg-indigo-50 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400">
-                  <Package className="w-3.5 h-3.5" />
-                </span>
-                Subscribed Plans
-              </span>
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-400">
-                {overview?.totalPackages ?? 0} Plans
-              </span>
-            </div>
-            <div className="text-2xl font-bold text-slate-900 dark:text-slate-100 mt-1 tabular-nums">
-              {isLoading ? '...' : overview?.subscribedTenants ?? 0}
-            </div>
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500">Monthly MRR</span>
+            <span className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+              <TrendingUp className="w-4 h-4" />
+            </span>
           </div>
-          <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-2 font-medium">
-            {overview?.paidTenantsCount ?? 0} Paid ISPs · {overview?.dueTenantsCount ?? 0} With Dues
+          <p className="text-2xl font-bold text-slate-900 dark:text-white mt-2 tabular-nums">
+            {isLoading ? '—' : formatBdt(overview?.mrr ?? 0)}
+          </p>
+          <p className="text-xs text-slate-500 mt-1">
+            Collected: <span className="font-semibold text-slate-700 dark:text-slate-300">{formatBdt(overview?.totalSaasCollected ?? 0)}</span>
           </p>
         </div>
 
-        {/* 3. Monthly Recurring Revenue (MRR) */}
-        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">
-              <span className="flex items-center gap-1.5">
-                <span className="p-1 rounded-lg bg-cyan-50 dark:bg-cyan-900/40 text-cyan-600 dark:text-cyan-400">
-                  <TrendingUp className="w-3.5 h-3.5" />
-                </span>
-                Monthly MRR
-              </span>
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-cyan-100 dark:bg-cyan-950/50 text-cyan-700 dark:text-cyan-400">
-                SaaS
-              </span>
-            </div>
-            <div className="text-2xl font-bold text-slate-900 dark:text-slate-100 mt-1 tabular-nums">
-              ৳{isLoading ? '...' : (overview?.mrr ?? 0).toLocaleString()}
-            </div>
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500">Subscription Dues</span>
+            <span className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+              <Receipt className="w-4 h-4" />
+            </span>
           </div>
-          <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-2 font-medium">
-            Expected monthly software billing
+          <p className="text-2xl font-bold text-slate-900 dark:text-white mt-2 tabular-nums">
+            {isLoading ? '—' : formatBdt(overview?.totalSaasDue ?? 0)}
+          </p>
+          <p className="text-xs text-slate-500 mt-1">
+            {overview?.dueInvoicesCount ?? 0} unpaid SaaS invoices
           </p>
         </div>
 
-        {/* 4. SaaS Revenue Collected */}
-        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">
-              <span className="flex items-center gap-1.5">
-                <span className="p-1 rounded-lg bg-emerald-50 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400">
-                  <Wallet className="w-3.5 h-3.5" />
-                </span>
-                SaaS Collected
-              </span>
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400">
-                MTD: ৳{(overview?.saasRevenueThisMonth ?? 0).toLocaleString()}
-              </span>
-            </div>
-            <div className="text-2xl font-bold text-slate-900 dark:text-slate-100 mt-1 tabular-nums">
-              ৳{isLoading ? '...' : (overview?.totalSaasCollected ?? 0).toLocaleString()}
-            </div>
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Global Gateway Payout Due</span>
+            <span className="w-8 h-8 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+              <Globe className="w-4 h-4" />
+            </span>
           </div>
-          <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-2 font-medium">
-            {overview?.paidInvoicesCount ?? 0} settled SaaS invoices
+          <p className="text-2xl font-bold text-slate-900 dark:text-white mt-2 tabular-nums">
+            {formatBdt(finance?.summary?.globalPendingPayout ?? 0)}
           </p>
-        </div>
-
-        {/* 5. Pending SaaS Dues */}
-        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">
-              <span className="flex items-center gap-1.5">
-                <span className="p-1 rounded-lg bg-amber-50 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400">
-                  <Receipt className="w-3.5 h-3.5" />
-                </span>
-                Pending Dues
-              </span>
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-400">
-                {overview?.dueInvoicesCount ?? 0} Due
-              </span>
-            </div>
-            <div className="text-2xl font-bold text-slate-900 dark:text-slate-100 mt-1 tabular-nums">
-              ৳{isLoading ? '...' : (overview?.totalSaasDue ?? 0).toLocaleString()}
-            </div>
-          </div>
-          <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-2 font-medium">
-            Unpaid ISP subscription fees
-          </p>
+          <button
+            type="button"
+            onClick={() => navigate('/saas/global-gateway')}
+            className="text-xs text-blue-600 dark:text-blue-400 hover:underline mt-1 inline-flex items-center gap-1 font-semibold"
+          >
+            <span>Manage Settlements</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
         </div>
       </div>
 
-      {/* SaaS Quick Operations Hub */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      {/* Quick Command Modules */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         {[
-          { label: 'ISP Tenants Directory', path: '/saas/tenants', desc: 'Onboard & manage ISP companies', icon: Building2 },
-          { label: 'SaaS Packages & Plans', path: '/saas/packages', desc: 'Tier pricing, quotas & modules', icon: Package },
-          { label: 'Platform Subscriptions & Billing', path: '/saas/billing', desc: 'SaaS invoices, dues & trials', icon: Wallet },
-          { label: 'Platform Settings', path: '/saas/settings', desc: 'System config & automation jobs', icon: Sliders },
-        ].map((item, idx) => {
+          { label: 'Global Gateway', sub: 'Own PGW & ISP Payouts', path: '/saas/global-gateway', icon: Globe },
+          { label: 'Global SMS Pool', sub: 'Master SMS & Wallets', path: '/saas/sms', icon: MessageSquare },
+          { label: 'Subscriptions', sub: 'Invoices & Auto-Bill', path: '/saas/billing', icon: Wallet },
+          { label: 'Profit & Cashflow', sub: 'Revenue vs Expenses', path: '/saas/finance', icon: TrendingUp },
+          { label: 'SaaS Packages', sub: 'Plans & Quota Rules', path: '/saas/packages', icon: Package },
+          { label: 'Platform Config', sub: 'SMTP, Cron & Syslog', path: '/saas/settings', icon: Sliders },
+        ].map((item) => {
           const Icon = item.icon;
           return (
             <button
-              key={idx}
+              key={item.path}
+              type="button"
               onClick={() => navigate(item.path)}
-              className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 hover:border-blue-500/50 hover:bg-slate-50/50 dark:hover:bg-slate-800/60 transition-all text-left group shadow-2xs cursor-pointer"
+              className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 hover:border-blue-500/60 rounded-2xl p-4 text-left transition-all group shadow-sm"
             >
-              <div className="flex items-center justify-between mb-2">
-                <div className="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 flex items-center justify-center group-hover:scale-110 transition-transform">
-                  <Icon className="w-4 h-4" />
-                </div>
-                <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-blue-600 transition-colors" />
+              <div className="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center mb-2.5 group-hover:bg-blue-600 group-hover:text-white transition-colors">
+                <Icon className="w-4 h-4" />
               </div>
-              <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100">{item.label}</h4>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{item.desc}</p>
+              <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{item.label}</p>
+              <p className="text-[11px] text-slate-500 mt-0.5 truncate">{item.sub}</p>
             </button>
           );
         })}
       </div>
 
-      {/* Live System Health & Infrastructure Telemetry Row */}
-      <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-4">
-        <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      {/* Subscribed ISP Directory */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden">
+        <div className="p-5 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <Activity className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                Platform Infrastructure Telemetry
-              </h2>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-400 border border-blue-200 dark:border-blue-800">
-                <ShieldCheck className="w-3 h-3" />
-                SaaS Admin Only
-              </span>
-            </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Core server engine health, storage capacity, memory profile, and API runtime
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-              {telemetry?.overall === 'healthy' || health?.dbStatus === 'connected' ? 'Core Online' : 'System Degraded'}
-            </span>
-            {telemetry?.total_latency_ms !== undefined && (
-              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 tabular-nums">
-                {telemetry.total_latency_ms}ms
-              </span>
-            )}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {/* 1. Primary Engine */}
-          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/60 dark:border-slate-800 flex flex-col justify-between gap-2">
-            <div className="flex items-center gap-3">
-              <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
-                telemetry?.checks?.database?.status === 'unhealthy'
-                  ? 'bg-rose-100 dark:bg-rose-900/30 text-rose-600 dark:text-rose-400'
-                  : 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400'
-              }`}>
-                <Database className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Primary Data Engine</p>
-                <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                  {telemetry?.checks?.database?.status === 'unhealthy' ? 'Offline' : 'Operational'}
-                </p>
-                <p className={`text-[10px] font-medium ${
-                  telemetry?.checks?.database?.status === 'unhealthy'
-                    ? 'text-rose-600 dark:text-rose-400'
-                    : 'text-emerald-600 dark:text-emerald-400'
-                }`}>
-                  {telemetry?.checks?.database?.latency_ms !== undefined
-                    ? `Active (${telemetry.checks.database.latency_ms}ms)`
-                    : (telemetry?.checks?.database?.message || 'Connected')}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* 2. Redis In-Memory Cache */}
-          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/60 dark:border-slate-800 flex flex-col justify-between gap-2">
-            <div className="flex items-center gap-3">
-              <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
-                telemetry?.checks?.redis?.status === 'healthy'
-                  ? 'bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400'
-                  : telemetry?.checks?.redis?.status === 'skipped'
-                  ? 'bg-slate-200/70 dark:bg-slate-800 text-slate-500'
-                  : 'bg-rose-100 dark:bg-rose-900/30 text-rose-600 dark:text-rose-400'
-              }`}>
-                <Zap className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Redis Cache &amp; Live Buffer</p>
-                <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
-                  {telemetry?.checks?.redis?.status === 'healthy'
-                    ? 'Online (Authenticated)'
-                    : telemetry?.checks?.redis?.status === 'skipped'
-                    ? 'Disabled'
-                    : 'Degraded / Offline'}
-                </p>
-                <p className={`text-[10px] font-medium truncate ${
-                  telemetry?.checks?.redis?.status === 'healthy'
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : telemetry?.checks?.redis?.status === 'skipped'
-                    ? 'text-slate-500'
-                    : 'text-rose-600 dark:text-rose-400'
-                }`}>
-                  {telemetry?.checks?.redis?.message || 'Live PPPoE Buffer'}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* 3. VictoriaLogs Engine */}
-          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/60 dark:border-slate-800 flex flex-col justify-between gap-2">
-            <div className="flex items-center gap-3">
-              <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
-                telemetry?.checks?.victorialogs?.status === 'healthy'
-                  ? 'bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400'
-                  : telemetry?.checks?.victorialogs
-                  ? 'bg-rose-100 dark:bg-rose-900/30 text-rose-600 dark:text-rose-400'
-                  : 'bg-slate-200/70 dark:bg-slate-800 text-slate-500'
-              }`}>
-                <Layers className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">VictoriaLogs Archive</p>
-                <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
-                  {telemetry?.checks?.victorialogs?.status === 'healthy'
-                    ? 'Online (10x Compressed)'
-                    : telemetry?.checks?.victorialogs
-                    ? 'Degraded / Offline'
-                    : 'Not Configured'}
-                </p>
-                <p className={`text-[10px] font-medium truncate ${
-                  telemetry?.checks?.victorialogs?.status === 'healthy'
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : telemetry?.checks?.victorialogs
-                    ? 'text-rose-600 dark:text-rose-400'
-                    : 'text-slate-500'
-                }`}>
-                  {telemetry?.checks?.victorialogs?.message || '365d Session & LogsQL Store'}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* 4. Storage Capacity */}
-          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/60 dark:border-slate-800 flex flex-col justify-between gap-2">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-                <HardDrive className="w-4 h-4" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Storage Capacity</p>
-                <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
-                  {telemetry?.checks?.storage?.free_gb !== undefined
-                    ? `${telemetry.checks.storage.free_gb} GB Free`
-                    : 'Disk Subsystem'}
-                </p>
-                <p className="text-[10px] text-slate-500 font-medium">
-                  {telemetry?.checks?.storage?.total_gb !== undefined
-                    ? `of ${telemetry.checks.storage.total_gb} GB Total (${telemetry.checks.storage.used_percentage}% used)`
-                    : 'System Volume'}
-                </p>
-              </div>
-            </div>
-            {telemetry?.checks?.storage?.used_percentage !== undefined && (
-              <div className="w-full bg-slate-200 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden mt-1">
-                <div
-                  className={`h-full rounded-full transition-all duration-500 ${
-                    telemetry.checks.storage.used_percentage > 90
-                      ? 'bg-rose-500'
-                      : telemetry.checks.storage.used_percentage > 75
-                      ? 'bg-amber-500'
-                      : 'bg-emerald-500'
-                  }`}
-                  style={{ width: `${Math.min(100, telemetry.checks.storage.used_percentage)}%` }}
-                />
-              </div>
-            )}
-          </div>
-
-          {/* 5. Memory Allocation */}
-          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/60 dark:border-slate-800 flex flex-col justify-between gap-2">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-indigo-100 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
-                <Cpu className="w-4 h-4" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">System RAM &amp; Runtime</p>
-                <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
-                  {telemetry?.checks?.memory?.system_used_mb !== undefined && telemetry?.checks?.memory?.system_total_mb !== undefined
-                    ? `${(telemetry.checks.memory.system_used_mb / 1024).toFixed(2)} / ${(telemetry.checks.memory.system_total_mb / 1024).toFixed(2)} GB`
-                    : (telemetry?.checks?.memory?.current_usage_mb !== undefined
-                      ? `${telemetry.checks.memory.current_usage_mb} MB`
-                      : health?.memoryUsage || '4.0 MB')}
-                </p>
-                <p className="text-[10px] text-slate-500 font-medium truncate">
-                  {telemetry?.checks?.memory?.system_used_percentage !== undefined
-                    ? `${telemetry.checks.memory.system_used_percentage}% RAM used · Worker ${telemetry.checks.memory.current_usage_mb ?? 0} MB`
-                    : (telemetry?.checks?.memory?.peak_usage_mb !== undefined
-                      ? `Peak: ${telemetry.checks.memory.peak_usage_mb} MB`
-                      : 'High Efficiency')}
-                </p>
-              </div>
-            </div>
-            {telemetry?.checks?.memory?.system_used_percentage !== undefined && (
-              <div className="w-full bg-slate-200 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden mt-1">
-                <div
-                  className={`h-full rounded-full transition-all duration-500 ${
-                    telemetry.checks.memory.system_used_percentage > 90
-                      ? 'bg-rose-500'
-                      : telemetry.checks.memory.system_used_percentage > 75
-                      ? 'bg-amber-500'
-                      : 'bg-indigo-500'
-                  }`}
-                  style={{ width: `${Math.min(100, telemetry.checks.memory.system_used_percentage)}%` }}
-                />
-              </div>
-            )}
-          </div>
-
-          {/* 6. REST API Engine */}
-          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/60 dark:border-slate-800 flex flex-col justify-between gap-2">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-cyan-100 dark:bg-cyan-900/30 text-cyan-600 dark:text-cyan-400 flex items-center justify-center shrink-0">
-                <Server className="w-4 h-4" />
-              </div>
-              <div>
-                <p className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">REST API Engine</p>
-                <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                  PHP {telemetry?.checks?.php?.version || health?.phpVersion || '8.2'}
-                </p>
-                <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">
-                  {telemetry?.checks?.php?.sapi ? `${telemetry.checks.php.sapi.toUpperCase()} Online` : `Port ${health?.apiPort || 4000} Online`}
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Subscribed ISP Companies Table (SaaS Sales & Billing Ledger) */}
-      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">
-        <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
               <Building2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-              Subscribed ISP Companies
+              ISP Organizations
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              ISPs using Mugdho SaaS, assigned packages, and subscription billing status
-            </p>
+            <p className="text-xs text-slate-500 mt-0.5">Quickly inspect plans, billing dues, or enter any ISP workspace</p>
           </div>
-
-          <div className="flex items-center gap-2.5 flex-wrap sm:flex-nowrap">
-            <div className="relative w-full sm:w-64">
+          <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
+            <div className="relative flex-1 sm:flex-none">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search ISP or plan..."
-                className="w-full pl-8 pr-7 py-1.5 text-xs bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-slate-900 dark:text-slate-100 placeholder-slate-400 transition-all font-medium"
+                className="pl-8 pr-3 py-2 sm:py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-xs font-medium w-full sm:w-56"
               />
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              {searchQuery && (
-                <button
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs"
-                >
-                  ✕
-                </button>
-              )}
             </div>
-
-            <button
-              onClick={() => navigate('/saas/tenants')}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline shrink-0"
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs font-semibold"
             >
-              <span>Manage All ({tenants.length})</span>
+              <option value="all">All Status</option>
+              <option value="active">Active</option>
+              <option value="trial">Trial</option>
+              <option value="suspended">Suspended</option>
+              <option value="expired">Expired</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => navigate('/saas/tenants')}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline px-2"
+            >
+              <span>All ({tenants.length})</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Mobile App Card List */}
+        <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
           {isLoading ? (
-            <div className="p-12 flex flex-col items-center justify-center text-slate-400">
-              <div className="w-8 h-8 border-2 border-slate-200 border-t-blue-600 rounded-full animate-spin mb-3" />
-              <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">Loading ISP accounts...</p>
+            <div className="p-10 flex justify-center">
+              <div className="w-8 h-8 rounded-full border-2 border-slate-200 border-t-blue-600 animate-spin" />
             </div>
-          ) : filteredTenants.length === 0 ? (
-            <div className="p-12 text-center text-slate-400">
-              <Building2 className="w-10 h-10 mx-auto mb-2 text-slate-300 dark:text-slate-600" />
-              <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">No ISPs matched your query</p>
-            </div>
+          ) : sortedTenants.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-400">No ISPs found</div>
           ) : (
-            <table className="w-full min-w-[840px] text-left text-xs">
-              <thead className="bg-slate-50/80 dark:bg-slate-950/50 border-b border-slate-200/80 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider">
-                <tr>
-                  <th className="px-3 py-3 font-bold text-center" style={{ width: '5%' }}>SL</th>
-                  <SortableTableHeader label="ISP Company" sortKey="tenantName" currentSort={tenantSort} onSort={handleTenantSort} className="px-4 py-3 font-bold" />
-                  <SortableTableHeader label="Account Status" sortKey="status" currentSort={tenantSort} onSort={handleTenantSort} className="px-4 py-3 font-bold" />
-                  <SortableTableHeader label="SaaS Package" sortKey="packageName" currentSort={tenantSort} onSort={handleTenantSort} className="px-4 py-3 font-bold" />
-                  <SortableTableHeader label="SaaS Paid" sortKey="saasPaid" currentSort={tenantSort} onSort={handleTenantSort} align="right" className="px-4 py-3 font-bold" />
-                  <SortableTableHeader label="Due / Billing" sortKey="saasDue" currentSort={tenantSort} onSort={handleTenantSort} align="right" className="px-4 py-3 font-bold" />
-                  <SortableTableHeader label="Joined" sortKey="createdAt" currentSort={tenantSort} onSort={handleTenantSort} className="px-4 py-3 font-bold" />
-                  <th className="px-4 py-3 font-bold text-right" style={{ width: '13%' }}>Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 bg-white dark:bg-slate-900">
-                {sortedTenants.map((t, idx) => {
-                  const st = getStatusBadge(t.status);
-                  const bst = getStatusBadge(t.billingStatus);
-                  const gradient = CARD_COLORS[idx % CARD_COLORS.length];
-
-                  return (
-                    <tr
-                      key={t.tenantId}
-                      className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors cursor-pointer"
-                      onClick={() => navigate(`/saas/tenants/${t.tenantId}`)}
-                    >
-                      <td className="px-3 py-3 text-center font-mono text-slate-400">
-                        {idx + 1}
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div
-                            className={`w-8 h-8 rounded-xl bg-gradient-to-tr ${gradient} text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-2xs`}
-                          >
-                            {(t.tenantName || 'I').charAt(0).toUpperCase()}
-                          </div>
-                          <div className="truncate min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-bold text-slate-900 dark:text-slate-100 text-xs truncate hover:text-blue-600 transition-colors">
-                                {t.tenantName}
-                              </span>
-                              <span className="font-mono text-[10px] font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 px-1.5 py-0.2 rounded border border-blue-200 dark:border-blue-800 shrink-0">
-                                #{t.tenantCode}
-                              </span>
-                            </div>
-                            <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400 block truncate">
-                              {t.businessEmail}
-                            </span>
-                          </div>
-                        </div>
-                      </td>
-
-                      <td className="px-4 py-3">
-                        <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold border ${st.badge}`}>
-                          <span className={`w-1.5 h-1.5 rounded-full ${st.dot}`} />
-                          {st.label}
-                        </span>
-                      </td>
-
-                      <td className="px-4 py-3">
-                        {t.packageName ? (
-                          <div>
-                            <span className="font-semibold text-slate-900 dark:text-slate-100 block truncate">
-                              {t.packageName}
-                            </span>
-                            <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
-                              ৳{t.packagePrice.toLocaleString()} / {t.billingCycle === 'yearly' ? 'yr' : 'mo'}
-                            </span>
-                          </div>
-                        ) : (
-                          <span className="text-[11px] text-slate-400">No plan assigned</span>
-                        )}
-                      </td>
-
-                      <td className="px-4 py-3 text-right font-mono font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                        ৳{(t.saasPaid ?? 0).toLocaleString()}
-                      </td>
-
-                      <td className="px-4 py-3 text-right">
-                        <div className="inline-flex flex-col items-end gap-0.5">
-                          {(t.saasDue ?? 0) > 0 ? (
-                            <span className="font-mono font-bold text-amber-600 dark:text-amber-400 tabular-nums">
-                              ৳{t.saasDue.toLocaleString()}
-                            </span>
-                          ) : (
-                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${bst.badge}`}>
-                              {bst.label}
-                            </span>
-                          )}
-                          {t.nextDueDate && (
-                            <span className="text-[10px] text-slate-400 font-mono">
-                              Due: {t.nextDueDate}
-                            </span>
-                          )}
-                        </div>
-                      </td>
-
-                      <td className="px-4 py-3 text-slate-500 dark:text-slate-400 font-mono text-[11px]">
-                        {t.createdAt?.split(' ')[0] || '—'}
-                      </td>
-
-                      <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            onClick={() => handleLoginToTenant(t)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 hover:bg-blue-600 hover:text-white dark:hover:bg-blue-600 text-[11px] font-bold transition-all active:scale-95 shadow-2xs"
-                            title="Open ISP workspace as support"
-                          >
-                            <LogIn className="w-3 h-3" />
-                            <span>Login</span>
-                          </button>
-                          <button
-                            onClick={() => navigate(`/saas/tenants/${t.tenantId}`)}
-                            className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                            title="View ISP Account"
-                          >
-                            <ExternalLink className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            sortedTenants.map((t) => (
+              <div key={t.tenantId} className="p-4 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0" onClick={() => navigate(`/saas/tenants/${t.tenantId}`)}>
+                    <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                      {t.tenantName}{' '}
+                      <span className="text-blue-600 dark:text-blue-400 font-mono text-[11px]">#{t.tenantCode}</span>
+                    </p>
+                    <p className="text-[11px] text-slate-400 truncate">{t.businessEmail}</p>
+                  </div>
+                  <span className={`inline-flex px-2.5 py-0.5 rounded-full text-[10px] font-bold border uppercase shrink-0 ${getStatusChip(t.status)}`}>
+                    {t.status}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-xs bg-slate-50 dark:bg-slate-950/60 rounded-xl p-2.5 border border-slate-100 dark:border-slate-800">
+                  <div>
+                    <p className="text-[10px] text-slate-400">Package</p>
+                    <p className="font-semibold text-slate-800 dark:text-slate-200 truncate">{t.packageName || 'Unassigned'}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] text-slate-400">Collected</p>
+                    <p className="font-semibold text-emerald-600 dark:text-emerald-400">{formatBdt(t.saasPaid ?? 0)}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] text-slate-400">Due</p>
+                    <p className={`font-bold ${(t.saasDue ?? 0) > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-400'}`}>
+                      {formatBdt(t.saasDue ?? 0)}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleLoginToTenant(t)}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold active:scale-95 transition-transform"
+                  >
+                    <LogIn className="w-3.5 h-3.5" />
+                    <span>Open Workspace</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/saas/tenants/${t.tenantId}`)}
+                    className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                  >
+                    Manage
+                  </button>
+                </div>
+              </div>
+            ))
           )}
         </div>
-        <div className="px-5 py-3 bg-slate-50/80 dark:bg-slate-950/40 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-          <span>
-            Displaying <strong>{filteredTenants.length}</strong> of <strong>{tenants.length}</strong> ISP accounts
-          </span>
-          <span className="font-mono text-[11px]">Mugdho SaaS Platform</span>
-        </div>
-      </div>
 
-      {/* Recent Platform Authentication Audit Log */}
-      {recentLogs.length > 0 && (
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden space-y-0">
-          <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                Recent Platform Authentication Audit
-              </h2>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                Recent platform and ISP administrator logins
-              </p>
+        {/* Desktop Table */}
+        <div className="hidden md:block overflow-x-auto">
+          {isLoading ? (
+            <div className="p-12 flex justify-center">
+              <div className="w-8 h-8 rounded-full border-2 border-slate-200 border-t-blue-600 animate-spin" />
             </div>
-            <span className="text-[11px] font-semibold text-slate-400">Latest 8 events</span>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50/60 dark:bg-slate-950/40 border-b border-slate-100 dark:border-slate-800 text-slate-400 font-semibold uppercase tracking-wider text-[10px]">
+          ) : (
+            <table className="w-full min-w-[780px] text-left text-xs">
+              <thead className="bg-slate-50/80 dark:bg-slate-950/50 border-b border-slate-100 dark:border-slate-800 text-slate-500 font-semibold">
                 <tr>
-                  <th className="px-3 py-2.5 text-center w-10">SL</th>
-                  <SortableTableHeader label="User Identity" sortKey="username" currentSort={logSort} onSort={handleLogSort} className="px-4 py-2.5" />
-                  <SortableTableHeader label="IP Address" sortKey="ip" currentSort={logSort} onSort={handleLogSort} className="px-4 py-2.5" />
-                  <SortableTableHeader label="Client Environment" sortKey="browser" currentSort={logSort} onSort={handleLogSort} className="px-4 py-2.5" />
-                  <SortableTableHeader label="Timestamp" sortKey="createdAt" currentSort={logSort} onSort={handleLogSort} align="right" className="px-4 py-2.5" />
+                  <SortableTableHeader label="ISP Company" sortKey="tenantName" currentSort={tenantSort} onSort={handleTenantSort} className="px-5 py-3" />
+                  <SortableTableHeader label="Status" sortKey="status" currentSort={tenantSort} onSort={handleTenantSort} className="px-4 py-3" />
+                  <SortableTableHeader label="Package" sortKey="packageName" currentSort={tenantSort} onSort={handleTenantSort} className="px-4 py-3" />
+                  <SortableTableHeader label="Collected" sortKey="saasPaid" currentSort={tenantSort} onSort={handleTenantSort} align="right" className="px-4 py-3" />
+                  <SortableTableHeader label="Due" sortKey="saasDue" currentSort={tenantSort} onSort={handleTenantSort} align="right" className="px-4 py-3" />
+                  <th className="px-5 py-3 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 bg-white dark:bg-slate-900">
-                {sortedLogs.map((log, idx) => (
-                  <tr key={log.logId} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
-                    <td className="px-3 py-2.5 text-center font-mono text-slate-400">
-                      {idx + 1}
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {sortedTenants.map((t) => (
+                  <tr
+                    key={t.tenantId}
+                    onClick={() => navigate(`/saas/tenants/${t.tenantId}`)}
+                    className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 cursor-pointer"
+                  >
+                    <td className="px-5 py-3">
+                      <div className="font-bold text-slate-900 dark:text-white">
+                        {t.tenantName} <span className="text-blue-600 font-mono text-[10px]">#{t.tenantCode}</span>
+                      </div>
+                      <div className="text-[11px] text-slate-400">{t.businessEmail}</div>
                     </td>
-                    <td className="px-4 py-2.5">
-                      <span className="font-bold text-slate-900 dark:text-slate-100">{log.username || 'Mugdho'}</span>
-                      <span className="text-slate-400 ml-1.5 font-mono text-[10px]">({log.email || '—'})</span>
+                    <td className="px-4 py-3">
+                      <span className={`inline-flex px-2.5 py-0.5 rounded-full text-[10px] font-bold border uppercase ${getStatusChip(t.status)}`}>
+                        {t.status}
+                      </span>
                     </td>
-                    <td className="px-4 py-2.5 font-mono text-slate-600 dark:text-slate-400">{log.ip || '127.0.0.1'}</td>
-                    <td className="px-4 py-2.5 text-slate-500 dark:text-slate-400">
-                      {log.browser || 'Browser'} on {log.os || 'Windows'}
+                    <td className="px-4 py-3">
+                      {t.packageName ? (
+                        <div>
+                          <div className="font-semibold text-slate-800 dark:text-slate-200">{t.packageName}</div>
+                          <div className="text-[11px] text-slate-400">{formatBdt(t.packagePrice)} / {t.billingCycle}</div>
+                        </div>
+                      ) : (
+                        <span className="text-slate-400">Unassigned</span>
+                      )}
                     </td>
-                    <td className="px-4 py-2.5 text-right font-mono text-slate-400 text-[11px]">
-                      {log.createdAt}
+                    <td className="px-4 py-3 text-right font-semibold text-emerald-600 tabular-nums">
+                      {formatBdt(t.saasPaid ?? 0)}
+                    </td>
+                    <td className="px-4 py-3 text-right font-bold tabular-nums">
+                      {(t.saasDue ?? 0) > 0 ? (
+                        <span className="text-amber-600">{formatBdt(t.saasDue)}</span>
+                      ) : (
+                        <span className="text-slate-400">৳0</span>
+                      )}
+                    </td>
+                    <td className="px-5 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleLoginToTenant(t)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 hover:bg-blue-600 hover:text-white text-[11px] font-semibold transition-colors"
+                        >
+                          <LogIn className="w-3 h-3" />
+                          <span>Workspace</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/saas/tenants/${t.tenantId}`)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+                          title="Manage ISP"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+          )}
+        </div>
+      </div>
+
+      {/* Bottom Row: Compact Infrastructure Health + Recent Sign-Ins */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-4">
+          <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex items-center justify-between">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <Activity className="w-4 h-4 text-blue-600" />
+              Platform Health
+            </h2>
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              {telemetry?.overall === 'healthy' || health?.dbStatus === 'connected' ? 'Operational' : 'Check Status'}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-3 text-xs">
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800">
+              <p className="text-slate-400 font-semibold text-[10px] uppercase">Data Store</p>
+              <p className="font-bold text-slate-900 dark:text-white mt-0.5">
+                {telemetry?.checks?.database?.status === 'unhealthy' ? 'Offline' : 'Connected'}
+              </p>
+            </div>
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800">
+              <p className="text-slate-400 font-semibold text-[10px] uppercase">Memory / Disk Free</p>
+              <p className="font-bold text-slate-900 dark:text-white mt-0.5">
+                {telemetry?.checks?.storage?.free_gb !== undefined ? `${telemetry.checks.storage.free_gb} GB Free` : 'Healthy'}
+              </p>
+            </div>
           </div>
         </div>
-      )}
 
-      {/* Add ISP Modal */}
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-3">
+          <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex items-center justify-between">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">Recent Admin Activity</h2>
+            <span className="text-[11px] text-slate-400">Latest logins</span>
+          </div>
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+            {recentLogs.slice(0, 4).map((log) => (
+              <div key={log.logId} className="py-2 flex items-center justify-between">
+                <div>
+                  <span className="font-semibold text-slate-900 dark:text-white">{log.username || 'Admin'}</span>
+                  <span className="text-slate-400 ml-2">{log.ip}</span>
+                </div>
+                <span className="text-slate-400 font-mono text-[11px]">{log.createdAt}</span>
+              </div>
+            ))}
+            {recentLogs.length === 0 && <p className="text-xs text-slate-400 py-4 text-center">No recent logins</p>}
+          </div>
+        </div>
+      </div>
+
       <AddISPModal
         isOpen={isAddModalOpen}
         onClose={() => setIsAddModalOpen(false)}

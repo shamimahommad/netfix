@@ -251,7 +251,7 @@ export default function LandingPage() {
             <ShieldCheck className="w-4 h-4 text-emerald-500" strokeWidth={1.8} />
             <span>© {new Date().getFullYear()} Mugdho Technologies · ISP Billing &amp; Network Cloud</span>
           </div>
-          <div className="flex items-center gap-5">
+          <div className="flex flex-wrap items-center gap-5">
             <a href="#mobile-app" className="hover:text-slate-900 dark:hover:text-white transition-colors">
               Android App
             </a>
@@ -260,6 +260,15 @@ export default function LandingPage() {
             </a>
             <a href={appLoginUrl} className="hover:text-slate-900 dark:hover:text-white transition-colors">
               ISP Workspace
+            </a>
+            <a href="/terms" className="hover:text-slate-900 dark:hover:text-white transition-colors">
+              Terms
+            </a>
+            <a href="/privacy" className="hover:text-slate-900 dark:hover:text-white transition-colors">
+              Privacy
+            </a>
+            <a href="/refund-policy" className="hover:text-slate-900 dark:hover:text-white transition-colors">
+              Refund Policy
             </a>
           </div>
         </footer>

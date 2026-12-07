@@ -98,7 +98,10 @@ class PaymentGatewayController {
         $gw = strtolower(trim($gateway));
         if ($gw === 'sslcommerz') $gw = 'ssl';
 
-        $settings = PaymentGatewayService::getGatewaySettings($db, $tenantId, $gw);
+        $useGlobal = !empty($extraParams['_force_global']);
+        $settings = $useGlobal
+            ? PaymentGatewayService::getGatewaySettings($db, 0, $gw, true)
+            : PaymentGatewayService::getGatewaySettings($db, $tenantId, $gw);
         if (!$settings) {
             return ['success' => false, 'message' => 'Payment gateway is not configured for verification'];
         }
@@ -710,7 +713,8 @@ class PaymentGatewayController {
         if ($intent['status'] === 'completed' || !empty($intentMeta['settled'])) {
             $verified = true;
         } elseif ($isSuccessStatus) {
-            $verifyRes = self::verifyGatewayTransaction($db, $tenantId, $gateway, $paymentId, $amount, $params);
+            $verifyParams = array_merge($params, ['_force_global' => !empty($intentMeta['used_global_gateway'])]);
+            $verifyRes = self::verifyGatewayTransaction($db, $tenantId, $gateway, $paymentId, $amount, $verifyParams);
             if (!empty($verifyRes['success'])) {
                 $verified = true;
                 $trxId = $verifyRes['trxID'];
@@ -810,7 +814,8 @@ class PaymentGatewayController {
         if ($intent['status'] === 'completed' || !empty($intentMeta['settled'])) {
             $isSuccess = true;
         } elseif ($isSuccessStatus && $paymentId !== '') {
-            $verifyRes = self::verifyGatewayTransaction($db, $tenantId, $intentGw, $paymentId, $amount, $allData);
+            $verifyParams = array_merge($allData, ['_force_global' => !empty($intentMeta['used_global_gateway'])]);
+            $verifyRes = self::verifyGatewayTransaction($db, $tenantId, $intentGw, $paymentId, $amount, $verifyParams);
             if (!empty($verifyRes['success'])) {
                 $isSuccess = true;
                 $trxId = $verifyRes['trxID'];
@@ -832,10 +837,17 @@ class PaymentGatewayController {
 
         // Redirect appropriately
         $redirectStatus = $isSuccess ? 'success' : 'failed';
+        $flowType = (string)($intentMeta['flow'] ?? '');
 
-        if ($isBalanceTopup) {
+        if ($flowType === 'saas_subscription') {
+            header("Location: {$frontBase}/dashboard/saas-billing?status={$redirectStatus}&paymentID=" . urlencode($paymentId) . "&trx_id=" . urlencode($trxId));
+        } elseif ($flowType === 'sms_credit_topup') {
+            header("Location: {$frontBase}/dashboard/saas-billing?tab=sms&status={$redirectStatus}&paymentID=" . urlencode($paymentId) . "&trx_id=" . urlencode($trxId));
+        } elseif ($flowType === 'saas_admin_test') {
+            header("Location: {$frontBase}/saas/global-gateway?test_status={$redirectStatus}&gateway=" . urlencode($intentGw) . "&amount=" . urlencode((string)$amount) . "&trx_id=" . urlencode($trxId));
+        } elseif ($isBalanceTopup) {
             header("Location: {$frontBase}/dashboard/topup-balance?status={$redirectStatus}&paymentID=" . urlencode($paymentId) . "&trx_id=" . urlencode($trxId));
-        } else if ($customerId) {
+        } elseif ($customerId) {
             header("Location: {$frontBase}/customer/payment-callback?status={$redirectStatus}&paymentID=" . urlencode($paymentId) . "&trx_id=" . urlencode($trxId));
         } else {
             header("Location: {$frontBase}/saas/tenants/{$tenantId}/payment-callback?status={$redirectStatus}&gateway=" . urlencode($intentGw) . "&amount=" . urlencode((string)$amount) . "&trx_id=" . urlencode($trxId));

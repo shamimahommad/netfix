@@ -59,6 +59,7 @@ require_once __DIR__ . '/controllers/TicketController.php';
 require_once __DIR__ . '/controllers/SaaSAppsController.php';
 require_once __DIR__ . '/controllers/MerchantAppController.php';
 require_once __DIR__ . '/controllers/TenantAppsController.php';
+require_once __DIR__ . '/controllers/SaaSGlobalFinanceController.php';
 
 // Parse Request Path and Method
 $rawUri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
@@ -183,6 +184,74 @@ if ($method === 'POST' && $uri === '/saas/billing/extend-trial') {
 }
 if ($method === 'POST' && $uri === '/saas/billing/generate-invoice') {
     SaaSPlatformBillingController::generateInvoice();
+}
+if ($method === 'POST' && $uri === '/saas/billing/run-auto') {
+    SaaSPlatformBillingController::runAutoBilling();
+}
+// SAAS GLOBAL GATEWAY, SMS POOL, SMTP & PROFIT ANALYTICS
+if ($method === 'GET' && $uri === '/saas/global-gateway/overview') {
+    SaaSGlobalFinanceController::getGlobalGatewayOverview();
+}
+if ($method === 'POST' && $uri === '/saas/global-gateway/gateways') {
+    SaaSGlobalFinanceController::savePlatformGateways();
+}
+if ($method === 'POST' && $uri === '/saas/global-gateway/test') {
+    SaaSGlobalFinanceController::testPlatformGateway();
+}
+if ($method === 'PUT' && preg_match('#^/saas/tenants/([^/]+)/gateway-sms-mode$#', $uri, $m)) {
+    SaaSGlobalFinanceController::updateTenantGatewaySmsMode($m[1]);
+}
+if ($method === 'POST' && $uri === '/saas/global-gateway/payouts') {
+    SaaSGlobalFinanceController::createPayout();
+}
+if ($method === 'GET' && $uri === '/saas/sms/overview') {
+    SaaSGlobalFinanceController::getPlatformSmsOverview();
+}
+if ($method === 'POST' && $uri === '/saas/sms/config') {
+    SaaSGlobalFinanceController::savePlatformSmsConfig();
+}
+if ($method === 'POST' && $uri === '/saas/sms/test') {
+    SaaSGlobalFinanceController::testPlatformSms();
+}
+if ($method === 'POST' && $uri === '/saas/sms/credit-adjust') {
+    SaaSGlobalFinanceController::adjustTenantSmsCredit();
+}
+if ($method === 'GET' && $uri === '/saas/smtp-settings') {
+    SaaSGlobalFinanceController::getSmtpConfig();
+}
+if ($method === 'POST' && $uri === '/saas/smtp-settings') {
+    SaaSGlobalFinanceController::saveSmtpConfig();
+}
+if ($method === 'POST' && $uri === '/saas/smtp-settings/test') {
+    SaaSGlobalFinanceController::sendTestEmail();
+}
+if ($method === 'GET' && $uri === '/saas/finance/overview') {
+    SaaSGlobalFinanceController::getFinanceOverview();
+}
+if ($method === 'POST' && $uri === '/saas/finance/expenses') {
+    SaaSGlobalFinanceController::createExpense();
+}
+if ($method === 'DELETE' && preg_match('#^/saas/finance/expenses/([0-9]+)$#', $uri, $m)) {
+    SaaSGlobalFinanceController::deleteExpense($m[1]);
+}
+// ISP ADMIN: SAAS SUBSCRIPTION, GLOBAL GATEWAY EARNINGS & SMS WALLET
+if ($method === 'GET' && $uri === '/tenant/saas-billing/summary') {
+    SaaSGlobalFinanceController::getTenantBillingSummary();
+}
+if ($method === 'POST' && $uri === '/tenant/saas-billing/pay-invoice') {
+    SaaSGlobalFinanceController::initiateSaasInvoicePayment();
+}
+if ($method === 'POST' && $uri === '/tenant/saas-billing/pay-invoice-from-global') {
+    SaaSGlobalFinanceController::paySaasInvoiceFromGlobalBalance();
+}
+if ($method === 'POST' && $uri === '/tenant/saas-billing/sms-topup') {
+    SaaSGlobalFinanceController::initiateSmsCreditTopup();
+}
+if ($method === 'POST' && $uri === '/tenant/saas-billing/sms-from-global') {
+    SaaSGlobalFinanceController::buySmsCreditFromGlobalBalance();
+}
+if ($method === 'POST' && $uri === '/tenant/saas-billing/request-payout') {
+    SaaSGlobalFinanceController::requestTenantPayout();
 }
 if ($method === 'GET' && ($uri === '/saas/customers' || $uri === '/api/saas/customers')) {
     CustomersController::saasIndex();

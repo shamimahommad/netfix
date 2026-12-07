@@ -622,7 +622,46 @@ export default function SaaSPackagesPage() {
           </span>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Mobile Allocation Cards */}
+        <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+          {sortedAssignedTenants.map((t) => (
+            <div key={t.tenantId} className="p-4 space-y-2.5 text-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="font-bold text-slate-900 dark:text-slate-100 text-sm">{t.tenantName}</p>
+                  <p className="font-mono text-[11px] text-slate-400">#{t.tenantCode} · {t.currentPackage.name}</p>
+                </div>
+                <span className="font-bold text-blue-600 dark:text-blue-400">৳{t.currentPackage.price.toLocaleString()}/mo</span>
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-slate-500">
+                <span>Subs: {t.totalCustomers}/{t.currentPackage.limits.maxCustomers}</span>
+                <span>Routers: {t.totalRouters}/{t.currentPackage.limits.maxRouters}</span>
+                <button
+                  onClick={() => handleOpenAssignModal(t.currentPackage.id, t.tenantId)}
+                  className="px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold"
+                >
+                  Change Plan
+                </button>
+              </div>
+            </div>
+          ))}
+          {unassignedTenants.map((t) => (
+            <div key={t.tenantId} className="p-4 bg-amber-50/30 dark:bg-amber-950/10 flex items-center justify-between gap-2 text-xs">
+              <div>
+                <p className="font-bold text-slate-900 dark:text-white">{t.tenantName}</p>
+                <p className="text-[11px] text-amber-600 font-semibold">No Package Assigned</p>
+              </div>
+              <button
+                onClick={() => handleOpenAssignModal(packages[0]?.id, t.tenantId)}
+                className="px-3 py-1.5 rounded-xl bg-blue-600 text-white font-semibold"
+              >
+                Assign Plan
+              </button>
+            </div>
+          ))}
+        </div>
+
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50/80 dark:bg-slate-950/50 border-b border-slate-200/80 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider">
               <tr>
@@ -732,8 +771,8 @@ export default function SaaSPackagesPage() {
 
       {/* MODAL 1: Assign Package to Tenant */}
       {isAssignModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl overflow-hidden p-6 space-y-5">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+          <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-2xl shadow-xl overflow-y-auto max-h-[90vh] p-5 sm:p-6 space-y-5">
             <div className="border-b border-slate-100 dark:border-slate-800 pb-3">
               <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <Sliders className="w-4 h-4 text-blue-600" />
@@ -805,8 +844,8 @@ export default function SaaSPackagesPage() {
 
       {/* MODAL 2: Create / Edit Package */}
       {isEditModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl overflow-hidden p-6 space-y-5 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+          <div className="w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-2xl shadow-xl p-5 sm:p-6 space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="border-b border-slate-100 dark:border-slate-800 pb-3">
               <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <Package className="w-4 h-4 text-blue-600" />

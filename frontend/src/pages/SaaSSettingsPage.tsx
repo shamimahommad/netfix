@@ -20,8 +20,10 @@ import {
   Cpu,
   Lock,
   Key,
+  Mail,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import SaaSSmtpSettingsCard from './SaaSSmtpSettingsCard';
 import api from '@/lib/api';
 import {
   oltCronService,
@@ -58,7 +60,7 @@ interface CronJobsSummary {
   serverTime: string;
 }
 
-type SettingsTab = 'configuration' | 'crons' | 'history';
+type SettingsTab = 'configuration' | 'email' | 'crons' | 'history';
 type CronCategoryFilter = 'all' | 'cron' | 'daemon' | 'on_demand';
 
 const CRON_STATUS_META: Record<
@@ -774,6 +776,21 @@ export const SaaSSettingsPage: React.FC = () => {
           <button
             type="button"
             role="tab"
+            aria-selected={activeTab === 'email'}
+            onClick={() => setActiveTab('email')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all whitespace-nowrap ${
+              activeTab === 'email'
+                ? 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-sm'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+            }`}
+          >
+            <Mail className="w-4 h-4" />
+            <span>SMTP Email</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
             aria-selected={activeTab === 'crons'}
             onClick={() => setActiveTab('crons')}
             className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all whitespace-nowrap ${
@@ -1474,6 +1491,9 @@ export const SaaSSettingsPage: React.FC = () => {
           </form>
         </div>
       )}
+
+      {/* TAB: SMTP EMAIL */}
+      {activeTab === 'email' && <SaaSSmtpSettingsCard />}
 
       {/* TAB 2: CRON JOBS & WORKERS */}
       {activeTab === 'crons' && (

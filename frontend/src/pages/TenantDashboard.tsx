@@ -1069,7 +1069,7 @@ export default function TenantDashboard() {
           {!collapsedInvoices && (
             <div className="flex-1 flex flex-col min-h-0">
               <div
-                className="flex-1 overflow-y-auto max-h-[250px] no-scrollbar scrollbar-hide [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+                className="flex-1 overflow-x-auto overflow-y-auto max-h-[250px] no-scrollbar scrollbar-hide [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
                 style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
               >
                 {loadingInvoices ? (
@@ -1194,7 +1194,7 @@ export default function TenantDashboard() {
           {!collapsedUpcoming && (
             <div className="flex-1 flex flex-col min-h-0">
               <div
-                className="flex-1 overflow-y-auto max-h-[250px] no-scrollbar scrollbar-hide [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+                className="flex-1 overflow-x-auto overflow-y-auto max-h-[250px] no-scrollbar scrollbar-hide [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
                 style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
               >
                 {loadingUpcoming ? (
@@ -1308,7 +1308,7 @@ export default function TenantDashboard() {
           {!collapsedExpired && (
             <div className="flex-1 flex flex-col min-h-0">
               <div
-                className="flex-1 overflow-y-auto max-h-[250px] no-scrollbar scrollbar-hide [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+                className="flex-1 overflow-x-auto overflow-y-auto max-h-[250px] no-scrollbar scrollbar-hide [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
                 style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
               >
                 {loadingExpired ? (

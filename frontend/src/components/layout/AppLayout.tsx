@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react';
 import Sidebar from './Sidebar';
 import Topbar from './Topbar';
 import Footer from './Footer';
+import SaaSBottomNav from './SaaSBottomNav';
 import { useAuthStore } from '@/stores/authStore';
 import { useTenantStore } from '@/stores/tenantStore';
 
@@ -53,7 +54,7 @@ export default function AppLayout({ sidebarItems, userType, children }: AppLayou
   const isSaasInspectingTenant = user?.user_type === 'saas' && location.pathname.startsWith('/dashboard');
 
   return (
-    <div className="min-h-0 flex-1 flex flex-col bg-background">
+    <div className="min-h-0 flex-1 flex flex-col bg-background overflow-x-hidden">
       {/* Mobile sidebar overlay - above main content, below sidebar */}
       {sidebarOpen && (
         <div
@@ -119,14 +120,24 @@ export default function AppLayout({ sidebarItems, userType, children }: AppLayou
         />
 
         {/* Page content */}
-        <main className="p-3 sm:p-4 lg:p-4 2xl:p-6 flex-1 min-w-0">
+        <main className={`p-3 sm:p-4 lg:p-4 2xl:p-6 flex-1 min-w-0 ${userType === 'saas' ? 'pb-24 lg:pb-6' : ''}`}>
           <div className="w-full min-w-0">
             {children ?? <Outlet />}
           </div>
         </main>
 
-        {/* Dashboard Footer */}
-        <Footer />
+        {/* Dashboard Footer (hidden on SaaS mobile to preserve native app feel) */}
+        <div className={userType === 'saas' ? 'hidden lg:block' : ''}>
+          <Footer />
+        </div>
+
+        {/* Native-style Bottom Tab Bar for SaaS Mobile */}
+        {userType === 'saas' && (
+          <SaaSBottomNav
+            drawerOpen={sidebarOpen}
+            onOpenDrawer={() => setSidebarOpen((prev) => !prev)}
+          />
+        )}
       </div>
     </div>
   );

@@ -1,27 +1,86 @@
 <?php
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/MikrotikSyncService.php';
+require_once __DIR__ . '/CryptoService.php';
 
 class PaymentGatewayService {
 
     /**
-     * Fetch settings for a specific gateway & tenant
+     * Resolve tenant gateway mode ('own' or 'global')
      */
-    public static function getGatewaySettings(PDO $db, int $tenantId, string $gateway): ?array {
-        $stmt = $db->prepare("SELECT * FROM payment_gateway_settings WHERE tenant_id = :tid AND gateway = :gw LIMIT 1");
-        $stmt->execute(['tid' => $tenantId, 'gw' => strtolower($gateway)]);
-        $row = $stmt->fetch();
-        return $row ?: null;
+    public static function getTenantGatewayMode(PDO $db, int $tenantId): string {
+        if ($tenantId <= 0) {
+            return 'own';
+        }
+        try {
+            $stmt = $db->prepare("SELECT gateway_mode FROM tenants WHERE tenant_id = :tid LIMIT 1");
+            $stmt->execute(['tid' => $tenantId]);
+            $mode = strtolower(trim((string)($stmt->fetchColumn() ?: 'own')));
+            return $mode === 'global' ? 'global' : 'own';
+        } catch (\Throwable $e) {
+            return 'own';
+        }
     }
 
     /**
-     * Fetch all active gateways configured for a tenant.
-     * Strictly scoped to the tenant — never inherits another tenant's active gateways.
+     * Decrypt sensitive fields in a gateway settings row
      */
-    public static function getActiveGateways(PDO $db, int $tenantId): array {
+    private static function decryptGatewayRow(?array $row, bool $isGlobal = false): ?array {
+        if (!$row) {
+            return null;
+        }
+        if (isset($row['app_secret'])) {
+            $row['app_secret'] = CryptoService::decrypt((string)$row['app_secret']);
+        }
+        if (isset($row['password'])) {
+            $row['password'] = CryptoService::decrypt((string)$row['password']);
+        }
+        $row['is_global_gateway'] = $isGlobal;
+        return $row;
+    }
+
+    /**
+     * Fetch settings for a specific gateway & tenant (automatically falls back to tenant_id=0 when tenant uses Global Gateway)
+     */
+    public static function getGatewaySettings(PDO $db, int $tenantId, string $gateway, bool $forceOwn = false): ?array {
+        $gw = strtolower($gateway);
+        if ($gw === 'sslcommerz') {
+            $gw = 'ssl';
+        }
+
+        if ($tenantId > 0 && !$forceOwn && self::getTenantGatewayMode($db, $tenantId) === 'global') {
+            $stmtG = $db->prepare("SELECT * FROM payment_gateway_settings WHERE tenant_id = 0 AND gateway = :gw AND is_active = 1 LIMIT 1");
+            $stmtG->execute(['gw' => $gw]);
+            $rowG = $stmtG->fetch(PDO::FETCH_ASSOC);
+            if ($rowG) {
+                return self::decryptGatewayRow($rowG, true);
+            }
+        }
+
+        $stmt = $db->prepare("SELECT * FROM payment_gateway_settings WHERE tenant_id = :tid AND gateway = :gw LIMIT 1");
+        $stmt->execute(['tid' => $tenantId, 'gw' => $gw]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return self::decryptGatewayRow($row ?: null, $tenantId === 0);
+    }
+
+    /**
+     * Fetch all active gateways configured for a tenant (or platform Global Gateways if gateway_mode = 'global')
+     */
+    public static function getActiveGateways(PDO $db, int $tenantId, bool $forceOwn = false): array {
+        $isGlobal = false;
+        $targetTenantId = $tenantId;
+
+        if ($tenantId > 0 && !$forceOwn && self::getTenantGatewayMode($db, $tenantId) === 'global') {
+            $targetTenantId = 0;
+            $isGlobal = true;
+        } elseif ($tenantId === 0) {
+            $isGlobal = true;
+        }
+
         $stmt = $db->prepare("SELECT * FROM payment_gateway_settings WHERE tenant_id = :tid AND is_active = 1");
-        $stmt->execute(['tid' => $tenantId]);
-        return $stmt->fetchAll() ?: [];
+        $stmt->execute(['tid' => $targetTenantId]);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        return array_map(fn($r) => self::decryptGatewayRow($r, $isGlobal), $rows);
     }
 
     /**
@@ -617,11 +676,14 @@ class PaymentGatewayService {
         $gw = strtolower(trim($gateway));
         if ($gw === 'sslcommerz') $gw = 'ssl';
 
-        $settings = self::getGatewaySettings($db, $tenantId, $gw);
+        $forceGlobal = !empty($extra['force_global_gateway']);
+        $settings = $forceGlobal
+            ? self::getGatewaySettings($db, 0, $gw, true)
+            : self::getGatewaySettings($db, $tenantId, $gw);
         if (!$settings) {
             // Auto seed or check default
             $settings = [
-                'tenant_id' => $tenantId,
+                'tenant_id' => $forceGlobal ? 0 : $tenantId,
                 'gateway' => $gw,
                 'app_key' => 'sandbox_key',
                 'app_secret' => 'sandbox_secret',
@@ -629,8 +691,12 @@ class PaymentGatewayService {
                 'password' => 'sandbox_pass',
                 'is_sandbox' => 1,
                 'is_active' => 1,
+                'is_global_gateway' => $forceGlobal,
             ];
         }
+
+        $usedGlobalGateway = !empty($settings['is_global_gateway']) || $forceGlobal;
+        $extra['used_global_gateway'] = $usedGlobalGateway ? 1 : 0;
 
         $isSandbox = self::isSandboxMode($settings);
         $orderRef = 'TXN-' . strtoupper($gw) . '-' . strtoupper(substr(uniqid(), -6)) . date('His');
@@ -854,6 +920,113 @@ class PaymentGatewayService {
             $flow = $intentMeta['flow'] ?? '';
             $topupUserId = !empty($intentMeta['user_id']) ? (int)$intentMeta['user_id'] : null;
             $isBalanceTopup = ($flow === 'balance_topup' || ($flow === 'public_topup' && ($intentMeta['type'] ?? '') === 'reseller'));
+            $isSaasSubscription = ($flow === 'saas_subscription');
+            $isSmsCreditTopup = ($flow === 'sms_credit_topup');
+
+            // 2a. Handle SaaS Subscription Invoice Online Payment (ISP -> SaaS Platform)
+            if ($isSaasSubscription) {
+                require_once __DIR__ . '/SaaSSchemaHelper.php';
+                SaaSSchemaHelper::ensureTables($db);
+                $saasInvoiceId = !empty($intentMeta['saas_invoice_id']) ? (int)$intentMeta['saas_invoice_id'] : 0;
+                if ($saasInvoiceId > 0) {
+                    $stmtSi = $db->prepare("SELECT * FROM saas_invoices WHERE id = :id AND tenant_id = :tid LIMIT 1 FOR UPDATE");
+                    $stmtSi->execute(['id' => $saasInvoiceId, 'tid' => $tenantId]);
+                    $siRow = $stmtSi->fetch(PDO::FETCH_ASSOC);
+                    if ($siRow && ($siRow['status'] ?? '') !== 'paid') {
+                        $newPaid = (float)$siRow['paid_amount'] + $amount;
+                        $totalInv = (float)$siRow['amount'];
+                        $newDue = max(0.0, $totalInv - $newPaid);
+                        $newStatus = $newDue <= 0.01 ? 'paid' : 'due';
+                        $db->prepare("UPDATE saas_invoices 
+                            SET paid_amount = :pa, balance_due = :bd, status = :st,
+                                paid_at = IF(:st2 = 'paid', NOW(), paid_at),
+                                payment_method = :pm, transaction_ref = :ref, updated_at = NOW()
+                            WHERE id = :id")
+                           ->execute([
+                               'pa' => $newPaid,
+                               'bd' => $newDue,
+                               'st' => $newStatus,
+                               'st2' => $newStatus,
+                               'pm' => $gateway,
+                               'ref' => $transRef,
+                               'id' => $saasInvoiceId,
+                           ]);
+                    }
+                }
+
+                // Auto-reactivate ISP if suspended/expired/trial and no remaining overdue invoices
+                $stmtRem = $db->prepare("SELECT COUNT(*) FROM saas_invoices WHERE tenant_id = :tid AND status IN ('due', 'overdue') AND balance_due > 0");
+                $stmtRem->execute(['tid' => $tenantId]);
+                $remainingDue = (int)$stmtRem->fetchColumn();
+
+                $stmtCycle = $db->prepare("SELECT COALESCE(p.billing_cycle, 'monthly') FROM tenants t LEFT JOIN saas_packages p ON p.id = t.saas_package_id WHERE t.tenant_id = :tid LIMIT 1");
+                $stmtCycle->execute(['tid' => $tenantId]);
+                $cycle = (string)($stmtCycle->fetchColumn() ?: 'monthly');
+                $intervalSql = $cycle === 'yearly' ? 'INTERVAL 1 YEAR' : 'INTERVAL 1 MONTH';
+
+                if ($remainingDue === 0) {
+                    $db->prepare("UPDATE tenants 
+                        SET status = CASE WHEN status IN ('suspended', 'expired', 'trial') THEN 'active' ELSE status END,
+                            activated_at = COALESCE(activated_at, NOW()),
+                            suspended_at = NULL,
+                            next_billing_date = DATE_ADD(GREATEST(COALESCE(next_billing_date, CURDATE()), CURDATE()), {$intervalSql}),
+                            updated_at = NOW()
+                        WHERE tenant_id = :tid")
+                       ->execute(['tid' => $tenantId]);
+                }
+
+                $db->commit();
+                return [
+                    'success' => true,
+                    'message' => 'SaaS subscription invoice paid and account updated',
+                    'trxID' => $transRef,
+                    'amount' => $amount,
+                    'flow' => 'saas_subscription',
+                ];
+            }
+
+            // 2b. Handle ISP SMS Credit Topup Online Payment
+            if ($isSmsCreditTopup) {
+                require_once __DIR__ . '/SaaSSchemaHelper.php';
+                SaaSSchemaHelper::ensureTables($db);
+                $stmtT = $db->prepare("SELECT sms_balance, sms_rate_per_sms FROM tenants WHERE tenant_id = :tid LIMIT 1 FOR UPDATE");
+                $stmtT->execute(['tid' => $tenantId]);
+                $tRow = $stmtT->fetch(PDO::FETCH_ASSOC);
+                $beforeBal = (float)($tRow['sms_balance'] ?? 0);
+                $afterBal = round($beforeBal + $amount, 2);
+
+                $defRateStmt = $db->query("SELECT setting_value FROM tenant_settings WHERE tenant_id = 0 AND setting_key = 'global_sms_rate' LIMIT 1");
+                $defRate = (float)($defRateStmt->fetchColumn() ?: 0.35);
+                $effRate = !empty($tRow['sms_rate_per_sms']) ? (float)$tRow['sms_rate_per_sms'] : $defRate;
+                $estCount = $effRate > 0 ? (int)floor($amount / $effRate) : 0;
+
+                $db->prepare("UPDATE tenants SET sms_balance = :bal, sms_mode = 'global', updated_at = NOW() WHERE tenant_id = :tid")
+                   ->execute(['bal' => $afterBal, 'tid' => $tenantId]);
+                $db->prepare("INSERT INTO sms_credit_transactions 
+                    (tenant_id, txn_type, amount, sms_count, rate_per_sms, balance_before, balance_after, reference, notes, created_by)
+                    VALUES (:tid, 'topup', :amt, :cnt, :rate, :bb, :ba, :ref, :notes, :uid)")
+                   ->execute([
+                       'tid' => $tenantId,
+                       'amt' => $amount,
+                       'cnt' => $estCount,
+                       'rate' => $effRate,
+                       'bb' => $beforeBal,
+                       'ba' => $afterBal,
+                       'ref' => $transRef,
+                       'notes' => "Online SMS credit purchase via {$gateway}",
+                       'uid' => $topupUserId,
+                   ]);
+
+                $db->commit();
+                return [
+                    'success' => true,
+                    'message' => 'SMS wallet credited successfully',
+                    'trxID' => $transRef,
+                    'amount' => $amount,
+                    'sms_balance' => $afterBal,
+                    'flow' => 'sms_credit_topup',
+                ];
+            }
 
             $initiatorUid = $topupUserId ?: 0;
             $initiatorRole = $intentMeta['role'] ?? ($topupUserId ? 'reseller' : 'pgw');
@@ -1084,6 +1257,25 @@ class PaymentGatewayService {
 
             $db->commit();
 
+            // 5. Record Global Gateway Ledger entry if processed via SaaS Platform Gateway
+            if (!empty($intentMeta['used_global_gateway']) && $flow !== 'saas_admin_test' && $tenantId > 0) {
+                try {
+                    self::recordGlobalGatewayLedger(
+                        $db,
+                        $tenantId,
+                        $intent ? (int)$intent['id'] : null,
+                        $transactionId ? (int)$transactionId : null,
+                        $customerId,
+                        $invoiceId,
+                        $gateway,
+                        $transRef,
+                        $amount
+                    );
+                } catch (\Throwable $ggEx) {
+                    error_log("Global gateway ledger recording failed: " . $ggEx->getMessage());
+                }
+            }
+
             try {
                 require_once __DIR__ . '/WhatsappService.php';
                 WhatsappService::notifyCustomerPaymentReceipt($db, (int)$tenantId, (int)$customerId, (float)$amount);
@@ -1111,6 +1303,73 @@ class PaymentGatewayService {
                 'message' => 'Payment settlement failed. Please try again later.',
             ];
         }
+    }
+
+    /**
+     * Atomically record collected funds in global_gateway_ledger with transparent fee & net ISP payout math
+     */
+    public static function recordGlobalGatewayLedger(
+        PDO $db,
+        int $tenantId,
+        ?int $intentId,
+        ?int $transactionId,
+        ?int $customerId,
+        ?int $invoiceId,
+        string $gateway,
+        string $trxId,
+        float $grossAmount
+    ): void {
+        if ($grossAmount <= 0 || $tenantId <= 0) {
+            return;
+        }
+        require_once __DIR__ . '/SaaSSchemaHelper.php';
+        SaaSSchemaHelper::ensureTables($db);
+
+        $gw = strtolower(trim($gateway));
+        if ($gw === 'sslcommerz') {
+            $gw = 'ssl';
+        }
+
+        // Load global fee settings from tenant_id = 0
+        $stmtSet = $db->query("SELECT setting_key, setting_value FROM tenant_settings WHERE tenant_id = 0 AND setting_key IN ('global_gw_charge_bkash','global_gw_charge_ssl','global_gw_charge_surjopay','global_platform_fee_pct')");
+        $settings = $stmtSet->fetchAll(PDO::FETCH_KEY_PAIR) ?: [];
+
+        $gwChargeKey = "global_gw_charge_{$gw}";
+        $gwFeePct = isset($settings[$gwChargeKey]) ? max(0.0, (float)$settings[$gwChargeKey]) : ($gw === 'bkash' ? 1.50 : ($gw === 'ssl' ? 2.50 : 2.00));
+
+        // Tenant override for platform fee, else platform default
+        $stmtT = $db->prepare("SELECT global_gateway_fee_pct FROM tenants WHERE tenant_id = :tid LIMIT 1");
+        $stmtT->execute(['tid' => $tenantId]);
+        $tOverride = $stmtT->fetchColumn();
+        $platformFeePct = ($tOverride !== false && $tOverride !== null && $tOverride !== '')
+            ? max(0.0, (float)$tOverride)
+            : (isset($settings['global_platform_fee_pct']) ? max(0.0, (float)$settings['global_platform_fee_pct']) : 0.00);
+
+        $gwFeeAmt = round($grossAmount * $gwFeePct / 100, 2);
+        $platformFeeAmt = round($grossAmount * $platformFeePct / 100, 2);
+        $netIspAmt = round(max(0.0, $grossAmount - $gwFeeAmt - $platformFeeAmt), 2);
+
+        $stmtIns = $db->prepare("INSERT IGNORE INTO global_gateway_ledger
+            (tenant_id, payment_intent_id, transaction_id, customer_id, invoice_id, gateway, gateway_trx_id, gross_amount, gateway_fee_pct, gateway_fee_amount, platform_fee_pct, platform_fee_amount, net_isp_amount, settlement_status, billing_month, notes)
+            VALUES
+            (:tid, :pi, :tx, :cid, :inv, :gw, :trx, :gross, :gw_pct, :gw_amt, :pf_pct, :pf_amt, :net, 'pending', :month, :notes)");
+        $stmtIns->execute([
+            'tid' => $tenantId,
+            'pi' => $intentId ?: null,
+            'tx' => $transactionId ?: null,
+            'cid' => $customerId ?: null,
+            'inv' => $invoiceId ?: null,
+            'gw' => $gw,
+            'trx' => $trxId,
+            'gross' => $grossAmount,
+            'gw_pct' => $gwFeePct,
+            'gw_amt' => $gwFeeAmt,
+            'pf_pct' => $platformFeePct,
+            'pf_amt' => $platformFeeAmt,
+            'net' => $netIspAmt,
+            'month' => date('Y-m'),
+            'notes' => "Collected via SaaS Global Gateway ({$gw})",
+        ]);
     }
 }
 

@@ -1,5 +1,5 @@
 import AppLayout, { SidebarItem } from './AppLayout';
-import { MessageSquare, Package, Smartphone } from 'lucide-react';
+import { Globe, MessageSquare, MessageCircle, Package, Smartphone, TrendingUp } from 'lucide-react';
 import {
   DashboardIcon,
   UsersIcon,
@@ -9,12 +9,12 @@ import {
 
 const sidebarItems: SidebarItem[] = [
   {
-    label: 'Dashboard',
+    label: 'Overview',
     icon: <DashboardIcon />,
     path: '/saas/dashboard',
   },
   {
-    label: 'Tenants',
+    label: 'ISP Tenants',
     icon: <UsersIcon />,
     path: '/saas/tenants',
   },
@@ -24,18 +24,33 @@ const sidebarItems: SidebarItem[] = [
     path: '/saas/packages',
   },
   {
-    label: 'Billing',
+    label: 'Subscriptions',
     icon: <BillingIcon />,
     path: '/saas/billing',
   },
   {
-    label: 'Apps',
+    label: 'Global Gateway',
+    icon: <Globe className="w-5 h-5 stroke-[1.8]" />,
+    path: '/saas/global-gateway',
+  },
+  {
+    label: 'Global SMS',
+    icon: <MessageSquare className="w-5 h-5 stroke-[1.8]" />,
+    path: '/saas/sms',
+  },
+  {
+    label: 'Profit & Cashflow',
+    icon: <TrendingUp className="w-5 h-5 stroke-[1.8]" />,
+    path: '/saas/finance',
+  },
+  {
+    label: 'Mobile Apps',
     icon: <Smartphone className="w-5 h-5 stroke-[1.8]" />,
     path: '/saas/apps',
   },
   {
     label: 'WhatsApp NOC',
-    icon: <MessageSquare className="w-5 h-5 stroke-[1.8]" />,
+    icon: <MessageCircle className="w-5 h-5 stroke-[1.8]" />,
     path: '/saas/whatsapp',
   },
   {
