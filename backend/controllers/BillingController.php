@@ -32,7 +32,44 @@ class BillingController {
                 $where[] = "c.status = 'active'";
                 break;
             case 'new-customers':
-                $where[] = "c.connection_date >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)";
+                $where[] = "c.status NOT IN ('cancelled', 'terminated')";
+                $newCustDateExpr = "LEAST(COALESCE(NULLIF(c.connection_date, '0000-00-00'), DATE(c.created_at)), DATE(c.created_at))";
+                $dateRange = strtolower(trim($_GET['dateRange'] ?? 'today'));
+                $startDate = trim($_GET['startDate'] ?? '');
+                $endDate = trim($_GET['endDate'] ?? '');
+
+                switch ($dateRange) {
+                    case 'yesterday':
+                        $where[] = "{$newCustDateExpr} = DATE_SUB(CURDATE(), INTERVAL 1 DAY)";
+                        break;
+                    case 'last_7_days':
+                        $where[] = "{$newCustDateExpr} BETWEEN DATE_SUB(CURDATE(), INTERVAL 6 DAY) AND CURDATE()";
+                        break;
+                    case 'last_30_days':
+                        $where[] = "{$newCustDateExpr} BETWEEN DATE_SUB(CURDATE(), INTERVAL 29 DAY) AND CURDATE()";
+                        break;
+                    case 'custom':
+                        $validStart = (bool)preg_match('/^\d{4}-\d{2}-\d{2}$/', $startDate);
+                        $validEnd = (bool)preg_match('/^\d{4}-\d{2}-\d{2}$/', $endDate);
+                        if ($validStart && $validEnd) {
+                            $where[] = "{$newCustDateExpr} BETWEEN :nc_start AND :nc_end";
+                            $params['nc_start'] = $startDate;
+                            $params['nc_end'] = $endDate;
+                        } elseif ($validStart) {
+                            $where[] = "{$newCustDateExpr} >= :nc_start";
+                            $params['nc_start'] = $startDate;
+                        } elseif ($validEnd) {
+                            $where[] = "{$newCustDateExpr} <= :nc_end";
+                            $params['nc_end'] = $endDate;
+                        } else {
+                            $where[] = "{$newCustDateExpr} = CURDATE()";
+                        }
+                        break;
+                    case 'today':
+                    default:
+                        $where[] = "{$newCustDateExpr} = CURDATE()";
+                        break;
+                }
                 break;
             case 'expire-3-days':
                 $where[] = "cs.expires_at BETWEEN NOW() AND DATE_ADD(NOW(), INTERVAL 3 DAY)";
@@ -78,6 +115,8 @@ class BillingController {
             c.phone,
             c.status,
             c.billing_status as raw_billing_status,
+            c.connection_date,
+            c.created_at,
             na.username,
             na.password,
             COALESCE(cs.protocol, na.protocol, ap.protocol, 'pppoe') as protocol,
@@ -211,6 +250,10 @@ class BillingController {
                 'last_payment_date' => $r['last_payment_date'],
                 'lastPaymentBy' => $rechargedBy,
                 'last_payment_by' => $rechargedBy,
+                'connectionDate' => $r['connection_date'],
+                'connection_date' => $r['connection_date'],
+                'createdAt' => $r['created_at'],
+                'created_at' => $r['created_at'],
             ];
         }, $rows);
 
@@ -319,7 +362,7 @@ class BillingController {
 
         // Calculate new expiry date
         $baseTime = time();
-        if ($currentService && strtotime($currentService['expires_at']) > time()) {
+        if ($currentService && !empty($currentService['expires_at']) && strtotime($currentService['expires_at']) > time()) {
             $baseTime = strtotime($currentService['expires_at']);
         }
         $newExpireTimestamp = strtotime("+{$days} days", $baseTime);

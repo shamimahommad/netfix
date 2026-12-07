@@ -166,6 +166,11 @@ class HealthController {
                 'latency_ms' => $vlogsLatency,
                 'message' => ($httpCode === 200) ? "Active ({$vlogsLatency}ms)" : "HTTP status {$httpCode}",
             ];
+        } else {
+            $checks['victorialogs'] = [
+                'status' => 'skipped',
+                'message' => 'Not configured',
+            ];
         }
 
         // 4. Storage & Filesystem Capacity
@@ -216,6 +221,81 @@ class HealthController {
             }
         }
         $checks['memory'] = $memInfo;
+
+        // 5b. CPU Usage & Load Telemetry (Zero-sleep kernel /proc read on Linux)
+        $cores = 1;
+        if (@is_readable('/proc/cpuinfo')) {
+            $cpuInfo = @file_get_contents('/proc/cpuinfo');
+            if (is_string($cpuInfo)) {
+                $matched = preg_match_all('/^processor\s*:/m', $cpuInfo);
+                if ($matched > 0) {
+                    $cores = (int)$matched;
+                }
+            }
+        } elseif (getenv('NUMBER_OF_PROCESSORS')) {
+            $cores = max(1, (int)getenv('NUMBER_OF_PROCESSORS'));
+        }
+
+        $load1 = null;
+        $load5 = null;
+        if (function_exists('sys_getloadavg')) {
+            $loads = @sys_getloadavg();
+            if (is_array($loads) && isset($loads[0])) {
+                $load1 = round((float)$loads[0], 2);
+                $load5 = isset($loads[1]) ? round((float)$loads[1], 2) : null;
+            }
+        } elseif (@is_readable('/proc/loadavg')) {
+            $rawLoad = @file_get_contents('/proc/loadavg');
+            if (is_string($rawLoad)) {
+                $parts = preg_split('/\s+/', trim($rawLoad));
+                if (isset($parts[0]) && is_numeric($parts[0])) {
+                    $load1 = round((float)$parts[0], 2);
+                }
+                if (isset($parts[1]) && is_numeric($parts[1])) {
+                    $load5 = round((float)$parts[1], 2);
+                }
+            }
+        }
+
+        $cpuUsagePct = null;
+        if (@is_readable('/proc/stat')) {
+            $statRaw = @file_get_contents('/proc/stat');
+            if (is_string($statRaw) && preg_match('/^cpu\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)(?:\s+(\d+))?(?:\s+(\d+))?(?:\s+(\d+))?/m', $statRaw, $cm)) {
+                $userT = (float)$cm[1];
+                $niceT = (float)$cm[2];
+                $sysT = (float)$cm[3];
+                $idleT = (float)$cm[4] + (float)($cm[5] ?? 0);
+                $irqT = (float)($cm[6] ?? 0) + (float)($cm[7] ?? 0);
+                $totalT = $userT + $niceT + $sysT + $idleT + $irqT;
+
+                $snapFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mugdho_cpu_stat.json';
+                $nowTs = time();
+                $prev = @is_file($snapFile) ? @json_decode((string)@file_get_contents($snapFile), true) : null;
+                @file_put_contents($snapFile, json_encode(['total' => $totalT, 'idle' => $idleT, 'ts' => $nowTs]));
+
+                if (is_array($prev) && isset($prev['total'], $prev['idle'], $prev['ts']) && ($nowTs - (int)$prev['ts']) <= 300) {
+                    $dTotal = $totalT - (float)$prev['total'];
+                    $dIdle = $idleT - (float)$prev['idle'];
+                    if ($dTotal > 0) {
+                        $cpuUsagePct = round(max(0, min(100, (1 - ($dIdle / $dTotal)) * 100)), 1);
+                    }
+                }
+            }
+        }
+        if ($cpuUsagePct === null && $load1 !== null && $cores > 0) {
+            $cpuUsagePct = round(min(100, max(0, ($load1 / $cores) * 100)), 1);
+        }
+
+        $checks['cpu'] = [
+            'status' => ($cpuUsagePct !== null && $cpuUsagePct >= 90) ? 'warning' : 'healthy',
+            'usage_percentage' => $cpuUsagePct,
+            'cores' => $cores,
+            'load_1m' => $load1,
+            'load_5m' => $load5,
+            'message' => $cpuUsagePct !== null
+                ? "{$cpuUsagePct}% across {$cores} core(s)"
+                : "{$cores} CPU core(s) detected",
+        ];
 
         // 6. PHP & System Environment
         $requiredExtensions = ['pdo_mysql', 'bcmath', 'sockets', 'curl', 'json'];

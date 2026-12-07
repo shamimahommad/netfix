@@ -141,6 +141,14 @@ export interface SaaSPlatformTelemetry {
       system_used_mb?: number;
       system_used_percentage?: number;
     };
+    cpu?: {
+      status: string;
+      usage_percentage?: number | null;
+      cores?: number;
+      load_1m?: number | null;
+      load_5m?: number | null;
+      message?: string;
+    };
     php?: {
       status: string;
       version?: string;

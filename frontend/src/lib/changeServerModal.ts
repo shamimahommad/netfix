@@ -1,66 +1,50 @@
 import Swal from 'sweetalert2';
 import { networkService } from '@/services/network.service';
+import {
+  BULK_MODAL_INPUT_CLASS,
+  BULK_MODAL_LABEL_CLASS,
+  MODAL_ICONS,
+  escapeModalHtml,
+  fireBulkErrorModal,
+  fireBulkStyledModal,
+} from './bulkModalTemplate';
 
-const CUSTOM_CLASS = {
-  popup: 'change-area-modal-sky-teal',
-  title: 'change-area-modal-title',
-  htmlContainer: 'change-area-modal-body',
-  confirmButton: 'change-area-modal-confirm',
-  cancelButton: 'change-area-modal-cancel',
-};
-
-/**
- * Opens SweetAlert2 Change Server modal.
- * - Same look and behavior as Change Area modal (sky/teal, non-closable).
- * - One dropdown: label "Server", options from active network devices.
- * @returns Promise<string | null> - selected server (network device) id if confirmed, null if cancelled
- */
 export async function openChangeServerModal(): Promise<string | null> {
   let devices: Array<{ id: string; name: string }> = [];
   try {
     const res = await networkService.getDevicesDropdown();
     devices = res.data || [];
   } catch {
-    await Swal.fire({
-      title: 'Error',
-      text: 'Failed to load servers.',
-      icon: 'error',
-      customClass: CUSTOM_CLASS,
-    });
+    await fireBulkErrorModal('Error', 'Failed to load servers.');
     return null;
   }
 
   const options = devices
-    .map((d) => `<option value="${d.id}">${escapeHtml(d.name)}</option>`)
+    .map((d) => `<option value="${d.id}">${escapeModalHtml(d.name)}</option>`)
     .join('');
-  const htmlContent = `
-    <div class="change-area-form">
-      <label class="change-area-label" for="change-server-select">Server</label>
-      <select id="change-server-select" class="change-area-select">
-        <option value="">Choose</option>
+
+  const bodyHtml = `
+    <div>
+      <label class="${BULK_MODAL_LABEL_CLASS}" for="change-server-select">
+        MikroTik Router / Server <span class="text-rose-500">*</span>
+      </label>
+      <select id="change-server-select" class="${BULK_MODAL_INPUT_CLASS}">
+        <option value="">Choose server...</option>
         ${options}
       </select>
     </div>
   `;
 
-  const result = await Swal.fire({
+  const result = await fireBulkStyledModal<string>({
     title: 'Change Server',
-    html: htmlContent,
-    showCancelButton: true,
-    showCloseButton: false,
-    confirmButtonText: 'Confirm',
-    cancelButtonText: 'Cancel',
-    allowOutsideClick: false,
-    allowEscapeKey: false,
-    customClass: CUSTOM_CLASS,
-    icon: 'question',
-    iconColor: '#0ea5e9',
-    confirmButtonColor: '#0d9488',
-    cancelButtonColor: '#64748b',
-    preConfirm: () => {
-      const select = document.getElementById('change-server-select') as HTMLSelectElement;
+    subtitle: 'Move selected subscriber(s) to another MikroTik router node',
+    iconSvg: MODAL_ICONS.server,
+    bodyHtml,
+    confirmText: 'Update Server',
+    preConfirm: (popup) => {
+      const select = popup.querySelector('#change-server-select') as HTMLSelectElement | null;
       const value = select?.value;
-      if (!value || value === '') {
+      if (!value) {
         Swal.showValidationMessage('Please select a server.');
         return undefined;
       }
@@ -69,11 +53,5 @@ export async function openChangeServerModal(): Promise<string | null> {
   });
 
   if (!result.isConfirmed || !result.value) return null;
-  return result.value as string;
-}
-
-function escapeHtml(s: string): string {
-  const div = document.createElement('div');
-  div.textContent = s;
-  return div.innerHTML;
+  return result.value;
 }

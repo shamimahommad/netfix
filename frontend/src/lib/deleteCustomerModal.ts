@@ -1,18 +1,12 @@
 import Swal from 'sweetalert2';
+import {
+  BULK_MODAL_INPUT_CLASS,
+  BULK_MODAL_LABEL_CLASS,
+  MODAL_ICONS,
+  escapeModalHtml,
+  fireBulkStyledModal,
+} from './bulkModalTemplate';
 
-const CUSTOM_CLASS = {
-  popup: 'change-area-modal-sky-teal',
-  title: 'change-area-modal-title',
-  htmlContainer: 'change-area-modal-body',
-  confirmButton: 'change-area-modal-confirm',
-  cancelButton: 'change-area-modal-cancel',
-};
-
-/**
- * Opens SweetAlert2 Delete Customer confirmation modal.
- * - Only call when all selected customers are Left.
- * @returns Promise<boolean> - true if confirmed, false if cancelled
- */
 export async function openDeleteCustomerModal(count?: number): Promise<boolean> {
   const targetText =
     count && count > 1
@@ -21,49 +15,49 @@ export async function openDeleteCustomerModal(count?: number): Promise<boolean> 
         ? '1 selected Left customer'
         : 'selected Left customers';
 
-  const result = await Swal.fire({
+  const result = await fireBulkStyledModal<boolean>({
     title: count && count > 1 ? `Delete ${count} Customers` : 'Delete Customer',
-    text: `Permanently delete ${targetText}? This cannot be undone.`,
-    icon: 'warning',
-    showCancelButton: true,
-    showCloseButton: false,
-    confirmButtonText: 'Confirm',
-    cancelButtonText: 'Cancel',
-    allowOutsideClick: false,
-    allowEscapeKey: false,
-    customClass: CUSTOM_CLASS,
-    iconColor: '#e11d48',
-    confirmButtonColor: '#dc2626',
-    cancelButtonColor: '#64748b',
+    subtitle: 'Permanent removal from billing and network records',
+    iconSvg: MODAL_ICONS.trash,
+    variant: 'danger',
+    confirmText: 'Delete Permanently',
+    bodyHtml: `
+      <div class="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200/80 dark:border-rose-800/60 text-xs text-rose-800 dark:text-rose-200 leading-relaxed">
+        Permanently delete <strong>${escapeModalHtml(targetText)}</strong>? This action removes invoices, service history, and cannot be undone.
+      </div>
+    `,
   });
   return Boolean(result.isConfirmed);
 }
 
-/**
- * Opens high-impact SaaS Admin confirmation modal for deleting all/bulk customers at once.
- */
 export async function openDeleteAllCustomersSaasModal(targetLabel: string): Promise<boolean> {
-  const result = await Swal.fire({
+  const result = await fireBulkStyledModal<boolean>({
     title: 'Delete All Customers (SaaS Admin)',
-    html: `<div class="text-sm text-slate-600 space-y-2">
-      <p>You are about to permanently delete <strong class="text-rose-600">${targetLabel}</strong> including services, invoices, transactions, and PPPoE secrets.</p>
-      <p class="text-xs text-slate-500">Type <strong>DELETE</strong> below to confirm.</p>
-    </div>`,
-    input: 'text',
-    inputPlaceholder: 'Type DELETE',
-    icon: 'warning',
-    showCancelButton: true,
-    showCloseButton: false,
-    confirmButtonText: 'Delete All Now',
-    cancelButtonText: 'Cancel',
-    allowOutsideClick: false,
-    allowEscapeKey: false,
-    customClass: CUSTOM_CLASS,
-    iconColor: '#e11d48',
-    confirmButtonColor: '#dc2626',
-    cancelButtonColor: '#64748b',
-    preConfirm: (val) => {
-      if (String(val || '').trim().toUpperCase() !== 'DELETE') {
+    subtitle: 'High-impact bulk data removal',
+    iconSvg: MODAL_ICONS.trash,
+    variant: 'danger',
+    confirmText: 'Delete All Now',
+    bodyHtml: `
+      <div class="space-y-4">
+        <div class="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200/80 dark:border-rose-800/60 text-xs text-rose-800 dark:text-rose-200 leading-relaxed">
+          You are about to permanently delete <strong>${escapeModalHtml(targetLabel)}</strong> including services, invoices, transactions, and PPPoE secrets.
+        </div>
+        <div>
+          <label class="${BULK_MODAL_LABEL_CLASS}" for="delete-all-confirm-input">
+            Type <span class="font-mono font-bold text-rose-600">DELETE</span> to confirm
+          </label>
+          <input
+            type="text"
+            id="delete-all-confirm-input"
+            placeholder="Type DELETE"
+            class="${BULK_MODAL_INPUT_CLASS}"
+          />
+        </div>
+      </div>
+    `,
+    preConfirm: (popup) => {
+      const input = popup.querySelector('#delete-all-confirm-input') as HTMLInputElement | null;
+      if (String(input?.value || '').trim().toUpperCase() !== 'DELETE') {
         Swal.showValidationMessage('Please type DELETE to confirm');
         return false;
       }

@@ -85,6 +85,7 @@ export const billingService = {
     selected_days?: number;
     send_sms?: boolean;
     renew_as_reseller?: boolean;
+    is_credit_due?: boolean;
   }): Promise<{
     success: boolean;
     total: number;

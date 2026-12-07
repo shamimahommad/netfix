@@ -19,6 +19,11 @@ import {
   MessageSquare,
   Receipt,
   CheckCircle2,
+  Database,
+  HardDrive,
+  Cpu,
+  Gauge,
+  Server,
 } from 'lucide-react';
 import { dashboardService, SaaSDashboardResponse, SaaSTenantItem } from '@/services/dashboard.service';
 import { saasFinanceService, SaasFinanceOverviewResponse } from '@/services/saas-finance.service';
@@ -272,6 +277,217 @@ export default function SaaSDashboard() {
         })}
       </div>
 
+      {/* Platform Health Overview — Positioned above ISP Organizations for immediate visibility */}
+      {(() => {
+        const dbCheck = telemetry?.checks?.database;
+        const storageCheck = telemetry?.checks?.storage;
+        const memCheck = telemetry?.checks?.memory;
+        const cpuCheck = telemetry?.checks?.cpu;
+        const redisCheck = telemetry?.checks?.redis;
+        const vlogsCheck = telemetry?.checks?.victorialogs;
+
+        const isOverallHealthy = telemetry
+          ? telemetry.overall === 'healthy'
+          : health?.dbStatus === 'connected';
+        const storageUsedPct = Math.min(100, Math.max(0, Number(storageCheck?.used_percentage ?? 0)));
+        const hasSystemRam = typeof memCheck?.system_total_mb === 'number' && memCheck.system_total_mb > 0;
+        const ramUsedPct = Math.min(100, Math.max(0, Number(memCheck?.system_used_percentage ?? 0)));
+        const hasCpuPct = typeof cpuCheck?.usage_percentage === 'number';
+        const cpuUsedPct = Math.min(100, Math.max(0, Number(cpuCheck?.usage_percentage ?? 0)));
+
+        const getTone = (status?: string) => {
+          if (status === 'healthy' || status === 'connected' || status === 'ok') {
+            return 'text-emerald-600 dark:text-emerald-400';
+          }
+          if (status === 'warning' || status === 'degraded') {
+            return 'text-amber-600 dark:text-amber-400';
+          }
+          if (status === 'skipped') {
+            return 'text-slate-500 dark:text-slate-400';
+          }
+          return 'text-rose-600 dark:text-rose-400';
+        };
+
+        return (
+          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-4">
+            <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Activity className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                  Platform Health
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Real-time server telemetry across database, disk, RAM, CPU, Redis, and VictoriaLogs
+                </p>
+              </div>
+              <div className="flex items-center gap-2.5">
+                {telemetry?.total_latency_ms !== undefined && (
+                  <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-[11px] font-mono font-semibold text-slate-600 dark:text-slate-300">
+                    {telemetry.total_latency_ms} ms
+                  </span>
+                )}
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border ${
+                    isOverallHealthy
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
+                      : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800'
+                  }`}
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  {isOverallHealthy ? 'All Systems Operational' : 'Attention Needed'}
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 text-xs">
+              {/* 1. Database */}
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 dark:text-slate-400 font-semibold text-[11px] uppercase">Database</span>
+                  <Database className="w-3.5 h-3.5 text-blue-500" />
+                </div>
+                <p className={`text-sm font-bold ${getTone(dbCheck?.status || (health?.dbStatus === 'connected' ? 'healthy' : 'unhealthy'))}`}>
+                  {dbCheck?.status === 'unhealthy' ? 'Offline' : 'Connected'}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono truncate">
+                  {dbCheck?.latency_ms !== undefined
+                    ? `Latency: ${dbCheck.latency_ms} ms`
+                    : health?.dbStatus || 'Active'}
+                </p>
+              </div>
+
+              {/* 2. Disk Storage */}
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 dark:text-slate-400 font-semibold text-[11px] uppercase">Disk Storage</span>
+                  <HardDrive className="w-3.5 h-3.5 text-indigo-500" />
+                </div>
+                <p className="text-sm font-bold text-slate-900 dark:text-white">
+                  {storageCheck?.free_gb !== undefined ? `${storageCheck.free_gb} GB Free` : 'Healthy'}
+                </p>
+                {storageCheck?.total_gb !== undefined ? (
+                  <div className="space-y-1">
+                    <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${storageUsedPct > 90 ? 'bg-rose-500' : storageUsedPct > 75 ? 'bg-amber-500' : 'bg-indigo-500'}`}
+                        style={{ width: `${storageUsedPct}%` }}
+                      />
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      {storageUsedPct}% used of {storageCheck.total_gb} GB
+                    </p>
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Filesystem OK</p>
+                )}
+              </div>
+
+              {/* 3. RAM % */}
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 dark:text-slate-400 font-semibold text-[11px] uppercase">RAM Usage</span>
+                  <Server className="w-3.5 h-3.5 text-emerald-500" />
+                </div>
+                <p className="text-sm font-bold text-slate-900 dark:text-white">
+                  {hasSystemRam
+                    ? `${ramUsedPct}% Used`
+                    : memCheck?.current_usage_mb !== undefined
+                      ? `${memCheck.current_usage_mb} MB`
+                      : health?.memoryUsage || 'Healthy'}
+                </p>
+                {hasSystemRam ? (
+                  <div className="space-y-1">
+                    <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${ramUsedPct > 90 ? 'bg-rose-500' : ramUsedPct > 75 ? 'bg-amber-500' : 'bg-emerald-500'}`}
+                        style={{ width: `${ramUsedPct}%` }}
+                      />
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      {(Number(memCheck?.system_used_mb || 0) / 1024).toFixed(1)} / {(Number(memCheck?.system_total_mb || 0) / 1024).toFixed(1)} GB
+                    </p>
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    {memCheck?.peak_usage_mb !== undefined
+                      ? `Peak ${memCheck.peak_usage_mb} MB · Limit ${memCheck.memory_limit || '—'}`
+                      : 'Memory normal'}
+                  </p>
+                )}
+              </div>
+
+              {/* 4. CPU % */}
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 dark:text-slate-400 font-semibold text-[11px] uppercase">CPU Usage</span>
+                  <Cpu className="w-3.5 h-3.5 text-amber-500" />
+                </div>
+                <p className={`text-sm font-bold ${hasCpuPct ? getTone(cpuCheck?.status) : 'text-slate-900 dark:text-white'}`}>
+                  {hasCpuPct ? `${cpuUsedPct}%` : `${cpuCheck?.cores ?? 1} Cores`}
+                </p>
+                {hasCpuPct ? (
+                  <div className="space-y-1">
+                    <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${cpuUsedPct > 90 ? 'bg-rose-500' : cpuUsedPct > 75 ? 'bg-amber-500' : 'bg-blue-500'}`}
+                        style={{ width: `${cpuUsedPct}%` }}
+                      />
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      {cpuCheck?.cores ?? 1} core(s){cpuCheck?.load_1m != null ? ` · Load ${cpuCheck.load_1m}` : ''}
+                    </p>
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    {cpuCheck?.message || 'Ready'}
+                  </p>
+                )}
+              </div>
+
+              {/* 5. Redis */}
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 dark:text-slate-400 font-semibold text-[11px] uppercase">Redis</span>
+                  <Gauge className="w-3.5 h-3.5 text-rose-500" />
+                </div>
+                <p className={`text-sm font-bold capitalize ${getTone(redisCheck?.status)}`}>
+                  {redisCheck?.status === 'healthy'
+                    ? 'Connected'
+                    : redisCheck?.status === 'skipped'
+                      ? 'Standby'
+                      : redisCheck?.status || 'Standby'}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono truncate">
+                  {redisCheck?.status === 'healthy' && redisCheck.latency_ms !== undefined
+                    ? `Latency: ${redisCheck.latency_ms} ms`
+                    : redisCheck?.message || 'Cache standby'}
+                </p>
+              </div>
+
+              {/* 6. VictoriaLogs */}
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 dark:text-slate-400 font-semibold text-[11px] uppercase">VictoriaLogs</span>
+                  <Activity className="w-3.5 h-3.5 text-purple-500" />
+                </div>
+                <p className={`text-sm font-bold capitalize ${getTone(vlogsCheck?.status)}`}>
+                  {vlogsCheck?.status === 'healthy'
+                    ? 'Active'
+                    : vlogsCheck?.status === 'skipped'
+                      ? 'Standby'
+                      : vlogsCheck?.status || 'Standby'}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono truncate">
+                  {vlogsCheck?.status === 'healthy' && vlogsCheck.latency_ms !== undefined
+                    ? `Latency: ${vlogsCheck.latency_ms} ms`
+                    : vlogsCheck?.message || 'Not configured'}
+                </p>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Subscribed ISP Directory */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden">
         <div className="p-5 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -460,52 +676,26 @@ export default function SaaSDashboard() {
         </div>
       </div>
 
-      {/* Bottom Row: Compact Infrastructure Health + Recent Sign-Ins */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-4">
-          <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex items-center justify-between">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <Activity className="w-4 h-4 text-blue-600" />
-              Platform Health
-            </h2>
-            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              {telemetry?.overall === 'healthy' || health?.dbStatus === 'connected' ? 'Operational' : 'Check Status'}
-            </span>
-          </div>
-          <div className="grid grid-cols-2 gap-3 text-xs">
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800">
-              <p className="text-slate-400 font-semibold text-[10px] uppercase">Data Store</p>
-              <p className="font-bold text-slate-900 dark:text-white mt-0.5">
-                {telemetry?.checks?.database?.status === 'unhealthy' ? 'Offline' : 'Connected'}
-              </p>
-            </div>
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800">
-              <p className="text-slate-400 font-semibold text-[10px] uppercase">Memory / Disk Free</p>
-              <p className="font-bold text-slate-900 dark:text-white mt-0.5">
-                {telemetry?.checks?.storage?.free_gb !== undefined ? `${telemetry.checks.storage.free_gb} GB Free` : 'Healthy'}
-              </p>
-            </div>
-          </div>
+      {/* Recent Admin Activity */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-3">
+        <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex items-center justify-between">
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white">Recent Admin Activity</h2>
+          <span className="text-[11px] text-slate-400">Latest logins</span>
         </div>
-
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-3">
-          <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex items-center justify-between">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">Recent Admin Activity</h2>
-            <span className="text-[11px] text-slate-400">Latest logins</span>
-          </div>
-          <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-            {recentLogs.slice(0, 4).map((log) => (
-              <div key={log.logId} className="py-2 flex items-center justify-between">
-                <div>
-                  <span className="font-semibold text-slate-900 dark:text-white">{log.username || 'Admin'}</span>
-                  <span className="text-slate-400 ml-2">{log.ip}</span>
-                </div>
-                <span className="text-slate-400 font-mono text-[11px]">{log.createdAt}</span>
+        <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+          {recentLogs.slice(0, 6).map((log) => (
+            <div key={log.logId} className="py-2.5 flex items-center justify-between gap-3">
+              <div className="min-w-0 truncate">
+                <span className="font-semibold text-slate-900 dark:text-white">{log.username || 'Admin'}</span>
+                <span className="text-slate-400 ml-2 font-mono text-[11px]">{log.ip}</span>
+                {log.browser && (
+                  <span className="text-slate-400 ml-2 hidden sm:inline">· {log.browser}{log.os ? ` (${log.os})` : ''}</span>
+                )}
               </div>
-            ))}
-            {recentLogs.length === 0 && <p className="text-xs text-slate-400 py-4 text-center">No recent logins</p>}
-          </div>
+              <span className="text-slate-400 font-mono text-[11px] shrink-0">{log.createdAt}</span>
+            </div>
+          ))}
+          {recentLogs.length === 0 && <p className="text-xs text-slate-400 py-4 text-center">No recent logins</p>}
         </div>
       </div>
 

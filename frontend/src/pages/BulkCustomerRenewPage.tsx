@@ -1,4 +1,5 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { useLocation } from 'react-router-dom';
 import {
   RefreshCw,
   CheckCircle2,
@@ -15,13 +16,15 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { billingService } from '@/services/billing.service';
-import { PageHeader, SortableTableHeader } from '@/components/common';
+import { PageHeader, SortableTableHeader, BulkRenewProgressModal } from '@/components/common';
+import { runChunkedBulkRenew, type BulkRenewCustomerInfo, type BulkRenewProgressState } from '@/lib/bulkRenewRunner';
 import ModernCheckbox from '@/components/common/ModernCheckbox';
 import { useTableSort } from '@/hooks/useTableSort';
 import { formatExpiryDisplay, isLifetimeExpiry } from '@/lib/formatExpiry';
 import { useToastContext } from '@/contexts/ToastContext';
 import { useAuthStore } from '@/stores/authStore';
 import { useFeatureAvailability } from '@/hooks/useTenantSettings';
+import { usePermissions } from '@/hooks/usePermissions';
 
 type FilterType = 'expired' | 'expire-3-days' | 'expire-7-days' | 'active' | 'all';
 
@@ -35,23 +38,41 @@ interface RenewResultItem {
 
 export default function BulkCustomerRenewPage() {
   const toast = useToastContext();
+  const location = useLocation();
+  const navState = (location.state as { customerIds?: string[]; duration?: string } | null) || null;
   const user = useAuthStore((s) => s.user);
   const { isSmsEnabled } = useFeatureAvailability();
+  const { canPartialRenew } = usePermissions();
   const isAdmin = ['admin', 'manager', 'isp_admin', 'tenant_admin', 'saas_admin', 'super_admin'].includes(
     (user?.role_code || (user as any)?.role || '').toLowerCase()
   );
 
-  const [activeTab, setActiveTab] = useState<FilterType>('expired');
+  const initialNavIdsRef = useRef<string[]>(
+    Array.isArray(navState?.customerIds) ? navState.customerIds.map(String) : []
+  );
+
+  const [activeTab, setActiveTab] = useState<FilterType>(
+    initialNavIdsRef.current.length > 0 ? 'all' : 'expired'
+  );
   const [customers, setCustomers] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [search, setSearch] = useState('');
 
   // Selected Customer IDs
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(
+    () => new Set(initialNavIdsRef.current)
+  );
 
-  // Renewal Configuration
-  const [renewalMonths, setRenewalMonths] = useState<number>(1);
+  // Renewal Configuration ('1m'|'2m'|'3m'|'6m' or '<days>d')
+  const [renewalPeriod, setRenewalPeriod] = useState<string>(() => {
+    const dur = navState?.duration;
+    if (dur && dur !== 'full_month') {
+      const days = parseInt(dur, 10);
+      if (!Number.isNaN(days) && days > 0) return `${days}d`;
+    }
+    return '1m';
+  });
   const [sendSms, setSendSms] = useState<boolean>(true);
   const [renewAsReseller, setRenewAsReseller] = useState<boolean>(false);
   const [isCreditDue, setIsCreditDue] = useState<boolean>(false);
@@ -67,6 +88,9 @@ export default function BulkCustomerRenewPage() {
     failed: number;
     items: RenewResultItem[];
   } | null>(null);
+  const [progressState, setProgressState] = useState<BulkRenewProgressState | null>(null);
+  const [stopping, setStopping] = useState(false);
+  const stopRef = useRef(false);
 
   // Fetch accounts based on active tab
   const loadAccounts = useCallback(async () => {
@@ -90,7 +114,11 @@ export default function BulkCustomerRenewPage() {
 
   useEffect(() => {
     loadAccounts();
-    setSelectedIds(new Set());
+    if (initialNavIdsRef.current.length > 0) {
+      initialNavIdsRef.current = [];
+    } else {
+      setSelectedIds(new Set());
+    }
     setPage(1);
   }, [loadAccounts]);
 
@@ -172,17 +200,37 @@ export default function BulkCustomerRenewPage() {
     setSelectedIds(new Set());
   };
 
+  const parsedPeriod = useMemo(() => {
+    if (renewalPeriod.endsWith('d')) {
+      const days = Math.max(1, parseInt(renewalPeriod.slice(0, -1), 10) || 1);
+      return { isDayBased: true, days, months: 0, label: `${days} ${days === 1 ? 'Day' : 'Days'}` };
+    }
+    const months = Math.max(1, parseInt(renewalPeriod.replace('m', ''), 10) || 1);
+    return { isDayBased: false, days: months * 30, months, label: `${months} ${months === 1 ? 'Month' : 'Months'}` };
+  }, [renewalPeriod]);
+
   // Calculate totals for selected customers
   const selectedCustomersList = useMemo(() => {
     return customers.filter((c: any) => selectedIds.has(String(c.customer_id ?? c.customerId ?? '')));
   }, [customers, selectedIds]);
 
+  const calculateRowCost = useCallback(
+    (monthlyPrice: number) => {
+      if (monthlyPrice <= 0) return 0;
+      if (parsedPeriod.isDayBased) {
+        return Math.max(1, Math.round((monthlyPrice / 30) * parsedPeriod.days));
+      }
+      return Math.round(monthlyPrice * parsedPeriod.months * 100) / 100;
+    },
+    [parsedPeriod]
+  );
+
   const totalRenewalAmount = useMemo(() => {
     return selectedCustomersList.reduce((sum, c: any) => {
       const price = parseFloat(String(c.bill_amount || c.package_price || 0)) || 0;
-      return sum + price * renewalMonths;
+      return sum + calculateRowCost(price);
     }, 0);
-  }, [selectedCustomersList, renewalMonths]);
+  }, [selectedCustomersList, calculateRowCost]);
 
   // Helper to project new expiry date
   const getProjectedExpiry = (currentExpiry: string | null | undefined): string => {
@@ -191,7 +239,7 @@ export default function BulkCustomerRenewPage() {
     const curr = new Date(currentExpiry);
     const base = curr > now ? curr : now;
     const projected = new Date(base);
-    projected.setMonth(projected.getMonth() + renewalMonths);
+    projected.setDate(projected.getDate() + parsedPeriod.days);
     return projected.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
   };
 
@@ -203,43 +251,67 @@ export default function BulkCustomerRenewPage() {
     }
 
     const confirmed = window.confirm(
-      `Are you sure you want to renew ${selectedIds.size} customer account(s) for ${renewalMonths} month(s)?\nTotal Estimated Amount: ৳${totalRenewalAmount.toLocaleString()}`
+      `Are you sure you want to renew ${selectedIds.size} customer account(s) for ${parsedPeriod.label}?\nTotal Estimated Amount: ৳${totalRenewalAmount.toLocaleString()}`
     );
     if (!confirmed) return;
 
     setIsSubmitting(true);
     setLastResults(null);
+    stopRef.current = false;
+    setStopping(false);
+
+    const lookup = new Map<string, BulkRenewCustomerInfo>();
+    for (const c of selectedCustomersList) {
+      const id = String(c.customer_id ?? c.customerId ?? '');
+      if (id) {
+        lookup.set(id, {
+          id,
+          name: c.full_name || c.fullName || c.username || undefined,
+          code: c.customer_code || c.customerCode || undefined,
+          billAmount: parseFloat(String(c.bill_amount || c.package_price || 0)) || 0,
+        });
+      }
+    }
 
     try {
-      const res = await billingService.bulkRenewServices({
-        customer_ids: Array.from(selectedIds),
-        billing_cycle: 'Monthly',
-        no_of_month: renewalMonths,
-        send_sms: isSmsEnabled && sendSms,
-        renew_as_reseller: renewAsReseller,
-        is_credit_due: isCreditDue,
+      const finalState = await runChunkedBulkRenew({
+        customerIds: Array.from(selectedIds),
+        customerLookup: lookup,
+        billingCycle: parsedPeriod.isDayBased ? 'Day-based' : 'Monthly',
+        ...(parsedPeriod.isDayBased ? { selectedDays: parsedPeriod.days } : { noOfMonth: parsedPeriod.months }),
+        sendSms: isSmsEnabled && sendSms,
+        renewAsReseller,
+        isCreditDue,
+        shouldStop: () => stopRef.current,
+        onProgress: (nextState) => setProgressState(nextState),
       });
 
-      if (res && res.success) {
-        toast.success(res.message || `Successfully renewed ${res.successful} accounts!`);
-        setLastResults({
-          total: res.total,
-          successful: res.successful,
-          failed: res.failed,
-          items: res.results || [],
-        });
+      setLastResults({
+        total: finalState.total,
+        successful: finalState.succeeded,
+        failed: finalState.failed,
+        items: finalState.items.map((item) => ({
+          customerId: item.customerId,
+          success: item.success,
+          message: item.message,
+          expiryDate: item.expiryDate,
+          amount: item.amount,
+        })),
+      });
+
+      if (finalState.succeeded > 0) {
         setSelectedIds(new Set());
         loadAccounts();
+      }
+
+      if (finalState.status === 'stopped') {
+        toast.warning(`Stopped after processing ${finalState.processed} of ${finalState.total} accounts.`);
+      } else if (finalState.succeeded > 0 && finalState.failed === 0) {
+        toast.success(`Successfully renewed ${finalState.succeeded} accounts!`);
+      } else if (finalState.succeeded > 0) {
+        toast.warning(`${finalState.succeeded} renewed, ${finalState.failed} failed.`);
       } else {
-        toast.error(res?.message || 'Bulk renewal completed with issues.');
-        if (res && res.results) {
-          setLastResults({
-            total: res.total,
-            successful: res.successful,
-            failed: res.failed,
-            items: res.results,
-          });
-        }
+        toast.error(finalState.items.find((i) => !i.success)?.message || 'Bulk renewal failed.');
       }
     } catch (err: any) {
       toast.error(err?.response?.data?.message || err?.message || 'Bulk renewal failed');
@@ -249,7 +321,7 @@ export default function BulkCustomerRenewPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="w-full min-w-0 space-y-6">
       {/* Header */}
       <PageHeader
         title="Bulk Customer Renew"
@@ -359,21 +431,46 @@ export default function BulkCustomerRenewPage() {
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">
               Renewal Validity
             </label>
-            <div className="flex items-center gap-1.5">
-              {[1, 2, 3, 6].map((m) => (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { value: '1m', label: '1 Month' },
+                { value: '2m', label: '2 Months' },
+                { value: '3m', label: '3 Months' },
+                { value: '6m', label: '6 Months' },
+              ].map((opt) => (
                 <button
-                  key={m}
+                  key={opt.value}
                   type="button"
-                  onClick={() => setRenewalMonths(m)}
+                  onClick={() => setRenewalPeriod(opt.value)}
                   className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-all ${
-                    renewalMonths === m
+                    renewalPeriod === opt.value
                       ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
                       : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-400'
                   }`}
                 >
-                  {m} {m === 1 ? 'Month' : 'Months'}
+                  {opt.label}
                 </button>
               ))}
+              {canPartialRenew && (
+                <select
+                  value={renewalPeriod.endsWith('d') ? renewalPeriod : ''}
+                  onChange={(e) => {
+                    if (e.target.value) setRenewalPeriod(e.target.value);
+                  }}
+                  className={`px-2.5 py-1.5 text-xs font-bold rounded-lg border transition-all outline-none ${
+                    renewalPeriod.endsWith('d')
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                      : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-400'
+                  }`}
+                >
+                  <option value="">Partial Days...</option>
+                  {[20, 15, 10, 7, 5, 3, 1].map((d) => (
+                    <option key={d} value={`${d}d`} className="bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100">
+                      {d} {d === 1 ? 'Day' : 'Days'}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
           </div>
 
@@ -535,7 +632,7 @@ export default function BulkCustomerRenewPage() {
                   const id = String(c.customer_id ?? c.customerId ?? '');
                   const isSelected = selectedIds.has(id);
                   const monthlyPrice = parseFloat(String(c.bill_amount || c.package_price || 0)) || 0;
-                  const chargeCost = monthlyPrice * renewalMonths;
+                  const chargeCost = calculateRowCost(monthlyPrice);
                   const currentExp = c.expiry_date || c.expiryDate;
                   const projectedExp = getProjectedExpiry(currentExp);
 
@@ -615,7 +712,7 @@ export default function BulkCustomerRenewPage() {
                         <div className="text-xs font-bold text-blue-600 dark:text-blue-400 flex items-center gap-1">
                           <span>{projectedExp}</span>
                           <span className="text-[10px] font-normal text-slate-400">
-                            (+{renewalMonths}mo)
+                            (+{parsedPeriod.isDayBased ? `${parsedPeriod.days}d` : `${parsedPeriod.months}mo`})
                           </span>
                         </div>
                       </td>
@@ -684,6 +781,16 @@ export default function BulkCustomerRenewPage() {
           </div>
         </div>
       </div>
+
+      <BulkRenewProgressModal
+        state={progressState}
+        stopping={stopping}
+        onStop={() => {
+          stopRef.current = true;
+          setStopping(true);
+        }}
+        onClose={() => setProgressState(null)}
+      />
     </div>
   );
 }

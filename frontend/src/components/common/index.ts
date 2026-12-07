@@ -8,4 +8,7 @@ export { default as BulkDeleteProgressModal } from './BulkDeleteProgressModal';
 export type { BulkDeleteProgressState } from './BulkDeleteProgressModal';
 export { BulkSmsModal } from './BulkSmsModal';
 export type { BulkSmsRecipient } from './BulkSmsModal';
+export { BulkRenewModal } from './BulkRenewModal';
+export type { BulkRenewDurationOption, BulkRenewCustomerPreview } from './BulkRenewModal';
+export { default as BulkRenewProgressModal, BulkRenewProgressBody } from './BulkRenewProgressModal';
 

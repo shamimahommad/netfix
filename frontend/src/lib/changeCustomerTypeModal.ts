@@ -1,27 +1,21 @@
 import Swal from 'sweetalert2';
-
-const CUSTOM_CLASS = {
-  popup: 'change-area-modal-sky-teal',
-  title: 'change-area-modal-title',
-  htmlContainer: 'change-area-modal-body',
-  confirmButton: 'change-area-modal-confirm',
-  cancelButton: 'change-area-modal-cancel',
-};
+import {
+  BULK_MODAL_INPUT_CLASS,
+  BULK_MODAL_LABEL_CLASS,
+  MODAL_ICONS,
+  fireBulkStyledModal,
+} from './bulkModalTemplate';
 
 export type CustomerTypeValue = 'prepaid' | 'postpaid' | 'vip' | 'free';
 
-/**
- * Opens SweetAlert2 Change Customer Type modal.
- * - Same look and behavior as Change Area modal (sky/teal, non-closable).
- * - One dropdown: label "Customer Type", options Choose, Prepaid, Postpaid, VIP, Free.
- * @returns Promise<'prepaid' | 'postpaid' | 'vip' | 'free' | null> - selected type if confirmed, null if cancelled
- */
 export async function openChangeCustomerTypeModal(): Promise<CustomerTypeValue | null> {
-  const html = `
-    <div class="change-area-form">
-      <label class="change-area-label" for="change-customer-type-select">Customer Type</label>
-      <select id="change-customer-type-select" class="change-area-select">
-        <option value="">Choose</option>
+  const bodyHtml = `
+    <div>
+      <label class="${BULK_MODAL_LABEL_CLASS}" for="change-customer-type-select">
+        Customer Type <span class="text-rose-500">*</span>
+      </label>
+      <select id="change-customer-type-select" class="${BULK_MODAL_INPUT_CLASS}">
+        <option value="">Choose customer type...</option>
         <option value="prepaid">Prepaid</option>
         <option value="postpaid">Postpaid</option>
         <option value="vip">VIP</option>
@@ -30,24 +24,16 @@ export async function openChangeCustomerTypeModal(): Promise<CustomerTypeValue |
     </div>
   `;
 
-  const result = await Swal.fire({
+  const result = await fireBulkStyledModal<CustomerTypeValue>({
     title: 'Change Customer Type',
-    html,
-    showCancelButton: true,
-    showCloseButton: false,
-    confirmButtonText: 'Confirm',
-    cancelButtonText: 'Cancel',
-    allowOutsideClick: false,
-    allowEscapeKey: false,
-    customClass: CUSTOM_CLASS,
-    icon: 'question',
-    iconColor: '#0ea5e9',
-    confirmButtonColor: '#0d9488',
-    cancelButtonColor: '#64748b',
-    preConfirm: () => {
-      const select = document.getElementById('change-customer-type-select') as HTMLSelectElement;
+    subtitle: 'Update billing category and cutoff protection for selected subscriber(s)',
+    iconSvg: MODAL_ICONS.users,
+    bodyHtml,
+    confirmText: 'Update Type',
+    preConfirm: (popup) => {
+      const select = popup.querySelector('#change-customer-type-select') as HTMLSelectElement | null;
       const value = select?.value;
-      if (!value || value === '') {
+      if (!value) {
         Swal.showValidationMessage('Please select a customer type.');
         return undefined;
       }
@@ -56,5 +42,5 @@ export async function openChangeCustomerTypeModal(): Promise<CustomerTypeValue |
   });
 
   if (!result.isConfirmed || !result.value) return null;
-  return result.value as CustomerTypeValue;
+  return result.value;
 }

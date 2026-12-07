@@ -19,7 +19,7 @@ import { openChangeExpiryDateModal } from '@/lib/changeExpiryDateModal';
 import { openLeftCustomerModal } from '@/lib/leftCustomerModal';
 import { openDeleteCustomerModal } from '@/lib/deleteCustomerModal';
 import { runSequentialCustomerBulkAction, runSaasDeleteAllCustomers } from '@/lib/bulkCustomerActions';
-import { PageHeader, BulkDeleteProgressModal, BulkSmsModal } from '@/components/common';
+import { PageHeader, BulkDeleteProgressModal, BulkSmsModal, BulkRenewModal } from '@/components/common';
 import type { BulkDeleteProgressState } from '@/components/common';
 import { MemoCustomerRow } from '@/components/common/MemoCustomerRow';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -3506,41 +3506,27 @@ export default function CustomersPage() {
           document.body
         )}
 
-      {/* Bulk Renew Modal */}
-      {isBulkRenewModalOpen && createPortal(
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/50 dark:bg-black/60" onClick={() => setIsBulkRenewModalOpen(false)} aria-hidden />
-          <div className="relative w-full max-w-md rounded-2xl bg-white dark:bg-slate-800 shadow-xl border border-slate-200 dark:border-slate-600 p-6">
-            <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-4">Bulk Renew</h3>
-            <p className="text-sm text-slate-500 dark:text-slate-400 mb-2">{selectedCustomers.size} customer(s) selected</p>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">Renewal Selected Customer For</label>
-            <select
-              value={bulkRenewDuration}
-              onChange={(e) => setBulkRenewDuration(e.target.value)}
-              className="w-full px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
-            >
-              {BULK_RENEW_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>{opt.label}</option>
-              ))}
-            </select>
-            <div className="flex gap-3 mt-6">
-              <button type="button" onClick={() => setIsBulkRenewModalOpen(false)} className="flex-1 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 font-medium hover:bg-slate-50 dark:hover:bg-slate-700/50">Cancel</button>
-              <button
-                type="button"
-                onClick={() => {
-                  const ids = Array.from(selectedCustomers);
-                  setIsBulkRenewModalOpen(false);
-                  navigate('/dashboard/billing/bulk-renew', { state: { customerIds: ids, duration: bulkRenewDuration, customers: [] } });
-                }}
-                className="flex-1 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-semibold"
-              >
-                Confirm
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
+      <BulkRenewModal
+        open={isBulkRenewModalOpen}
+        customerIds={Array.from(selectedCustomers)}
+        customers={customers
+          .filter((c) => selectedCustomers.has(String(c.customer_id ?? c.customerId ?? '')))
+          .map((c: any) => ({
+            id: String(c.customer_id ?? c.customerId ?? ''),
+            name: c.full_name || c.fullName || c.username || undefined,
+            code: c.customer_code || c.customerCode || undefined,
+            billAmount: Number(c.bill_amount ?? c.billAmount ?? c.package_price ?? c.packagePrice ?? 0) || 0,
+          }))}
+        options={BULK_RENEW_OPTIONS}
+        duration={bulkRenewDuration}
+        onDurationChange={setBulkRenewDuration}
+        showResellerOption={isIspAdminOrManager && isResellerEnabled}
+        onClose={() => setIsBulkRenewModalOpen(false)}
+        onSuccess={() => {
+          setSelectedCustomers(new Set());
+          loadCustomers();
+        }}
+      />
 
       <BulkSmsModal
         open={isBulkSmsModalOpen}

@@ -1,33 +1,20 @@
-import Swal from 'sweetalert2';
+import {
+  MODAL_ICONS,
+  fireBulkStyledModal,
+} from './bulkModalTemplate';
 
-const CUSTOM_CLASS = {
-  popup: 'change-area-modal-sky-teal',
-  title: 'change-area-modal-title',
-  htmlContainer: 'change-area-modal-body',
-  confirmButton: 'change-area-modal-confirm',
-  cancelButton: 'change-area-modal-cancel',
-};
-
-/**
- * Opens SweetAlert2 Left Customer confirmation modal.
- * - Confirm / Cancel only; modal cannot be closed by clicking outside or ESC.
- * @returns Promise<boolean> - true if confirmed, false if cancelled
- */
 export async function openLeftCustomerModal(): Promise<boolean> {
-  const result = await Swal.fire({
-    title: 'Left Customer',
-    text: 'Mark selected customers as Left? They will be terminated and PPPoE removed from MikroTik.',
-    icon: 'warning',
-    showCancelButton: true,
-    showCloseButton: false,
-    confirmButtonText: 'Confirm',
-    cancelButtonText: 'Cancel',
-    allowOutsideClick: false,
-    allowEscapeKey: false,
-    customClass: CUSTOM_CLASS,
-    iconColor: '#0ea5e9',
-    confirmButtonColor: '#0d9488',
-    cancelButtonColor: '#64748b',
+  const result = await fireBulkStyledModal<boolean>({
+    title: 'Mark as Left Customer',
+    subtitle: 'Deactivate service and archive subscriber account',
+    iconSvg: MODAL_ICONS.userMinus,
+    variant: 'danger',
+    confirmText: 'Mark as Left',
+    bodyHtml: `
+      <div class="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-800/60 text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
+        Mark selected customer(s) as <strong>Left</strong>? Their service will be terminated and PPPoE account removed from MikroTik.
+      </div>
+    `,
   });
   return Boolean(result.isConfirmed);
 }
