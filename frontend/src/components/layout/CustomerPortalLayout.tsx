@@ -21,6 +21,9 @@ import {
   Info,
   Wrench,
   Sparkles,
+  AlertTriangle,
+  X,
+  Clock,
 } from 'lucide-react';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useAuthStore } from '@/stores/authStore';
@@ -215,6 +218,10 @@ interface CustomerNotice {
   title: string;
   message: string;
   noticeType: string;
+  severity?: string;
+  showBanner?: boolean;
+  etaRestoreAt?: string | null;
+  targetScope?: string;
   isRead: boolean;
   createdAt: string;
 }
@@ -357,6 +364,7 @@ export default function CustomerPortalLayout() {
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [notices, setNotices] = useState<CustomerNotice[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [dismissedBannerIds, setDismissedBannerIds] = useState<Set<number>>(() => new Set());
 
   const loadNotifications = () => {
     customerPortalService
@@ -545,6 +553,87 @@ export default function CustomerPortalLayout() {
       {/* Main Content */}
       <main className="relative z-10 flex-1 min-w-0 overflow-auto customer-portal-scrollbar flex flex-col">
         <div className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 pb-28 lg:pb-8">
+          {/* Active Outage & Scheduled Maintenance Banners */}
+          {(() => {
+            const activeBanners = notices.filter(
+              (n) => n.showBanner && !dismissedBannerIds.has(n.id)
+            );
+            if (activeBanners.length === 0) return null;
+
+            return (
+              <div className="space-y-3 mb-5">
+                {activeBanners.map((banner) => {
+                  const isOutage = banner.severity === 'outage';
+                  return (
+                    <div
+                      key={banner.id}
+                      className={`rounded-2xl border p-4 shadow-sm flex items-start gap-3 transition-all ${
+                        isOutage
+                          ? 'bg-rose-50/95 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800/80 text-rose-950 dark:text-rose-100'
+                          : 'bg-amber-50/95 dark:bg-amber-950/45 border-amber-200 dark:border-amber-800/80 text-amber-950 dark:text-amber-100'
+                      }`}
+                    >
+                      <div
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                          isOutage
+                            ? 'bg-rose-100 dark:bg-rose-900/60 text-rose-600 dark:text-rose-300'
+                            : 'bg-amber-100 dark:bg-amber-900/60 text-amber-600 dark:text-amber-300'
+                        }`}
+                      >
+                        {isOutage ? (
+                          <AlertTriangle className="w-5 h-5" />
+                        ) : (
+                          <Wrench className="w-5 h-5" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide ${
+                              isOutage
+                                ? 'bg-rose-600 text-white'
+                                : 'bg-amber-600 text-white'
+                            }`}
+                          >
+                            {isOutage ? 'Network Outage' : 'Scheduled Maintenance'}
+                          </span>
+                          <h3 className="text-sm font-bold leading-tight">{banner.title}</h3>
+                        </div>
+                        <p className="text-xs sm:text-sm opacity-90 mt-1 whitespace-pre-line leading-relaxed">
+                          {banner.message}
+                        </p>
+                        {banner.etaRestoreAt && (
+                          <div className="inline-flex items-center gap-1.5 mt-2 px-2.5 py-1 rounded-lg bg-white/70 dark:bg-black/25 text-[11px] font-semibold">
+                            <Clock className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              Est. Restoration:{' '}
+                              {new Date(banner.etaRestoreAt.replace(' ', 'T')).toLocaleString([], {
+                                month: 'short',
+                                day: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDismissedBannerIds((prev) => new Set(prev).add(banner.id))
+                        }
+                        className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition-colors shrink-0"
+                        aria-label="Dismiss banner"
+                      >
+                        <X className="w-4 h-4 opacity-70" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
+
           <Outlet />
         </div>
 

@@ -78,8 +78,8 @@ const DEFAULT_PRICING_TIERS: PricingTier[] = [
     cycleLabel: 'month',
     highlights: [
       'Dedicated Worker Pool Allocation',
-      'BTRC Reports & Full REST API',
-      'Direct Engineering Onboarding',
+      'BTRC Reports & Priority Engineering',
+      'Direct Migration & Team Onboarding',
     ],
   },
 ];
@@ -121,6 +121,14 @@ const FAQS = [
   {
     q: 'How are VIP or complimentary customers protected from cutoffs?',
     a: 'VIP customers can be exempted from cutoff or given extra grace days, while Free accounts stay active indefinitely without billing expiry.',
+  },
+  {
+    q: 'Can we notify a specific area during a fiber cut or maintenance?',
+    a: 'Yes. From Network → Outage Broadcast, pick any Area, Sub-Area, or POP/Router to show a live banner inside those subscribers’ Customer Portal while dispatching SMS and WhatsApp alerts in one click.',
+  },
+  {
+    q: 'What if our ISP does not have its own bKash or Nagad merchant gateway yet?',
+    a: 'You can use Mugdho Global Payment Gateway or the Merchant MFS App to accept instant subscriber payments right away, with transparent settlement ledgers and scheduled payouts.',
   },
 ];
 

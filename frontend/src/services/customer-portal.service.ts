@@ -361,6 +361,10 @@ export const customerPortalService = {
       title: string;
       message: string;
       noticeType: 'info' | 'billing' | 'maintenance' | 'offer' | string;
+      severity?: 'outage' | 'maintenance' | 'info' | string;
+      showBanner?: boolean;
+      etaRestoreAt?: string | null;
+      targetScope?: string;
       isRead: boolean;
       createdAt: string;
     }>;

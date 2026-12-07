@@ -67,6 +67,7 @@ import ImportPage from './pages/ImportPage';
 import CompanyProfilePage from './pages/CompanyProfilePage';
 import TenantAppsPage from './pages/TenantAppsPage';
 import TenantWhatsappPage from './pages/TenantWhatsappPage';
+import OutageBroadcastPage from './pages/OutageBroadcastPage';
 import ServerWiseCustomersPage from './pages/ServerWiseCustomersPage';
 import InvoicesReportPage from './pages/InvoicesReportPage';
 import FinancialLedgerPage from './pages/FinancialLedgerPage';
@@ -320,7 +321,6 @@ function AppContent() {
               <Route path="hotspot/card-print" element={<FeatureGuard feature="hotspot"><PlaceholderPage title="Card Print" description="Print hotspot access cards with QR codes and credentials." /></FeatureGuard>} />
               <Route path="hotspot/online" element={<FeatureGuard feature="hotspot"><PlaceholderPage title="Hotspot Online Customers" description="View all currently active hotspot sessions and connected users." /></FeatureGuard>} />
               <Route path="hotspot/offline" element={<FeatureGuard feature="hotspot"><PlaceholderPage title="Hotspot Offline Customers" description="View all disconnected hotspot users and session history." /></FeatureGuard>} />
-              <Route path="area" element={<PlaceholderPage title="Area" description="Manage service areas and coverage zones." />} />
               <Route path="my-packages" element={<MyPackagesPage />} />
               <Route path="reseller" element={<FeatureGuard feature="reseller"><AgentRestrictedGuard><ResellerPage /></AgentRestrictedGuard></FeatureGuard>} />
               <Route path="topup-balance" element={<TopupBalancePage />} />
@@ -367,6 +367,7 @@ function AppContent() {
               <Route path="network/packages" element={<AdminOnlyGuard><PackagePlansPage /></AdminOnlyGuard>} />
               <Route path="network/monitoring" element={<AdminOnlyGuard><NetworkMonitoringPage /></AdminOnlyGuard>} />
               <Route path="network/monitoring/live-traffic" element={<AdminOnlyGuard><LiveTrafficPage /></AdminOnlyGuard>} />
+              <Route path="network/outage-broadcast" element={<AdminOnlyGuard><OutageBroadcastPage /></AdminOnlyGuard>} />
               <Route path="network/olt" element={<AdminOnlyGuard><OltPage /></AdminOnlyGuard>} />
               <Route path="network/olt/:id" element={<AdminOnlyGuard><OltDetailPage /></AdminOnlyGuard>} />
               <Route path="network/olt/view/:id" element={<AdminOnlyGuard><OltDetailPage /></AdminOnlyGuard>} />

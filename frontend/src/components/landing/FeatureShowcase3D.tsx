@@ -17,8 +17,8 @@ const EASE_OUT: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 const TABS: Array<{ id: ShowcaseTab; label: string; icon: typeof Layers }> = [
   { id: 'reseller', label: 'Resellers & Margins', icon: GitBranch },
-  { id: 'network', label: 'MikroTik & OLT', icon: Router },
-  { id: 'billing', label: 'SMS, Pay & Merchant App', icon: CreditCard },
+  { id: 'network', label: 'MikroTik, OLT & Outage', icon: Router },
+  { id: 'billing', label: 'Pay, WhatsApp & SMS', icon: CreditCard },
 ];
 
 export default function FeatureShowcase3D() {
@@ -184,7 +184,7 @@ export default function FeatureShowcase3D() {
                     {[
                       'Fast RouterOS v6 & v7 onboarding with private tunnel support',
                       'VSOL, BDCOM, Focuscom, BTPON, Atop & C-Data OLT telemetry + single-PON live check',
-                      'Post-outage mismatch auto-reconcile + VIP & Free never-expire safeguards',
+                      '1-click Area / Sub-Area / POP outage broadcast via SMS, WhatsApp & Portal Banner',
                     ].map((point) => (
                       <li key={point} className="flex items-start gap-2.5">
                         <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" strokeWidth={1.9} />
@@ -229,8 +229,8 @@ export default function FeatureShowcase3D() {
                       <span className="font-mono font-medium text-emerald-600 dark:text-emerald-400">-17.9 dBm</span>
                     </div>
                     <div className="flex items-center justify-between gap-2 text-slate-700 dark:text-slate-300">
-                      <span>VIP Policy · Protected past due date</span>
-                      <span className="font-mono font-medium text-amber-600 dark:text-amber-400">Exempt</span>
+                      <span>Area Alert: Fiber cut banner &amp; SMS sent to Block A</span>
+                      <span className="font-mono font-medium text-rose-600 dark:text-rose-400">Live Banner</span>
                     </div>
                   </div>
                 </div>
@@ -248,9 +248,9 @@ export default function FeatureShowcase3D() {
                   </p>
                   <ul className="space-y-2.5 text-[13px] text-slate-700 dark:text-slate-300">
                     {[
-                      'Duplicate-safe Merchant App SMS capture with Unmatched Queue assignment',
-                      'Dedicated pay.mugdho.net subscriber self-care & payment URL',
-                      'Auto-extends +30 days and re-enables MikroTik without manual confirmation',
+                      'Global Gateway & Merchant SMS capture (bKash, Nagad, Rocket & Upay)',
+                      'Dedicated subscriber Pay Portal with WhatsApp QR & SMS receipts',
+                      'Chunked bulk renew, auto +30d extension & instant MikroTik reconnect',
                     ].map((point) => (
                       <li key={point} className="flex items-start gap-2.5">
                         <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" strokeWidth={1.9} />

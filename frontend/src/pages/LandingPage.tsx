@@ -144,7 +144,7 @@ export default function LandingPage() {
                   Architecture
                 </a>
                 <a href="#mobile-app" onClick={() => setMobileMenuOpen(false)} className="py-1.5">
-                  Android App
+                  Mobile Apps
                 </a>
                 <a href="#pricing" onClick={() => setMobileMenuOpen(false)} className="py-1.5">
                   Pricing
@@ -190,7 +190,7 @@ export default function LandingPage() {
               </h1>
 
               <p className="text-[15px] sm:text-base text-slate-600 dark:text-slate-400 leading-relaxed max-w-lg">
-                Automate PPPoE cutoffs, reseller margins, fast single-PON OLT checks, and instant bKash/Nagad SMS renewals from one fast workspace.
+                Automate PPPoE cutoffs, reseller margins, 6-brand OLT monitoring, 1-click area outage broadcasts, and instant bKash/Nagad WhatsApp &amp; SMS renewals from one workspace.
               </p>
 
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">
@@ -217,11 +217,11 @@ export default function LandingPage() {
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <Check className="w-4 h-4 text-emerald-500" strokeWidth={2} />
-                  <span>Merchant MFS SMS Auto-Capture</span>
+                  <span>Area Outage &amp; WhatsApp Alerts</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <Check className="w-4 h-4 text-emerald-500" strokeWidth={2} />
-                  <span>Customer &amp; Merchant Android Apps</span>
+                  <span>Customer &amp; Merchant Apps</span>
                 </span>
               </div>
             </motion.div>

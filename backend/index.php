@@ -59,6 +59,7 @@ require_once __DIR__ . '/controllers/TicketController.php';
 require_once __DIR__ . '/controllers/SaaSAppsController.php';
 require_once __DIR__ . '/controllers/MerchantAppController.php';
 require_once __DIR__ . '/controllers/TenantAppsController.php';
+require_once __DIR__ . '/controllers/OutageBroadcastController.php';
 require_once __DIR__ . '/controllers/SaaSGlobalFinanceController.php';
 
 // Parse Request Path and Method
@@ -1241,6 +1242,25 @@ if ($method === 'POST' && $uri === '/tenant/apps/notifications') {
 }
 if ($method === 'DELETE' && preg_match('#^/tenant/apps/notifications/([0-9]+)$#', $uri, $m)) {
     TenantAppsController::deleteNotification($m[1]);
+}
+
+// ---------------------------------------------------------------------
+// AREA OUTAGE & SCHEDULED MAINTENANCE BROADCAST
+// ---------------------------------------------------------------------
+if ($method === 'GET' && $uri === '/outage-broadcasts') {
+    OutageBroadcastController::overview();
+}
+if ($method === 'GET' && $uri === '/outage-broadcasts/preview-count') {
+    OutageBroadcastController::previewCount();
+}
+if ($method === 'POST' && $uri === '/outage-broadcasts') {
+    OutageBroadcastController::create();
+}
+if ($method === 'POST' && preg_match('#^/outage-broadcasts/([0-9]+)/resolve$#', $uri, $m)) {
+    OutageBroadcastController::resolve($m[1]);
+}
+if ($method === 'DELETE' && preg_match('#^/outage-broadcasts/([0-9]+)$#', $uri, $m)) {
+    OutageBroadcastController::delete($m[1]);
 }
 
 // ---------------------------------------------------------------------

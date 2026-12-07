@@ -236,6 +236,7 @@ export default function TenantLayout() {
         { label: 'Packages', path: '/dashboard/network/packages' },
         { label: 'Monitoring', path: '/dashboard/network/monitoring' },
         { label: 'Live Traffic', path: '/dashboard/network/monitoring/live-traffic' },
+        { label: 'Outage Broadcast', path: '/dashboard/network/outage-broadcast' },
       ];
       items.push({
         label: 'Network',

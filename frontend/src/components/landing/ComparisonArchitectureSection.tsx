@@ -39,6 +39,16 @@ const COMPARISON_ROWS = [
     mugdho: 'Merchant Android App auto-captures bKash, Nagad, Rocket & Upay SMS',
   },
   {
+    feature: 'Fiber Cut & Outage Alerts',
+    legacy: 'Manual phone calls or copying numbers into separate tools',
+    mugdho: '1-click Area / Sub-Area / POP broadcast via SMS, WhatsApp & Portal Banner',
+  },
+  {
+    feature: 'WhatsApp & Global Gateway',
+    legacy: 'SMS-only notices; slow separate merchant approval setup',
+    mugdho: 'Built-in WhatsApp QR queue + ready-to-use Global PGW settlements',
+  },
+  {
     feature: 'VIP & Free Policies',
     legacy: 'Risk of accidental cutoff during batch runs',
     mugdho: 'Built-in VIP exemption & Free never-expire rules',
