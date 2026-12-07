@@ -234,7 +234,11 @@ fun WebPortalInputBox(
                     ),
                     cursorBrush = SolidColor(palette.emeraldPrimary),
                     visualTransformation = if (isPassword && !passwordVisible) PasswordVisualTransformation() else VisualTransformation.None,
-                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (isPassword && keyboardType == KeyboardType.Text) KeyboardType.Password else keyboardType,
+                        imeAction = imeAction,
+                        autoCorrectEnabled = !isPassword && keyboardType != KeyboardType.Email,
+                    ),
                     keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }, onSearch = { onDone?.invoke() }),
                     modifier = Modifier
                         .fillMaxWidth()

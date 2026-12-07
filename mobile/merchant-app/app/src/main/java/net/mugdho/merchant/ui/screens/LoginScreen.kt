@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -66,6 +67,7 @@ fun LoginScreen(
     onToggleTheme: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val scrollState = rememberScrollState()
     var login by remember { mutableStateOf(tokenStore.getSavedLogin()) }
     var password by remember { mutableStateOf(tokenStore.getSavedSecret()) }
     var rememberMe by remember { mutableStateOf(tokenStore.isRememberMe()) }
@@ -99,8 +101,9 @@ fun LoginScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 20.dp),
+                .imePadding()
+                .verticalScroll(scrollState)
+                .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -200,6 +203,7 @@ fun LoginScreen(
                     leadingIcon = Icons.Rounded.Lock,
                     palette = palette,
                     isPassword = true,
+                    keyboardType = KeyboardType.Password,
                     imeAction = ImeAction.Done,
                     onDone = { submitLogin() }
                 )
