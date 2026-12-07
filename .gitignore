@@ -20,6 +20,9 @@ out/
 *.env
 backend/.env
 frontend/.env
+*.jks
+*.keystore
+keystore.properties
 
 # Databases & Backups (Keep schemas, ignore live dumps/sqlite)
 *.sqlite

@@ -21,6 +21,9 @@ backend/storage/wa-sessions
 *.env
 backend/.env
 frontend/.env
+*.jks
+*.keystore
+keystore.properties
 
 # Runtime Logs & Ephemeral Cache
 *.log
