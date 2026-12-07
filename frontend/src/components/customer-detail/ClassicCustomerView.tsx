@@ -2,7 +2,7 @@ import React from 'react';
 import { CustomerDetailResponse } from '@/types/customer.types';
 import { isLifetimeExpiry } from '@/lib/formatExpiry';
 import { formatOnuUptimeText } from '@/lib/formatOnuUptime';
-import { LayoutGrid, Sparkles, ChevronUp, ChevronDown, Server, MessageSquare, PhoneCall, ClipboardList, Activity, CreditCard as LucideCreditCard, Wifi, Copy, Check, Clock } from 'lucide-react';
+import { LayoutGrid, Sparkles, ChevronUp, ChevronDown, Server, MessageSquare, PhoneCall, ClipboardList, Activity, CreditCard as LucideCreditCard, Wifi, Copy, Check, Clock, RefreshCw } from 'lucide-react';
 
 export interface CustomerViewProps {
   id: string;
@@ -15,6 +15,7 @@ export interface CustomerViewProps {
   isActivating: boolean;
   isPingLoading: boolean;
   isSyncing: boolean;
+  isRefreshingOnu?: boolean;
   isDisconnecting: boolean;
   copiedMac: string | null;
   macBindingStatus: { hasCallerId: boolean; callerId: string | null } | null;
@@ -36,6 +37,7 @@ export interface CustomerViewProps {
   onRouterLoginOpen: () => void;
   onPing: () => void;
   onSync: () => void;
+  onRefreshOnu?: () => void;
   onDisconnectOpen: () => void;
   onCopy: (text: string) => void;
   formatCurrencyBDT: (amount: number | null) => string;
@@ -225,6 +227,7 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
     isActivating,
     isPingLoading,
     isSyncing,
+    isRefreshingOnu,
     isDisconnecting,
     copiedMac,
     macBindingStatus,
@@ -245,6 +248,7 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
     onRouterLoginOpen,
     onPing,
     onSync,
+    onRefreshOnu,
     onDisconnectOpen,
     onCopy,
     formatCurrencyBDT,
@@ -905,6 +909,18 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
                   <Server className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                   OLT: {onu.olt}
                 </span>
+              )}
+              {onu?.olt && onRefreshOnu && (
+                <button
+                  type="button"
+                  onClick={onRefreshOnu}
+                  disabled={Boolean(isRefreshingOnu)}
+                  title="Query OLT now for live ONU optical status"
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition-all active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingOnu ? 'animate-spin' : ''}`} />
+                  <span>{isRefreshingOnu ? 'Checking...' : 'Live Check'}</span>
+                </button>
               )}
             </div>
           </div>

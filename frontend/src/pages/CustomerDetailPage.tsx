@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import Swal from 'sweetalert2';
 import { escapeHtml } from '@/lib/swal';
@@ -362,6 +362,8 @@ export default function CustomerDetailPage() {
   const [isSavingRouter, setIsSavingRouter] = useState(false);
   const [macBindingStatus, setMacBindingStatus] = useState<{ hasCallerId: boolean; callerId: string | null } | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [isRefreshingOnu, setIsRefreshingOnu] = useState(false);
+  const autoOnuCheckedRef = useRef<string | null>(null);
   const [isDisconnecting, setIsDisconnecting] = useState(false);
   const [isDisconnectModalOpen, setIsDisconnectModalOpen] = useState(false);
   const [isRenewModalOpen, setIsRenewModalOpen] = useState(false);
@@ -1174,6 +1176,39 @@ export default function CustomerDetailPage() {
     }
   };
 
+  const handleRefreshOnu = async (silent = false) => {
+    if (!id || isRefreshingOnu) return;
+    setIsRefreshingOnu(true);
+    try {
+      const response = await customersService.refreshOnu(id);
+      if (response.success && response.onu) {
+        setCustomerData((prev) => (prev ? { ...prev, onu: response.onu } : prev));
+        if (!silent) {
+          toast.success(response.message || 'Live optical terminal status updated');
+        }
+      } else if (!silent) {
+        toast.error(response.message || 'Unable to refresh optical terminal status');
+      }
+    } catch (err: any) {
+      if (!silent) {
+        toast.error(err?.response?.data?.message || err?.message || 'Unable to refresh optical terminal status');
+      }
+    } finally {
+      setIsRefreshingOnu(false);
+    }
+  };
+
+  // Auto-reconcile stale OFFLINE ONU cache once when customer PPPoE session is already online
+  useEffect(() => {
+    if (!id || !customerData) return;
+    const isOnlineSession = Boolean(customerData.network?.onlineStatus);
+    const onuStatus = (customerData.onu?.status || '').toLowerCase();
+    if (isOnlineSession && onuStatus === 'offline' && customerData.onu?.olt && autoOnuCheckedRef.current !== id) {
+      autoOnuCheckedRef.current = id;
+      void handleRefreshOnu(true);
+    }
+  }, [id, customerData?.network?.onlineStatus, customerData?.onu?.status, customerData?.onu?.olt]);
+
   const handleProvisionToRouter = async () => {
     if (!id || !customerData) return;
     if (!pppoeCreate) {
@@ -1383,6 +1418,7 @@ export default function CustomerDetailPage() {
     isActivating,
     isPingLoading,
     isSyncing,
+    isRefreshingOnu,
     isDisconnecting,
     copiedMac,
     macBindingStatus,
@@ -1474,6 +1510,9 @@ export default function CustomerDetailPage() {
       setIsSyncModalOpen(true);
       setSyncResult(null);
       handleSync();
+    },
+    onRefreshOnu: () => {
+      void handleRefreshOnu(false);
     },
     onDisconnectOpen: () => {
       if (!pppoeDisconnect) {

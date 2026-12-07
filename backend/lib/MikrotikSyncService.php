@@ -2636,6 +2636,14 @@ class MikrotikSyncService {
                     $upDev->execute(['did' => $rId]);
                 } catch (\Throwable $t) {}
 
+                // Reconcile PON ports where PPPoE just came online while OLT cache still says offline
+                if ($totalOnlineUpdated > 0) {
+                    try {
+                        require_once __DIR__ . '/OltSyncService.php';
+                        OltSyncService::reconcileOnlineMismatchOnus($db, (int)($router['tenant_id'] ?? 0), 3);
+                    } catch (\Throwable $oltEx) {}
+                }
+
             } catch (\Throwable $e) {
                 if ($db->inTransaction()) {
                     $db->rollBack();

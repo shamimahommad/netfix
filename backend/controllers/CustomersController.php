@@ -2262,6 +2262,33 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
         Response::json($res);
     }
 
+    public static function refreshOnu(string $id): void {
+        $user = AuthMiddleware::requireAuth();
+        HierarchySecurityService::requirePermission((int)$user['user_id'], 'customer_view');
+        $tenantId = AuthMiddleware::getTenantId();
+        $db = Database::getConnection();
+
+        $realCid = self::getRealCustomerId($db, $id, $tenantId, ($user['role'] ?? '') === 'saas_admin', (int)$user['user_id']);
+        if (!$realCid) {
+            Response::error('Customer not found', 404);
+            return;
+        }
+
+        // Resolve actual customer tenant_id for saas_admin cross-tenant inspections
+        $stmtT = $db->prepare('SELECT tenant_id FROM customers WHERE id = ? LIMIT 1');
+        $stmtT->execute([$realCid]);
+        $custTenant = (int)($stmtT->fetchColumn() ?: $tenantId);
+
+        require_once __DIR__ . '/../lib/OltSyncService.php';
+        $res = OltSyncService::refreshCustomerOnu($db, $custTenant, (int)$realCid);
+        if (empty($res['success'])) {
+            Response::error($res['message'] ?? 'Unable to refresh optical terminal status', 422);
+            return;
+        }
+
+        Response::json($res);
+    }
+
     public static function provisionSecret(string $id): void {
         $user = AuthMiddleware::requireAuth();
         HierarchySecurityService::requirePermission((int)$user['user_id'], 'pppoe_create');

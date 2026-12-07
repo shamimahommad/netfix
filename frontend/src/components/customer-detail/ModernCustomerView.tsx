@@ -105,6 +105,7 @@ export default function ModernCustomerView(props: CustomerViewProps) {
     isActivating,
     isPingLoading,
     isSyncing,
+    isRefreshingOnu,
     isDisconnecting,
     copiedMac,
     macBindingStatus,
@@ -125,6 +126,7 @@ export default function ModernCustomerView(props: CustomerViewProps) {
     onRouterLoginOpen,
     onPing,
     onSync,
+    onRefreshOnu,
     onDisconnectOpen,
     onCopy,
     formatCurrencyBDT,
@@ -935,6 +937,18 @@ export default function ModernCustomerView(props: CustomerViewProps) {
                   <Server className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                   OLT: {onu.olt}
                 </span>
+              )}
+              {onu?.olt && onRefreshOnu && (
+                <button
+                  type="button"
+                  onClick={onRefreshOnu}
+                  disabled={Boolean(isRefreshingOnu)}
+                  title="Query OLT now for live ONU optical status"
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition-all active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingOnu ? 'animate-spin' : ''}`} />
+                  <span>{isRefreshingOnu ? 'Checking...' : 'Live Check'}</span>
+                </button>
               )}
             </div>
           </div>

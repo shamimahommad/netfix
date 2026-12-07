@@ -839,6 +839,290 @@ class OltSyncService {
     }
 
     /**
+     * Build the right vendor OLT client cleanly for both full sync & ultra-fast single-PON check.
+     */
+    private static function buildVendorClient(PDO $db, array $oltDev, int $timeout = 12): array {
+        $deviceId = (int)$oltDev['network_device_id'];
+        $mode = strtolower((string)($oltDev['connection_mode'] ?? 'direct'));
+        $ip = ($mode === 'vpn_tunnel' && !empty($oltDev['vpn_ip'])) ? trim((string)$oltDev['vpn_ip']) : trim((string)($oltDev['management_ip'] ?? ''));
+        if ($ip === '') {
+            return ['error' => 'OLT management IP is missing.'];
+        }
+
+        $vendor = strtolower(trim($oltDev['vendor'] ?? 'vsol'));
+        $isBdcom = ($vendor === 'bdcom');
+        $isBtpon = in_array($vendor, ['btpon', 'tbs', 'ip-com', 'ipcom']);
+        $isFocuscom = ($vendor === 'focuscom');
+        $isAtop = ($vendor === 'atop');
+        $isCdata = in_array($vendor, ['cdata', 'itlink', 'it-link', 'itcom', 'cortina']);
+
+        if ($isBdcom) {
+            $webP = (int)($oltDev['web_port'] ?? 0);
+            $mgmtP = (int)($oltDev['management_port'] ?? 0);
+            if ($webP > 0 || $mgmtP === 2321 || $mgmtP === 80 || $mgmtP === 8080) {
+                $port = $webP ?: ($mgmtP ?: 2321);
+                $proto = ($port == 443) ? 'https' : 'http';
+            } else {
+                $port = $mgmtP ?: 23;
+                $proto = 'telnet';
+            }
+        } elseif ($isCdata) {
+            $port = (int)($oltDev['web_port'] ?: ($oltDev['management_port'] ?: 1014));
+            $proto = ($port == 443) ? 'https' : 'http';
+        } else {
+            $defaultPort = $isBtpon ? 16148 : ($isFocuscom ? 2322 : ($isAtop ? 2000 : 1010));
+            $port = (int)($oltDev['web_port'] ?: ($oltDev['management_port'] ?: $defaultPort));
+            $proto = ($port == 443) ? 'https' : 'http';
+            if ($vendor === 'vsol' && $port != 80) {
+                $proto = 'https';
+            }
+        }
+
+        $user = $oltDev['api_username'] ?: ($isAtop ? 'root' : (($isBdcom || $isFocuscom || $isBtpon || $isCdata) ? 'admin' : 'star'));
+        $pass = $oltDev['api_password'] ?: (($isBdcom || $isFocuscom || $isBtpon || $isAtop || $isCdata) ? 'admin' : 'star321');
+
+        $fp = @fsockopen($ip, $port, $errno, $errstr, 2.5);
+        if (!$fp && $vendor === 'vsol') {
+            $altPort = ($port === 443) ? 80 : (($port === 80) ? 443 : 0);
+            if ($altPort > 0) {
+                $altFp = @fsockopen($ip, $altPort, $errno, $errstr, 2.5);
+                if ($altFp) {
+                    fclose($altFp);
+                    $port = $altPort;
+                    $proto = ($port === 443) ? 'https' : 'http';
+                    try {
+                        $db->prepare("UPDATE network_devices SET web_port = :wp WHERE network_device_id = :did")
+                            ->execute(['wp' => $port, 'did' => $deviceId]);
+                    } catch (\Throwable $e) {}
+                    $fp = true;
+                }
+            }
+        }
+
+        if (!$fp) {
+            return ['error' => 'OLT hardware is currently unreachable or offline.'];
+        }
+        if (is_resource($fp)) {
+            fclose($fp);
+        }
+
+        if ($isBdcom) {
+            $client = ($proto === 'http' || $proto === 'https' || $port === 2321 || $port === 80 || $port === 8080)
+                ? new BdcomWebOltClient($ip, $port, $user, $pass, $proto, $timeout)
+                : new BdcomOltClient($ip, $port, $user, $pass, $proto, $timeout);
+        } elseif ($isCdata) {
+            $client = new CdataOltClient($ip, $port, $user, $pass, $proto, $timeout);
+        } elseif ($isBtpon) {
+            $client = new BtponOltClient($ip, $port, $user, $pass, $proto, $timeout);
+        } elseif ($isFocuscom) {
+            $client = new FocuscomOltClient($ip, $port, $user, $pass, $proto, $timeout);
+        } elseif ($isAtop) {
+            $client = new AtopOltClient($ip, $port, $user, $pass, $proto, $timeout);
+        } else {
+            $client = new VsolOltClient($ip, $port, $user, $pass, $proto, $timeout);
+        }
+
+        return ['client' => $client, 'vendor' => $vendor];
+    }
+
+    /**
+     * Ultra-fast single-PON live refresh (~400-900ms for VSOL Web OLTs).
+     * Updates status, rx_power_dbm, uptime and last_sync_at ONLY for ONUs on $ponPort.
+     */
+    public static function syncSinglePon(PDO $db, array $oltDev, int $ponPort): array {
+        $t0 = microtime(true);
+        $deviceId = (int)$oltDev['network_device_id'];
+        $tenantId = (int)$oltDev['tenant_id'];
+        $ponPort = max(1, $ponPort);
+
+        $built = self::buildVendorClient($db, $oltDev, 12);
+        if (!empty($built['error']) || empty($built['client'])) {
+            return ['success' => false, 'message' => $built['error'] ?? 'OLT unreachable'];
+        }
+
+        $client = $built['client'];
+        $onus = $client->getOnus($ponPort, true);
+        if (empty($onus)) {
+            return ['success' => false, 'message' => "Unable to fetch live telemetry for PON {$ponPort}"];
+        }
+
+        self::ensureOltSchema($db);
+        $sql = "INSERT INTO olt_onus (tenant_id, network_device_id, pon_port, pon_port_name, onu_id, mac_address, rx_power_dbm, status, uptime, last_sync_at)
+                VALUES (:tid, :did, :pon, :pname, :onuid, :mac, :rx, :status, :uptime, NOW())
+                ON DUPLICATE KEY UPDATE
+                    pon_port = VALUES(pon_port),
+                    pon_port_name = VALUES(pon_port_name),
+                    onu_id = VALUES(onu_id),
+                    rx_power_dbm = VALUES(rx_power_dbm),
+                    status = VALUES(status),
+                    uptime = VALUES(uptime),
+                    last_sync_at = NOW()";
+        $stmt = $db->prepare($sql);
+
+        $db->beginTransaction();
+        try {
+            foreach ($onus as $onu) {
+                $pName = !empty($onu['ponPortName']) ? $onu['ponPortName'] : (!empty($onu['portName']) ? $onu['portName'] : ("EPON 0/{$ponPort}"));
+                $stmt->execute([
+                    'tid' => $tenantId,
+                    'did' => $deviceId,
+                    'pon' => $onu['ponPort'] ?? $ponPort,
+                    'pname' => $pName,
+                    'onuid' => $onu['onuId'] ?? 1,
+                    'mac' => $onu['macAddress'] ?? ($onu['mac'] ?? ''),
+                    'rx' => $onu['rxPowerDbm'] ?? null,
+                    'status' => $onu['status'] ?? 'online',
+                    'uptime' => !empty($onu['aliveTime']) ? $onu['aliveTime'] : (!empty($onu['uptime']) ? $onu['uptime'] : null),
+                ]);
+            }
+            $db->commit();
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) $db->rollBack();
+            return ['success' => false, 'message' => 'Service temporarily unavailable.'];
+        }
+
+        return [
+            'success' => true,
+            'ponPort' => $ponPort,
+            'count' => count($onus),
+            'durationMs' => (int)round((microtime(true) - $t0) * 1000),
+        ];
+    }
+
+    /**
+     * Refresh live ONU telemetry for a single customer (~0.5s).
+     */
+    public static function refreshCustomerOnu(PDO $db, int $tenantId, int $customerId): array {
+        $cStmt = $db->prepare("SELECT c.tenant_id AS c_tid, na.username, na.mac_address
+            FROM customers c
+            LEFT JOIN customer_network_accounts na ON na.customer_id = c.customer_id
+            WHERE c.customer_id = :cid LIMIT 1");
+        $cStmt->execute(['cid' => $customerId]);
+        $cust = $cStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$cust) {
+            return ['success' => false, 'message' => 'Customer not found.'];
+        }
+
+        $ctid = (int)($cust['c_tid'] ?? $tenantId);
+        $targetMac = !empty($cust['mac_address']) ? strtoupper(str_replace(['-', '.', ' '], ':', trim((string)$cust['mac_address']))) : '';
+        $targetUser = trim((string)($cust['username'] ?? ''));
+
+        $clauses = [];
+        $params = ['tid' => $tenantId, 'ctid' => $ctid];
+        if ($targetMac !== '') {
+            $clauses[] = "(o.router_mac = :rmac OR o.mac_address = :mmac)";
+            $params['rmac'] = $targetMac;
+            $params['mmac'] = $targetMac;
+        }
+        if ($targetUser !== '') {
+            $clauses[] = "(o.pppoe_username IS NOT NULL AND LOWER(o.pppoe_username) = LOWER(:uname))";
+            $params['uname'] = $targetUser;
+        }
+        if (empty($clauses)) {
+            return ['success' => false, 'message' => 'No MAC or PPPoE mapping found for this subscriber.'];
+        }
+
+        $sql = "SELECT o.id AS row_id, o.pon_port, nd.*
+                FROM olt_onus o
+                JOIN network_devices nd ON nd.network_device_id = o.network_device_id
+                WHERE (o.tenant_id = :tid OR o.tenant_id = :ctid)
+                  AND (" . implode(' OR ', $clauses) . ")
+                LIMIT 1";
+        $st = $db->prepare($sql);
+        $st->execute($params);
+        $matched = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$matched) {
+            return ['success' => false, 'message' => 'No linked ONU found for this subscriber yet. Run an OLT sync first.'];
+        }
+
+        $pon = (int)($matched['pon_port'] ?? 1);
+        $syncRes = self::syncSinglePon($db, $matched, $pon);
+        if (empty($syncRes['success'])) {
+            return $syncRes;
+        }
+
+        $reStmt = $db->prepare("SELECT o.*, nd.device_name FROM olt_onus o JOIN network_devices nd ON nd.network_device_id = o.network_device_id WHERE o.id = :rid LIMIT 1");
+        $reStmt->execute(['rid' => (int)$matched['row_id']]);
+        $fresh = $reStmt->fetch(PDO::FETCH_ASSOC) ?: $matched;
+
+        $onuIdFormatted = str_contains((string)$fresh['onu_id'], ':') ? explode(':', (string)$fresh['onu_id'])[1] : $fresh['onu_id'];
+        require_once __DIR__ . '/MacVendorService.php';
+
+        $onuObj = [
+            'olt' => $fresh['device_name'],
+            'onuMac' => $fresh['mac_address'],
+            'routerMac' => $fresh['router_mac'] ?? null,
+            'ponId' => $fresh['pon_port_name'] . ' (#' . $onuIdFormatted . ')',
+            'vlan' => !empty($fresh['vlan_id']) ? (string)$fresh['vlan_id'] : '—',
+            'power' => $fresh['rx_power_dbm'] !== null ? $fresh['rx_power_dbm'] . ' dBm' : '—',
+            'rxPower' => $fresh['rx_power_dbm'] !== null ? (float)$fresh['rx_power_dbm'] : null,
+            'status' => $fresh['status'],
+            'uptime' => (!empty($fresh['uptime']) && $fresh['uptime'] !== '00:00:00') ? (string)$fresh['uptime'] : null,
+            'distance' => ucfirst((string)$fresh['status']),
+            'lastUpdate' => $fresh['last_sync_at'],
+            'onuVendor' => !empty($fresh['mac_address']) ? MacVendorService::resolveVendor((string)$fresh['mac_address'], $db) : null,
+        ];
+
+        return [
+            'success' => true,
+            'durationMs' => $syncRes['durationMs'] ?? 0,
+            'data' => $onuObj,
+        ];
+    }
+
+    /**
+     * Auto-reconcile PON ports where PPPoE subscribers are currently ONLINE
+     * but cached `olt_onus.status` is still OFFLINE (e.g. post load-shedding recovery).
+     * Strictly rate-limited with a 5-minute per-PON cooldown so OLT hardware is never overloaded.
+     */
+    public static function reconcileOnlineMismatchOnus(PDO $db, ?int $tenantId = null, int $maxPons = 3): int {
+        require_once __DIR__ . '/RedisClient.php';
+        $where = ["o.status = 'offline'", "na.is_online = 1", "nd.device_type = 'olt'", "nd.status NOT IN ('inactive', 'decommissioned')"];
+        $params = [];
+        if ($tenantId !== null) {
+            $where[] = "o.tenant_id = :tid";
+            $params['tid'] = $tenantId;
+        }
+        $sql = "SELECT DISTINCT nd.*, o.pon_port
+                FROM olt_onus o
+                JOIN network_devices nd ON nd.network_device_id = o.network_device_id
+                JOIN customer_network_accounts na ON na.tenant_id = o.tenant_id
+                     AND (
+                         (o.pppoe_username IS NOT NULL AND LOWER(o.pppoe_username) = LOWER(na.username))
+                         OR (o.router_mac IS NOT NULL AND na.mac_address IS NOT NULL AND UPPER(o.router_mac) = UPPER(na.mac_address))
+                     )
+                WHERE " . implode(' AND ', $where) . "
+                LIMIT " . max(1, min(10, $maxPons));
+
+        try {
+            $st = $db->prepare($sql);
+            $st->execute($params);
+            $targets = $st->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        } catch (\Throwable $e) {
+            return 0;
+        }
+
+        $syncedPons = 0;
+        foreach ($targets as $row) {
+            $did = (int)$row['network_device_id'];
+            $pon = max(1, (int)$row['pon_port']);
+            $coolKey = "olt:pon_reconcile:{$did}:{$pon}";
+            $coolFile = __DIR__ . "/../cache/olt_pon_{$did}_{$pon}.txt";
+            if (RedisClient::cacheGet($coolKey, $coolFile)) {
+                continue;
+            }
+            RedisClient::cacheSet($coolKey, (string)time(), 300, $coolFile);
+            try {
+                $r = self::syncSinglePon($db, $row, $pon);
+                if (!empty($r['success'])) {
+                    $syncedPons++;
+                }
+            } catch (\Throwable $e) {}
+        }
+        return $syncedPons;
+    }
+
+    /**
      * Ensures olt_cron_runs table exists
      */
     public static function ensureOltCronSchema(PDO $db): void {

@@ -23,13 +23,16 @@ class VsolOltClient {
         $this->password = $password;
         $this->protocol = strtolower(trim($protocol ?: 'https'));
         $this->timeout = $timeout;
-        $this->cookieFile = tempnam(sys_get_temp_dir(), 'vsol_ck_');
+
+        $sessKey = hash('sha256', "{$this->host}:{$this->port}:{$this->username}:{$this->protocol}");
+        $this->cookieFile = sys_get_temp_dir() . '/vsol_sess_' . substr($sessKey, 0, 24) . '.txt';
+        if (is_file($this->cookieFile) && filesize($this->cookieFile) > 10 && (@filemtime($this->cookieFile) ?: 0) >= (time() - 900)) {
+            $this->isLoggedIn = true;
+        }
     }
 
     public function __destruct() {
-        if ($this->cookieFile && file_exists($this->cookieFile)) {
-            @unlink($this->cookieFile);
-        }
+        // Session cookie is intentionally persisted across short-lived requests (15 min TTL)
     }
 
     public function getPort(): int {
@@ -160,9 +163,9 @@ class VsolOltClient {
     }
 
     /**
-     * Perform an authenticated GET or POST request
+     * Perform an authenticated GET or POST request (auto-refreshes expired cached cookies once).
      */
-    private function request(string $endpoint, array $postData = [], bool $isPost = false, ?int $customTimeout = null): ?string {
+    private function request(string $endpoint, array $postData = [], bool $isPost = false, ?int $customTimeout = null, bool $allowRelogin = true): ?string {
         if (!$this->isLoggedIn && !$this->login()) {
             return null;
         }
@@ -174,7 +177,7 @@ class VsolOltClient {
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         $timeout = $customTimeout !== null ? $customTimeout : $this->timeout;
         curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
-        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 6);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
         curl_setopt($ch, CURLOPT_COOKIEJAR, $this->cookieFile);
         curl_setopt($ch, CURLOPT_COOKIEFILE, $this->cookieFile);
 
@@ -189,7 +192,100 @@ class VsolOltClient {
         if (PHP_VERSION_ID < 80000) { curl_close($ch); }
         unset($ch);
 
-        return ($code >= 200 && $code < 400 && $res && !$this->isLoginPageHtml($res)) ? $res : null;
+        if ($res && $this->isLoginPageHtml($res)) {
+            $this->isLoggedIn = false;
+            if ($this->cookieFile && is_file($this->cookieFile)) {
+                @unlink($this->cookieFile);
+            }
+            if ($allowRelogin && $this->login()) {
+                return $this->request($endpoint, $postData, $isPost, $customTimeout, false);
+            }
+            return null;
+        }
+
+        return ($code >= 200 && $code < 400 && $res) ? $res : null;
+    }
+
+    /**
+     * Execute multiple OLT HTTP requests concurrently using curl_multi.
+     *
+     * @param array<int|string, array{endpoint:string, post?:array, isPost?:bool, timeout?:int}> $items
+     * @return array<int|string, ?string>
+     */
+    private function requestMulti(array $items): array {
+        if (empty($items)) return [];
+        if (!$this->isLoggedIn && !$this->login()) {
+            return [];
+        }
+
+        $mh = curl_multi_init();
+        $handles = [];
+        foreach ($items as $key => $item) {
+            $url = $this->getBaseUrl() . '/' . ltrim($item['endpoint'], '/');
+            $ch = curl_init($url);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
+            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+            curl_setopt($ch, CURLOPT_TIMEOUT, (int)($item['timeout'] ?? $this->timeout));
+            curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
+            curl_setopt($ch, CURLOPT_COOKIEJAR, $this->cookieFile);
+            curl_setopt($ch, CURLOPT_COOKIEFILE, $this->cookieFile);
+            if (!empty($item['isPost'])) {
+                curl_setopt($ch, CURLOPT_POST, true);
+                curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($item['post'] ?? []));
+            }
+            curl_multi_add_handle($mh, $ch);
+            $handles[$key] = $ch;
+        }
+
+        $active = null;
+        do {
+            $mrc = curl_multi_exec($mh, $active);
+            if ($active) {
+                curl_multi_select($mh, 0.05);
+            }
+        } while ($active && $mrc === CURLM_OK);
+
+        $results = [];
+        $needsRelogin = false;
+        foreach ($handles as $key => $ch) {
+            $body = curl_multi_getcontent($ch);
+            $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            if ($body && $this->isLoginPageHtml($body)) {
+                $needsRelogin = true;
+                $results[$key] = null;
+            } elseif ($code >= 200 && $code < 400 && $body) {
+                $results[$key] = $body;
+            } else {
+                $results[$key] = null;
+            }
+            curl_multi_remove_handle($mh, $ch);
+            if (PHP_VERSION_ID < 80000) { curl_close($ch); }
+        }
+        curl_multi_close($mh);
+
+        // If cached cookie expired mid-batch, re-authenticate once and retry sequentially/parallel
+        if ($needsRelogin) {
+            $this->isLoggedIn = false;
+            if ($this->cookieFile && is_file($this->cookieFile)) {
+                @unlink($this->cookieFile);
+            }
+            if ($this->login()) {
+                foreach ($items as $key => $item) {
+                    if ($results[$key] === null) {
+                        $results[$key] = $this->request(
+                            $item['endpoint'],
+                            $item['post'] ?? [],
+                            !empty($item['isPost']),
+                            $item['timeout'] ?? null,
+                            false
+                        );
+                    }
+                }
+            }
+        }
+
+        return $results;
     }
 
     /**
@@ -416,18 +512,24 @@ class VsolOltClient {
      * Retrieve all ONUs from OLT optical diagnosis and status tables
      */
     public function getOnus(?int $targetPon = null, bool $forceRefresh = false): array {
-        // STEP 1: Query onustatusinfo.html FIRST!
-        // Fast, in-memory table with online/offline status, alive time, distance, and deregister reason.
-        // Takes ~200ms and NEVER times out even with 500+ ONUs.
-        // DO NOT send port_refresh => 'Refresh' as that triggers a slow synchronous hardware laser poll.
-        $statusPost = ['select' => '255', 'who' => '100'];
+        // STEP 1 & 2 FAST PATH for Single-PON target: fetch Status + Optical Diag concurrently!
+        $preloadedDiagHtml = null;
         if ($targetPon !== null) {
-            $statusPost['select'] = (string)$targetPon;
-        }
-
-        $statusHtml = $this->request('onustatusinfo.html', $statusPost, true, 20);
-        if (!$statusHtml) {
-            $statusHtml = $this->request('onustatusinfo.html', [], false, 15);
+            $batch = $this->requestMulti([
+                'status' => ['endpoint' => 'onustatusinfo.html', 'post' => ['select' => (string)$targetPon, 'who' => '100'], 'isPost' => true, 'timeout' => 12],
+                'diag' => ['endpoint' => 'onuopmdiag.html', 'post' => ['select' => (string)$targetPon, 'who' => '100'], 'isPost' => true, 'timeout' => 14],
+            ]);
+            $statusHtml = $batch['status'] ?? null;
+            $preloadedDiagHtml = $batch['diag'] ?? null;
+            if (!$statusHtml) {
+                $statusHtml = $this->request('onustatusinfo.html', [], false, 12);
+            }
+        } else {
+            $statusPost = ['select' => '255', 'who' => '100'];
+            $statusHtml = $this->request('onustatusinfo.html', $statusPost, true, 20);
+            if (!$statusHtml) {
+                $statusHtml = $this->request('onustatusinfo.html', [], false, 15);
+            }
         }
 
         $statusData = [];
@@ -610,15 +712,25 @@ class VsolOltClient {
         };
 
         if ($targetPon !== null) {
-            $diagHtml = $this->request('onuopmdiag.html', ['select' => (string)$targetPon, 'who' => '100'], true, 18);
+            $diagHtml = $preloadedDiagHtml ?: $this->request('onuopmdiag.html', ['select' => (string)$targetPon, 'who' => '100'], true, 14);
             if (!$diagHtml && !$this->lastTimedOut) {
                 $diagHtml = $this->request('onuopmdiag.html', [], false, 10);
             }
             $parseDiagHtml($diagHtml, $diagData);
         } elseif (count($ponList) > 4 || count($statusData) > 180) {
-            foreach ($ponList as $pNum) {
-                $pHtml = $this->request('onuopmdiag.html', ['select' => (string)$pNum, 'who' => '100'], true, 12);
-                $parseDiagHtml($pHtml, $diagData);
+            foreach (array_chunk($ponList, 4) as $chunk) {
+                $batchItems = [];
+                foreach ($chunk as $pNum) {
+                    $batchItems[$pNum] = [
+                        'endpoint' => 'onuopmdiag.html',
+                        'post' => ['select' => (string)$pNum, 'who' => '100'],
+                        'isPost' => true,
+                        'timeout' => 12,
+                    ];
+                }
+                foreach ($this->requestMulti($batchItems) as $pHtml) {
+                    $parseDiagHtml($pHtml, $diagData);
+                }
             }
             if (empty($diagData)) {
                 $diagHtml = $this->request('onuopmdiag.html', ['select' => '255', 'who' => '100'], true, 22);
@@ -635,9 +747,19 @@ class VsolOltClient {
                     $parseDiagHtml($diagHtml, $diagData);
                 }
                 if (empty($diagData) && !empty($ponList)) {
-                    foreach ($ponList as $pNum) {
-                        $pHtml = $this->request('onuopmdiag.html', ['select' => (string)$pNum, 'who' => '100'], true, 12);
-                        $parseDiagHtml($pHtml, $diagData);
+                    foreach (array_chunk($ponList, 4) as $chunk) {
+                        $batchItems = [];
+                        foreach ($chunk as $pNum) {
+                            $batchItems[$pNum] = [
+                                'endpoint' => 'onuopmdiag.html',
+                                'post' => ['select' => (string)$pNum, 'who' => '100'],
+                                'isPost' => true,
+                                'timeout' => 12,
+                            ];
+                        }
+                        foreach ($this->requestMulti($batchItems) as $pHtml) {
+                            $parseDiagHtml($pHtml, $diagData);
+                        }
                     }
                 }
             }
@@ -799,9 +921,19 @@ class VsolOltClient {
             }
 
             if (empty($entries) && !empty($ponPortOptions)) {
-                foreach ($ponPortOptions as $optVal) {
-                    $pHtml = $this->request('macinfo.html', ['macport' => $optVal, 'who' => '100'], true, 12);
-                    $parseMacHtml($pHtml, $entries);
+                foreach (array_chunk($ponPortOptions, 4) as $chunk) {
+                    $batchItems = [];
+                    foreach ($chunk as $idx => $optVal) {
+                        $batchItems[$idx] = [
+                            'endpoint' => 'macinfo.html',
+                            'post' => ['macport' => $optVal, 'who' => '100'],
+                            'isPost' => true,
+                            'timeout' => 12,
+                        ];
+                    }
+                    foreach ($this->requestMulti($batchItems) as $pHtml) {
+                        $parseMacHtml($pHtml, $entries);
+                    }
                 }
             }
         }

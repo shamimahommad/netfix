@@ -310,6 +310,11 @@ export const customersService = {
     return response.data;
   },
 
+  async refreshOnu(customerId: string): Promise<{ success: boolean; onu: any; ponPort?: number; elapsedMs?: number; message?: string }> {
+    const response = await api.post<{ success: boolean; onu: any; ponPort?: number; elapsedMs?: number; message?: string }>(`/customers/${customerId}/refresh-onu`);
+    return response.data;
+  },
+
   async provisionToMikrotik(customerId: string): Promise<{ success: boolean; data: any; message?: string }> {
     const response = await api.post<{ success: boolean; data: any; message?: string }>(`/customers/${customerId}/provision`);
     return response.data;
