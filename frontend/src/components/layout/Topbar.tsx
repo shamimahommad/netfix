@@ -779,7 +779,7 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
             <button
               type="button"
               onClick={() => setIsAvatarDropdownOpen((o) => !o)}
-              className="w-10 h-10 rounded-full bg-gradient-to-br from-indigo-500 to-purple-500 flex items-center justify-center text-white shadow-lg hover:ring-2 hover:ring-indigo-300 dark:hover:ring-indigo-600 transition-all focus:outline-none focus:ring-2 focus:ring-indigo-400"
+              className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-600 to-cyan-600 flex items-center justify-center text-white shadow-lg hover:ring-2 hover:ring-blue-300 dark:hover:ring-blue-600 transition-all focus:outline-none focus:ring-2 focus:ring-blue-400"
               aria-label="User menu"
               aria-expanded={isAvatarDropdownOpen}
             >
@@ -887,7 +887,7 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
           <button
             type="button"
             onClick={() => setIsAvatarDropdownOpen((o) => !o)}
-            className="w-8 h-8 rounded-full bg-gradient-to-br from-indigo-500 to-purple-500 flex items-center justify-center text-white shadow-lg focus:outline-none focus:ring-2 focus:ring-indigo-400"
+            className="w-8 h-8 rounded-full bg-gradient-to-br from-blue-600 to-cyan-600 flex items-center justify-center text-white shadow-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
             aria-label="User menu"
             aria-expanded={isAvatarDropdownOpen}
           >

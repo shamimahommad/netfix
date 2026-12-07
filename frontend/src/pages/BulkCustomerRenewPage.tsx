@@ -352,7 +352,7 @@ export default function BulkCustomerRenewPage() {
       </div>
 
       {/* Renewal Batch Parameters & Action Card */}
-      <div className="bg-gradient-to-br from-blue-50 via-indigo-50 to-purple-50 dark:from-slate-800/90 dark:via-slate-800/70 dark:to-indigo-950/40 p-5 rounded-2xl border border-blue-200/60 dark:border-slate-700/80 shadow-xs flex flex-wrap items-center justify-between gap-5">
+      <div className="bg-gradient-to-br from-blue-50 via-sky-50 to-cyan-50 dark:from-slate-800/90 dark:via-slate-800/70 dark:to-slate-900/60 p-5 rounded-2xl border border-blue-200/60 dark:border-slate-700/80 shadow-xs flex flex-wrap items-center justify-between gap-5">
         <div className="flex flex-wrap items-center gap-6">
           {/* Renewal Period */}
           <div>

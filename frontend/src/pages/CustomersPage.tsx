@@ -1912,7 +1912,7 @@ export default function CustomersPage() {
             {isDesktopViewport ? (
             <div className="overflow-x-auto overflow-y-visible">
               <table className="w-full" style={{ tableLayout: 'auto' }}>
-                <thead className="bg-gradient-to-r from-blue-50 via-indigo-50 to-purple-50 dark:from-slate-700/50 dark:via-slate-800/50 dark:to-slate-800/50 border-b-2 border-blue-200 dark:border-slate-700 sticky top-0 z-10">
+                <thead className="bg-gradient-to-r from-slate-50 via-blue-50/70 to-sky-50/70 dark:from-slate-700/50 dark:via-slate-800/50 dark:to-slate-800/50 border-b-2 border-blue-200 dark:border-slate-700 sticky top-0 z-10">
                   <tr>
                     <th className="px-2 py-2 text-left" style={{ width: '48px' }}>
                       <ModernCheckbox
@@ -2089,7 +2089,7 @@ export default function CustomersPage() {
                         </>
                       )}
                       <th 
-                        className="px-2 py-2 text-center text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider sticky right-0 z-20 bg-gradient-to-r from-blue-50 via-indigo-50 to-purple-50 dark:from-slate-700/50 dark:via-slate-800/50 dark:to-slate-800/50" 
+                        className="px-2 py-2 text-center text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider sticky right-0 z-20 bg-gradient-to-r from-slate-50 via-blue-50/70 to-sky-50/70 dark:from-slate-700/50 dark:via-slate-800/50 dark:to-slate-800/50" 
                         style={{ 
                           width: '64px', 
                           minWidth: '64px', 
@@ -2523,7 +2523,7 @@ export default function CustomersPage() {
               <div>
                 <div className="overflow-x-auto scrollbar-thin scrollbar-thumb-gray-300 scrollbar-track-transparent">
                   <table className="w-full" style={{ minWidth: 'max-content', tableLayout: 'auto' }}>
-                    <thead className="bg-gradient-to-r from-blue-50 via-indigo-50 to-purple-50 dark:from-slate-700/50 dark:via-slate-800/50 dark:to-slate-800/50 border-b-2 border-blue-200 dark:border-slate-700 sticky top-0 z-10">
+                    <thead className="bg-gradient-to-r from-slate-50 via-blue-50/70 to-sky-50/70 dark:from-slate-700/50 dark:via-slate-800/50 dark:to-slate-800/50 border-b-2 border-blue-200 dark:border-slate-700 sticky top-0 z-10">
                       <tr>
                         <th className="px-2 py-2 text-left" style={{ width: '48px' }}>
                           <ModernCheckbox
@@ -2700,7 +2700,7 @@ export default function CustomersPage() {
                           </>
                         )}
                         <th 
-                          className="px-2 py-2 text-center text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider sticky right-0 z-20 bg-gradient-to-r from-blue-50 via-indigo-50 to-purple-50 dark:from-slate-700/50 dark:via-slate-800/50 dark:to-slate-800/50" 
+                          className="px-2 py-2 text-center text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider sticky right-0 z-20 bg-gradient-to-r from-slate-50 via-blue-50/70 to-sky-50/70 dark:from-slate-700/50 dark:via-slate-800/50 dark:to-slate-800/50" 
                           style={{ 
                             width: '64px', 
                             minWidth: '64px', 

@@ -267,7 +267,7 @@ export default function CreateCustomerModal({ isOpen, onClose, onSuccess }: Crea
           </div>
 
           {/* Email */}
-          <div className="bg-gradient-to-br from-purple-50 to-pink-50 dark:from-purple-900/20 dark:to-pink-900/20 p-5 rounded-xl border border-purple-100 dark:border-purple-800">
+          <div className="bg-gradient-to-br from-slate-50 to-blue-50/70 dark:from-slate-800/60 dark:to-blue-950/20 p-5 rounded-xl border border-slate-200 dark:border-slate-700">
             <label htmlFor="email" className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
               Email Address <span className="text-slate-500 dark:text-slate-400 text-xs font-normal">(Optional)</span>
             </label>

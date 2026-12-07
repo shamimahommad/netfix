@@ -49,7 +49,7 @@ const CATEGORY_META: Record<
   reseller: {
     label: 'Downline & Resellers',
     icon: <Layers className="w-4 h-4" />,
-    color: 'from-purple-500/10 to-pink-500/10 text-purple-600 dark:text-purple-400 border-purple-200 dark:border-purple-800',
+    color: 'from-blue-500/10 to-cyan-500/10 text-blue-600 dark:text-blue-400 border-blue-200 dark:border-blue-800',
   },
   visibility: {
     label: 'Privacy & Hiding',

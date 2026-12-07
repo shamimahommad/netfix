@@ -1890,10 +1890,10 @@ export default function MikroTikPage() {
                       </div>
 
                       {/* RouterOS Version */}
-                      <div className="p-4 rounded-xl bg-gradient-to-br from-purple-50 to-pink-50 dark:from-purple-950/30 dark:to-pink-950/30 border border-purple-100 dark:border-purple-900/40 shadow-sm">
-                        <div className="flex items-center justify-between text-purple-600 dark:text-purple-400 mb-2">
+                      <div className="p-4 rounded-xl bg-gradient-to-br from-sky-50 to-cyan-50 dark:from-sky-950/30 dark:to-cyan-950/30 border border-sky-100 dark:border-sky-900/40 shadow-sm">
+                        <div className="flex items-center justify-between text-sky-600 dark:text-sky-400 mb-2">
                           <Server className="w-5 h-5" />
-                          <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-purple-200/60 dark:bg-purple-900/60">OS</span>
+                          <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-sky-200/60 dark:bg-sky-900/60">OS</span>
                         </div>
                         <div className="text-lg font-bold text-slate-900 dark:text-slate-100 truncate" title={diagData.version}>
                           {diagData.version}

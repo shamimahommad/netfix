@@ -38,14 +38,14 @@ function SidebarMenuItem({ item, isOpen = false, onToggle, onClose }: SidebarMen
     SMS: 'from-sky-500/20 via-sky-400/10 to-sky-500/5 text-sky-600',
     'Service Area': 'from-rose-500/20 via-rose-400/10 to-rose-500/5 text-rose-600',
     Hotspot: 'from-orange-500/20 via-red-400/10 to-orange-500/5 text-orange-600',
-    Reseller: 'from-violet-500/25 via-purple-500/15 to-violet-500/5 text-violet-600',
+    Reseller: 'from-indigo-500/20 via-blue-500/10 to-indigo-500/5 text-indigo-600',
     'Topup Balance': 'from-cyan-500/20 via-cyan-400/10 to-cyan-500/5 text-cyan-600',
     Report: 'from-indigo-500/20 via-indigo-400/10 to-indigo-500/5 text-indigo-600',
     Map: 'from-teal-500/20 via-teal-400/10 to-teal-500/5 text-teal-600',
-    Support: 'from-fuchsia-500/20 via-fuchsia-400/10 to-fuchsia-500/5 text-fuchsia-600',
+    Support: 'from-teal-500/20 via-emerald-400/10 to-teal-500/5 text-teal-600',
     Network: 'from-sky-500/20 via-blue-500/10 to-sky-500/5 text-sky-600',
     Settings: 'from-slate-500/20 via-slate-400/10 to-slate-500/5 text-slate-700',
-    'My Packages': 'from-purple-500/20 via-purple-400/10 to-purple-500/5 text-purple-600',
+    'My Packages': 'from-blue-500/20 via-sky-400/10 to-blue-500/5 text-blue-600',
   };
 
   const accentClass =

@@ -50,12 +50,12 @@ function TransferArrowIcon({ className = 'w-5 h-5' }: { className?: string }) {
 /** Animated transfer indicator: horizontal arrow with moving dots */
 function AnimatedTransferIndicator() {
   return (
-    <div className="flex items-center justify-center gap-1 px-4 py-3 rounded-2xl bg-gradient-to-r from-blue-50 via-indigo-50 to-violet-50 dark:from-blue-950/30 dark:via-indigo-950/30 dark:to-violet-950/30 border border-blue-100 dark:border-indigo-800/50">
+    <div className="flex items-center justify-center gap-1 px-4 py-3 rounded-2xl bg-gradient-to-r from-blue-50 via-sky-50 to-cyan-50 dark:from-blue-950/30 dark:via-sky-950/30 dark:to-cyan-950/30 border border-blue-100 dark:border-sky-800/50">
       <div className="flex items-center gap-0.5">
         <span className="w-2 h-2 rounded-full bg-blue-400 animate-[transferDot_1.2s_ease-in-out_infinite]" />
-        <span className="w-2 h-2 rounded-full bg-indigo-500 animate-[transferDot_1.2s_ease-in-out_0.15s_infinite]" />
-        <span className="w-2 h-2 rounded-full bg-violet-500 animate-[transferDot_1.2s_ease-in-out_0.3s_infinite]" />
-        <span className="w-2 h-2 rounded-full bg-fuchsia-500 animate-[transferDot_1.2s_ease-in-out_0.45s_infinite]" />
+        <span className="w-2 h-2 rounded-full bg-sky-500 animate-[transferDot_1.2s_ease-in-out_0.15s_infinite]" />
+        <span className="w-2 h-2 rounded-full bg-cyan-500 animate-[transferDot_1.2s_ease-in-out_0.3s_infinite]" />
+        <span className="w-2 h-2 rounded-full bg-teal-500 animate-[transferDot_1.2s_ease-in-out_0.45s_infinite]" />
       </div>
       <TransferArrowIcon className="w-7 h-7 text-indigo-500 mx-2 drop-shadow-sm" />
       <div className="flex items-center gap-0.5">
@@ -267,7 +267,7 @@ export default function PackageCopyPage() {
     return (
       <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/30 to-indigo-50/40 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/20 p-6 flex items-center justify-center">
         <div className="max-w-md w-full text-center bg-white dark:bg-slate-800 rounded-2xl shadow-lg border border-gray-200 dark:border-slate-700 p-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-violet-100 to-purple-100 dark:from-violet-900/40 dark:to-purple-900/40 text-violet-600 dark:text-violet-400 mb-4">
+          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-blue-100 to-cyan-100 dark:from-blue-900/40 dark:to-cyan-900/40 text-blue-600 dark:text-blue-400 mb-4">
             <PackageIcon className="w-8 h-8" />
           </div>
           <p className="text-gray-700 dark:text-slate-300 mb-6">{error || 'No source server.'}</p>
@@ -322,7 +322,7 @@ export default function PackageCopyPage() {
                     type="button"
                     onClick={handleTransferClick}
                     disabled={selectedIds.length === 0 || transferring}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-500 via-indigo-500 to-violet-600 text-white text-sm font-semibold shadow-lg shadow-indigo-500/30 hover:shadow-xl hover:shadow-indigo-500/40 hover:scale-[1.02] focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 transition-all"
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 via-sky-500 to-cyan-600 text-white text-sm font-semibold shadow-lg shadow-blue-500/30 hover:shadow-xl hover:shadow-blue-500/40 hover:scale-[1.02] focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 transition-all"
                   >
                     {transferring ? (
                       <>
@@ -408,7 +408,7 @@ export default function PackageCopyPage() {
           </div>
         ) : packages.length === 0 ? (
           <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-md border border-gray-200 dark:border-slate-700 p-12 text-center">
-            <div className="inline-flex items-center justify-center w-20 h-20 rounded-2xl bg-gradient-to-br from-violet-100 to-fuchsia-100 dark:from-violet-900/40 dark:to-fuchsia-900/40 text-violet-500 dark:text-violet-400 mb-4">
+            <div className="inline-flex items-center justify-center w-20 h-20 rounded-2xl bg-gradient-to-br from-blue-100 to-cyan-100 dark:from-blue-900/40 dark:to-cyan-900/40 text-blue-500 dark:text-blue-400 mb-4">
               <PackageIcon className="w-10 h-10" />
             </div>
             <p className="font-semibold text-gray-800 dark:text-slate-200">No packages available on this server.</p>
@@ -420,12 +420,12 @@ export default function PackageCopyPage() {
             <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-md border border-gray-200 dark:border-slate-700 p-6 overflow-hidden">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4 pb-4 border-b border-gray-100 dark:border-slate-700">
                 <div className="flex items-center gap-3">
-                  <div className="flex items-center justify-center w-12 h-12 rounded-xl bg-gradient-to-br from-violet-500 to-fuchsia-500 text-white shadow-lg shadow-violet-500/30">
+                  <div className="flex items-center justify-center w-12 h-12 rounded-xl bg-gradient-to-br from-blue-600 to-cyan-500 text-white shadow-lg shadow-blue-500/30">
                     <PackageIcon className="w-6 h-6" />
                   </div>
                   <div>
                     <h2 className="font-bold text-gray-900 dark:text-white">Available Packages</h2>
-                    <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-gradient-to-r from-violet-100 to-fuchsia-100 dark:from-violet-500/20 dark:to-fuchsia-500/20 text-violet-700 dark:text-violet-300 mt-1">
+                    <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-gradient-to-r from-blue-100 to-cyan-100 dark:from-blue-500/20 dark:to-cyan-500/20 text-blue-700 dark:text-blue-300 mt-1">
                       {filteredPackages.length} Package{filteredPackages.length !== 1 ? 's' : ''}
                     </span>
                   </div>
@@ -581,7 +581,7 @@ export default function PackageCopyPage() {
                 type="button"
                 onClick={handleTransferClick}
                 disabled={selectedIds.length === 0 || transferring}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-500 via-indigo-500 to-violet-600 text-white text-sm font-semibold shadow-lg shadow-indigo-500/30 hover:shadow-xl hover:shadow-indigo-500/40 hover:scale-[1.02] focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 transition-all"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 via-sky-500 to-cyan-600 text-white text-sm font-semibold shadow-lg shadow-blue-500/30 hover:shadow-xl hover:shadow-blue-500/40 hover:scale-[1.02] focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 transition-all"
               >
                 {transferring ? (
                   <>

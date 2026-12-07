@@ -2228,7 +2228,7 @@ export default function CustomerDetailPage() {
                           <WifiIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-indigo-500 pointer-events-none" />
                         </div>
                         {renewForm.plan_price > 0 && (
-                          <div className="px-3 py-2 bg-gradient-to-r from-indigo-500 to-purple-600 text-white rounded-lg text-xs sm:text-sm font-bold min-w-[75px] text-center shadow-md">
+                          <div className="px-3 py-2 bg-gradient-to-r from-blue-600 to-cyan-600 text-white rounded-lg text-xs sm:text-sm font-bold min-w-[75px] text-center shadow-md">
                             {renewForm.plan_price}Tk
                           </div>
                         )}

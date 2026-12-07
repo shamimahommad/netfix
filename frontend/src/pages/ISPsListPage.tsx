@@ -40,8 +40,8 @@ import { useTableSort } from '@/hooks/useTableSort';
 
 const CARD_COLORS = [
   'from-blue-600 to-indigo-600',
-  'from-indigo-600 to-purple-600',
-  'from-purple-600 to-pink-600',
+  'from-blue-600 to-sky-600',
+  'from-cyan-600 to-teal-600',
   'from-teal-600 to-emerald-600',
   'from-sky-600 to-cyan-600',
   'from-amber-600 to-orange-600',
