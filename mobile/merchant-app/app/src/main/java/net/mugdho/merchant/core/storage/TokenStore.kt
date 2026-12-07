@@ -104,6 +104,14 @@ class TokenStore(context: Context) {
     private val _pendingCount = MutableStateFlow(getPendingQueue().size)
     val pendingCount: StateFlow<Int> = _pendingCount.asStateFlow()
 
+    private val _lastDiagnostic = MutableStateFlow(prefs.getString(KEY_LAST_DIAG, "Waiting for incoming MFS SMS or notification...") ?: "")
+    val lastDiagnostic: StateFlow<String> = _lastDiagnostic.asStateFlow()
+
+    fun setLastDiagnostic(status: String) {
+        prefs.edit().putString(KEY_LAST_DIAG, status).apply()
+        _lastDiagnostic.value = status
+    }
+
     fun getAccessToken(): String? = KeystoreCipher.decrypt(prefs.getString(KEY_ACCESS_TOKEN, null))?.takeIf { it.isNotBlank() }
     fun getRefreshToken(): String? = KeystoreCipher.decrypt(prefs.getString(KEY_REFRESH_TOKEN, null))?.takeIf { it.isNotBlank() }
 
@@ -262,6 +270,7 @@ class TokenStore(context: Context) {
         private const val KEY_KEEP_ALIVE = "mfs_keep_alive"
         private const val KEY_PROCESSED_TRX = "mfs_processed_trx"
         private const val KEY_PENDING_QUEUE = "mfs_pending_queue"
+        private const val KEY_LAST_DIAG = "mfs_last_diagnostic"
 
         fun normalizeBaseUrl(raw: String): String {
             var clean = raw.trim()

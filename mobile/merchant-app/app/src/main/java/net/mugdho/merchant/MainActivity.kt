@@ -1,6 +1,7 @@
 package net.mugdho.merchant
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -112,6 +113,12 @@ private fun MugdhoMerchantRoot(app: MerchantApplication) {
     val isLoggedIn by tokenStore.isLoggedIn.collectAsState()
     val themePref by tokenStore.themeMode.collectAsState()
     val pendingOfflineCount by tokenStore.pendingCount.collectAsState()
+    val lastDiagnostic by tokenStore.lastDiagnostic.collectAsState()
+    val isXiaomiDevice = remember {
+        Build.MANUFACTURER.equals("xiaomi", ignoreCase = true) ||
+            Build.BRAND.equals("redmi", ignoreCase = true) ||
+            Build.BRAND.equals("poco", ignoreCase = true)
+    }
     val systemDark = isSystemInDarkTheme()
     val isDark = when (themePref) {
         "dark" -> true
@@ -147,27 +154,56 @@ private fun MugdhoMerchantRoot(app: MerchantApplication) {
     var notifGranted by remember { mutableStateOf(hasNotifPerm()) }
     var batteryExempt by remember { mutableStateOf(hasBatteryExempt()) }
 
-    val permsLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) {
-        smsGranted = hasSmsPerm()
-        if (isLoggedIn && tokenStore.isKeepAliveEnabled()) {
-            MerchantKeepAliveService.start(context)
+    fun openAppDetailsSettings() {
+        runCatching {
+            context.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:${context.packageName}")
+                }
+            )
         }
     }
 
-    fun requestSmsAndNotifPermissions() {
-        val perms = buildList {
-            add(Manifest.permission.RECEIVE_SMS)
-            add(Manifest.permission.READ_SMS)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                add(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }.toTypedArray()
-        permsLauncher.launch(perms)
+    fun openMiuiAutostart() {
+        val candidates = listOf(
+            Intent().setComponent(ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")),
+            Intent("miui.intent.action.OP_AUTO_START").addCategory(Intent.CATEGORY_DEFAULT),
+        )
+        for (i in candidates) {
+            if (runCatching { context.startActivity(i) }.isSuccess) return
+        }
+        openAppDetailsSettings()
+    }
+
+    fun openMiuiPermissions() {
+        val candidates = listOf(
+            Intent("miui.intent.action.APP_PERM_EDITOR").apply {
+                setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity")
+                putExtra("extra_pkgname", context.packageName)
+            },
+            Intent("miui.intent.action.APP_PERM_EDITOR").apply {
+                setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.AppPermissionsEditorActivity")
+                putExtra("extra_pkgname", context.packageName)
+            },
+            Intent("miui.intent.action.APP_PERM_EDITOR").apply {
+                putExtra("extra_pkgname", context.packageName)
+            },
+        )
+        for (i in candidates) {
+            if (runCatching { context.startActivity(i) }.isSuccess) return
+        }
+        openAppDetailsSettings()
     }
 
     fun requestBatteryExemption() {
+        if (isXiaomiDevice) {
+            val miuiBattery = Intent().apply {
+                component = ComponentName("com.miui.powerkeeper", "com.miui.powerkeeper.ui.HiddenAppsConfigActivity")
+                putExtra("package_name", context.packageName)
+                putExtra("package_label", "Mugdho Merchant")
+            }
+            if (runCatching { context.startActivity(miuiBattery) }.isSuccess) return
+        }
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 val i = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
@@ -176,23 +212,7 @@ private fun MugdhoMerchantRoot(app: MerchantApplication) {
                 context.startActivity(i)
             }
         }.onFailure {
-            runCatching {
-                context.startActivity(
-                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                        data = Uri.parse("package:${context.packageName}")
-                    }
-                )
-            }
-        }
-    }
-
-    fun openAppDetailsSettings() {
-        runCatching {
-            context.startActivity(
-                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                    data = Uri.parse("package:${context.packageName}")
-                }
-            )
+            openAppDetailsSettings()
         }
     }
 
@@ -235,6 +255,29 @@ private fun MugdhoMerchantRoot(app: MerchantApplication) {
                 loadingAll = false
             }
         }
+    }
+
+    val permsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        smsGranted = hasSmsPerm()
+        if (isLoggedIn) {
+            if (tokenStore.isKeepAliveEnabled()) {
+                MerchantKeepAliveService.start(context)
+            }
+            refreshAll()
+        }
+    }
+
+    fun requestSmsAndNotifPermissions() {
+        val perms = buildList {
+            add(Manifest.permission.RECEIVE_SMS)
+            add(Manifest.permission.READ_SMS)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }.toTypedArray()
+        permsLauncher.launch(perms)
     }
 
     LaunchedEffect(isLoggedIn) {
@@ -340,6 +383,8 @@ private fun MugdhoMerchantRoot(app: MerchantApplication) {
                         MerchantTab.HOME -> DashboardScreen(
                             data = dashboard,
                             pendingOfflineCount = pendingOfflineCount,
+                            lastDiagnostic = lastDiagnostic,
+                            isXiaomiDevice = isXiaomiDevice,
                             smsPermissionGranted = smsGranted,
                             notifPermissionGranted = notifGranted,
                             batteryOptimizationIgnored = batteryExempt,
@@ -351,6 +396,25 @@ private fun MugdhoMerchantRoot(app: MerchantApplication) {
                                 context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                             },
                             onRequestBatteryOptimization = { requestBatteryExemption() },
+                            onOpenMiuiAutostart = { openMiuiAutostart() },
+                            onOpenMiuiPermissions = { openMiuiPermissions() },
+                            onScanInboxNow = {
+                                scope.launch {
+                                    loadingAll = true
+                                    try {
+                                        app.syncPendingAndInbox()
+                                        val dashRes = repository.getDashboard()
+                                        if (dashRes is ApiResult.Success) dashboard = dashRes.data
+                                        val unmRes = repository.getUnmatched()
+                                        if (unmRes is ApiResult.Success) unmatchedList = unmRes.data
+                                        val histRes = repository.getHistory()
+                                        if (histRes is ApiResult.Success) historyList = histRes.data
+                                        showMessage(tokenStore.lastDiagnostic.value.ifBlank { "SMS scan complete." })
+                                    } finally {
+                                        loadingAll = false
+                                    }
+                                }
+                            },
                             onNavigateToUnmatched = { activeTab = MerchantTab.UNMATCHED },
                             onRefreshAll = { refreshAll() },
                             onShowMessage = { showMessage(it) },
@@ -384,6 +448,8 @@ private fun MugdhoMerchantRoot(app: MerchantApplication) {
                             },
                             onRequestBatteryOptimization = { requestBatteryExemption() },
                             onOpenAppSettings = { openAppDetailsSettings() },
+                            onOpenMiuiAutostart = { openMiuiAutostart() },
+                            onOpenMiuiPermissions = { openMiuiPermissions() },
                             onSignOut = {
                                 MerchantKeepAliveService.stop(context)
                                 scope.launch { repository.logout() }

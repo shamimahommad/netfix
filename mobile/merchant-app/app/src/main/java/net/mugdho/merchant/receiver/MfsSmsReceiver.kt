@@ -30,7 +30,12 @@ class MfsSmsReceiver : BroadcastReceiver() {
             try {
                 for ((sender, builder) in groupedBySender) {
                     if (!MfsMessageParser.isAllowedSmsSender(sender)) continue
-                    val parsed = MfsMessageParser.parse(builder.toString()) ?: continue
+                    val gwHint = MfsMessageParser.detectGatewayFromSender(sender)
+                    val parsed = MfsMessageParser.parse(builder.toString(), gatewayHint = gwHint)
+                    if (parsed == null) {
+                        app.tokenStore.setLastDiagnostic("SMS from '$sender' ignored (non-credit or unrecognized format)")
+                        continue
+                    }
                     app.handleIncomingParsedPayment(parsed, sourceType = "sms")
                 }
             } finally {

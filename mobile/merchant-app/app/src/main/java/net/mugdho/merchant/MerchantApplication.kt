@@ -41,7 +41,7 @@ class MerchantApplication : Application() {
     suspend fun syncPendingAndInbox() {
         if (!tokenStore.hasActiveSession()) return
         repository.flushPendingQueue()
-        SmsInboxScanner.scanRecentInbox(this, lookbackHours = 12)
+        SmsInboxScanner.scanRecentInbox(this, lookbackHours = 24)
     }
 
     suspend fun handleIncomingParsedPayment(
@@ -71,12 +71,18 @@ class MerchantApplication : Application() {
         when (val res = repository.ingestOrQueue(payload)) {
             is ApiResult.Success -> {
                 tokenStore.markTrxProcessed(parsed.gateway, parsed.trxId)
-                _liveEvents.tryEmit(res.data.message ?: "Payment synced: ${parsed.trxId}")
+                val msg = res.data.message ?: "Payment synced: ${parsed.trxId}"
+                tokenStore.setLastDiagnostic("${parsed.gateway.uppercase()} ৳${parsed.amount} (${parsed.trxId}): $msg")
+                _liveEvents.tryEmit(msg)
             }
             is ApiResult.Error -> {
-                if (res.isNetworkError) {
-                    _liveEvents.tryEmit("Offline: queued ${parsed.trxId} for auto-sync")
+                val msg = if (res.isNetworkError || res.code == null || res.code >= 500) {
+                    "Offline/Queued ${parsed.trxId} (${parsed.gateway.uppercase()} ৳${parsed.amount}) for auto-sync"
+                } else {
+                    "Sync error (${parsed.trxId}): ${res.message}"
                 }
+                tokenStore.setLastDiagnostic(msg)
+                _liveEvents.tryEmit(msg)
             }
         }
     }

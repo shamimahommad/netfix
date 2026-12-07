@@ -9,9 +9,14 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.database.ContentObserver
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.Telephony
 import android.service.notification.NotificationListenerService
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -26,6 +31,7 @@ import net.mugdho.merchant.receiver.BootAndKeepAliveReceiver
 
 class MerchantKeepAliveService : Service() {
     private var monitorJob: Job? = null
+    private var smsObserver: ContentObserver? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -49,8 +55,42 @@ class MerchantKeepAliveService : Service() {
         }
 
         requestListenerRebind()
+        registerSmsObserver(app)
         startMonitorLoop(app)
+        scheduleHeartbeatAlarm(applicationContext)
         return START_STICKY
+    }
+
+    private fun registerSmsObserver(app: MerchantApplication) {
+        if (smsObserver != null) return
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                super.onChange(selfChange)
+                app.appScope.launch {
+                    runWithWakeLock(app) {
+                        app.repository.flushPendingQueue()
+                        SmsInboxScanner.scanRecentInbox(app, lookbackHours = 24)
+                    }
+                }
+            }
+        }
+        runCatching {
+            contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, observer)
+            smsObserver = observer
+        }
+    }
+
+    private suspend fun runWithWakeLock(app: MerchantApplication, block: suspend () -> Unit) {
+        val pm = app.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val wl = runCatching {
+            pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MugdhoMerchant::SmsSyncLock")
+        }.getOrNull()
+        runCatching { wl?.acquire(15_000L) }
+        try {
+            block()
+        } finally {
+            runCatching { if (wl?.isHeld == true) wl.release() }
+        }
     }
 
     private fun startMonitorLoop(app: MerchantApplication) {
@@ -62,10 +102,12 @@ class MerchantKeepAliveService : Service() {
                     break
                 }
                 runCatching {
-                    app.repository.flushPendingQueue()
-                    SmsInboxScanner.scanRecentInbox(app, lookbackHours = 12)
+                    runWithWakeLock(app) {
+                        app.repository.flushPendingQueue()
+                        SmsInboxScanner.scanRecentInbox(app, lookbackHours = 24)
+                    }
                 }
-                delay(25_000L)
+                delay(20_000L)
             }
         }
     }
@@ -81,6 +123,10 @@ class MerchantKeepAliveService : Service() {
     override fun onDestroy() {
         monitorJob?.cancel()
         monitorJob = null
+        smsObserver?.let { obs ->
+            runCatching { contentResolver.unregisterContentObserver(obs) }
+        }
+        smsObserver = null
         val app = applicationContext as? MerchantApplication
         if (app != null && app.tokenStore.hasActiveSession() && app.tokenStore.isKeepAliveEnabled()) {
             scheduleRestart(applicationContext)
@@ -159,6 +205,14 @@ class MerchantKeepAliveService : Service() {
         }
 
         fun scheduleRestart(context: Context) {
+            scheduleRestartWithDelay(context, 2500L, 4103)
+        }
+
+        fun scheduleHeartbeatAlarm(context: Context) {
+            scheduleRestartWithDelay(context, 120_000L, 4104)
+        }
+
+        private fun scheduleRestartWithDelay(context: Context, delayMs: Long, reqCode: Int) {
             runCatching {
                 val alarm = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
                 val intent = Intent(context, BootAndKeepAliveReceiver::class.java).apply {
@@ -166,15 +220,20 @@ class MerchantKeepAliveService : Service() {
                 }
                 val pi = PendingIntent.getBroadcast(
                     context,
-                    4103,
+                    reqCode,
                     intent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 )
-                alarm.set(
-                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                    SystemClock.elapsedRealtime() + 2500L,
-                    pi,
-                )
+                val triggerAt = SystemClock.elapsedRealtime() + delayMs
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    runCatching {
+                        alarm.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
+                    }.onFailure {
+                        alarm.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
+                    }
+                } else {
+                    alarm.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
+                }
             }
         }
     }

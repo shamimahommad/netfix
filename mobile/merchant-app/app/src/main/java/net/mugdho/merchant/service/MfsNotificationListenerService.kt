@@ -17,22 +17,30 @@ class MfsNotificationListenerService : NotificationListenerService() {
 
         val extras = sbn.notification?.extras ?: return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString().orEmpty()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
+        val textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+            ?.mapNotNull { it?.toString() }
+            ?.filter { it.isNotBlank() }
+            ?.joinToString(" ")
+            .orEmpty()
 
         val walletGateway = MfsMessageParser.detectGatewayFromPackage(sbn.packageName)
+        val smsSenderCandidate = listOf(title, subText).firstOrNull { MfsMessageParser.isAllowedSmsSender(it) }
         val isSmsAppNotif = walletGateway == null &&
             MfsMessageParser.isSmsAppPackage(sbn.packageName) &&
-            MfsMessageParser.isAllowedSmsSender(title)
+            smsSenderCandidate != null
 
         if (walletGateway == null && !isSmsAppNotif) return
 
-        val combined = listOf(title, bigText.ifBlank { text })
+        val gwHint = walletGateway ?: MfsMessageParser.detectGatewayFromSender(smsSenderCandidate)
+        val combined = listOf(title, bigText.ifBlank { textLines.ifBlank { text } })
             .filter { it.isNotBlank() }
             .joinToString(" ")
         if (combined.isBlank()) return
 
-        val parsed = MfsMessageParser.parse(combined, gatewayHint = walletGateway) ?: return
+        val parsed = MfsMessageParser.parse(combined, gatewayHint = gwHint) ?: return
         app.appScope.launch {
             app.handleIncomingParsedPayment(
                 parsed,

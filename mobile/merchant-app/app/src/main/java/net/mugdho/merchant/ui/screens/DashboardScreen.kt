@@ -26,6 +26,8 @@ import androidx.compose.material.icons.rounded.ConfirmationNumber
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Payment
 import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -65,6 +67,8 @@ import net.mugdho.merchant.ui.components.formatBdt
 fun DashboardScreen(
     data: MerchantDashboardData,
     pendingOfflineCount: Int,
+    lastDiagnostic: String,
+    isXiaomiDevice: Boolean,
     smsPermissionGranted: Boolean,
     notifPermissionGranted: Boolean,
     batteryOptimizationIgnored: Boolean,
@@ -74,6 +78,9 @@ fun DashboardScreen(
     onRequestSmsPermission: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
     onRequestBatteryOptimization: () -> Unit,
+    onOpenMiuiAutostart: () -> Unit,
+    onOpenMiuiPermissions: () -> Unit,
+    onScanInboxNow: () -> Unit,
     onNavigateToUnmatched: () -> Unit,
     onRefreshAll: () -> Unit,
     onShowMessage: (String) -> Unit,
@@ -137,6 +144,76 @@ fun DashboardScreen(
                             fontSize = 12.sp,
                             color = palette.mutedText
                         )
+                    }
+                }
+            }
+
+            if (lastDiagnostic.isNotBlank()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = palette.wellBg,
+                    border = BorderStroke(1.dp, palette.fieldBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = lastDiagnostic,
+                        fontSize = 11.sp,
+                        color = palette.labelText,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                    )
+                }
+            }
+
+            if (isXiaomiDevice) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = palette.amberText.copy(alpha = 0.09f),
+                    border = BorderStroke(1.dp, palette.amberText.copy(alpha = 0.28f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Security, contentDescription = null, tint = palette.amberText, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                "Xiaomi / Redmi Setup (Required for Background SMS)",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.primaryText
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            Surface(
+                                shape = RoundedCornerShape(9.dp),
+                                color = palette.sheetBg,
+                                border = BorderStroke(1.dp, palette.fieldBorder),
+                                modifier = Modifier.weight(1f).clickable { onOpenMiuiAutostart() }
+                            ) {
+                                Text(
+                                    "1. Autostart",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.skyText,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(9.dp),
+                                color = palette.sheetBg,
+                                border = BorderStroke(1.dp, palette.fieldBorder),
+                                modifier = Modifier.weight(1f).clickable { onOpenMiuiPermissions() }
+                            ) {
+                                Text(
+                                    "2. Service SMS",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.emeraldText,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -293,6 +370,23 @@ fun DashboardScreen(
                 palette = palette,
                 onClick = { showManualSheet = true }
             )
+            Spacer(modifier = Modifier.height(10.dp))
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = palette.wellBg,
+                border = BorderStroke(1.dp, palette.fieldBorder),
+                modifier = Modifier.fillMaxWidth().clickable { onScanInboxNow() }
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, tint = palette.emeraldText, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Scan SMS Inbox Now", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryText)
+                }
+            }
             if (pendingOfflineCount > 0) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Surface(

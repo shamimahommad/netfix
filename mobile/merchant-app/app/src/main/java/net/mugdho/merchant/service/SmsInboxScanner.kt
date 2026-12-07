@@ -8,44 +8,94 @@ import net.mugdho.merchant.MerchantApplication
 import net.mugdho.merchant.core.parser.MfsMessageParser
 
 object SmsInboxScanner {
-    suspend fun scanRecentInbox(app: MerchantApplication, lookbackHours: Int = 12) {
-        if (!app.tokenStore.hasActiveSession() || !app.tokenStore.isSmsListenerEnabled()) return
+    suspend fun scanRecentInbox(app: MerchantApplication, lookbackHours: Int = 24): Int {
+        if (!app.tokenStore.hasActiveSession() || !app.tokenStore.isSmsListenerEnabled()) return 0
         val hasReadSms = ContextCompat.checkSelfPermission(
             app.applicationContext,
             Manifest.permission.READ_SMS,
         ) == PackageManager.PERMISSION_GRANTED
-        if (!hasReadSms) return
+        if (!hasReadSms) {
+            app.tokenStore.setLastDiagnostic("SMS Read permission not granted yet")
+            return 0
+        }
 
         val cutoffMs = System.currentTimeMillis() - (lookbackHours.coerceIn(1, 72) * 3_600_000L)
         val candidates = mutableListOf<Pair<String, String>>()
+        val seenRaw = hashSetOf<String>()
+        var totalRowsRead = 0
+        var lastSenderMatched = ""
 
-        runCatching {
-            app.contentResolver.query(
+        val queries = listOf(
+            Triple(
                 Telephony.Sms.Inbox.CONTENT_URI,
-                arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE),
                 "${Telephony.Sms.DATE} >= ?",
                 arrayOf(cutoffMs.toString()),
-                "${Telephony.Sms.DATE} DESC",
-            )?.use { cursor ->
-                val idxAddr = cursor.getColumnIndex(Telephony.Sms.ADDRESS)
-                val idxBody = cursor.getColumnIndex(Telephony.Sms.BODY)
-                var count = 0
-                while (cursor.moveToNext() && count < 40) {
-                    count++
-                    val addr = if (idxAddr >= 0) cursor.getString(idxAddr).orEmpty() else ""
-                    val body = if (idxBody >= 0) cursor.getString(idxBody).orEmpty() else ""
-                    if (addr.isNotBlank() && body.isNotBlank() && MfsMessageParser.isAllowedSmsSender(addr)) {
-                        candidates.add(addr to body)
+            ),
+            Triple(
+                Telephony.Sms.CONTENT_URI,
+                "${Telephony.Sms.TYPE} = ? AND ${Telephony.Sms.DATE} >= ?",
+                arrayOf(Telephony.Sms.MESSAGE_TYPE_INBOX.toString(), cutoffMs.toString()),
+            ),
+        )
+
+        for ((uri, sel, args) in queries) {
+            runCatching {
+                app.contentResolver.query(
+                    uri,
+                    arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE),
+                    sel,
+                    args,
+                    "${Telephony.Sms.DATE} DESC",
+                )?.use { cursor ->
+                    val idxAddr = cursor.getColumnIndex(Telephony.Sms.ADDRESS)
+                    val idxBody = cursor.getColumnIndex(Telephony.Sms.BODY)
+                    var count = 0
+                    while (cursor.moveToNext() && count < 60) {
+                        count++
+                        totalRowsRead++
+                        val addr = if (idxAddr >= 0) cursor.getString(idxAddr).orEmpty() else ""
+                        val body = if (idxBody >= 0) cursor.getString(idxBody).orEmpty() else ""
+                        if (addr.isNotBlank() && body.isNotBlank() && MfsMessageParser.isAllowedSmsSender(addr)) {
+                            lastSenderMatched = addr
+                            val dedup = "$addr::$body"
+                            if (seenRaw.add(dedup)) {
+                                candidates.add(addr to body)
+                            }
+                        }
                     }
                 }
             }
+            if (totalRowsRead > 0) break
         }
 
+        var newlySubmitted = 0
+        var parsedCredits = 0
         // Process oldest -> newest so dashboard totals update chronologically
-        for ((_, body) in candidates.asReversed()) {
-            val parsed = MfsMessageParser.parse(body) ?: continue
+        for ((addr, body) in candidates.asReversed()) {
+            val gwHint = MfsMessageParser.detectGatewayFromSender(addr)
+            val parsed = MfsMessageParser.parse(body, gatewayHint = gwHint) ?: continue
+            parsedCredits++
             if (app.tokenStore.hasProcessedTrx(parsed.gateway, parsed.trxId)) continue
-            app.handleIncomingParsedPayment(parsed, sourceType = "sms_inbox")
+            newlySubmitted++
+            app.handleIncomingParsedPayment(parsed, sourceType = "sms")
         }
+
+        if (newlySubmitted == 0) {
+            val statusMsg = when {
+                totalRowsRead == 0 ->
+                    "0 SMS readable in last ${lookbackHours}h — On Redmi/MIUI allow 'Service SMS' & 'Other Permissions'"
+                candidates.isEmpty() ->
+                    "Scanned $totalRowsRead SMS in last ${lookbackHours}h • 0 from bKash/Nagad/Rocket/Upay"
+                parsedCredits == 0 ->
+                    "Found ${candidates.size} SMS from '$lastSenderMatched' • 0 matched incoming payment format"
+                else ->
+                    "Scanned $totalRowsRead SMS • $parsedCredits MFS credit(s) already synced"
+            }
+            // Only overwrite if we don't already have an active sync/error message from this run
+            if (totalRowsRead == 0 || !app.tokenStore.lastDiagnostic.value.contains("Sync error")) {
+                app.tokenStore.setLastDiagnostic(statusMsg)
+            }
+        }
+        return newlySubmitted
     }
 }

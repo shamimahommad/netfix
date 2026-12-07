@@ -46,6 +46,8 @@ fun SettingsScreen(
     onToggleKeepAlive: (Boolean) -> Unit,
     onRequestBatteryOptimization: () -> Unit,
     onOpenAppSettings: () -> Unit,
+    onOpenMiuiAutostart: () -> Unit,
+    onOpenMiuiPermissions: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     var smsEnabled by remember { mutableStateOf(tokenStore.isSmsListenerEnabled()) }
@@ -134,13 +136,37 @@ fun SettingsScreen(
             }
             HorizontalDivider(color = palette.fieldBorder, modifier = Modifier.padding(vertical = 8.dp))
             Row(
+                modifier = Modifier.fillMaxWidth().clickable { onOpenMiuiAutostart() },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text("MIUI / Redmi Autostart", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryText)
+                    Text("Allow Mugdho Merchant to auto-start in background on Xiaomi/Redmi", fontSize = 11.sp, color = palette.mutedText)
+                }
+                Text("Open", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.skyText)
+            }
+            HorizontalDivider(color = palette.fieldBorder, modifier = Modifier.padding(vertical = 8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable { onOpenMiuiPermissions() },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text("MIUI Service SMS & Other Permissions", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryText)
+                    Text("Enable 'Service SMS' & 'Start in background' so 16247 / bKash / Nagad SMS are readable", fontSize = 11.sp, color = palette.mutedText)
+                }
+                Text("Allow", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.emeraldText)
+            }
+            HorizontalDivider(color = palette.fieldBorder, modifier = Modifier.padding(vertical = 8.dp))
+            Row(
                 modifier = Modifier.fillMaxWidth().clickable { onOpenAppSettings() },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text("Autostart & App Info Settings", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryText)
-                    Text("Allow Autostart & Lock app in Recents on Xiaomi/Realme/Oppo", fontSize = 11.sp, color = palette.mutedText)
+                    Text("App Info & Battery Saver", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryText)
+                    Text("Set Battery Saver to 'No restrictions' and Lock app in Recents", fontSize = 11.sp, color = palette.mutedText)
                 }
                 Text("Open", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.skyText)
             }

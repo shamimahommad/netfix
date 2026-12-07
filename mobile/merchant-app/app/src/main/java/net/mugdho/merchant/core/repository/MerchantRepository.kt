@@ -164,7 +164,7 @@ class MerchantRepository(
                 )
             )
         }
-        if (res is ApiResult.Error && res.isNetworkError) {
+        if (res is ApiResult.Error && (res.isNetworkError || res.code == null || res.code >= 500)) {
             tokenStore.enqueuePending(payload)
         }
         return res
