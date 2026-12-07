@@ -25,13 +25,18 @@ const COMPARISON_ROWS = [
   },
   {
     feature: 'OLT & ONU Monitoring',
-    legacy: 'Paid extra or limited to 1–2 OLT brands',
-    mugdho: 'Native support for 6 OLT hardware vendors',
+    legacy: 'Paid extra or full-OLT slow scrapes only',
+    mugdho: 'Native 6-vendor OLT sync + fast single-PON live checks',
   },
   {
     feature: 'Bill Reminders & Pay',
     legacy: 'Manual calls or plain SMS text notices',
     mugdho: 'Auto 3d/1d SMS + 1-click pay.mugdho.net link',
+  },
+  {
+    feature: 'MFS SMS Auto-Topup',
+    legacy: 'Manual TrxID copy-paste and spreadsheet verification',
+    mugdho: 'Merchant Android App auto-captures bKash, Nagad, Rocket & Upay SMS',
   },
   {
     feature: 'VIP & Free Policies',
@@ -45,7 +50,7 @@ const ARCHITECTURE_FLOW = [
   { icon: Terminal, title: 'Event Collector', meta: 'Always-On' },
   { icon: Database, title: 'Fast State Cache', meta: 'Sub-ms Dashboard' },
   { icon: Server, title: 'Archive Engine', meta: '365d Retention' },
-  { icon: ShieldCheck, title: 'Smart Automation', meta: 'Cutoff & SMS' },
+  { icon: ShieldCheck, title: 'Smart Automation', meta: 'Cutoff, OLT & MFS' },
 ];
 
 export default function ComparisonArchitectureSection() {

@@ -115,6 +115,10 @@ const FAQS = [
     a: '3 days and 1 day before expiry, Mugdho sends an SMS with a direct Subscriber Pay Portal link. Once paid, PPPoE access restores immediately.',
   },
   {
+    q: 'How does the Merchant MFS App auto-confirm bKash or Nagad payments?',
+    a: 'Install the Mugdho Merchant App on the phone receiving bKash, Nagad, Rocket, or Upay SMS alerts. Incoming confirmations are matched by customer reference or phone number to renew access automatically, while unrecognized payments go cleanly to your Unmatched Queue for 1-tap assignment.',
+  },
+  {
     q: 'How are VIP or complimentary customers protected from cutoffs?',
     a: 'VIP customers can be exempted from cutoff or given extra grace days, while Free accounts stay active indefinitely without billing expiry.',
   },
@@ -219,7 +223,7 @@ export default function PricingAndConversionSection() {
 
               <a
                 href={appLoginUrl}
-                className={`w-full h-11 rounded-2xl flex items-center justify-center text-[13px] font-semibold transition-all ${
+                className={`w-full h-11 rounded-2xl flex items-center justify-center text-[13px] font-semibold transition-[transform,background-color,box-shadow] duration-150 ${
                   tier.popular
                     ? 'bg-emerald-600 hover:bg-emerald-500 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 shadow-[0_3px_0_#047857,0_8px_18px_-5px_rgba(5,150,105,0.4),inset_0_1px_0_rgba(255,255,255,0.28)] active:translate-y-[1px]'
                     : 'bg-[#f4f7fb] dark:bg-[#1a2230] hover:bg-slate-200/70 dark:hover:bg-[#222c3d] border border-slate-200/90 dark:border-white/[0.08] text-slate-800 dark:text-slate-200'

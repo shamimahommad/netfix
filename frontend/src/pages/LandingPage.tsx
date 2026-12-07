@@ -31,27 +31,13 @@ export default function LandingPage() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen w-full bg-[#eef2f7] dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 relative overflow-x-hidden transition-colors duration-200">
-        {/* Login-Style 3D Studio Backdrop */}
+      <div className="min-h-screen w-full font-['Inter',system-ui,sans-serif] bg-[#eef2f7] dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 relative overflow-x-hidden transition-colors duration-200">
+        {/* Clean Architectural Backdrop */}
         <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
-          <div className="absolute inset-x-0 top-0 h-[440px] bg-[radial-gradient(ellipse_70%_55%_at_50%_0%,rgba(255,255,255,0.94),transparent)] dark:bg-[radial-gradient(ellipse_70%_55%_at_50%_0%,rgba(30,41,59,0.5),transparent)]" />
+          <div className="absolute inset-x-0 top-0 h-[420px] bg-[radial-gradient(ellipse_70%_55%_at_50%_0%,rgba(255,255,255,0.92),transparent)] dark:bg-[radial-gradient(ellipse_70%_55%_at_50%_0%,rgba(30,41,59,0.45),transparent)]" />
 
-          <motion.div
-            animate={shouldReduceMotion ? undefined : { y: [-8, 8] }}
-            transition={{ duration: 16, ease: 'easeInOut', repeat: Infinity, repeatType: 'reverse' }}
-            className="absolute -inset-6 opacity-50 dark:opacity-35 bg-[radial-gradient(rgba(15,23,42,0.12)_1px,transparent_1px)] dark:bg-[radial-gradient(rgba(255,255,255,0.11)_1px,transparent_1px)] [background-size:26px_26px] [mask-image:radial-gradient(ellipse_75%_65%_at_50%_40%,#000_25%,transparent_85%)] will-change-transform"
-          />
-
-          <motion.div
-            animate={shouldReduceMotion ? undefined : { x: [-20, 24], y: [-14, 18], scale: [1, 1.05] }}
-            transition={{ duration: 14, ease: 'easeInOut', repeat: Infinity, repeatType: 'reverse' }}
-            className="absolute -top-28 -left-24 w-[26rem] sm:w-[36rem] h-[26rem] sm:h-[36rem] rounded-full bg-emerald-400/20 dark:bg-emerald-500/12 blur-[100px] will-change-transform"
-          />
-
-          <motion.div
-            animate={shouldReduceMotion ? undefined : { x: [18, -22], y: [18, -18], scale: [1.04, 0.98] }}
-            transition={{ duration: 18, ease: 'easeInOut', repeat: Infinity, repeatType: 'reverse' }}
-            className="absolute top-[32%] -right-24 w-[24rem] sm:w-[34rem] h-[24rem] sm:h-[34rem] rounded-full bg-sky-400/20 dark:bg-cyan-500/10 blur-[110px] will-change-transform"
+          <div
+            className="absolute inset-0 opacity-45 dark:opacity-30 bg-[radial-gradient(rgba(15,23,42,0.12)_1px,transparent_1px)] dark:bg-[radial-gradient(rgba(255,255,255,0.1)_1px,transparent_1px)] [background-size:26px_26px] [mask-image:radial-gradient(ellipse_75%_65%_at_50%_35%,#000_20%,transparent_80%)]"
           />
         </div>
 
@@ -83,7 +69,7 @@ export default function LandingPage() {
                 Architecture
               </a>
               <a href="#mobile-app" className="hover:text-slate-900 dark:hover:text-white transition-colors">
-                Android App
+                Mobile Apps
               </a>
               <a href="#pricing" className="hover:text-slate-900 dark:hover:text-white transition-colors">
                 Pricing
@@ -204,7 +190,7 @@ export default function LandingPage() {
               </h1>
 
               <p className="text-[15px] sm:text-base text-slate-600 dark:text-slate-400 leading-relaxed max-w-lg">
-                Automate PPPoE cutoffs, reseller margins, OLT telemetry, and 1-click bKash/Nagad SMS renewals in one fast workspace.
+                Automate PPPoE cutoffs, reseller margins, fast single-PON OLT checks, and instant bKash/Nagad SMS renewals from one fast workspace.
               </p>
 
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">
@@ -231,11 +217,11 @@ export default function LandingPage() {
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <Check className="w-4 h-4 text-emerald-500" strokeWidth={2} />
-                  <span>3d &amp; 1d Auto Pay SMS</span>
+                  <span>Merchant MFS SMS Auto-Capture</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <Check className="w-4 h-4 text-emerald-500" strokeWidth={2} />
-                  <span>VIP &amp; Free protection</span>
+                  <span>Customer &amp; Merchant Android Apps</span>
                 </span>
               </div>
             </motion.div>

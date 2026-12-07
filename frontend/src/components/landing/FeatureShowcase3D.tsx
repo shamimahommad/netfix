@@ -18,7 +18,7 @@ const EASE_OUT: [number, number, number, number] = [0.22, 1, 0.36, 1];
 const TABS: Array<{ id: ShowcaseTab; label: string; icon: typeof Layers }> = [
   { id: 'reseller', label: 'Resellers & Margins', icon: GitBranch },
   { id: 'network', label: 'MikroTik & OLT', icon: Router },
-  { id: 'billing', label: 'SMS & Auto-Pay', icon: CreditCard },
+  { id: 'billing', label: 'SMS, Pay & Merchant App', icon: CreditCard },
 ];
 
 export default function FeatureShowcase3D() {
@@ -56,7 +56,7 @@ export default function FeatureShowcase3D() {
                 role="tab"
                 aria-selected={active}
                 onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-[13px] font-semibold transition-all cursor-pointer ${
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-[13px] font-semibold transition-colors cursor-pointer ${
                   active
                     ? 'bg-white dark:bg-[#243044] text-slate-900 dark:text-white border border-slate-200/80 dark:border-white/[0.12] shadow-sm'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -183,8 +183,8 @@ export default function FeatureShowcase3D() {
                   <ul className="space-y-2.5 text-[13px] text-slate-700 dark:text-slate-300">
                     {[
                       'Fast RouterOS v6 & v7 onboarding with private tunnel support',
-                      'VSOL, BDCOM, Focuscom, BTPON, Atop & C-Data OLT telemetry',
-                      'VIP exemption & Free customer never-expire safeguards',
+                      'VSOL, BDCOM, Focuscom, BTPON, Atop & C-Data OLT telemetry + single-PON live check',
+                      'Post-outage mismatch auto-reconcile + VIP & Free never-expire safeguards',
                     ].map((point) => (
                       <li key={point} className="flex items-start gap-2.5">
                         <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" strokeWidth={1.9} />
@@ -197,8 +197,8 @@ export default function FeatureShowcase3D() {
                 <div className="lg:col-span-7 space-y-3">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     {[
-                      { label: 'PPPoE Sync', value: 'Real-Time', sub: 'Instant Event Stream' },
-                      { label: 'Log Retention', value: '365 Days', sub: 'Compressed Archive' },
+                      { label: 'PPPoE Sync', value: 'Real-Time', sub: 'Outage Auto-Reconcile' },
+                      { label: 'Single-PON Check', value: 'Under 1s', sub: 'Parallel Optical Poll' },
                       { label: 'VIP Accounts', value: 'Protected', sub: 'Grace or Exempt' },
                     ].map((card) => (
                       <div
@@ -241,16 +241,16 @@ export default function FeatureShowcase3D() {
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
                 <div className="lg:col-span-5 space-y-4">
                   <h3 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-white">
-                    Automated reminders &amp; instant Pay Portal
+                    Automated reminders, Pay Portal &amp; Merchant SMS capture
                   </h3>
                   <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                    Dispatch SMS reminders 3 days and 1 day before expiry with a direct payment link—no password required.
+                    Dispatch 3d/1d renewal SMS links—or capture incoming bKash, Nagad, Rocket &amp; Upay SMS automatically via the Merchant App.
                   </p>
                   <ul className="space-y-2.5 text-[13px] text-slate-700 dark:text-slate-300">
                     {[
-                      'Duplicate-safe milestone alerts before expiry',
+                      'Duplicate-safe Merchant App SMS capture with Unmatched Queue assignment',
                       'Dedicated pay.mugdho.net subscriber self-care & payment URL',
-                      'Auto-extends +30 days and re-enables MikroTik on callback',
+                      'Auto-extends +30 days and re-enables MikroTik without manual confirmation',
                     ].map((point) => (
                       <li key={point} className="flex items-start gap-2.5">
                         <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" strokeWidth={1.9} />
@@ -269,14 +269,14 @@ export default function FeatureShowcase3D() {
                         desc: 'Sends due amount & direct personal link.',
                       },
                       {
-                        step: 'Step 2 · Pay Portal',
-                        title: 'bKash / Nagad Pay',
-                        desc: '1-click checkout on pay.mugdho.net.',
+                        step: 'Step 2 · Gateway or MFS',
+                        title: 'Merchant SMS & Pay',
+                        desc: 'bKash/Nagad checkout or Merchant SMS match.',
                       },
                       {
                         step: 'Step 3 · Auto-Renew',
                         title: 'Line Restored',
-                        desc: 'Expiry extended & MikroTik re-enabled.',
+                        desc: 'Expiry extended, commission & MikroTik synced.',
                       },
                     ].map((card) => (
                       <div
@@ -299,7 +299,7 @@ export default function FeatureShowcase3D() {
                   <div className="p-3.5 rounded-2xl bg-[#f4f7fb] dark:bg-[#0d121a] border border-slate-200/80 dark:border-white/[0.07] flex items-center gap-2.5 text-xs font-mono text-slate-600 dark:text-slate-300">
                     <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
                     <span className="truncate">
-                      SMS: &quot;Expires 05 Dec. Pay online: https://pay.mugdho.net&quot;
+                      Merchant App: bKash TrxID → Reference matched → PPPoE re-enabled
                     </span>
                   </div>
                 </div>

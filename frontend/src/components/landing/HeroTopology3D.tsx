@@ -40,8 +40,8 @@ const NODE_TELEMETRY: Record<TopologyNodeId, NodeTelemetry> = {
     metricValue: '-18.4 dBm',
     statusText: '6 OLT vendors supported',
     rows: [
-      { label: 'VSOL EPON PON-04', value: '61 / 64 ONUs', tone: 'emerald' },
-      { label: 'PON3 ONU #12 signal', value: '-19.2 dBm', tone: 'sky' },
+      { label: 'Single-PON live check', value: 'Under 1s', tone: 'emerald' },
+      { label: 'VSOL EPON PON-04', value: '61 / 64 ONUs', tone: 'sky' },
       { label: 'PON2 ONU #09 warning', value: '-28.4 dBm', tone: 'amber' },
     ],
   },
@@ -49,10 +49,10 @@ const NODE_TELEMETRY: Record<TopologyNodeId, NodeTelemetry> = {
     id: 'billing',
     title: 'Billing & Resellers',
     metricLabel: 'Auto-Reconnect Time',
-    metricValue: '140 ms',
-    statusText: 'bKash & Nagad webhooks ready',
+    metricValue: 'Instant',
+    statusText: 'Merchant MFS & Pay Portal',
     rows: [
-      { label: '3d & 1d reminder SMS', value: 'pay.mugdho.net', tone: 'sky' },
+      { label: 'bKash / Nagad SMS capture', value: 'Auto-Matched', tone: 'sky' },
       { label: 'Invoice #8492 settled', value: '+৳1,000', tone: 'emerald' },
       { label: 'Reseller #14 margin', value: '+৳150', tone: 'amber' },
     ],
@@ -131,7 +131,7 @@ export default function HeroTopology3D() {
             </div>
             <div className="inline-flex items-center gap-1.5 text-xs font-mono text-slate-500 dark:text-slate-400 tabular-nums">
               <Activity className="w-3.5 h-3.5 text-emerald-500" />
-              <span>99.98% uptime</span>
+              <span>Multi-tenant live sync</span>
             </div>
           </div>
 
@@ -152,7 +152,7 @@ export default function HeroTopology3D() {
                     key={node.id}
                     type="button"
                     onClick={() => setSelectedNode(node.id)}
-                    className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
+                    className={`p-3 rounded-2xl border text-left transition-colors cursor-pointer ${
                       isActive
                         ? 'bg-emerald-50/70 dark:bg-emerald-500/10 border-emerald-500/50 dark:border-emerald-400/40 shadow-sm'
                         : 'bg-[#f4f7fb] dark:bg-[#1a2230] border-slate-200/80 dark:border-white/[0.06] hover:border-slate-300 dark:hover:border-white/[0.12]'
@@ -218,10 +218,8 @@ export default function HeroTopology3D() {
           </div>
         </div>
 
-        {/* Floating Elevated 3D Status Pill */}
-        <motion.div
-          animate={shouldReduceMotion ? undefined : { y: [-2, 3] }}
-          transition={{ duration: 3.4, repeat: Infinity, repeatType: 'reverse', ease: 'easeInOut' }}
+        {/* Elevated 3D Status Pill */}
+        <div
           style={shouldReduceMotion ? undefined : { transform: 'translateZ(26px)' }}
           className="hidden sm:flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-white dark:bg-[#171f2e] border border-slate-200/90 dark:border-white/[0.1] shadow-[0_12px_28px_-8px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-[0_14px_30px_-8px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.1)] absolute -bottom-4 right-5 text-xs"
         >
@@ -233,10 +231,10 @@ export default function HeroTopology3D() {
               Instant Auto-Reconnect
             </div>
             <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-              SMS link → bKash Pay → Active
+              bKash / Nagad SMS → Paid → Active
             </div>
           </div>
-        </motion.div>
+        </div>
       </motion.div>
     </div>
   );
