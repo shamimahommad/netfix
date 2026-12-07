@@ -450,6 +450,7 @@ class CustomersController {
 
         // Resolve ONU Information by matching Customer's Router MAC or PPPoE Username with stored OLT Connected ONUs (Option 2)
         $onuData = [
+            'oltId' => null,
             'olt' => null,
             'onuMac' => null,
             'routerMac' => null,
@@ -495,6 +496,7 @@ class CustomersController {
                 if ($matchedOnu) {
                     $onuIdFormatted = str_contains($matchedOnu['onu_id'], ':') ? explode(':', $matchedOnu['onu_id'])[1] : $matchedOnu['onu_id'];
                     $onuData = [
+                        'oltId' => isset($matchedOnu['network_device_id']) ? (int)$matchedOnu['network_device_id'] : null,
                         'olt' => $matchedOnu['device_name'],
                         'onuMac' => $matchedOnu['mac_address'],
                         'routerMac' => $matchedOnu['router_mac'],

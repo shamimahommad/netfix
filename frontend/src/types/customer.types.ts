@@ -141,6 +141,7 @@ export interface CustomerDetailResponse {
       location: string | null;
     };
     onu: {
+      oltId?: number | null;
       olt: string | null;
       onuMac: string | null;
       onuVendor?: string | null;

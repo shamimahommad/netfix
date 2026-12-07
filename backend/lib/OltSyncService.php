@@ -1056,6 +1056,7 @@ class OltSyncService {
         require_once __DIR__ . '/MacVendorService.php';
 
         $onuObj = [
+            'oltId' => isset($fresh['network_device_id']) ? (int)$fresh['network_device_id'] : null,
             'olt' => $fresh['device_name'],
             'onuMac' => $fresh['mac_address'],
             'routerMac' => $fresh['router_mac'] ?? null,

@@ -1,4 +1,5 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { CustomerDetailResponse } from '@/types/customer.types';
 import { isLifetimeExpiry } from '@/lib/formatExpiry';
 import { formatOnuUptimeText } from '@/lib/formatOnuUptime';
@@ -905,10 +906,21 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
                 </span>
               )}
               {onu?.olt && (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                  <Server className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                  OLT: {onu.olt}
-                </span>
+                onu.oltId ? (
+                  <Link
+                    to={`/dashboard/network/olt/${onu.oltId}`}
+                    title={`Open ${onu.olt} OLT page`}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-blue-50 dark:hover:bg-blue-900/30 hover:text-blue-700 dark:hover:text-blue-300 hover:border-blue-300 dark:hover:border-blue-700 transition-colors"
+                  >
+                    <Server className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                    OLT: {onu.olt}
+                  </Link>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                    <Server className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                    OLT: {onu.olt}
+                  </span>
+                )
               )}
               {onu?.olt && onRefreshOnu && (
                 <button
@@ -928,7 +940,17 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
             <div className="p-3 sm:p-3.5 rounded-xl border border-slate-200/95 dark:border-slate-800 bg-[#f1f5f9]/90 dark:bg-slate-950/60 shadow-[inset_0_1px_2px_rgba(15,23,42,0.05)] dark:shadow-none space-y-1 min-w-0">
               <span className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400">OLT Device</span>
-              <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100 truncate">{onu?.olt || '—'}</p>
+              {onu?.olt && onu?.oltId ? (
+                <Link
+                  to={`/dashboard/network/olt/${onu.oltId}`}
+                  title={`Open ${onu.olt} OLT page`}
+                  className="block text-xs sm:text-sm font-bold text-blue-600 dark:text-blue-400 hover:underline truncate"
+                >
+                  {onu.olt}
+                </Link>
+              ) : (
+                <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100 truncate">{onu?.olt || '—'}</p>
+              )}
             </div>
 
             <div className="p-3 sm:p-3.5 rounded-xl border border-slate-200/95 dark:border-slate-800 bg-[#f1f5f9]/90 dark:bg-slate-950/60 shadow-[inset_0_1px_2px_rgba(15,23,42,0.05)] dark:shadow-none space-y-1 min-w-0">
