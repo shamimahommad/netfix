@@ -4,12 +4,24 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.provider.Telephony
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.sync.Mutex
 import net.mugdho.merchant.MerchantApplication
 import net.mugdho.merchant.core.parser.MfsMessageParser
 
 object SmsInboxScanner {
+    private val scanMutex = Mutex()
+
     suspend fun scanRecentInbox(app: MerchantApplication, lookbackHours: Int = 24): Int {
         if (!app.tokenStore.hasActiveSession() || !app.tokenStore.isSmsListenerEnabled()) return 0
+        if (!scanMutex.tryLock()) return 0
+        try {
+            return scanRecentInboxLocked(app, lookbackHours)
+        } finally {
+            scanMutex.unlock()
+        }
+    }
+
+    private suspend fun scanRecentInboxLocked(app: MerchantApplication, lookbackHours: Int = 24): Int {
         val hasReadSms = ContextCompat.checkSelfPermission(
             app.applicationContext,
             Manifest.permission.READ_SMS,

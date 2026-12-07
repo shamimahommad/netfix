@@ -796,10 +796,10 @@ class PaymentGatewayService {
         $db->beginTransaction();
 
         try {
-            // 1. Find or update intent
+            // 1. Find and lock intent row to guarantee single-settlement under concurrent callbacks
             $stmtIntent = $db->prepare("SELECT * FROM payment_intents 
                 WHERE (gateway_payment_id = :gpid OR transaction_ref = :ref OR id = :iid) 
-                AND tenant_id = :tid LIMIT 1");
+                AND tenant_id = :tid LIMIT 1 FOR UPDATE");
             $stmtIntent->execute([
                 'gpid' => $gatewayPaymentId,
                 'ref' => $trxId,
@@ -807,6 +807,31 @@ class PaymentGatewayService {
                 'tid' => $tenantId,
             ]);
             $intent = $stmtIntent->fetch();
+
+            if ($intent && ($intent['status'] ?? '') === 'completed') {
+                $db->rollBack();
+                return [
+                    'success' => true,
+                    'already_settled' => true,
+                    'message' => 'Payment already settled.',
+                ];
+            }
+
+            if ($trxId !== '') {
+                $dupTrxCheck = $db->prepare("SELECT transaction_id FROM transactions WHERE tenant_id = :tid AND transaction_ref = :ref AND transaction_type = 'GATEWAY_PAYMENT' LIMIT 1 FOR UPDATE");
+                $dupTrxCheck->execute(['tid' => $tenantId, 'ref' => $trxId]);
+                if ($dupTrxCheck->fetch()) {
+                    if ($intent) {
+                        $db->prepare("UPDATE payment_intents SET status = 'completed' WHERE id = :id")->execute(['id' => $intent['id']]);
+                    }
+                    $db->commit();
+                    return [
+                        'success' => true,
+                        'already_settled' => true,
+                        'message' => 'Transaction already recorded.',
+                    ];
+                }
+            }
 
             $intentMeta = !empty($intent['metadata']) ? json_decode($intent['metadata'], true) : [];
             if (!is_array($intentMeta)) $intentMeta = [];

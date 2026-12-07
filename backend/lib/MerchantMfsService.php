@@ -308,62 +308,79 @@ class MerchantMfsService {
             return ['success' => false, 'statusCode' => 400, 'message' => 'Valid positive amount and Transaction ID are required.'];
         }
 
-        // Strict idempotency check
-        $dupStmt = $db->prepare("SELECT * FROM `merchant_mfs_events` WHERE `tenant_id` = :tid AND `gateway` = :gw AND `trx_id` = :trx LIMIT 1");
-        $dupStmt->execute(['tid' => $tenantId, 'gw' => $gateway, 'trx' => $trxId]);
-        $existing = $dupStmt->fetch(PDO::FETCH_ASSOC);
-        if ($existing) {
+        // Distributed advisory lock prevents concurrent HTTP calls (e.g. SMS + Notification + Inbox scan)
+        // from ever settling the same TrxID in parallel before merchant_mfs_events is written.
+        $lockKey = substr('mfs_' . $tenantId . '_' . preg_replace('/[^a-z0-9_]/i', '_', $gateway . '_' . $trxId), 0, 64);
+        $gotLock = false;
+        try {
+            $lkStmt = $db->prepare('SELECT GET_LOCK(:lk, 10)');
+            $lkStmt->execute(['lk' => $lockKey]);
+            $gotLock = ((int)$lkStmt->fetchColumn()) === 1;
+        } catch (\Throwable $e) {
+            $gotLock = false;
+        }
+
+        if (!$gotLock) {
             return [
                 'success' => true,
                 'duplicate' => true,
-                'status' => $existing['status'],
-                'eventId' => (int)$existing['id'],
-                'message' => 'Transaction already recorded.',
+                'status' => 'processing',
+                'message' => 'Transaction already being processed.',
             ];
         }
 
-        // Also check completed payment_intents with same ref
-        $dupPi = $db->prepare("SELECT id FROM `payment_intents` WHERE `tenant_id` = :tid AND (`transaction_ref` = :r1 OR `gateway_payment_id` = :r2) AND `status` = 'completed' LIMIT 1");
-        $dupPi->execute(['tid' => $tenantId, 'r1' => $trxId, 'r2' => $trxId]);
-        if ($dupPi->fetch()) {
-            return [
-                'success' => true,
-                'duplicate' => true,
-                'status' => 'matched',
-                'message' => 'Transaction already settled.',
-            ];
-        }
+        try {
+            // Strict idempotency check across MFS events, payment_intents, and transactions
+            $dupStmt = $db->prepare("SELECT * FROM `merchant_mfs_events` WHERE `tenant_id` = :tid AND `gateway` = :gw AND `trx_id` = :trx LIMIT 1");
+            $dupStmt->execute(['tid' => $tenantId, 'gw' => $gateway, 'trx' => $trxId]);
+            $existing = $dupStmt->fetch(PDO::FETCH_ASSOC);
+            if ($existing) {
+                return [
+                    'success' => true,
+                    'duplicate' => true,
+                    'status' => $existing['status'],
+                    'eventId' => (int)$existing['id'],
+                    'message' => 'Transaction already recorded.',
+                ];
+            }
 
-        $customer = self::findMatchingCustomer($db, $tenantId, $receiverUser, $rawReference, $senderPhone, $allowPhoneMatch);
-        $receiverUid = (int)$receiverUser['user_id'];
-        $receiverRole = (string)($receiverUser['role'] ?? 'isp_admin');
+            $dupPi = $db->prepare("SELECT id FROM `payment_intents` WHERE `tenant_id` = :tid AND (`transaction_ref` = :r1 OR `gateway_payment_id` = :r2) AND `status` IN ('completed', 'initiated') LIMIT 1");
+            $dupPi->execute(['tid' => $tenantId, 'r1' => $trxId, 'r2' => $trxId]);
+            if ($dupPi->fetch()) {
+                return [
+                    'success' => true,
+                    'duplicate' => true,
+                    'status' => 'matched',
+                    'message' => 'Transaction already settled.',
+                ];
+            }
 
-        if ($customer) {
-            $settle = self::settleMatchedCustomer(
-                $db,
-                $receiverUser,
-                $tenantId,
-                $customer,
-                $gateway,
-                $trxId,
-                $amount,
-                $rawReference,
-                $senderPhone,
-                $channel,
-                $sourceType
-            );
+            $dupTxn = $db->prepare("SELECT transaction_id FROM `transactions` WHERE `tenant_id` = :tid AND `transaction_ref` = :ref AND `transaction_type` IN ('GATEWAY_PAYMENT', 'UNMATCHED_PAYMENT', 'RESELLER_RECHARGE', 'INVOICE_PAYMENT') LIMIT 1");
+            $dupTxn->execute(['tid' => $tenantId, 'ref' => $trxId]);
+            if ($dupTxn->fetch()) {
+                return [
+                    'success' => true,
+                    'duplicate' => true,
+                    'status' => 'matched',
+                    'message' => 'Transaction already recorded on ledger.',
+                ];
+            }
 
-            if (!empty($settle['success'])) {
-                $stmtEv = $db->prepare("INSERT INTO `merchant_mfs_events` (
+            $receiverUid = (int)$receiverUser['user_id'];
+            $receiverRole = (string)($receiverUser['role'] ?? 'isp_admin');
+
+            // Atomically CLAIM the unique (tenant_id, gateway, trx_id) row BEFORE renewing/settling!
+            try {
+                $claimStmt = $db->prepare("INSERT INTO `merchant_mfs_events` (
                         `tenant_id`, `receiver_user_id`, `receiver_role`, `gateway`, `payment_channel`, `source_type`,
-                        `sender_phone`, `sender_name`, `amount`, `trx_id`, `raw_reference`,
-                        `status`, `matched_customer_id`, `transaction_id`, `payment_intent_id`, `received_at`, `reconciled_at`, `reconciled_by`
+                        `sender_phone`, `amount`, `trx_id`, `raw_reference`,
+                        `status`, `unmatched_reason`, `received_at`
                     ) VALUES (
                         :tid, :ruid, :rrole, :gw, :chan, :src,
-                        :sph, :sname, :amt, :trx, :ref,
-                        'matched', :cid, :txnid, :piid, NOW(), NOW(), :ruid2
+                        :sph, :amt, :trx, :ref,
+                        'unmatched', 'processing', NOW()
                     )");
-                $stmtEv->execute([
+                $claimStmt->execute([
                     'tid' => $tenantId,
                     'ruid' => $receiverUid,
                     'rrole' => $receiverRole,
@@ -371,49 +388,97 @@ class MerchantMfsService {
                     'chan' => $channel,
                     'src' => $sourceType,
                     'sph' => $senderPhone !== '' ? $senderPhone : null,
-                    'sname' => $customer['full_name'] ?? null,
                     'amt' => $amount,
                     'trx' => $trxId,
                     'ref' => $rawReference !== '' ? $rawReference : null,
-                    'cid' => (int)$customer['customer_id'],
-                    'txnid' => $settle['transaction_id'] ?? null,
-                    'piid' => $settle['payment_intent_id'] ?? null,
-                    'ruid2' => $receiverUid,
                 ]);
-
+                $claimedEventId = (int)$db->lastInsertId();
+            } catch (\PDOException $dupEx) {
                 return [
                     'success' => true,
-                    'duplicate' => false,
+                    'duplicate' => true,
                     'status' => 'matched',
-                    'eventId' => (int)$db->lastInsertId(),
-                    'customerName' => $customer['full_name'],
-                    'customerCode' => $customer['customer_code'],
-                    'amount' => $amount,
-                    'trxId' => $trxId,
-                    'message' => "Auto-topped up {$customer['full_name']} ({$customer['customer_code']}) ৳" . number_format($amount, 0),
+                    'message' => 'Transaction already recorded.',
                 ];
             }
 
-            // Reseller insufficient balance -> keep safely in Unmatched Queue
-            $unmatchedReason = $settle['reason'] ?? 'settlement_pending';
-        } else {
-            $unmatchedReason = $rawReference === '' ? 'no_reference' : 'customer_not_found';
-        }
+            $customer = self::findMatchingCustomer($db, $tenantId, $receiverUser, $rawReference, $senderPhone, $allowPhoneMatch);
 
-        return self::storeUnmatchedEvent(
-            $db,
-            $receiverUser,
-            $tenantId,
-            $gateway,
-            $channel,
-            $sourceType,
-            $senderPhone,
-            $amount,
-            $trxId,
-            $rawReference,
-            $unmatchedReason,
-            $customer ? (int)$customer['customer_id'] : null
-        );
+            if ($customer) {
+                $settle = self::settleMatchedCustomer(
+                    $db,
+                    $receiverUser,
+                    $tenantId,
+                    $customer,
+                    $gateway,
+                    $trxId,
+                    $amount,
+                    $rawReference,
+                    $senderPhone,
+                    $channel,
+                    $sourceType
+                );
+
+                if (!empty($settle['success'])) {
+                    $upEv = $db->prepare("UPDATE `merchant_mfs_events`
+                        SET `sender_name` = :sname,
+                            `status` = 'matched',
+                            `unmatched_reason` = NULL,
+                            `matched_customer_id` = :cid,
+                            `transaction_id` = :txnid,
+                            `payment_intent_id` = :piid,
+                            `reconciled_at` = NOW(),
+                            `reconciled_by` = :ruid2
+                        WHERE `id` = :evid LIMIT 1");
+                    $upEv->execute([
+                        'sname' => $customer['full_name'] ?? null,
+                        'cid' => (int)$customer['customer_id'],
+                        'txnid' => $settle['transaction_id'] ?? null,
+                        'piid' => $settle['payment_intent_id'] ?? null,
+                        'ruid2' => $receiverUid,
+                        'evid' => $claimedEventId,
+                    ]);
+
+                    return [
+                        'success' => true,
+                        'duplicate' => false,
+                        'status' => 'matched',
+                        'eventId' => $claimedEventId,
+                        'customerName' => $customer['full_name'],
+                        'customerCode' => $customer['customer_code'],
+                        'amount' => $amount,
+                        'trxId' => $trxId,
+                        'message' => "Auto-topped up {$customer['full_name']} ({$customer['customer_code']}) ৳" . number_format($amount, 0),
+                    ];
+                }
+
+                // Reseller insufficient balance -> keep safely in Unmatched Queue
+                $unmatchedReason = $settle['reason'] ?? 'settlement_pending';
+            } else {
+                $unmatchedReason = $rawReference === '' ? 'no_reference' : 'customer_not_found';
+            }
+
+            return self::storeUnmatchedEvent(
+                $db,
+                $receiverUser,
+                $tenantId,
+                $gateway,
+                $channel,
+                $sourceType,
+                $senderPhone,
+                $amount,
+                $trxId,
+                $rawReference,
+                $unmatchedReason,
+                $customer ? (int)$customer['customer_id'] : null,
+                $claimedEventId
+            );
+        } finally {
+            try {
+                $relStmt = $db->prepare('DO RELEASE_LOCK(:lk)');
+                $relStmt->execute(['lk' => $lockKey]);
+            } catch (\Throwable $e) {}
+        }
     }
 
     /**
@@ -431,7 +496,8 @@ class MerchantMfsService {
         string $trxId,
         string $rawReference,
         string $reason,
-        ?int $suggestedCustomerId = null
+        ?int $suggestedCustomerId = null,
+        ?int $existingEventId = null
     ): array {
         $receiverUid = (int)$receiverUser['user_id'];
         $receiverRole = (string)($receiverUser['role'] ?? 'isp_admin');
@@ -470,31 +536,47 @@ class MerchantMfsService {
             ]);
             $txnId = (int)$db->lastInsertId();
 
-            $insEv = $db->prepare("INSERT INTO `merchant_mfs_events` (
-                    `tenant_id`, `receiver_user_id`, `receiver_role`, `gateway`, `payment_channel`, `source_type`,
-                    `sender_phone`, `amount`, `trx_id`, `raw_reference`,
-                    `status`, `unmatched_reason`, `matched_customer_id`, `transaction_id`, `received_at`
-                ) VALUES (
-                    :tid, :ruid, :rrole, :gw, :chan, :src,
-                    :sph, :amt, :trx, :ref,
-                    'unmatched', :reason, :scid, :txnid, NOW()
-                )");
-            $insEv->execute([
-                'tid' => $tenantId,
-                'ruid' => $receiverUid,
-                'rrole' => $receiverRole,
-                'gw' => $gateway,
-                'chan' => $channel,
-                'src' => $sourceType,
-                'sph' => $senderPhone !== '' ? $senderPhone : null,
-                'amt' => $amount,
-                'trx' => $trxId,
-                'ref' => $rawReference !== '' ? $rawReference : null,
-                'reason' => $reason,
-                'scid' => $suggestedCustomerId,
-                'txnid' => $txnId,
-            ]);
-            $evId = (int)$db->lastInsertId();
+            if ($existingEventId !== null && $existingEventId > 0) {
+                $upEv = $db->prepare("UPDATE `merchant_mfs_events`
+                    SET `status` = 'unmatched',
+                        `unmatched_reason` = :reason,
+                        `matched_customer_id` = :scid,
+                        `transaction_id` = :txnid
+                    WHERE `id` = :evid LIMIT 1");
+                $upEv->execute([
+                    'reason' => $reason,
+                    'scid' => $suggestedCustomerId,
+                    'txnid' => $txnId,
+                    'evid' => $existingEventId,
+                ]);
+                $evId = $existingEventId;
+            } else {
+                $insEv = $db->prepare("INSERT INTO `merchant_mfs_events` (
+                        `tenant_id`, `receiver_user_id`, `receiver_role`, `gateway`, `payment_channel`, `source_type`,
+                        `sender_phone`, `amount`, `trx_id`, `raw_reference`,
+                        `status`, `unmatched_reason`, `matched_customer_id`, `transaction_id`, `received_at`
+                    ) VALUES (
+                        :tid, :ruid, :rrole, :gw, :chan, :src,
+                        :sph, :amt, :trx, :ref,
+                        'unmatched', :reason, :scid, :txnid, NOW()
+                    )");
+                $insEv->execute([
+                    'tid' => $tenantId,
+                    'ruid' => $receiverUid,
+                    'rrole' => $receiverRole,
+                    'gw' => $gateway,
+                    'chan' => $channel,
+                    'src' => $sourceType,
+                    'sph' => $senderPhone !== '' ? $senderPhone : null,
+                    'amt' => $amount,
+                    'trx' => $trxId,
+                    'ref' => $rawReference !== '' ? $rawReference : null,
+                    'reason' => $reason,
+                    'scid' => $suggestedCustomerId,
+                    'txnid' => $txnId,
+                ]);
+                $evId = (int)$db->lastInsertId();
+            }
 
             $db->commit();
 
