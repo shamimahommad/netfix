@@ -11,6 +11,9 @@ require_once __DIR__ . '/../lib/HierarchySecurityService.php';
 class TicketController {
     public static function index(): void {
         $user = AuthMiddleware::requireAuth();
+        if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
+            Response::error('Forbidden', 403);
+        }
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 

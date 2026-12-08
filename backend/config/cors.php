@@ -13,7 +13,8 @@ function handleCors(): void {
     header("Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'self'");
 
     $appEnv = strtolower(getenv('APP_ENV') ?: ($_ENV['APP_ENV'] ?? 'production'));
-    if ($appEnv === 'production' || $appEnv === 'live') {
+    $isProd = in_array($appEnv, ['production', 'live', 'prod'], true);
+    if ($isProd) {
         header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
     }
 
@@ -21,11 +22,30 @@ function handleCors(): void {
     $allowedOriginsRaw = getenv('CORS_ALLOWED_ORIGINS') ?: ($_ENV['CORS_ALLOWED_ORIGINS'] ?? '');
     $frontendUrl = getenv('FRONTEND_URL') ?: ($_ENV['FRONTEND_URL'] ?? '');
 
-    $reqHost = trim((string)($_SERVER['HTTP_X_FORWARDED_HOST'] ?? $_SERVER['HTTP_HOST'] ?? ''));
+    // Only trust X-Forwarded-* headers when REMOTE_ADDR is a local/private reverse proxy
+    $remoteAddr = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+    $isTrustedProxy = $remoteAddr !== '' && (
+        in_array($remoteAddr, ['127.0.0.1', '::1'], true) ||
+        filter_var($remoteAddr, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false
+    );
+
+    $reqHost = $isTrustedProxy
+        ? trim((string)($_SERVER['HTTP_X_FORWARDED_HOST'] ?? $_SERVER['HTTP_HOST'] ?? ''))
+        : trim((string)($_SERVER['HTTP_HOST'] ?? ''));
+    // Reject malformed/multi-value host headers
+    if (strpos($reqHost, ',') !== false) {
+        $reqHost = trim(explode(',', $reqHost)[0]);
+    }
+    if (!preg_match('/^[a-zA-Z0-9.\-]+(:[0-9]{1,5})?$/', $reqHost)) {
+        $reqHost = '';
+    }
     $reqHostClean = preg_replace('/:[0-9]+$/', '', strtolower($reqHost));
-    $reqProto = (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']))
+    $reqProto = ($isTrustedProxy && !empty($_SERVER['HTTP_X_FORWARDED_PROTO']))
         ? strtolower(trim(explode(',', (string)$_SERVER['HTTP_X_FORWARDED_PROTO'])[0]))
         : ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http');
+    if (!in_array($reqProto, ['http', 'https'], true)) {
+        $reqProto = 'https';
+    }
     $reqBaseUrl = ($reqHostClean !== '') ? "{$reqProto}://{$reqHost}" : '';
 
     $allowedOrigins = [];

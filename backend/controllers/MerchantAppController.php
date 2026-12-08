@@ -225,10 +225,14 @@ class MerchantAppController {
 
             $where = ['c.`tenant_id` = :tid'];
             $params = ['tid' => $tenantId];
+            $ownerJoin = '';
             if (!$isAdmin) {
-                $scope = HierarchySecurityService::getDownwardScopeClause($uid, 'c', 'm_scope');
-                $where[] = $scope['clause'];
+                $scope = HierarchySecurityService::getDownwardScopeClause($uid, (int)$tenantId, 'c', 'm_scope');
+                if (!empty($scope['whereSql'])) {
+                    $where[] = $scope['whereSql'];
+                }
                 $params = array_merge($params, $scope['params']);
+                $ownerJoin = 'LEFT JOIN `users` m_scope ON m_scope.`user_id` = c.`owner_id`';
             }
             if ($q !== '') {
                 $where[] = '(c.`full_name` LIKE :s1 OR c.`customer_code` LIKE :s2 OR c.`phone` LIKE :s3 OR cna.`username` LIKE :s4)';
@@ -244,6 +248,7 @@ class MerchantAppController {
                 c.`customer_id`, c.`customer_code`, c.`full_name`, c.`phone`, c.`billing_status`,
                 cna.`username` AS pppoe_username, ap.`profile_name`, ap.`price` AS package_price
                 FROM `customers` c
+                {$ownerJoin}
                 LEFT JOIN `customer_network_accounts` cna ON cna.`customer_id` = c.`customer_id`
                 LEFT JOIN `customer_services` cs ON cs.`customer_id` = c.`customer_id` AND cs.`status` != 'cancelled'
                 LEFT JOIN `access_profiles` ap ON ap.`access_profile_id` = cs.`access_profile_id`

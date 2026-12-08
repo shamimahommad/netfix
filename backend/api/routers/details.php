@@ -60,8 +60,8 @@ if (!$router) {
 
 $ip = trim($router['management_ip'] ?? $router['ip_address'] ?? '');
 $port = (int)($router['management_port'] ?? $router['api_port'] ?? 8728);
-$user = $router['api_username'] ?? $router['username'] ?? 'admin';
-$pass = $router['api_password'] ?? $router['password'] ?? '';
+$routerUser = $router['api_username'] ?? $router['username'] ?? 'admin';
+$routerPass = $router['api_password'] ?? $router['password'] ?? '';
 
 if (empty($ip)) {
     http_response_code(400);

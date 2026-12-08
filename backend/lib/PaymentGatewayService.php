@@ -1092,16 +1092,26 @@ class PaymentGatewayService {
                 $settlingInvoices = $stmtFindInvs->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
                 $isCreditDueSettlement = false;
+                $skipSplitInvoiceIds = [];
                 require_once __DIR__ . '/WalletLedgerService.php';
+                require_once __DIR__ . '/HierarchySecurityService.php';
 
                 foreach ($settlingInvoices as $sInv) {
-                    $isCred = in_array($sInv['renew_mode'] ?? '', ['CREDIT_DUE', 'RESELLER_CREDIT_DUE'], true) 
+                    $renewMode = strtoupper((string)($sInv['renew_mode'] ?? ''));
+                    $isCred = in_array($renewMode, ['CREDIT_DUE', 'RESELLER_CREDIT_DUE'], true)
                         || str_contains($sInv['notes'] ?? '', 'Credit Due');
                     if ($isCred) {
                         $isCreditDueSettlement = true;
                         $chargedUid = !empty($sInv['charged_user_id']) ? (int)$sInv['charged_user_id'] : 0;
-                        if ($chargedUid > 0) {
-                            $reimburseAmount = (float)($sInv['base_price'] ?? $sInv['total_amount'] ?? 0);
+                        $chargedUser = $chargedUid > 0 ? HierarchySecurityService::getUser($chargedUid) : null;
+                        $isResellerCred = ($renewMode === 'RESELLER_CREDIT_DUE')
+                            || ($chargedUser && HierarchySecurityService::getHierarchyLevel($chargedUser['role'] ?? '') > 0);
+
+                        // Only reimburse resellers who already fronted wallet cost & split margins on activation.
+                        // Level 0 CREDIT_DUE invoices have no prepaid deduction and will be credited ONCE by PaymentSplitService.
+                        if ($isResellerCred && $chargedUid > 0) {
+                            $reimburseAmount = (float)($sInv['balance_due'] > 0 ? $sInv['balance_due'] : ($sInv['total_amount'] ?? $amount));
+                            $reimburseAmount = min($amount, $reimburseAmount);
                             if ($reimburseAmount > 0) {
                                 try {
                                     WalletLedgerService::topup(
@@ -1111,6 +1121,7 @@ class PaymentGatewayService {
                                         "Credit due customer #{$customerId} invoice #{$sInv['invoice_number']} settled online via {$gateway} (Ref: {$transRef})",
                                         $tenantId
                                     );
+                                    $skipSplitInvoiceIds[(int)$sInv['invoice_id']] = true;
                                 } catch (\Throwable $rErr) {
                                     error_log("Failed to reimburse reseller #{$chargedUid}: " . $rErr->getMessage());
                                 }
@@ -1240,7 +1251,7 @@ class PaymentGatewayService {
                     $splitTargetInvId = (int)$db->lastInsertId();
                 }
 
-                if ($splitTargetInvId) {
+                if ($splitTargetInvId && empty($skipSplitInvoiceIds[(int)$splitTargetInvId])) {
                     try {
                         require_once __DIR__ . '/../services/PaymentSplitService.php';
                         $splitEngine = new PaymentSplitService($db);

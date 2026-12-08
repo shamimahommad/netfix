@@ -20,6 +20,9 @@ require_once __DIR__ . '/../../lib/CustomerIdReservationService.php';
 require_once __DIR__ . '/../../lib/Response.php';
 
 $user = AuthMiddleware::requireAuth();
+if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
+    Response::error('Forbidden', 403);
+}
 $tenantId = AuthMiddleware::getTenantId() ?: 0;
 $db = Database::getConnection();
 

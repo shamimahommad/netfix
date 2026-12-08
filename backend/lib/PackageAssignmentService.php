@@ -19,10 +19,17 @@ class PackageAssignmentService {
             throw new InvalidArgumentException("Parent user #{$parentUserId} not found");
         }
 
-        // Fetch package retail price
-        $pkgStmt = $db->prepare("SELECT access_profile_id, profile_name, price as retail_price 
-            FROM access_profiles WHERE access_profile_id = :pid LIMIT 1");
-        $pkgStmt->execute(['pid' => $packageId]);
+        // Fetch package retail price (tenant-scoped)
+        $effectiveTenantId = $tenantId ?? (!empty($parent['tenant_id']) ? (int)$parent['tenant_id'] : null);
+        $sqlPkg = "SELECT access_profile_id, profile_name, price as retail_price FROM access_profiles WHERE access_profile_id = :pid";
+        $paramsPkg = ['pid' => $packageId];
+        if ($effectiveTenantId !== null) {
+            $sqlPkg .= " AND tenant_id = :tid";
+            $paramsPkg['tid'] = $effectiveTenantId;
+        }
+        $sqlPkg .= " LIMIT 1";
+        $pkgStmt = $db->prepare($sqlPkg);
+        $pkgStmt->execute($paramsPkg);
         $pkg = $pkgStmt->fetch(PDO::FETCH_ASSOC);
         $pkgStmt->closeCursor();
 

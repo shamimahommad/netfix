@@ -102,7 +102,7 @@ export default function CustomerPayBillPage() {
         mode === 'renew'
           ? await customerPortalService.initiateRenewPayment(months, gateway)
           : await customerPortalService.initiatePayment(totalAmount, invoiceId, gateway);
-      if (res?.payment_url) {
+      if (res?.payment_url && (/^https?:\/\//i.test(res.payment_url) || (res.payment_url.startsWith('/') && !res.payment_url.startsWith('//')))) {
         window.location.href = res.payment_url;
         return;
       }

@@ -38,6 +38,18 @@ foreach ($argv as $arg) {
     }
 }
 
+$lockKey = 'mugdho_pppoe_logs_' . ($tenantFilter ?: 'all') . '_' . ($routerFilter ?: 'all');
+$lockFilePath = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . $lockKey . '.lock';
+$lockFp = @fopen($lockFilePath, 'c');
+if ($lockFp && !@flock($lockFp, LOCK_EX | LOCK_NB)) {
+    echo "[" . date('Y-m-d H:i:s') . "] [SKIP] Another PPPoE logs sync ({$lockKey}) is already running.\n";
+    fclose($lockFp);
+    exit(0);
+}
+register_shutdown_function(static function () use ($lockFp) {
+    if ($lockFp) { @flock($lockFp, LOCK_UN); @fclose($lockFp); }
+});
+
 $sql = "SELECT network_device_id, tenant_id, device_name, management_ip, management_port, api_username, api_password, status 
         FROM network_devices 
         WHERE device_type = 'router' AND status = 'active'";

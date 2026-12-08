@@ -197,7 +197,7 @@ export default function PublicTopupPage() {
         body.user_id = result.user_id;
       }
       const { data } = await api.post<{ payment_url: string }>('/public/topup/initiate', body);
-      if (data?.payment_url) {
+      if (data?.payment_url && (/^https?:\/\//i.test(data.payment_url) || (data.payment_url.startsWith('/') && !data.payment_url.startsWith('//')))) {
         window.location.href = data.payment_url;
         return;
       }

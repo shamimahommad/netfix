@@ -31,6 +31,9 @@ class BtrcReportController {
 
     public static function getReportData(): void {
         $user = AuthMiddleware::requireAuth();
+        if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
+            Response::error('Forbidden', 403);
+        }
         $tenantId = (int)AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 

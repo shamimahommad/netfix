@@ -345,11 +345,11 @@ class WalletLedgerService {
             $senderBal = (float)$senderWallet['balance'];
             $receiverBal = (float)$receiverWallet['balance'];
 
-            // Verify sender balance
-            $actorUser = HierarchySecurityService::getUser($actorUserId);
-            $isLevel0 = HierarchySecurityService::getHierarchyLevel($actorUser['role'] ?? '') === 0;
+            // Verify sender balance (only Level 0 ISP root sender may overdraw)
+            $senderUser = HierarchySecurityService::getUser($fromUserId);
+            $isSenderLevel0 = HierarchySecurityService::getHierarchyLevel($senderUser['role'] ?? '') === 0;
 
-            if ($senderBal < $amount && !$isLevel0) {
+            if ($senderBal < $amount && !$isSenderLevel0) {
                 throw new DomainException("Insufficient wallet balance: Available ৳{$senderBal}, Required ৳{$amount}.");
             }
 
@@ -634,10 +634,17 @@ class WalletLedgerService {
             $currentChildId = $actorUserId;
             $currentChildCost = $actorCost;
             $currentParentId = $actorUser['parent_id'] ? (int)$actorUser['parent_id'] : null;
+            $visitedAncestors = [$actorUserId => true];
+            $hops = 0;
 
-            while ($currentParentId !== null && $currentParentId > 0) {
+            while ($currentParentId !== null && $currentParentId > 0 && $hops < 15 && !isset($visitedAncestors[$currentParentId])) {
+                $visitedAncestors[$currentParentId] = true;
+                $hops++;
                 $parentUser = HierarchySecurityService::getUser($currentParentId);
                 if (!$parentUser) {
+                    break;
+                }
+                if ((int)($parentUser['tenant_id'] ?? 0) !== $effectiveTenantId) {
                     break;
                 }
 
@@ -647,17 +654,28 @@ class WalletLedgerService {
                     break;
                 }
 
-                // Determine parent's buy cost for this package
+                // Determine parent's buy cost for this package (tier_packages -> reseller_plan_permission -> MRP fallback)
                 $pCostStmt = $db->prepare("SELECT cost_price FROM tier_packages 
-                    WHERE user_id = :uid AND package_id = :pid LIMIT 1");
+                    WHERE user_id = :uid AND package_id = :pid AND is_allowed = 1 LIMIT 1");
                 $pCostStmt->execute(['uid' => $currentParentId, 'pid' => $packageId]);
                 $pCostVal = $pCostStmt->fetchColumn();
+                $pCostStmt->closeCursor();
 
-                $parentCost = $pCostVal !== false ? (float)$pCostVal : 0.00;
-                if ($isDayBased) {
-                    $parentCost = round($parentCost * $durationFactor, 2);
+                if ($pCostVal === false) {
+                    $pRppStmt = $db->prepare("SELECT sell_price FROM reseller_plan_permission 
+                        WHERE user_id = :uid AND access_profile_id = :pid AND is_allowed = 1 LIMIT 1");
+                    $pRppStmt->execute(['uid' => $currentParentId, 'pid' => $packageId]);
+                    $pRppVal = $pRppStmt->fetchColumn();
+                    $pRppStmt->closeCursor();
+                    $parentUnitCost = ($pRppVal !== false && (float)$pRppVal > 0) ? (float)$pRppVal : $retailPrice;
                 } else {
-                    $parentCost = round($parentCost * $months, 2);
+                    $parentUnitCost = (float)$pCostVal;
+                }
+
+                if ($isDayBased) {
+                    $parentCost = round($parentUnitCost * $durationFactor, 2);
+                } else {
+                    $parentCost = round($parentUnitCost * $months, 2);
                 }
                 $marginProfit = round($currentChildCost - $parentCost, 2);
 

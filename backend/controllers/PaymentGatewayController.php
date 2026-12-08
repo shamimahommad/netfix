@@ -21,16 +21,66 @@ class PaymentGatewayController {
     }
 
     /**
+     * Validate a client-supplied callbackURL against allowed origins to prevent Open Redirects
+     */
+    private static function isAllowedCallbackUrl(string $url): bool {
+        if ($url === '') return false;
+        if (str_starts_with($url, '/')) return true;
+        $parsed = parse_url($url);
+        if (empty($parsed['scheme']) || empty($parsed['host'])) return false;
+        $scheme = strtolower($parsed['scheme']);
+        if (!in_array($scheme, ['http', 'https'], true)) return false;
+        $port = !empty($parsed['port']) ? (':' . $parsed['port']) : '';
+        $origin = $scheme . '://' . strtolower($parsed['host']) . $port;
+
+        $baseOrigin = strtolower(rtrim(self::getFrontendBaseUrl(), '/'));
+        if ($origin === $baseOrigin) return true;
+
+        $allowedRaw = getenv('CORS_ALLOWED_ORIGINS') ?: ($_ENV['CORS_ALLOWED_ORIGINS'] ?? '');
+        $frontendEnv = getenv('FRONTEND_URL') ?: ($_ENV['FRONTEND_URL'] ?? '');
+        foreach (array_merge([$frontendEnv], explode(',', $allowedRaw)) as $item) {
+            $item = trim((string)$item);
+            if ($item === '') continue;
+            $p = parse_url($item);
+            if (!empty($p['scheme']) && !empty($p['host'])) {
+                $pOrigin = strtolower($p['scheme']) . '://' . strtolower($p['host']) . (!empty($p['port']) ? ':' . $p['port'] : '');
+                if ($origin === $pOrigin) return true;
+            }
+        }
+        $appEnv = strtolower(getenv('APP_ENV') ?: ($_ENV['APP_ENV'] ?? 'production'));
+        if (!in_array($appEnv, ['production', 'live', 'prod'], true)) {
+            if (in_array(strtolower($parsed['host']), ['localhost', '127.0.0.1'], true)) return true;
+        }
+        return false;
+    }
+
+    /**
      * Resolves the frontend URL (handles localhost port 4000 vs 4001 in dev and matches browser origin)
      */
     public static function getFrontendBaseUrl(): string {
         $allowedOriginsRaw = getenv('CORS_ALLOWED_ORIGINS') ?: ($_ENV['CORS_ALLOWED_ORIGINS'] ?? '');
         $frontendEnv = getenv('FRONTEND_URL') ?: ($_ENV['FRONTEND_URL'] ?? '');
 
-        $reqHost = trim((string)($_SERVER['HTTP_X_FORWARDED_HOST'] ?? $_SERVER['HTTP_HOST'] ?? ''));
-        $reqProto = (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']))
+        $remoteAddr = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+        $isTrustedProxy = $remoteAddr !== '' && (
+            in_array($remoteAddr, ['127.0.0.1', '::1'], true) ||
+            filter_var($remoteAddr, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false
+        );
+        $reqHost = $isTrustedProxy
+            ? trim((string)($_SERVER['HTTP_X_FORWARDED_HOST'] ?? $_SERVER['HTTP_HOST'] ?? ''))
+            : trim((string)($_SERVER['HTTP_HOST'] ?? ''));
+        if (strpos($reqHost, ',') !== false) {
+            $reqHost = trim(explode(',', $reqHost)[0]);
+        }
+        if (!preg_match('/^[a-zA-Z0-9.\-]+(:[0-9]{1,5})?$/', $reqHost)) {
+            $reqHost = '';
+        }
+        $reqProto = ($isTrustedProxy && !empty($_SERVER['HTTP_X_FORWARDED_PROTO']))
             ? strtolower(trim(explode(',', (string)$_SERVER['HTTP_X_FORWARDED_PROTO'])[0]))
             : ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http');
+        if (!in_array($reqProto, ['http', 'https'], true)) {
+            $reqProto = 'https';
+        }
         $reqBaseUrl = ($reqHost !== '') ? "{$reqProto}://{$reqHost}" : '';
 
         $allowed = [];
@@ -151,12 +201,21 @@ class PaymentGatewayController {
     public static function testPaymentFlow(string $id): void {
         try {
             $user = AuthMiddleware::requireAuth();
+            $role = strtolower((string)($user['role'] ?? ''));
+            if (!in_array($role, ['saas_admin', 'admin', 'isp_admin', 'tenant_admin', 'super_admin'], true)) {
+                Response::error('Forbidden: Administrator access required', 403);
+                return;
+            }
             $data = json_decode(file_get_contents('php://input'), true) ?: [];
             $db = Database::getConnection();
 
             $tenantId = self::resolveTenantId($db, $id);
             if (!$tenantId) {
                 Response::error('Tenant not found', 404);
+                return;
+            }
+            if ($role !== 'saas_admin' && (int)($user['tenant_id'] ?? 0) !== (int)$tenantId) {
+                Response::error('Forbidden: Cross-tenant access denied', 403);
                 return;
             }
 
@@ -166,7 +225,8 @@ class PaymentGatewayController {
             if ($amount <= 0) $amount = 10.00;
 
             $defaultCallback = self::getFrontendBaseUrl() . "/saas/tenants/{$tenantId}/payment-callback";
-            $callbackUrl = !empty($data['callbackURL']) ? $data['callbackURL'] : $defaultCallback;
+            $rawCb = trim((string)($data['callbackURL'] ?? ''));
+            $callbackUrl = ($rawCb !== '' && self::isAllowedCallbackUrl($rawCb)) ? $rawCb : $defaultCallback;
 
             $res = PaymentGatewayService::initiatePayment(
                 $db,
@@ -474,6 +534,9 @@ class PaymentGatewayController {
      */
     public static function initiateBalanceTopup(): void {
         $user = AuthMiddleware::requireAuth();
+        if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
+            Response::error('Forbidden', 403);
+        }
         $db = Database::getConnection();
         $tenantId = (int)AuthMiddleware::getTenantId();
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
@@ -486,11 +549,9 @@ class PaymentGatewayController {
             Response::error('Invalid top-up amount', 400);
         }
 
-        $callbackUrl = !empty($data['callbackURL']) 
-            ? trim($data['callbackURL']) 
-            : (!empty($data['callbackUrl']) 
-                ? trim($data['callbackUrl']) 
-                : (self::getFrontendBaseUrl() . "/dashboard/topup-balance"));
+        $defaultCb = self::getFrontendBaseUrl() . "/dashboard/topup-balance";
+        $rawCb = trim((string)($data['callbackURL'] ?? ($data['callbackUrl'] ?? '')));
+        $callbackUrl = ($rawCb !== '' && self::isAllowedCallbackUrl($rawCb)) ? $rawCb : $defaultCb;
 
         $res = PaymentGatewayService::initiatePayment(
             $db,
@@ -650,6 +711,25 @@ class PaymentGatewayController {
             );
 
             $db->commit();
+
+            if (!empty($meta['used_global_gateway']) && $tenantId > 0) {
+                try {
+                    PaymentGatewayService::recordGlobalGatewayLedger(
+                        $db,
+                        $tenantId,
+                        (int)$intent['id'],
+                        null,
+                        null,
+                        null,
+                        (string)$gateway,
+                        (string)$trxId,
+                        $amount,
+                        $rawRes
+                    );
+                } catch (\Throwable $lge) {
+                    error_log('Balance topup global ledger notice: ' . $lge->getMessage());
+                }
+            }
         } catch (\Throwable $e) {
             $db->rollBack();
             error_log("Balance topup credit failed: " . $e->getMessage());

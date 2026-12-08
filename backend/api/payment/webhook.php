@@ -107,8 +107,21 @@ try {
     if (!$tenantId && $intent) {
         $tenantId = (int)$intent['tenant_id'];
     }
+    if (!$tenantId && !empty($invoiceId)) {
+        $stmtInvTid = $db->prepare("SELECT tenant_id FROM invoices WHERE (invoice_id = :id OR invoice_number = :no OR invoice_no = :no2) LIMIT 1");
+        $stmtInvTid->execute(['id' => is_numeric($invoiceId) ? (int)$invoiceId : 0, 'no' => (string)$invoiceId, 'no2' => (string)$invoiceId]);
+        $invTid = $stmtInvTid->fetchColumn();
+        if ($invTid) {
+            $tenantId = (int)$invTid;
+        }
+    }
     if (!$tenantId) {
-        $tenantId = 2; // Default fallback
+        http_response_code(400);
+        echo json_encode([
+            'success' => false,
+            'message' => 'Unable to resolve tenant identifier for payment webhook.',
+        ]);
+        exit;
     }
 
     // Security Gate: Cryptographic HMAC signature verification OR server-to-server gateway verification
@@ -277,8 +290,10 @@ try {
         exit;
     }
 
-    // 4. Verification Check: Check if transaction is marked successful
-    $isSuccess = ($status === '' || $status === 'success' || $status === 'completed' || $status === 'valid' || $status === 'validated' || !empty($trxId));
+    // 4. Verification Check: Explicitly reject failed/cancelled/pending statuses even if gateway reference exists
+    $failedStatuses = ['failed', 'fail', 'cancelled', 'canceled', 'pending', 'expired', 'declined', 'rejected', 'error', 'invalid', 'initiated'];
+    $successStatuses = ['success', 'completed', 'valid', 'validated', 'paid'];
+    $isSuccess = !in_array($status, $failedStatuses, true) && (in_array($status, $successStatuses, true) || ($status === '' && ($gatewayVerified || $hmacVerified)));
     if (!$isSuccess) {
         http_response_code(200);
         echo json_encode([
@@ -289,7 +304,7 @@ try {
         exit;
     }
 
-    $finalTrxId = $trxId ?: ('TRX-' . strtoupper($gateway) . '-' . substr(uniqid(), -6) . date('His'));
+    $finalTrxId = $trxId ?: ('TRX-' . strtoupper($gateway ?: 'GW') . '-' . strtoupper(bin2hex(random_bytes(4))));
 
     // 5. Invoke Multi-Tier Payment Split Engine
     $splitService = new PaymentSplitService($db);
@@ -326,9 +341,9 @@ try {
         error_log("Webhook transaction insert note: " . $txe->getMessage());
     }
 
-    // 6. Extend Customer Subscription & Reactivate on MikroTik
+    // 6. Extend Customer Subscription & Reactivate on MikroTik ONLY on first settlement (idempotent)
     $mikrotikResult = null;
-    if ($customerId) {
+    if ($customerId && empty($splitResult['already_processed'])) {
         $stmtCs = $db->prepare("UPDATE customer_services 
             SET expires_at = DATE_ADD(GREATEST(COALESCE(expires_at, NOW()), NOW()), INTERVAL 30 DAY),
                 status = 'active',

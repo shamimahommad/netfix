@@ -1234,21 +1234,20 @@ export default function CustomersPage() {
         toast.error('Only ISP administrators and managers can transfer customers to a reseller.');
         return;
       }
-      const resellerUserId = await openTransferToResellerModal();
-      if (!resellerUserId) return;
       const ids = Array.from(selectedCustomers);
-      let successCount = 0;
-      const errors: string[] = [];
-      for (const customerId of ids) {
-        try {
-          await customersService.updateCustomer(customerId, { ownerId: resellerUserId });
-          successCount += 1;
-        } catch (e: any) {
-          errors.push(`${customerId}: ${e?.response?.data?.message || e?.message || 'Failed'}`);
-        }
-      }
+      const transferTarget = await openTransferToResellerModal(ids.length);
+      if (!transferTarget) return;
+      const { successCount, errors } = await runSequentialCustomerBulkAction({
+        mode: 'transfer',
+        ids,
+        customerList: customers,
+        resellerUserId: transferTarget.userId,
+        resellerLabel: transferTarget.label,
+        setProgress: setDeleteProgress,
+      });
       if (successCount > 0) {
-        toast.success(`Transferred ${successCount} customer(s) to reseller.`);
+        toast.success(`Transferred ${successCount} of ${ids.length} customer(s) to ${transferTarget.label}.`);
+        setSelectedCustomers(new Set());
         loadCustomers();
       }
       if (errors.length > 0) {
@@ -1621,17 +1620,24 @@ export default function CustomersPage() {
         c.billing_status ?? '',
         c.status ?? '',
       ]);
+      const escHtml = (v: unknown): string =>
+        String(v ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
       const tableRows = rows
         .map(
           (row) =>
             '<tr>' +
-            row.map((cell) => `<td style="border:1px solid #ccc;padding:6px;">${String(cell).replace(/</g, '&lt;')}</td>`).join('') +
+            row.map((cell) => `<td style="border:1px solid #ccc;padding:6px;">${escHtml(cell)}</td>`).join('') +
             '</tr>'
         )
         .join('');
       const headerRow =
         '<tr>' +
-        headers.map((h) => `<th style="border:1px solid #ccc;padding:6px;background:#f0f0f0;">${h}</th>`).join('') +
+        headers.map((h) => `<th style="border:1px solid #ccc;padding:6px;background:#f0f0f0;">${escHtml(h)}</th>`).join('') +
         '</tr>';
       const html = `<!DOCTYPE html><html><head><title>Customer List</title></head><body><table style="border-collapse:collapse;width:100%;">${headerRow}${tableRows}</table></body></html>`;
       const win = window.open('', '_blank');

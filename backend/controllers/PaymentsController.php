@@ -63,8 +63,8 @@ class PaymentsController {
             ]);
             $trxId = $db->lastInsertId();
 
-            // 2. Adjust pending invoice if any
-            $stmtInv = $db->prepare("SELECT * FROM invoices WHERE customer_id = :cid AND tenant_id = :tid AND status = 'pending' ORDER BY invoice_id ASC LIMIT 1");
+            // 2. Adjust pending or partially-paid invoice if any
+            $stmtInv = $db->prepare("SELECT * FROM invoices WHERE customer_id = :cid AND tenant_id = :tid AND status IN ('pending', 'partially_paid', 'overdue') ORDER BY invoice_id ASC LIMIT 1");
             $stmtInv->execute(['cid' => $customerId, 'tid' => $tenantId]);
             $inv = $stmtInv->fetch();
 
@@ -140,7 +140,8 @@ class PaymentsController {
             ], 201);
         } catch (Throwable $e) {
             $db->rollBack();
-            Response::error('Payment recording failed: ' . $e->getMessage(), 500);
+            error_log('Payment recording failed: ' . $e->getMessage());
+            Response::error('Payment recording failed. Please try again later.', 500);
         }
     }
 

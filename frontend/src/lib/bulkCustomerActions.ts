@@ -5,37 +5,48 @@ import { customersService } from '@/services/customers.service';
 import { formatCustomerIdDisplay } from '@/lib/formatCustomerId';
 
 interface SequentialActionParams {
-  mode: 'left' | 'delete';
+  mode: 'left' | 'delete' | 'transfer';
   ids: string[];
   customerList: any[];
   setProgress: Dispatch<SetStateAction<BulkDeleteProgressState>>;
+  resellerUserId?: string;
+  resellerLabel?: string;
   onItemSucceeded?: (customerId: string) => void;
 }
 
 /**
- * Process Left / Delete sequentially one customer at a time and stream live UI progress.
+ * Process Left / Delete / Transfer to Reseller sequentially one customer at a time and stream live UI progress.
  */
 export async function runSequentialCustomerBulkAction({
   mode,
   ids,
   customerList,
   setProgress,
+  resellerUserId,
+  resellerLabel,
   onItemSucceeded,
 }: SequentialActionParams): Promise<{ successCount: number; errors: string[] }> {
   const isLeftMode = mode === 'left';
+  const isTransferMode = mode === 'transfer';
   let successCount = 0;
   const errors: string[] = [];
 
   setProgress({
     isOpen: true,
     mode,
-    title: isLeftMode
+    title: isTransferMode
+      ? `Transferring ${ids.length} Customer(s)...`
+      : isLeftMode
       ? `Marking ${ids.length} Customer(s) Left...`
       : `Deleting ${ids.length} Customer(s)...`,
-    subtitle: isLeftMode
+    subtitle: isTransferMode
+      ? resellerLabel
+        ? `Transferring to ${resellerLabel}...`
+        : 'Transferring customers to reseller one by one...'
+      : isLeftMode
       ? 'Marking customers as Left one by one...'
       : 'Deleting customers one by one...',
-    actionLabel: isLeftMode ? 'Marked Left' : 'Deleted',
+    actionLabel: isTransferMode ? 'Transferred' : isLeftMode ? 'Marked Left' : 'Deleted',
     total: ids.length,
     processed: 0,
     succeeded: 0,
@@ -72,7 +83,9 @@ export async function runSequentialCustomerBulkAction({
       setProgress((prev) => ({ ...prev, currentLabel: label }));
 
       try {
-        if (isLeftMode) {
+        if (isTransferMode) {
+          await customersService.updateCustomer(customerId, { ownerId: resellerUserId });
+        } else if (isLeftMode) {
           await customersService.markLeft(customerId);
         } else {
           await customersService.deleteCustomer(customerId);

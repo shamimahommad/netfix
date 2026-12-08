@@ -18,6 +18,9 @@ class SmsController {
 
     public static function getTemplates(): void {
         $user = AuthMiddleware::requireAuth();
+        if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
+            Response::error('Forbidden', 403);
+        }
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
         self::requireSmsModule($tenantId ? (string)$tenantId : null, $db);
@@ -47,6 +50,11 @@ class SmsController {
 
     public static function saveTemplates(): void {
         $user = AuthMiddleware::requireAuth();
+        require_once __DIR__ . '/../lib/HierarchySecurityService.php';
+        $role = strtolower((string)($user['role'] ?? ''));
+        if ($role === 'customer' || (!HierarchySecurityService::isIspAdmin($role) && !HierarchySecurityService::hasPermission((int)$user['user_id'], 'can_send_sms'))) {
+            Response::error('Forbidden: Insufficient permissions to update SMS templates', 403);
+        }
         $tenantId = AuthMiddleware::getTenantId();
         self::requireSmsModule($tenantId ? (string)$tenantId : null);
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
@@ -71,6 +79,9 @@ class SmsController {
 
     public static function getLog(): void {
         $user = AuthMiddleware::requireAuth();
+        if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
+            Response::error('Forbidden', 403);
+        }
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
         self::requireSmsModule($tenantId ? (string)$tenantId : null, $db);
@@ -131,6 +142,9 @@ class SmsController {
 
     public static function send(): void {
         $user = AuthMiddleware::requireAuth();
+        if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
+            Response::error('Forbidden', 403);
+        }
         $tenantId = AuthMiddleware::getTenantId();
         self::requireSmsModule($tenantId ? (string)$tenantId : null);
 
@@ -164,6 +178,9 @@ class SmsController {
 
     public static function getBalance(): void {
         $user = AuthMiddleware::requireAuth();
+        if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
+            Response::error('Forbidden', 403);
+        }
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
         self::requireSmsModule($tenantId ? (string)$tenantId : null, $db);

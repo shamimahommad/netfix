@@ -39,6 +39,28 @@ foreach ($argv as $arg) {
     }
 }
 
+// Prevent overlapping cron runs for the same sync mode/scope
+$lockKey = 'mugdho_pppoe_sync_' . $mode . '_' . ($tenantFilter ?: 'all') . '_' . ($routerFilter ?: 'all');
+$lockFilePath = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . $lockKey . '.lock';
+$lockFp = @fopen($lockFilePath, 'c');
+if ($lockFp && !@flock($lockFp, LOCK_EX | LOCK_NB)) {
+    echo "[" . date('Y-m-d H:i:s') . "] [SKIP] Another PPPoE sync instance ({$lockKey}) is already running.\n";
+    fclose($lockFp);
+    exit(0);
+}
+$myLockStmt = $db->prepare("SELECT GET_LOCK(:lname, 0)");
+$myLockStmt->execute(['lname' => $lockKey]);
+if ((int)$myLockStmt->fetchColumn() !== 1) {
+    echo "[" . date('Y-m-d H:i:s') . "] [SKIP] Database advisory lock held for {$lockKey}.\n";
+    if ($lockFp) { @flock($lockFp, LOCK_UN); @fclose($lockFp); }
+    exit(0);
+}
+
+register_shutdown_function(static function () use ($db, $lockKey, $lockFp) {
+    try { $db->prepare("SELECT RELEASE_LOCK(:lname)")->execute(['lname' => $lockKey]); } catch (\Throwable $e) {}
+    if ($lockFp) { @flock($lockFp, LOCK_UN); @fclose($lockFp); }
+});
+
 echo "[" . date('Y-m-d H:i:s') . "] Starting MikroTik PPPoE Session Sync (mode={$mode})...\n";
 
 try {

@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom';
-import { CheckCircle2, Loader2, LogOut, Trash2, XCircle } from 'lucide-react';
+import { CheckCircle2, Loader2, LogOut, Trash2, Users, XCircle } from 'lucide-react';
 
 export interface BulkProgressLogItem {
   id: string;
@@ -10,7 +10,7 @@ export interface BulkProgressLogItem {
 
 export interface BulkDeleteProgressState {
   isOpen: boolean;
-  mode?: 'delete' | 'left';
+  mode?: 'delete' | 'left' | 'transfer';
   title: string;
   subtitle?: string;
   actionLabel?: string;
@@ -29,30 +29,56 @@ interface BulkDeleteProgressModalProps {
 export default function BulkDeleteProgressModal({ state }: BulkDeleteProgressModalProps) {
   if (!state.isOpen) return null;
 
-  const isLeftMode = state.mode === 'left';
+  const mode = state.mode ?? 'delete';
+  const isLeftMode = mode === 'left';
+  const isTransferMode = mode === 'transfer';
   const total = Math.max(1, state.total);
   const percent = Math.min(100, Math.round((state.processed / total) * 100));
   const remaining = Math.max(0, state.total - state.processed);
   const subtitle =
     state.subtitle ||
-    (isLeftMode
+    (isTransferMode
+      ? 'Transferring customers to reseller one by one, please wait...'
+      : isLeftMode
       ? 'Marking customers as Left one by one, please wait...'
       : 'Deleting customers one by one, please wait...');
-  const actionLabel = state.actionLabel || (isLeftMode ? 'Marked Left' : 'Deleted');
+  const actionLabel =
+    state.actionLabel ||
+    (isTransferMode ? 'Transferred' : isLeftMode ? 'Marked Left' : 'Deleted');
   const recentItems = state.recentItems || [];
+
+  const iconBoxClass = isTransferMode
+    ? 'bg-blue-50 dark:bg-blue-950/50 border-blue-200/80 dark:border-blue-900/60 text-blue-600 dark:text-blue-400'
+    : isLeftMode
+    ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-200/80 dark:border-amber-900/60 text-amber-600 dark:text-amber-400'
+    : 'bg-rose-50 dark:bg-rose-950/50 border-rose-200/80 dark:border-rose-900/60 text-rose-600 dark:text-rose-400';
+
+  const accentTextClass = isTransferMode
+    ? 'text-blue-600 dark:text-blue-400'
+    : isLeftMode
+    ? 'text-amber-600 dark:text-amber-400'
+    : 'text-rose-600 dark:text-rose-400';
+
+  const barGradientClass = isTransferMode
+    ? 'bg-gradient-to-r from-blue-500 to-blue-600'
+    : isLeftMode
+    ? 'bg-gradient-to-r from-amber-500 to-amber-600'
+    : 'bg-gradient-to-r from-rose-500 to-rose-600';
 
   return createPortal(
     <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
       <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-6 shadow-2xl space-y-5">
         <div className="flex items-center gap-3.5">
           <div
-            className={`w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 ${
-              isLeftMode
-                ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-200/80 dark:border-amber-900/60 text-amber-600 dark:text-amber-400'
-                : 'bg-rose-50 dark:bg-rose-950/50 border-rose-200/80 dark:border-rose-900/60 text-rose-600 dark:text-rose-400'
-            }`}
+            className={`w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 ${iconBoxClass}`}
           >
-            {isLeftMode ? <LogOut className="w-5 h-5" /> : <Trash2 className="w-5 h-5" />}
+            {isTransferMode ? (
+              <Users className="w-5 h-5" />
+            ) : isLeftMode ? (
+              <LogOut className="w-5 h-5" />
+            ) : (
+              <Trash2 className="w-5 h-5" />
+            )}
           </div>
           <div className="min-w-0 flex-1">
             <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 truncate">
@@ -63,9 +89,7 @@ export default function BulkDeleteProgressModal({ state }: BulkDeleteProgressMod
             </p>
           </div>
           <Loader2
-            className={`w-5 h-5 animate-spin shrink-0 ${
-              isLeftMode ? 'text-amber-600 dark:text-amber-400' : 'text-rose-600 dark:text-rose-400'
-            }`}
+            className={`w-5 h-5 animate-spin shrink-0 ${accentTextClass}`}
           />
         </div>
 
@@ -74,21 +98,13 @@ export default function BulkDeleteProgressModal({ state }: BulkDeleteProgressMod
             <span className="text-slate-600 dark:text-slate-300 font-mono">
               {state.processed} / {state.total} processed
             </span>
-            <span
-              className={`font-mono ${
-                isLeftMode ? 'text-amber-600 dark:text-amber-400' : 'text-rose-600 dark:text-rose-400'
-              }`}
-            >
+            <span className={`font-mono ${accentTextClass}`}>
               {percent}%
             </span>
           </div>
           <div className="w-full h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
             <div
-              className={`h-full rounded-full transition-all duration-200 ${
-                isLeftMode
-                  ? 'bg-gradient-to-r from-amber-500 to-amber-600'
-                  : 'bg-gradient-to-r from-rose-500 to-rose-600'
-              }`}
+              className={`h-full rounded-full transition-all duration-200 ${barGradientClass}`}
               style={{ width: `${percent}%` }}
             />
           </div>

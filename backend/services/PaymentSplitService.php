@@ -196,7 +196,7 @@ class PaymentSplitService {
             }
 
             // 8. Generate Unique Transaction Group Identifier (Prefer actual gateway TrxID if available)
-            $txnGroupId = !empty($options['trx_id']) ? $options['trx_id'] : ('TRX-' . strtoupper(substr(uniqid(), -8)));
+            $txnGroupId = !empty($metadata['trx_id']) ? (string)$metadata['trx_id'] : ('TRX-' . strtoupper(bin2hex(random_bytes(4))));
 
             // 9. Execute Double-Entry Disbursement & Immutable Ledger Trail
             $auditTrail = [];
@@ -606,24 +606,7 @@ class PaymentSplitService {
             }
         }
 
-        // Standard Default Tier Cost Margins if unassigned:
-        // Level 0 (ISP): 60% of retail (Cost = 0.60 * retail)
-        // Level 1 (Reseller): 60% of retail (Cost = 300 on 500)
-        // Level 2 (Sub-Reseller): 70% of retail (Cost = 350 on 500)
-        // Level 3 (Dealer): 75% of retail (Cost = 375 on 500)
-        // Level 4 (Agent): 80% of retail (Cost = 400 on 500)
-        switch ($tierLevel) {
-            case 0:
-            case 1:
-                return round($retailPrice * 0.60, 2);
-            case 2:
-                return round($retailPrice * 0.70, 2);
-            case 3:
-                return round($retailPrice * 0.75, 2);
-            case 4:
-                return round($retailPrice * 0.80, 2);
-            default:
-                return $retailPrice;
-        }
+        // Default MRP fallback when no custom price/commission is configured for downline tiers
+        return ($tierLevel === 0) ? 0.00 : $retailPrice;
     }
 }

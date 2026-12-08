@@ -14,7 +14,21 @@ export default function MockGatewayCheckoutPage() {
   const amount = searchParams.get('amount') || '10.00';
   const ref = searchParams.get('ref') || `TXN-${gateway.toUpperCase()}-SIM`;
   const paymentID = searchParams.get('paymentID') || ref;
-  const callbackUrl = searchParams.get('callback') || `/saas/tenants/${tenantId}/payment-callback`;
+  const defaultCallback = `/saas/tenants/${tenantId}/payment-callback`;
+  const rawCallback = searchParams.get('callback') || defaultCallback;
+  const callbackUrl = (() => {
+    const c = rawCallback.trim();
+    if (c.startsWith('/') && !c.startsWith('//')) return c;
+    try {
+      const parsed = new URL(c, window.location.origin);
+      if (parsed.origin === window.location.origin && (parsed.protocol === 'http:' || parsed.protocol === 'https:')) {
+        return parsed.pathname + parsed.search + parsed.hash;
+      }
+    } catch {
+      /* invalid URL falls back to safe default */
+    }
+    return defaultCallback;
+  })();
 
   const [simAccount, setSimAccount] = useState('01770000000');
   const [simPin, setSimPin] = useState('12345');

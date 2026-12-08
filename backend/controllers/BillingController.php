@@ -274,9 +274,24 @@ class BillingController {
      * Executes the DB state changes, invoice creation, wallet margin splits, and returns renewal payload.
      */
     public static function executeRenewalProcess(PDO $db, array $user, ?string $tenantId, array $data): array {
+        if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
+            throw new DomainException('Customer accounts cannot perform staff renewals');
+        }
         $customerId = $data['customer_id'] ?? null;
         if (!$customerId) {
             throw new InvalidArgumentException('Customer ID is required');
+        }
+
+        // Verify customer exists and resolve effective tenant ID
+        $stmtCustTenant = $db->prepare("SELECT tenant_id FROM customers WHERE customer_id = :cid LIMIT 1");
+        $stmtCustTenant->execute(['cid' => (int)$customerId]);
+        $custTenantRow = $stmtCustTenant->fetchColumn();
+        if ($custTenantRow === false) {
+            throw new DomainException('Customer not found');
+        }
+        $effectiveTenantId = $tenantId !== null ? (string)$tenantId : (string)$custTenantRow;
+        if ($tenantId !== null && (int)$tenantId !== (int)$custTenantRow) {
+            throw new DomainException('Access denied: Customer belongs to another tenant');
         }
 
         $billingCycle = $data['billing_cycle'] ?? (isset($data['selected_days']) && (int)$data['selected_days'] < 30 ? 'Day-based' : 'Monthly');
@@ -295,7 +310,7 @@ class BillingController {
             throw new DomainException('Partial (day-based) renewal is not permitted for your account. You can only renew full month(s).');
         }
 
-        HierarchySecurityService::canViewCustomer($callerUserId, (int)$customerId, $tenantId ? (int)$tenantId : null);
+        HierarchySecurityService::canViewCustomer($callerUserId, (int)$customerId, (int)$effectiveTenantId);
 
         $months = max(1, min(60, (int)($data['billing_cycle_months'] ?? $data['no_of_month'] ?? 1)));
         $days = isset($data['selected_days']) && (int)$data['selected_days'] > 0
@@ -310,8 +325,8 @@ class BillingController {
         $planId = $data['package_id'] ?? $data['plan_id'] ?? ($currentService['access_profile_id'] ?? 1);
 
         // Fetch plan price strictly from tenant-scoped package configuration
-        $stmtPkg = $db->prepare("SELECT * FROM access_profiles WHERE access_profile_id = :pid AND (tenant_id = :tid OR :tid2 IS NULL)");
-        $stmtPkg->execute(['pid' => $planId, 'tid' => $tenantId, 'tid2' => $tenantId]);
+        $stmtPkg = $db->prepare("SELECT * FROM access_profiles WHERE access_profile_id = :pid AND tenant_id = :tid LIMIT 1");
+        $stmtPkg->execute(['pid' => $planId, 'tid' => $effectiveTenantId]);
         $package = $stmtPkg->fetch();
         if (!$package) {
             throw new DomainException("Package #{$planId} not found");
@@ -390,7 +405,7 @@ class BillingController {
         ]);
 
         // Create invoice with pure numeric globally unique sequence starting from 1000
-        $invNumber = TenantSequenceService::generateNextCode($db, (string)$tenantId, 'invoice', 4);
+        $invNumber = TenantSequenceService::generateNextCode($db, (string)$effectiveTenantId, 'invoice', 4);
 
         require_once __DIR__ . '/../lib/WalletLedgerService.php';
 
@@ -453,7 +468,7 @@ class BillingController {
                 (int)$customerId,
                 (int)$planId,
                 $invNumber,
-                $tenantId ? (int)$tenantId : null,
+                (int)$effectiveTenantId,
                 $renewMonthsParam,
                 $renewDaysParam
             );
@@ -482,7 +497,7 @@ class BillingController {
             (tenant_id, customer_id, customer_service_id, invoice_number, invoice_no, invoice_date, due_date, status, subtotal, total_amount, paid_amount, balance_due, base_price, sell_price, collected_by, charged_user_id, renew_mode, notes, previous_expire_date, created_by)
             VALUES (:tid, :cid, :sid, :inv_num, :inv_no, CURDATE(), CURDATE(), :status, :sub, :tot, :paid, :due, :base, :sell, :coll, :chg, :renew_mode, :notes, :prev_exp, :uid)");
         $stmtInv->execute([
-            'tid' => $tenantId,
+            'tid' => $effectiveTenantId,
             'cid' => $customerId,
             'sid' => $currentService['customer_service_id'] ?? null,
             'inv_num' => $invNumber,
@@ -511,7 +526,7 @@ class BillingController {
             (tenant_id, customer_id, transaction_ref, transaction_type, amount, method, initiator_user_id, initiator_role, collector_user_id, description)
             VALUES (:tid, :cid, :ref, 'RENEW_DEBIT', :amt, 'cash', :uid, :role, :coll, :descr)");
         $stmtTrx->execute([
-            'tid' => $tenantId,
+            'tid' => $effectiveTenantId,
             'cid' => $customerId,
             'ref' => $trxRef,
             'amt' => $actorDeduction,
@@ -752,28 +767,66 @@ class BillingController {
 
     public static function changePackage(): void {
         $user = AuthMiddleware::requireAuth();
+        if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
+            Response::error('Forbidden', 403);
+        }
         $tenantId = AuthMiddleware::getTenantId();
 
         require_once __DIR__ . '/../lib/HierarchySecurityService.php';
-        HierarchySecurityService::requirePermission((int)$user['user_id'], 'can_change_package');
+        $callerUid = (int)$user['user_id'];
+        HierarchySecurityService::requirePermission($callerUid, 'can_change_package');
 
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
 
-        $customerId = $data['customer_id'] ?? null;
-        $planId = $data['plan_id'] ?? null;
+        $customerId = isset($data['customer_id']) ? (int)$data['customer_id'] : 0;
+        $planId = isset($data['plan_id']) ? (int)$data['plan_id'] : 0;
 
-        if (!$customerId || !$planId) {
+        if ($customerId <= 0 || $planId <= 0) {
             Response::error('Customer ID and Plan ID are required', 400);
         }
 
         $db = Database::getConnection();
+        $sqlCust = "SELECT customer_id, tenant_id FROM customers WHERE customer_id = :cid";
+        $paramsCust = ['cid' => $customerId];
+        if ($tenantId !== null) {
+            $sqlCust .= " AND tenant_id = :tid";
+            $paramsCust['tid'] = $tenantId;
+        }
+        $sqlCust .= " LIMIT 1";
+        $stmtCust = $db->prepare($sqlCust);
+        $stmtCust->execute($paramsCust);
+        $custRow = $stmtCust->fetch(PDO::FETCH_ASSOC);
+        if (!$custRow) {
+            Response::error('Customer not found', 404);
+        }
+        $effectiveTenantId = (int)$custRow['tenant_id'];
+
+        HierarchySecurityService::canViewCustomer($callerUid, $customerId, $effectiveTenantId);
+
+        // Verify target plan belongs to the same tenant
+        $stmtPkg = $db->prepare("SELECT access_profile_id FROM access_profiles WHERE access_profile_id = :pid AND tenant_id = :tid LIMIT 1");
+        $stmtPkg->execute(['pid' => $planId, 'tid' => $effectiveTenantId]);
+        if (!$stmtPkg->fetchColumn()) {
+            Response::error('Selected package does not belong to this tenant', 400);
+        }
+
+        // Verify reseller has package permission when caller is below Level 0
+        $callerRole = strtolower($user['role'] ?? '');
+        if ($callerRole !== 'saas_admin' && HierarchySecurityService::getHierarchyLevel($callerRole) > 0) {
+            $stmtAllow = $db->prepare("SELECT ((SELECT COUNT(*) FROM tier_packages WHERE user_id = :u1 AND package_id = :p1 AND is_allowed = 1) + (SELECT COUNT(*) FROM reseller_plan_permission WHERE user_id = :u2 AND access_profile_id = :p2 AND is_allowed = 1))");
+            $stmtAllow->execute(['u1' => $callerUid, 'p1' => $planId, 'u2' => $callerUid, 'p2' => $planId]);
+            if ((int)$stmtAllow->fetchColumn() <= 0) {
+                Response::error('Selected package has not been assigned to your account', 403);
+            }
+        }
+
         $stmt = $db->prepare("UPDATE customer_services SET access_profile_id = :pid WHERE customer_id = :cid AND tenant_id = :tid");
-        $stmt->execute(['pid' => $planId, 'cid' => $customerId, 'tid' => $tenantId]);
+        $stmt->execute(['pid' => $planId, 'cid' => $customerId, 'tid' => $effectiveTenantId]);
 
         try {
             require_once __DIR__ . '/../lib/ActivityLogger.php';
             ActivityLogger::log([
-                'tenant_id' => $tenantId,
+                'tenant_id' => $effectiveTenantId,
                 'user_id' => $user['user_id'] ?? null,
                 'log_type' => 'client_task',
                 'action' => 'change_package',
@@ -986,13 +1039,23 @@ class BillingController {
      */
     public static function customerInvoices(string $customerId): void {
         $user = AuthMiddleware::requireAuth();
+        if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
+            Response::error('Forbidden', 403);
+        }
         HierarchySecurityService::requirePermission((int)$user['user_id'], 'can_view_invoice');
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
-        // 1. Resolve Customer & Check IDOR
-        $stmtCust = $db->prepare("SELECT customer_id, customer_code, full_name, phone, tenant_id FROM customers WHERE (customer_id = :cid OR customer_code = :ccode) LIMIT 1");
-        $stmtCust->execute(['cid' => is_numeric($customerId) ? (int)$customerId : 0, 'ccode' => $customerId]);
+        // 1. Resolve Customer & Check IDOR (tenant-scoped)
+        $sqlCust = "SELECT customer_id, customer_code, full_name, phone, tenant_id FROM customers WHERE (customer_id = :cid OR customer_code = :ccode)";
+        $paramsCust = ['cid' => is_numeric($customerId) ? (int)$customerId : 0, 'ccode' => $customerId];
+        if ($tenantId !== null) {
+            $sqlCust .= " AND tenant_id = :tid";
+            $paramsCust['tid'] = $tenantId;
+        }
+        $sqlCust .= " LIMIT 1";
+        $stmtCust = $db->prepare($sqlCust);
+        $stmtCust->execute($paramsCust);
         $customer = $stmtCust->fetch();
 
         if (!$customer) {
@@ -1001,7 +1064,7 @@ class BillingController {
         }
 
         // Strict Downward-Only Access Control IDOR Guard
-        HierarchySecurityService::canViewCustomer((int)$user['user_id'], (int)$customer['customer_id'], (int)$customer['tenant_id']);
+        HierarchySecurityService::canViewCustomer((int)$user['user_id'], (int)$customer['customer_id'], $tenantId !== null ? (int)$tenantId : (int)$customer['tenant_id']);
         $resolvedCid = (int)$customer['customer_id'];
 
         // 2. Query invoices
@@ -1174,9 +1237,9 @@ class BillingController {
         try {
             require_once __DIR__ . '/../lib/WalletLedgerService.php';
 
-            // Extract recharge reference if stored in notes or lookup from wallet_transactions
+            // Extract recharge reference if stored in notes (matches both "Ref: ..." and "Recharge Ref: ...")
             $rechargeRef = null;
-            if (!empty($inv['notes']) && preg_match('/Recharge Ref:\s*([A-Za-z0-9\-_]+)/i', $inv['notes'], $rm)) {
+            if (!empty($inv['notes']) && preg_match('/(?:Recharge\s+)?Ref:\s*([A-Za-z0-9\-_]+)/i', $inv['notes'], $rm)) {
                 $rechargeRef = trim($rm[1]);
             }
 

@@ -248,7 +248,7 @@ export default function TopupBalancePage() {
       });
 
       const redirectTarget = data?.payment_url || data?.redirectURL;
-      if (redirectTarget) {
+      if (redirectTarget && (/^https?:\/\//i.test(redirectTarget) || (redirectTarget.startsWith('/') && !redirectTarget.startsWith('//')))) {
         window.location.href = redirectTarget;
         return;
       }

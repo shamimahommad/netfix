@@ -173,12 +173,18 @@ class ResellersController {
         $db = Database::getConnection();
         self::requireResellerModule($tenantId ? (string)$tenantId : null, $db);
 
-        $stmt = $db->prepare("SELECT u.*, COALESCE(w.balance, (SELECT COALESCE(SUM(l.credit - l.debit), 0) FROM reseller_ledger l WHERE l.user_id = u.user_id), 0) as balance 
+        $sqlShow = "SELECT u.*, COALESCE(w.balance, (SELECT COALESCE(SUM(l.credit - l.debit), 0) FROM reseller_ledger l WHERE l.user_id = u.user_id), 0) as balance 
             FROM users u
             LEFT JOIN wallets w ON w.user_id = u.user_id
-            WHERE u.user_id = :id AND u.tenant_id = :tid
-            LIMIT 1");
-        $stmt->execute(['id' => $id, 'tid' => $tenantId]);
+            WHERE u.user_id = :id";
+        $paramsShow = ['id' => $id];
+        if ($tenantId !== null) {
+            $sqlShow .= " AND u.tenant_id = :tid";
+            $paramsShow['tid'] = $tenantId;
+        }
+        $sqlShow .= " LIMIT 1";
+        $stmt = $db->prepare($sqlShow);
+        $stmt->execute($paramsShow);
         $row = $stmt->fetch();
 
         if (!$row) {
@@ -241,7 +247,8 @@ class ResellersController {
             Response::error('Invalid role specified', 400);
         }
         $roleLevel = $allowedRoles[$role];
-        if (!$isLevel0 && $roleLevel >= $callerLevel) {
+        $targetHierarchyLevel = HierarchySecurityService::getHierarchyLevel($role);
+        if (!$isLevel0 && $targetHierarchyLevel <= $callerLevel) {
             Response::error('Cannot create a user with equal or higher privilege level', 403);
         }
 
@@ -397,13 +404,16 @@ class ResellersController {
 
     public static function update(string $id): void {
         $currentUser = AuthMiddleware::requireAuth();
+        if (($currentUser['role'] ?? '') === 'customer' || ($currentUser['user_type'] ?? '') === 'customer') {
+            Response::error('Forbidden', 403);
+        }
         $tenantId = AuthMiddleware::getTenantId();
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
         $db = Database::getConnection();
         self::requireResellerModule($tenantId ? (string)$tenantId : null, $db);
 
         // 1. Verify user exists
-        $stmt = $db->prepare("SELECT user_id, tenant_id, username, email, role, hierarchy_path, metadata FROM users WHERE user_id = :id LIMIT 1");
+        $stmt = $db->prepare("SELECT user_id, tenant_id, parent_id, username, email, role, hierarchy_path, metadata FROM users WHERE user_id = :id LIMIT 1");
         $stmt->execute(['id' => $id]);
         $targetUser = $stmt->fetch();
 
@@ -411,27 +421,21 @@ class ResellersController {
             Response::error('User not found', 404);
         }
 
-        $callerRole = $currentUser['role'] ?? '';
+        $callerRole = strtolower((string)($currentUser['role'] ?? ''));
+        $targetRole = strtolower((string)($targetUser['role'] ?? ''));
         $isSuperAdmin = ($callerRole === 'saas_admin');
-        $isTenantAdmin = in_array($callerRole, ['admin', 'isp_admin', 'manager'], true);
+        $isTenantAdmin = in_array($callerRole, ['admin', 'isp_admin', 'manager', 'tenant_admin'], true);
 
-        // Security check
+        // Security check: enforce tenant isolation and block touching saas_admin by non-saas_admin
         if (!$isSuperAdmin) {
-            if ($isTenantAdmin) {
-                if (!empty($targetUser['tenant_id']) && (string)$targetUser['tenant_id'] !== (string)$tenantId) {
-                    Response::error('Access denied for this user', 403);
-                }
-            } else {
-                $callerPath = $currentUser['hierarchy_path'] ?? null;
-                if (empty($callerPath) || $callerPath === '/') {
-                    $hUser = HierarchySecurityService::getUser((int)$currentUser['user_id']);
-                    $callerPath = $hUser['hierarchy_path'] ?? "/{$currentUser['user_id']}/";
-                }
-                $targetPath = $targetUser['hierarchy_path'] ?? '';
-                $isDirectChild = ((int)($targetUser['parent_id'] ?? 0) === (int)$currentUser['user_id']);
-                if (!str_starts_with($targetPath, rtrim($callerPath, '/') . '/') && !$isDirectChild) {
-                    Response::error('Permission denied to update this user', 403);
-                }
+            if ($targetRole === 'saas_admin' || empty($targetUser['tenant_id']) || (string)$targetUser['tenant_id'] !== (string)$tenantId) {
+                Response::error('Access denied for this user', 403);
+            }
+            if (!$isTenantAdmin && !HierarchySecurityService::canAccessUser((int)$currentUser['user_id'], (int)$targetUser['user_id'])) {
+                Response::error('Permission denied to update this user', 403);
+            }
+            if (!$isTenantAdmin && (int)$currentUser['user_id'] === (int)$targetUser['user_id']) {
+                Response::error('Permission denied to update your own reseller tier', 403);
             }
         }
 
@@ -513,7 +517,8 @@ class ResellersController {
         if (!empty($data['role'])) {
             $reqRole = strtolower(trim((string)$data['role']));
             $callerLvl = HierarchySecurityService::getHierarchyLevel($callerRole);
-            if (!isset($roleLevels[$reqRole]) || (!$isSuperAdmin && !$isTenantAdmin && $roleLevels[$reqRole] >= $callerLvl)) {
+            $targetHierarchyLvl = HierarchySecurityService::getHierarchyLevel($reqRole);
+            if (!isset($roleLevels[$reqRole]) || (!$isSuperAdmin && !$isTenantAdmin && $targetHierarchyLvl <= $callerLvl)) {
                 Response::error('Forbidden role assignment', 403);
             }
             $fields[] = "role = :role";
@@ -644,10 +649,13 @@ class ResellersController {
         $tenantId = AuthMiddleware::getTenantId();
         self::requireResellerModule($tenantId ? (string)$tenantId : null);
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
-        $status = $data['status'] ?? 'active';
+        $status = strtolower(trim((string)($data['status'] ?? 'active')));
+        if (!in_array($status, ['active', 'inactive', 'suspended'], true)) {
+            Response::error('Invalid status specified', 400);
+        }
 
         $db = Database::getConnection();
-        $stmt = $db->prepare("SELECT user_id, tenant_id, username FROM users WHERE user_id = :id LIMIT 1");
+        $stmt = $db->prepare("SELECT user_id, tenant_id, username, role FROM users WHERE user_id = :id LIMIT 1");
         $stmt->execute(['id' => $id]);
         $targetUser = $stmt->fetch();
 
@@ -655,12 +663,13 @@ class ResellersController {
             Response::error('User not found', 404);
         }
 
-        $callerRole = $currentUser['role'] ?? '';
+        $callerRole = strtolower((string)($currentUser['role'] ?? ''));
+        $targetRole = strtolower((string)($targetUser['role'] ?? ''));
         if ($callerRole !== 'saas_admin') {
-            if (!empty($targetUser['tenant_id']) && (string)$targetUser['tenant_id'] !== (string)$tenantId) {
+            if ($targetRole === 'saas_admin' || empty($targetUser['tenant_id']) || (string)$targetUser['tenant_id'] !== (string)$tenantId) {
                 Response::error('Access denied', 403);
             }
-            if (!HierarchySecurityService::canAccessUser((int)$currentUser['user_id'], (int)$targetUser['user_id'])) {
+            if ((int)$currentUser['user_id'] === (int)$targetUser['user_id'] || !HierarchySecurityService::canAccessUser((int)$currentUser['user_id'], (int)$targetUser['user_id'])) {
                 Response::error('Access denied', 403);
             }
         }
@@ -710,9 +719,9 @@ class ResellersController {
             Response::error('Admin accounts cannot be deleted', 403);
         }
 
-        $callerRole = $currentUser['role'] ?? '';
+        $callerRole = strtolower((string)($currentUser['role'] ?? ''));
         if ($callerRole !== 'saas_admin') {
-            if (!empty($targetUser['tenant_id']) && (string)$targetUser['tenant_id'] !== (string)$tenantId) {
+            if (empty($targetUser['tenant_id']) || (string)$targetUser['tenant_id'] !== (string)$tenantId) {
                 Response::error('Access denied', 403);
             }
             if ((int)$currentUser['user_id'] === (int)$targetUser['user_id'] || !HierarchySecurityService::canAccessUser((int)$currentUser['user_id'], (int)$targetUser['user_id'])) {
@@ -725,7 +734,7 @@ class ResellersController {
         try {
             require_once __DIR__ . '/../lib/HierarchySecurityService.php';
 
-            // 1. Reassign any customers under this reseller to parent or caller admin
+            // 1. Reassign direct customers under this reseller to parent or caller admin, and splice deleted node from descendant owner_path
             $newOwnerId = !empty($targetUser['parent_id']) ? (int)$targetUser['parent_id'] : (int)$currentUser['user_id'];
             $parentUser = HierarchySecurityService::getUser($newOwnerId) ?: $currentUser;
             $parentRole = $parentUser['role'] ?? 'isp_admin';
@@ -734,9 +743,24 @@ class ResellersController {
             $db->prepare("UPDATE customers SET owner_id = :newOwner, owner_role = :newRole, owner_path = :newPath WHERE owner_id = :id")
                ->execute(['newOwner' => $newOwnerId, 'newRole' => $parentRole, 'newPath' => $parentPath, 'id' => $userId]);
 
-            // 2. Reassign any child sub-resellers to the new parent
+            $db->prepare("UPDATE customers SET owner_path = REPLACE(owner_path, :needle, '/') WHERE owner_path LIKE :pattern")
+               ->execute(['needle' => "/{$userId}/", 'pattern' => "%/{$userId}/%"]);
+
+            // 2. Reassign direct child sub-resellers to the new parent and splice deleted userId from all descendant hierarchy_path values
             $db->prepare("UPDATE users SET parent_id = :newOwner WHERE parent_id = :id")
                ->execute(['newOwner' => $newOwnerId, 'id' => $userId]);
+
+            $descStmt = $db->prepare("SELECT user_id, hierarchy_path FROM users WHERE hierarchy_path LIKE :pattern AND user_id != :id");
+            $descStmt->execute(['pattern' => "%/{$userId}/%", 'id' => $userId]);
+            $descendants = $descStmt->fetchAll(PDO::FETCH_ASSOC);
+            if ($descendants) {
+                $updPathStmt = $db->prepare("UPDATE users SET hierarchy_path = :hp WHERE user_id = :duid");
+                foreach ($descendants as $desc) {
+                    $cleanPath = str_replace("/{$userId}/", '/', (string)$desc['hierarchy_path']);
+                    $cleanPath = preg_replace('#/+#', '/', $cleanPath);
+                    $updPathStmt->execute(['hp' => $cleanPath, 'duid' => $desc['user_id']]);
+                }
+            }
 
             // 3. Delete user-specific child records
             $db->prepare("DELETE FROM user_permissions WHERE user_id = :id")->execute(['id' => $userId]);
@@ -766,7 +790,8 @@ class ResellersController {
             if ($db->inTransaction()) {
                 $db->rollBack();
             }
-            Response::error('Failed to delete reseller: ' . $e->getMessage(), 500);
+            error_log('Reseller delete failed: ' . $e->getMessage());
+            Response::error('Failed to delete reseller. Please try again later.', 500);
             return;
         }
 
@@ -1362,7 +1387,7 @@ class ResellersController {
             }
         }
 
-        if ($callerRole !== 'saas_admin' && !empty($targetUser['tenant_id']) && (string)$targetUser['tenant_id'] !== (string)$tenantId) {
+        if ($callerRole !== 'saas_admin' && (empty($targetUser['tenant_id']) || (string)$targetUser['tenant_id'] !== (string)$tenantId || strtolower((string)($targetUser['role'] ?? '')) === 'saas_admin')) {
             Response::error('Access denied', 403);
         }
 
@@ -1375,8 +1400,22 @@ class ResellersController {
         try {
             $db->beginTransaction();
 
-            // Fetch all permission IDs from system
-            $allPermIds = $db->query("SELECT permission_id FROM permissions WHERE permission_code != 'can_debit_balance'")->fetchAll(PDO::FETCH_COLUMN) ?: [];
+            // Fetch all permission IDs & codes from system
+            $allPermRows = $db->query("SELECT permission_id, permission_code FROM permissions WHERE permission_code != 'can_debit_balance'")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+            // Enforce non-escalation: non-Level-0 callers can only grant permissions they themselves possess
+            if (!$isLevel0) {
+                $callerUid = (int)$currentUser['user_id'];
+                $allowedCallerPermIds = [];
+                foreach ($allPermRows as $pRow) {
+                    if (HierarchySecurityService::hasPermission($callerUid, (string)$pRow['permission_code'])) {
+                        $allowedCallerPermIds[] = (int)$pRow['permission_id'];
+                    }
+                }
+                $permissionIds = array_values(array_intersect($permissionIds, $allowedCallerPermIds));
+            }
+
+            $allPermIds = array_column($allPermRows, 'permission_id');
 
             $delStmt = $db->prepare("DELETE FROM user_permissions WHERE user_id = :uid");
             $delStmt->execute(['uid' => $targetUserId]);
@@ -1416,7 +1455,8 @@ class ResellersController {
             if ($db->inTransaction()) {
                 $db->rollBack();
             }
-            Response::error("Failed to update permissions: " . $e->getMessage(), 500);
+            error_log('Reseller putPermissions error: ' . $e->getMessage());
+            Response::error('Failed to update permissions. Please try again later.', 500);
         }
     }
 
@@ -1786,12 +1826,27 @@ class ResellersController {
 
     public static function ledger(string $userId): void {
         $currentUser = AuthMiddleware::requireAuth();
+        if (($currentUser['role'] ?? '') === 'customer' || ($currentUser['user_type'] ?? '') === 'customer') {
+            Response::error('Forbidden', 403);
+        }
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
         self::requireResellerModule($tenantId ? (string)$tenantId : null, $db);
 
-        $stmt = $db->prepare("SELECT * FROM reseller_ledger WHERE user_id = :uid AND tenant_id = :tid ORDER BY ledger_id DESC");
-        $stmt->execute(['uid' => $userId, 'tid' => $tenantId]);
+        $targetUid = (int)$userId;
+        if (($currentUser['role'] ?? '') !== 'saas_admin' && !HierarchySecurityService::canAccessUser((int)$currentUser['user_id'], $targetUid)) {
+            Response::error('Access denied', 403);
+        }
+
+        $sql = "SELECT * FROM reseller_ledger WHERE user_id = :uid";
+        $params = ['uid' => $targetUid];
+        if ($tenantId !== null) {
+            $sql .= " AND tenant_id = :tid";
+            $params['tid'] = $tenantId;
+        }
+        $sql .= " ORDER BY ledger_id DESC";
+        $stmt = $db->prepare($sql);
+        $stmt->execute($params);
         $rows = $stmt->fetchAll();
 
         Response::json(['items' => $rows ?: []]);
@@ -1799,24 +1854,49 @@ class ResellersController {
 
     public static function loginLog(?string $userId = null): void {
         $currentUser = AuthMiddleware::requireAuth();
+        if (($currentUser['role'] ?? '') === 'customer' || ($currentUser['user_type'] ?? '') === 'customer') {
+            Response::error('Forbidden', 403);
+        }
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
         self::requireResellerModule($tenantId ? (string)$tenantId : null, $db);
 
+        $callerId = (int)$currentUser['user_id'];
+        $callerRole = strtolower((string)($currentUser['role'] ?? ''));
+        $isSuperAdmin = ($callerRole === 'saas_admin');
+        $isLevel0 = ($isSuperAdmin || HierarchySecurityService::getHierarchyLevel($callerRole) === 0);
+
         $uid = $userId ?? $_GET['userId'] ?? null;
         if (!empty($uid) && $uid !== 'all') {
-            $stmt = $db->prepare("SELECT l.id, DATE_FORMAT(l.created_at, '%Y-%m-%d %H:%i:%s') as logTime, l.ip, l.browser, l.os, l.method, u.user_id, u.first_name as userName, u.username, u.role
+            $targetUid = (int)$uid;
+            if (!$isSuperAdmin && !HierarchySecurityService::canAccessUser($callerId, $targetUid)) {
+                Response::error('Access denied', 403);
+            }
+
+            $sqlL = "SELECT l.id, DATE_FORMAT(l.created_at, '%Y-%m-%d %H:%i:%s') as logTime, l.ip, l.browser, l.os, l.method, u.user_id, u.first_name as userName, u.username, u.role
                 FROM login_logs l
                 JOIN users u ON u.user_id = l.user_id
-                WHERE l.user_id = :uid AND (u.tenant_id = :tid OR u.tenant_id IS NULL)
-                ORDER BY l.id DESC LIMIT 100");
-            $stmt->execute(['uid' => $uid, 'tid' => $tenantId]);
+                WHERE l.user_id = :uid";
+            $paramsL = ['uid' => $targetUid];
+            if ($tenantId !== null) {
+                $sqlL .= " AND u.tenant_id = :tid";
+                $paramsL['tid'] = $tenantId;
+            }
+            $sqlL .= " ORDER BY l.id DESC LIMIT 100";
+            $stmt = $db->prepare($sqlL);
+            $stmt->execute($paramsL);
             $rows = $stmt->fetchAll();
 
             // If empty, check if user has last_login_at
             if (empty($rows)) {
-                $stmtUser = $db->prepare("SELECT user_id, first_name as userName, username, role, DATE_FORMAT(last_login_at, '%Y-%m-%d %H:%i:%s') as logTime, last_login_ip as ip FROM users WHERE user_id = :uid");
-                $stmtUser->execute(['uid' => $uid]);
+                $sqlU = "SELECT user_id, first_name as userName, username, role, DATE_FORMAT(last_login_at, '%Y-%m-%d %H:%i:%s') as logTime, last_login_ip as ip FROM users WHERE user_id = :uid";
+                $paramsU = ['uid' => $targetUid];
+                if ($tenantId !== null) {
+                    $sqlU .= " AND tenant_id = :tid";
+                    $paramsU['tid'] = $tenantId;
+                }
+                $stmtUser = $db->prepare($sqlU);
+                $stmtUser->execute($paramsU);
                 $u = $stmtUser->fetch();
                 if ($u && !empty($u['logTime'])) {
                     $rows = [[
@@ -1834,22 +1914,39 @@ class ResellersController {
                 }
             }
         } else {
-            // All reseller login logs for this tenant
+            // Hierarchy-scoped reseller login logs for this tenant
+            $whereL = ["u.role IN ('reseller', 'sub_reseller', 'dealer', 'agent', 'admin', 'isp_admin', 'manager')"];
+            $paramsL = [];
+            if ($tenantId !== null) {
+                $whereL[] = "u.tenant_id = :tid";
+                $paramsL['tid'] = $tenantId;
+            } elseif (!$isSuperAdmin) {
+                Response::error('Tenant context required', 403);
+            }
+            if (!$isLevel0) {
+                $callerPath = $currentUser['hierarchy_path'] ?? "/{$callerId}/";
+                $normCallerPath = '/' . trim($callerPath, '/') . '/';
+                $whereL[] = "(u.user_id = :scope_uid OR u.hierarchy_path LIKE :scope_path)";
+                $paramsL['scope_uid'] = $callerId;
+                $paramsL['scope_path'] = $normCallerPath . '%';
+            }
+            $whereLSql = implode(' AND ', $whereL);
+
             $stmt = $db->prepare("SELECT l.id, DATE_FORMAT(l.created_at, '%Y-%m-%d %H:%i:%s') as logTime, l.ip, l.browser, l.os, l.method, u.user_id, u.first_name as userName, u.username, u.role 
                 FROM login_logs l
                 JOIN users u ON u.user_id = l.user_id
-                WHERE (u.tenant_id = :tid OR :tid2 IS NULL) AND u.role IN ('reseller', 'sub_reseller', 'agent', 'admin', 'manager')
+                WHERE {$whereLSql}
                 ORDER BY l.id DESC LIMIT 100");
-            $stmt->execute(['tid' => $tenantId, 'tid2' => $tenantId]);
+            $stmt->execute($paramsL);
             $rows = $stmt->fetchAll();
 
             if (empty($rows)) {
                 // Synthesize from active users with last_login_at
                 $stmtUsers = $db->prepare("SELECT u.user_id, u.first_name as userName, u.username, u.role, DATE_FORMAT(u.last_login_at, '%Y-%m-%d %H:%i:%s') as logTime, u.last_login_ip as ip 
                     FROM users u
-                    WHERE (u.tenant_id = :tid OR :tid2 IS NULL) AND u.role IN ('reseller', 'sub_reseller', 'agent', 'admin', 'manager') AND u.last_login_at IS NOT NULL
+                    WHERE {$whereLSql} AND u.last_login_at IS NOT NULL
                     ORDER BY u.last_login_at DESC LIMIT 20");
-                $stmtUsers->execute(['tid' => $tenantId, 'tid2' => $tenantId]);
+                $stmtUsers->execute($paramsL);
                 $userRows = $stmtUsers->fetchAll();
                 foreach ($userRows as $idx => $ur) {
                     $rows[] = [

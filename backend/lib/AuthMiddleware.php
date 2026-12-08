@@ -65,12 +65,20 @@ class AuthMiddleware {
             return self::$currentUser;
         }
 
-        $stmt = $db->prepare("SELECT user_id, tenant_id, email, username, first_name, last_name, phone, status, role, role_level, parent_id, hierarchy_path, metadata FROM users WHERE user_id = :id AND status = 'active' LIMIT 1");
+        $stmt = $db->prepare("SELECT user_id, tenant_id, email, username, first_name, last_name, phone, status, role, role_level, parent_id, hierarchy_path, metadata, password_changed_at FROM users WHERE user_id = :id AND status = 'active' LIMIT 1");
         $stmt->execute(['id' => $payload['user_id']]);
         $user = $stmt->fetch();
 
         if (!$user) {
             return null;
+        }
+
+        // Invalidate tokens issued prior to a password change/reset (skip impersonation sessions unless target changed password after issue)
+        if (!empty($user['password_changed_at']) && !empty($payload['iat'])) {
+            $pwTs = strtotime((string)$user['password_changed_at']);
+            if ($pwTs !== false && (int)$payload['iat'] < $pwTs) {
+                return null;
+            }
         }
 
         if (empty($user['hierarchy_path']) || $user['hierarchy_path'] === '/') {

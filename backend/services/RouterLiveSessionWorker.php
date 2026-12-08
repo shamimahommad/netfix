@@ -27,6 +27,13 @@ $touchFile = $cacheDir . '/router_' . $routerId . '_touch.json';
 $cacheFile = $cacheDir . '/router_' . $routerId . '_live.json';
 $hbFile    = $cacheDir . '/router_' . $routerId . '_worker_hb.txt';
 $pidFile   = $cacheDir . '/router_' . $routerId . '_worker.pid';
+$lockFile  = $cacheDir . '/router_' . $routerId . '_worker.lock';
+
+$lockFp = @fopen($lockFile, 'c');
+if ($lockFp && !@flock($lockFp, LOCK_EX | LOCK_NB)) {
+    fclose($lockFp);
+    exit(0);
+}
 
 file_put_contents($pidFile, getmypid());
 
@@ -87,8 +94,13 @@ $formatBytes = function (int $bytes): string {
 };
 
 $maxIdleSeconds = 8; // If no touch from frontend for 8 seconds, disconnect and exit
+$workerStartedAt = time();
+$maxRuntimeSeconds = 1800; // Hard safety cap (30 min)
 
 while (true) {
+    if (time() - $workerStartedAt > $maxRuntimeSeconds) {
+        break;
+    }
     // Check if frontend has touched within last 8 seconds
     if (!file_exists($touchFile)) {
         break;
@@ -178,4 +190,8 @@ try {
 @unlink($hbFile);
 @unlink($pidFile);
 @unlink($touchFile);
+if (!empty($lockFp)) {
+    @flock($lockFp, LOCK_UN);
+    @fclose($lockFp);
+}
 

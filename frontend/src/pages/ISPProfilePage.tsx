@@ -503,7 +503,7 @@ export default function ISPProfilePage() {
       const callbackURL = `${window.location.origin}/saas/tenants/${tenantId}/payment-callback`;
       const res = await tenantProfileService.testPaymentGateway(tenantId, gateway, amount, callbackURL);
       const url = res.payment_url || res.redirectURL || res.bkashURL;
-      if (url) {
+      if (url && (/^https?:\/\//i.test(url) || (url.startsWith('/') && !url.startsWith('//')))) {
         window.location.href = url;
       } else {
         toast.error(`Failed to get checkout URL for ${gateway.toUpperCase()}`);

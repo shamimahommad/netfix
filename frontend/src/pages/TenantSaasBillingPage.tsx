@@ -85,7 +85,7 @@ export default function TenantSaasBillingPage() {
     setSubmittingPay(true);
     try {
       const res = await saasFinanceService.paySaasInvoice(Number(payingInvoice.id), selectedGateway);
-      if (res?.payment_url) {
+      if (res?.payment_url && (/^https?:\/\//i.test(res.payment_url) || (res.payment_url.startsWith('/') && !res.payment_url.startsWith('//')))) {
         window.location.href = res.payment_url;
         return;
       }
@@ -147,7 +147,7 @@ export default function TenantSaasBillingPage() {
     setSubmittingSms(true);
     try {
       const res = await saasFinanceService.initiateSmsTopup(amt, selectedGateway);
-      if (res?.payment_url) {
+      if (res?.payment_url && (/^https?:\/\//i.test(res.payment_url) || (res.payment_url.startsWith('/') && !res.payment_url.startsWith('//')))) {
         window.location.href = res.payment_url;
         return;
       }

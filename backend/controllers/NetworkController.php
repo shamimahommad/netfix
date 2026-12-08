@@ -1069,6 +1069,7 @@ class NetworkController {
             return;
         }
         $db = Database::getConnection();
+        $tenantId = AuthMiddleware::getTenantId();
         self::assertSafeTargetHost($ip, $db, $user, $tenantId ? (string)$tenantId : null, false);
 
         // On Edit OLT Login Test with blank password ("keep current"), reuse stored credential for authorized tenant
@@ -2575,28 +2576,49 @@ class NetworkController {
 
     public static function activeSessions(?string $serverIdParam = null): void {
         $user = AuthMiddleware::requireAuth();
+        if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
+            Response::error('Forbidden', 403);
+        }
         require_once __DIR__ . '/../lib/HierarchySecurityService.php';
         HierarchySecurityService::requirePermission((int)$user['user_id'], 'pppoe_manage');
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
+        $isGlobalSaas = (($user['role'] ?? '') === 'saas_admin' && $tenantId === null);
         $serverId = $serverIdParam ?? $_GET['serverId'] ?? $_GET['router_id'] ?? null;
         $router = null;
 
         if (!empty($serverId)) {
-            $stmt = $db->prepare("SELECT * FROM network_devices WHERE (network_device_id = :id OR device_code = :code) LIMIT 1");
-            $stmt->execute(['id' => $serverId, 'code' => $serverId]);
+            $sqlR = "SELECT * FROM network_devices WHERE (network_device_id = :id OR device_code = :code)";
+            $pR = ['id' => $serverId, 'code' => $serverId];
+            if (!$isGlobalSaas) {
+                $sqlR .= " AND tenant_id = :tid";
+                $pR['tid'] = $tenantId;
+            }
+            $stmt = $db->prepare($sqlR . " LIMIT 1");
+            $stmt->execute($pR);
             $router = $stmt->fetch();
         }
 
         if (!$router && !empty($_GET['serverName'])) {
-            $stmt = $db->prepare("SELECT * FROM network_devices WHERE device_name = :name LIMIT 1");
-            $stmt->execute(['name' => $_GET['serverName']]);
+            $sqlR = "SELECT * FROM network_devices WHERE device_name = :name";
+            $pR = ['name' => $_GET['serverName']];
+            if (!$isGlobalSaas) {
+                $sqlR .= " AND tenant_id = :tid";
+                $pR['tid'] = $tenantId;
+            }
+            $stmt = $db->prepare($sqlR . " LIMIT 1");
+            $stmt->execute($pR);
             $router = $stmt->fetch();
         }
 
-        if (!$router) {
-            $stmt = $db->query("SELECT * FROM network_devices WHERE vendor = 'mikrotik' AND status = 'active' LIMIT 1");
+        if (!$router && empty($serverId) && empty($_GET['serverName'])) {
+            if ($isGlobalSaas) {
+                $stmt = $db->query("SELECT * FROM network_devices WHERE vendor = 'mikrotik' AND status = 'active' LIMIT 1");
+            } else {
+                $stmt = $db->prepare("SELECT * FROM network_devices WHERE vendor = 'mikrotik' AND status = 'active' AND tenant_id = :tid LIMIT 1");
+                $stmt->execute(['tid' => $tenantId]);
+            }
             $router = $stmt->fetch();
         }
 

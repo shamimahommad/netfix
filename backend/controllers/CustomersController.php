@@ -27,6 +27,9 @@ class CustomersController {
 
     public static function index(): void {
         $user = AuthMiddleware::requireAuth();
+        if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
+            Response::error('Forbidden', 403);
+        }
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
@@ -34,8 +37,14 @@ class CustomersController {
         $limit = isset($_GET['limit']) ? max(1, min(100000, (int)$_GET['limit'])) : 20;
         $offset = ($page - 1) * $limit;
 
-        $where = ["c.tenant_id = :tid"];
-        $params = ['tid' => $tenantId];
+        $where = [];
+        $params = [];
+        if ($tenantId !== null) {
+            $where[] = "c.tenant_id = :tid";
+            $params['tid'] = $tenantId;
+        } elseif (($user['role'] ?? '') !== 'saas_admin') {
+            Response::error('Tenant context required', 403);
+        }
 
         // Filter: type (online, offline, suspended, expired, expiring-soon)
         if (!empty($_GET['type'])) {
@@ -1233,20 +1242,30 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
 
     public static function update(string $id): void {
         $user = AuthMiddleware::requireAuth();
+        if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
+            Response::error('Forbidden', 403);
+        }
         $tenantId = AuthMiddleware::getTenantId();
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
         $db = Database::getConnection();
 
-        // 1. Locate customer by customer_id or customer_code
-        $stmtC = $db->prepare("SELECT * FROM customers WHERE (customer_id = :id OR customer_code = :id) LIMIT 1");
-        $stmtC->execute(['id' => $id]);
+        // 1. Locate customer by customer_id or customer_code (tenant-scoped when non-saas_admin or tenant selected)
+        $sqlC = "SELECT * FROM customers WHERE (customer_id = :id OR customer_code = :code)";
+        $paramsC = ['id' => is_numeric($id) ? (int)$id : 0, 'code' => $id];
+        if ($tenantId !== null) {
+            $sqlC .= " AND tenant_id = :tid";
+            $paramsC['tid'] = $tenantId;
+        }
+        $sqlC .= " LIMIT 1";
+        $stmtC = $db->prepare($sqlC);
+        $stmtC->execute($paramsC);
         $customer = $stmtC->fetch();
         if (!$customer) {
             Response::error('Customer not found', 404);
         }
 
-        // IDOR Protection: Enforce Downward-Only Access
-        HierarchySecurityService::canViewCustomer((int)$user['user_id'], (int)$customer['customer_id'], (int)$customer['tenant_id']);
+        // IDOR Protection: Enforce Downward-Only & Tenant Access
+        HierarchySecurityService::canViewCustomer((int)$user['user_id'], (int)$customer['customer_id'], $tenantId !== null ? (int)$tenantId : (int)$customer['tenant_id']);
         $realCid = (int)$customer['customer_id'];
         $customerTenantId = (int)$customer['tenant_id'];
         $callerUid = (int)$user['user_id'];
@@ -1403,18 +1422,20 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
             }
             $newOwnerId = (int)($data['ownerId'] ?? $data['owner_id']);
             require_once __DIR__ . '/../lib/HierarchySecurityService.php';
-require_once __DIR__ . '/../lib/ActivityLogger.php';
+            require_once __DIR__ . '/../lib/ActivityLogger.php';
             $ownerUser = HierarchySecurityService::getUser($newOwnerId);
-            if ($ownerUser) {
-                $fields[] = "owner_id = :oid";
-                $params['oid'] = $newOwnerId;
-                $fields[] = "owner_role = :orole";
-                $params['orole'] = $ownerUser['role'] ?? 'reseller';
-                $fields[] = "owner_role_level = :olevel";
-                $params['olevel'] = $ownerUser['role_level'] ?? 10;
-                $fields[] = "owner_path = :opath";
-                $params['opath'] = $ownerUser['hierarchy_path'] ?? "/{$newOwnerId}/";
+            if (!$ownerUser || (int)($ownerUser['tenant_id'] ?? 0) !== $customerTenantId) {
+                Response::error('Invalid target owner for this tenant', 400);
+                return;
             }
+            $fields[] = "owner_id = :oid";
+            $params['oid'] = $newOwnerId;
+            $fields[] = "owner_role = :orole";
+            $params['orole'] = $ownerUser['role'] ?? 'reseller';
+            $fields[] = "owner_role_level = :olevel";
+            $params['olevel'] = $ownerUser['role_level'] ?? 10;
+            $fields[] = "owner_path = :opath";
+            $params['opath'] = $ownerUser['hierarchy_path'] ?? "/{$newOwnerId}/";
         }
 
         if (!empty($fields)) {
@@ -1506,8 +1527,23 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
         $newPlanId = $data['planId'] ?? $data['plan_id'] ?? $data['access_profile_id'] ?? null;
         if (!empty($newPlanId) && (string)$newPlanId !== (string)($curSvc['access_profile_id'] ?? '')) {
             HierarchySecurityService::requirePermission($callerUid, 'can_change_package');
+            $chkPlan = $db->prepare("SELECT access_profile_id FROM access_profiles WHERE access_profile_id = :pid AND tenant_id = :tid LIMIT 1");
+            $chkPlan->execute(['pid' => (int)$newPlanId, 'tid' => $customerTenantId]);
+            if (!$chkPlan->fetchColumn()) {
+                Response::error('Selected package does not belong to this tenant', 400);
+                return;
+            }
+            $callerRoleTmp = strtolower($user['role'] ?? '');
+            if (HierarchySecurityService::getHierarchyLevel($callerRoleTmp) > 0 && $callerRoleTmp !== 'saas_admin') {
+                $stmtAllow = $db->prepare("SELECT ((SELECT COUNT(*) FROM tier_packages WHERE user_id = :u1 AND package_id = :p1 AND is_allowed = 1) + (SELECT COUNT(*) FROM reseller_plan_permission WHERE user_id = :u2 AND access_profile_id = :p2 AND is_allowed = 1))");
+                $stmtAllow->execute(['u1' => $callerUid, 'p1' => (int)$newPlanId, 'u2' => $callerUid, 'p2' => (int)$newPlanId]);
+                if ((int)$stmtAllow->fetchColumn() <= 0) {
+                    Response::error('Selected package has not been assigned to your account', 403);
+                    return;
+                }
+            }
             $stmtPlan = $db->prepare("UPDATE customer_services SET access_profile_id = :pid WHERE customer_id = :cid");
-            $stmtPlan->execute(['pid' => $newPlanId, 'cid' => $realCid]);
+            $stmtPlan->execute(['pid' => (int)$newPlanId, 'cid' => $realCid]);
         }
 
         // 4. Handle Server / Router change if passed (ONLY ISP Admin / Level 0 can change server!)
@@ -1602,14 +1638,24 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
 
     public static function delete(string $id): void {
         $user = AuthMiddleware::requireAuth();
+        if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
+            Response::error('Forbidden', 403);
+        }
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
         HierarchySecurityService::requirePermission((int)$user['user_id'], 'can_delete_customer');
 
-        // 1. Locate customer by customer_id or customer_code
-        $stmtC = $db->prepare("SELECT * FROM customers WHERE (customer_id = :id OR customer_code = :id) LIMIT 1");
-        $stmtC->execute(['id' => $id]);
+        // 1. Locate customer by customer_id or customer_code (tenant-scoped)
+        $sqlC = "SELECT * FROM customers WHERE (customer_id = :id OR customer_code = :code)";
+        $paramsC = ['id' => is_numeric($id) ? (int)$id : 0, 'code' => $id];
+        if ($tenantId !== null) {
+            $sqlC .= " AND tenant_id = :tid";
+            $paramsC['tid'] = $tenantId;
+        }
+        $sqlC .= " LIMIT 1";
+        $stmtC = $db->prepare($sqlC);
+        $stmtC->execute($paramsC);
         $customer = $stmtC->fetch();
         if (!$customer) {
             Response::error('Customer not found', 404);
@@ -1620,7 +1666,7 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
         $customerTenantId = (int)$customer['tenant_id'];
 
         // Enforce hierarchy scoping
-        HierarchySecurityService::canViewCustomer((int)$user['user_id'], $cid, $customerTenantId);
+        HierarchySecurityService::canViewCustomer((int)$user['user_id'], $cid, $tenantId !== null ? (int)$tenantId : $customerTenantId);
 
         // Best effort: Remove PPPoE secret & active sessions from MikroTik router
         try {

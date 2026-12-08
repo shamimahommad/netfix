@@ -299,12 +299,12 @@ function AvatarInitials({ name }: { name: string }) {
   );
 }
 
-/** Strict Tier Chain: Agent cannot add. Dealer adds Agent. Sub Reseller adds Dealer. Reseller adds Sub Reseller. Admin adds Reseller. */
+/** Strict Tier Chain: Agent cannot add. Dealer adds Agent. Sub Reseller adds Dealer or Agent. Reseller adds Sub Reseller. Admin adds all tiers. */
 function getAllowedAddRoles(roleCode: string | undefined): ResellerRole[] {
   const r = (roleCode ?? '').toLowerCase();
   if (r === 'agent') return [];
   if (r === 'dealer') return ['agent'];
-  if (r === 'sub_reseller') return ['dealer'];
+  if (r === 'sub_reseller') return ['dealer', 'agent'];
   if (r === 'reseller') return ['sub_reseller'];
   return ['reseller', 'sub_reseller', 'dealer', 'agent'];
 }

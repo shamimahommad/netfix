@@ -46,22 +46,22 @@ const getInitialUser = (): LoginResponse['user'] | null => {
 
 export const useAuthStore = create<AuthState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       user: getInitialUser(),
       balance: null,
       isAuthenticated: !!getInitialUser(),
       impersonated: false,
       impersonatedBy: null,
       isSaas: () => {
-        const user = getInitialUser();
+        const user = get().user ?? getInitialUser();
         return user?.user_type === 'saas';
       },
       isIsp: () => {
-        const user = getInitialUser();
+        const user = get().user ?? getInitialUser();
         return user?.user_type === 'isp';
       },
       isCustomer: () => {
-        const user = getInitialUser();
+        const user = get().user ?? getInitialUser();
         return user?.user_type === 'customer';
       },
       setUser: (user) => {

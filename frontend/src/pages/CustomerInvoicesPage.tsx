@@ -295,6 +295,13 @@ export default function CustomerInvoicesPage() {
   const handlePrint = (inv: InvoiceDto) => {
     const win = window.open('', '_blank');
     if (!win) return;
+    const esc = (v: unknown): string =>
+      String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
     const invNum = formatInvoiceIdDisplay(inv.invoiceNumber || inv.invoiceId);
     const total = Number(inv.totalAmount || (inv as any).total_amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const paid = Number(inv.paidAmount || (inv as any).paid_amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -311,7 +318,7 @@ export default function CustomerInvoicesPage() {
       <html>
       <head>
         <meta charset="utf-8" />
-        <title>Invoice #${invNum} - Mugdho</title>
+        <title>Invoice #${esc(invNum)} - Mugdho</title>
         <style>
           * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
           body { background: #fff; color: #1e293b; padding: 40px; margin: 0 auto; max-width: 720px; font-size: 13px; line-height: 1.5; }
@@ -342,10 +349,10 @@ export default function CustomerInvoicesPage() {
             <div style="color: #64748b; font-size: 12px; margin-top: 4px;">High-Speed Fiber Broadband</div>
           </div>
           <div style="text-align: right;">
-            <h2 style="margin: 0; font-size: 18px; color: #0f172a;">INVOICE #${invNum}</h2>
+            <h2 style="margin: 0; font-size: 18px; color: #0f172a;">INVOICE #${esc(invNum)}</h2>
             <div style="margin-top: 6px;">
               <span class="badge ${inv.status === 'paid' ? 'badge-paid' : (inv.status === 'overdue' ? 'badge-overdue' : 'badge-due')}">
-                ${(inv.status || 'PAID').toUpperCase()}
+                ${esc((inv.status || 'PAID').toUpperCase())}
               </span>
             </div>
           </div>
@@ -354,16 +361,16 @@ export default function CustomerInvoicesPage() {
         <div class="grid">
           <div class="box">
             <h4>Bill To Customer</h4>
-            <p><strong>${clientName}</strong></p>
-            <p>ID / User: <code>${clientCode}</code></p>
-            <p>Phone: ${clientPhone}</p>
+            <p><strong>${esc(clientName)}</strong></p>
+            <p>ID / User: <code>${esc(clientCode)}</code></p>
+            <p>Phone: ${esc(clientPhone)}</p>
           </div>
           <div class="box">
             <h4>Invoice Summary</h4>
-            <p><strong>Invoice Date:</strong> ${date}</p>
-            <p><strong>Due / Expire:</strong> ${expire}</p>
-            <p><strong>Payment Method:</strong> ${method}</p>
-            <p><strong>Collector / Done By:</strong> ${inv.doneBy || '—'}</p>
+            <p><strong>Invoice Date:</strong> ${esc(date)}</p>
+            <p><strong>Due / Expire:</strong> ${esc(expire)}</p>
+            <p><strong>Payment Method:</strong> ${esc(method)}</p>
+            <p><strong>Collector / Done By:</strong> ${esc(inv.doneBy || '—')}</p>
           </div>
         </div>
 
@@ -378,11 +385,11 @@ export default function CustomerInvoicesPage() {
           <tbody>
             <tr>
               <td>
-                <strong>${getDescription(inv)}</strong>
+                <strong>${esc(getDescription(inv))}</strong>
                 <div style="font-size: 11px; color: #64748b;">Broadband Internet Access & Port Subscription</div>
               </td>
-              <td>${inv.notes || 'Monthly Plan Renewal'}</td>
-              <td style="text-align: right; font-weight: 600;">৳${total}</td>
+              <td>${esc(inv.notes || 'Monthly Plan Renewal')}</td>
+              <td style="text-align: right; font-weight: 600;">৳${esc(total)}</td>
             </tr>
           </tbody>
         </table>

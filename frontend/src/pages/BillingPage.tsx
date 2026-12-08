@@ -430,21 +430,20 @@ export default function BillingPage() {
         toast.error('Only ISP administrators and managers can transfer customers to a reseller.');
         return;
       }
-      const resellerUserId = await openTransferToResellerModal();
-      if (!resellerUserId) return;
       const ids = Array.from(selectedCustomers);
-      let successCount = 0;
-      const errors: string[] = [];
-      for (const customerId of ids) {
-        try {
-          await customersService.updateCustomer(customerId, { ownerId: resellerUserId });
-          successCount += 1;
-        } catch (e: any) {
-          errors.push(`${customerId}: ${e?.response?.data?.message || e?.message || 'Failed'}`);
-        }
-      }
+      const transferTarget = await openTransferToResellerModal(ids.length);
+      if (!transferTarget) return;
+      const { successCount, errors } = await runSequentialCustomerBulkAction({
+        mode: 'transfer',
+        ids,
+        customerList: customers,
+        resellerUserId: transferTarget.userId,
+        resellerLabel: transferTarget.label,
+        setProgress: setDeleteProgress,
+      });
       if (successCount > 0) {
-        toast.success(`Transferred ${successCount} customer(s) to reseller.`);
+        toast.success(`Transferred ${successCount} of ${ids.length} customer(s) to ${transferTarget.label}.`);
+        setSelectedCustomers(new Set());
         loadCustomers();
       }
       if (errors.length > 0) {

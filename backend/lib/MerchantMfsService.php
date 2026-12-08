@@ -705,7 +705,7 @@ class MerchantMfsService {
         // Level > 0 (Reseller / Sub-Reseller / Dealer / Agent): MUST have wallet balance
         $packageId = !empty($customer['access_profile_id']) ? (int)$customer['access_profile_id'] : 0;
         if ($packageId <= 0) {
-            $pkgStmt = $db->prepare("SELECT access_profile_id FROM access_profiles WHERE tenant_id = :tid AND status = 'active' ORDER BY price ASC LIMIT 1");
+            $pkgStmt = $db->prepare("SELECT access_profile_id FROM access_profiles WHERE tenant_id = :tid AND status IN ('active', 'enabled') ORDER BY price ASC LIMIT 1");
             $pkgStmt->execute(['tid' => $tenantId]);
             $packageId = (int)($pkgStmt->fetchColumn() ?: 0);
         }
@@ -719,11 +719,11 @@ class MerchantMfsService {
 
         $db->beginTransaction();
         try {
-            $recharge = WalletLedgerService::processCustomerRecharge(
-                $db,
+            $recharge = WalletLedgerService::rechargeWithMarginCascade(
                 $receiverUid,
                 $customerId,
                 $packageId,
+                "MFS-{$trxId}",
                 $tenantId,
                 $months,
                 null

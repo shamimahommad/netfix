@@ -481,9 +481,69 @@ class AuthController {
         $user = AuthMiddleware::requireAuth();
         $db = Database::getConnection();
 
+        $userType = 'isp';
+        if ($user['role'] === 'saas_admin' || empty($user['tenant_id'])) {
+            $userType = 'saas';
+        } elseif ($user['role'] === 'customer') {
+            $userType = 'customer';
+        }
+
+        $tenantId = !empty($user['tenant_id']) ? (string)$user['tenant_id'] : null;
+        $tenantName = null;
+        $tenantLogo = null;
+        if ($tenantId) {
+            $tStmt = $db->prepare("SELECT tenant_name, logo_url FROM tenants WHERE tenant_id = :tid LIMIT 1");
+            $tStmt->execute(['tid' => $tenantId]);
+            $tRow = $tStmt->fetch(PDO::FETCH_ASSOC);
+            if ($tRow) {
+                $tenantName = $tRow['tenant_name'];
+                $tenantLogo = $tRow['logo_url'];
+            }
+        }
+
+        require_once __DIR__ . '/TenantsController.php';
+        $effectiveTid = AuthMiddleware::getTenantId() ?? ($tenantId ? (int)$tenantId : null);
+        $featureFlags = $effectiveTid
+            ? TenantsController::getTenantFeatureFlags($db, (int)$effectiveTid)
+            : null;
+        $hotspotEnabled = $featureFlags ? (bool)$featureFlags['hotspotEnabled'] : false;
+
+        // Customer portal tokens map user_id to customer_id, so never look up staff users/wallets/permissions!
+        if ($userType === 'customer') {
+            Response::json([
+                'user_id' => (string)$user['user_id'],
+                'customer_id' => (string)($user['customer_id'] ?? $user['user_id']),
+                'tenant_id' => $tenantId,
+                'tenant_name' => $tenantName,
+                'tenant_logo' => $tenantLogo,
+                'user_type' => 'customer',
+                'role_code' => 'customer',
+                'role' => 'customer',
+                'role_level' => 0,
+                'hierarchy_level' => 0,
+                'hierarchy_path' => null,
+                'parent_id' => null,
+                'balance' => 0.00,
+                'first_name' => $user['first_name'],
+                'last_name' => $user['last_name'] ?? '',
+                'email' => $user['email'],
+                'username' => $user['username'] ?? '',
+                'assigned_server_id' => null,
+                'assigned_server_name' => null,
+                'permissions' => (object)[],
+                'hotspot_enabled' => $hotspotEnabled,
+                'feature_flags' => $featureFlags,
+                'impersonated' => false,
+                'impersonated_by' => null,
+                'impersonated_by_role' => null,
+                'impersonated_by_email' => null,
+            ]);
+            return;
+        }
+
         // Calculate balance from wallets table (primary) or reseller_ledger with auto self-healing
         $balance = 0.00;
-        if (!empty($user['user_id'])) {
+        if (!empty($user['user_id']) && !empty($user['tenant_id'])) {
             $uid = (int)$user['user_id'];
             $stmt = $db->prepare("SELECT balance FROM wallets WHERE user_id = :uid LIMIT 1");
             $stmt->execute(['uid' => $uid]);
@@ -507,17 +567,10 @@ class AuthController {
             } else {
                 $balance = $lBal;
                 require_once __DIR__ . '/../lib/WalletLedgerService.php';
-                WalletLedgerService::ensureWallet($uid, (int)($user['tenant_id'] ?? 1));
+                WalletLedgerService::ensureWallet($uid, (int)$user['tenant_id']);
                 $db->prepare("UPDATE wallets SET balance = :bal, updated_at = NOW() WHERE user_id = :uid")
                    ->execute(['bal' => $balance, 'uid' => $uid]);
             }
-        }
-
-        $userType = 'isp';
-        if ($user['role'] === 'saas_admin' || empty($user['tenant_id'])) {
-            $userType = 'saas';
-        } elseif ($user['role'] === 'customer') {
-            $userType = 'customer';
         }
 
         require_once __DIR__ . '/../lib/HierarchySecurityService.php';
@@ -554,31 +607,11 @@ class AuthController {
         $hRow = $hStmt->fetch(PDO::FETCH_ASSOC);
         $hStmt->closeCursor();
 
-        $tenantId = $user['tenant_id'] ? (string)$user['tenant_id'] : null;
-        $tenantName = null;
-        $tenantLogo = null;
-        if ($tenantId) {
-            $tStmt = $db->prepare("SELECT tenant_name, logo_url FROM tenants WHERE tenant_id = :tid LIMIT 1");
-            $tStmt->execute(['tid' => $tenantId]);
-            $tRow = $tStmt->fetch(PDO::FETCH_ASSOC);
-            if ($tRow) {
-                $tenantName = $tRow['tenant_name'];
-                $tenantLogo = $tRow['logo_url'];
-            }
-        }
-
         // Resolve assigned server for non-admin downlines
         $assignedServer = null;
         if ($level > 0) {
             $assignedServer = HierarchySecurityService::getAssignedServer($uid);
         }
-
-        require_once __DIR__ . '/TenantsController.php';
-        $effectiveTid = AuthMiddleware::getTenantId() ?? ($tenantId ? (int)$tenantId : null);
-        $featureFlags = $effectiveTid
-            ? TenantsController::getTenantFeatureFlags($db, (int)$effectiveTid)
-            : null;
-        $hotspotEnabled = $featureFlags ? (bool)$featureFlags['hotspotEnabled'] : false;
 
         Response::json([
             'user_id' => (string)$user['user_id'],
@@ -611,10 +644,13 @@ class AuthController {
 
     public static function updateProfile(): void {
         $user = AuthMiddleware::requireAuth();
+        if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
+            Response::error('Customer accounts cannot modify staff profile', 403);
+        }
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
         $db = Database::getConnection();
 
-        $userId = $user['user_id'];
+        $userId = (int)$user['user_id'];
         $firstName = trim($data['first_name'] ?? $data['firstName'] ?? '');
         $lastName = trim($data['last_name'] ?? $data['lastName'] ?? '');
         $fullName = trim($data['full_name'] ?? $data['fullName'] ?? $data['name'] ?? '');
@@ -632,6 +668,10 @@ class AuthController {
         $email = isset($data['email']) ? trim($data['email']) : null;
         $phone = isset($data['phone']) ? trim($data['phone']) : null;
 
+        if ($email !== null && $email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            Response::error('Invalid email address format', 400);
+        }
+
         // If email is changing, ensure uniqueness
         if (!empty($email) && $email !== $user['email']) {
             $checkStmt = $db->prepare("SELECT user_id FROM users WHERE email = :email AND user_id != :uid LIMIT 1");
@@ -648,7 +688,7 @@ class AuthController {
             'uid' => $userId,
         ];
 
-        if ($email !== null) {
+        if ($email !== null && $email !== '') {
             $fields[] = "email = :email";
             $params['email'] = $email;
         }
@@ -684,6 +724,9 @@ class AuthController {
 
     public static function changePassword(): void {
         $user = AuthMiddleware::requireAuth();
+        if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
+            Response::error('Customer accounts cannot change staff password', 403);
+        }
         RateLimiter::enforce('auth_change_pw', (string)$user['user_id'], 5, 300);
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
         $currentPassword = (string)($data['current_password'] ?? '');
@@ -694,7 +737,7 @@ class AuthController {
         }
 
         $db = Database::getConnection();
-        $stmt = $db->prepare("SELECT password_hash FROM users WHERE user_id = :id LIMIT 1");
+        $stmt = $db->prepare("SELECT user_id, tenant_id, email, role, password_hash FROM users WHERE user_id = :id LIMIT 1");
         $stmt->execute(['id' => $user['user_id']]);
         $row = $stmt->fetch();
 
@@ -707,8 +750,33 @@ class AuthController {
         }
 
         $hash = password_hash($newPassword, PASSWORD_BCRYPT);
-        $update = $db->prepare("UPDATE users SET password_hash = :hash, password_changed_at = NOW(), updated_at = NOW() WHERE user_id = :id");
-        $update->execute(['hash' => $hash, 'id' => $user['user_id']]);
+        $changeTs = date('Y-m-d H:i:s');
+        $update = $db->prepare("UPDATE users SET password_hash = :hash, password_changed_at = :pca, updated_at = NOW() WHERE user_id = :id");
+        $update->execute(['hash' => $hash, 'pca' => $changeTs, 'id' => $user['user_id']]);
+
+        // Revoke current token JTI and re-issue fresh session cookies so only this session remains valid
+        $curToken = AuthMiddleware::getRequestToken();
+        if ($curToken) {
+            $curPayload = JWT::decode($curToken);
+            if ($curPayload && !empty($curPayload['jti'])) {
+                TokenRevocationService::revokeJti((string)$curPayload['jti'], (int)($curPayload['exp'] ?? (time() + 3600)));
+            }
+        }
+        if (!empty($_COOKIE['refresh_token'])) {
+            $rtPayload = JWT::decode((string)$_COOKIE['refresh_token']);
+            if ($rtPayload && !empty($rtPayload['jti'])) {
+                TokenRevocationService::revokeJti((string)$rtPayload['jti'], (int)($rtPayload['exp'] ?? (time() + 86400)));
+            }
+        }
+
+        $userType = !empty($row['tenant_id']) ? 'isp' : 'saas';
+        self::issueSessionCookies([
+            'user_id' => (string)$row['user_id'],
+            'email' => $row['email'],
+            'role_code' => $row['role'],
+            'tenant_id' => $row['tenant_id'] ? (string)$row['tenant_id'] : null,
+            'user_type' => $userType,
+        ], false);
 
         Response::json([
             'success' => true,

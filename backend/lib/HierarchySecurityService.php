@@ -80,6 +80,10 @@ class HierarchySecurityService {
      * Prevents horizontal and upward leaks.
      */
     public static function canAccessUser(int $currentUserId, int $targetUserId): bool {
+        $cachedCaller = AuthMiddleware::getCachedUser();
+        if ($cachedCaller && (($cachedCaller['role'] ?? '') === 'customer' || ($cachedCaller['user_type'] ?? '') === 'customer')) {
+            return false;
+        }
         if ($currentUserId === $targetUserId) {
             return true;
         }
@@ -91,14 +95,17 @@ class HierarchySecurityService {
             return false;
         }
 
-        // Cross-tenant protection
-        if (!empty($currentUser['tenant_id']) && !empty($targetUser['tenant_id'])) {
-            if ((int)$currentUser['tenant_id'] !== (int)$targetUser['tenant_id'] && $currentUser['role'] !== 'saas_admin') {
+        // Cross-tenant & SaaS-admin protection
+        if (($currentUser['role'] ?? '') !== 'saas_admin') {
+            if (($targetUser['role'] ?? '') === 'saas_admin') {
+                return false;
+            }
+            if (empty($currentUser['tenant_id']) || empty($targetUser['tenant_id']) || (int)$currentUser['tenant_id'] !== (int)$targetUser['tenant_id']) {
                 return false;
             }
         }
 
-        // Level 0 ISP Admin has downward visibility over all users in the tenant
+        // Level 0 ISP Admin has downward visibility over all non-saas_admin users in the same tenant
         if (self::getHierarchyLevel($currentUser['role']) === 0) {
             return true;
         }
@@ -112,6 +119,16 @@ class HierarchySecurityService {
 
         // Target path MUST strictly start with current user's path + be longer
         return str_starts_with($targetPath, $parentPath) && $targetPath !== $parentPath;
+    }
+
+    /**
+     * Check whether targetUserId is a strict downline subordinate (never self) of currentUserId.
+     */
+    public static function isStrictSubordinate(int $currentUserId, int $targetUserId): bool {
+        if ($currentUserId <= 0 || $targetUserId <= 0 || $currentUserId === $targetUserId) {
+            return false;
+        }
+        return self::canAccessUser($currentUserId, $targetUserId);
     }
 
     /**
@@ -281,11 +298,26 @@ class HierarchySecurityService {
         $authorized = false;
 
         if ($customer) {
-            // 1. Cross-tenant isolation check
+            // 0. Never allow customer portal tokens in staff customer-management checks
+            $cachedCaller = AuthMiddleware::getCachedUser();
+            if ($cachedCaller && (($cachedCaller['role'] ?? '') === 'customer' || ($cachedCaller['user_type'] ?? '') === 'customer')) {
+                if ($enforceHttp403) {
+                    Response::error('Access Denied: Insufficient permissions.', 403);
+                }
+                return false;
+            }
+
+            // 1. Cross-tenant isolation check (caller AND optional $tenantId must match customer's tenant unless saas_admin)
+            $currentUser = self::getUser($currentUserId);
+            $callerIsSaas = $currentUser && (($currentUser['role'] ?? '') === 'saas_admin');
             $tenantMismatch = ($tenantId !== null && (int)$customer['tenant_id'] !== (int)$tenantId);
+            if ($currentUser && !$callerIsSaas) {
+                if (empty($currentUser['tenant_id']) || (int)$currentUser['tenant_id'] !== (int)$customer['tenant_id']) {
+                    $tenantMismatch = true;
+                }
+            }
 
             if (!$tenantMismatch) {
-                $currentUser = self::getUser($currentUserId);
                 if ($currentUser) {
                     $currentUserRole = $currentUser['role'] ?? '';
                     $isLevel0 = (self::getHierarchyLevel($currentUserRole) === 0 || $currentUserRole === 'saas_admin');
@@ -363,6 +395,10 @@ class HierarchySecurityService {
         string $customerAlias = 'c',
         ?string $userAlias = 'u'
     ): array {
+        $cachedCaller = AuthMiddleware::getCachedUser();
+        if ($cachedCaller && (($cachedCaller['role'] ?? '') === 'customer' || ($cachedCaller['user_type'] ?? '') === 'customer')) {
+            return ['whereSql' => '1=0', 'params' => []];
+        }
         $currentUser = self::getUser($currentUserId);
         $role = $currentUser['role'] ?? '';
         $isLevel0 = (self::getHierarchyLevel($role) === 0 || $role === 'saas_admin');
@@ -444,6 +480,10 @@ class HierarchySecurityService {
      * Check if user has specific granular action permission
      */
     public static function hasPermission(int $userId, string $permissionCode): bool {
+        $cachedCaller = AuthMiddleware::getCachedUser();
+        if ($cachedCaller && (($cachedCaller['role'] ?? '') === 'customer' || ($cachedCaller['user_type'] ?? '') === 'customer')) {
+            return false;
+        }
         $user = self::getUser($userId);
         if (!$user) {
             return false;
