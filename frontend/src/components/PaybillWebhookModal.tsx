@@ -23,6 +23,7 @@ interface WebhookLogItem {
   id: number;
   tenant_id: number;
   message_type: string;
+  topic_arn: string | null;
   trx_id: string | null;
   amount: number | null;
   debit_msisdn: string | null;
@@ -54,6 +55,7 @@ export default function PaybillWebhookModal({ isOpen, tenant, onClose }: Paybill
 
   // bKash SNS Merchant Webhook config & live event log
   const [merchantNumber, setMerchantNumber] = useState('');
+  const [trustedTopicArn, setTrustedTopicArn] = useState('');
   const [savingMerchant, setSavingMerchant] = useState(false);
   const [loadingLogs, setLoadingLogs] = useState(false);
   const [webhookLogs, setWebhookLogs] = useState<WebhookLogItem[]>([]);
@@ -66,6 +68,7 @@ export default function PaybillWebhookModal({ isOpen, tenant, onClose }: Paybill
       const d = res.data?.data;
       if (d) {
         setMerchantNumber(d.bkashMerchantNumber || '');
+        setTrustedTopicArn(d.trustedTopicArn || '');
         setWebhookLogs(Array.isArray(d.logs) ? d.logs : []);
       }
     } catch {
@@ -136,11 +139,33 @@ Method:                    POST
     try {
       const res = await api.post(`/tenants/${tenant.tenantId}/bkash-webhook-config`, {
         bkashMerchantNumber: merchantNumber,
+        trustedTopicArn,
       });
       setMerchantNumber(res.data?.data?.bkashMerchantNumber ?? merchantNumber);
-      toast.success('bKash merchant wallet number saved!');
+      setTrustedTopicArn(res.data?.data?.trustedTopicArn ?? trustedTopicArn);
+      toast.success('bKash webhook security & merchant config saved!');
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || 'Failed to save merchant number.');
+      toast.error(err?.response?.data?.message || 'Failed to save webhook config.');
+    } finally {
+      setSavingMerchant(false);
+    }
+  };
+
+  const handleTrustTopicArn = async (arnToTrust: string) => {
+    setSavingMerchant(true);
+    try {
+      const current = trustedTopicArn
+        .split(/[\s,;]+/)
+        .map((v) => v.trim())
+        .filter(Boolean);
+      const updated = Array.from(new Set([...current, arnToTrust])).join(', ');
+      const res = await api.post(`/tenants/${tenant.tenantId}/bkash-webhook-config`, {
+        trustedTopicArn: updated,
+      });
+      setTrustedTopicArn(res.data?.data?.trustedTopicArn ?? updated);
+      toast.success('bKash notification channel locked & trusted for auto-settlement!');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Failed to lock notification topic.');
     } finally {
       setSavingMerchant(false);
     }
@@ -432,28 +457,54 @@ Method:                    POST
                 </p>
               </div>
 
-              {/* Merchant Wallet Numbers */}
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
-                  bKash Merchant Wallet Number(s) / Short Code
-                </label>
-                <div className="flex items-center gap-2">
+              {/* Merchant Wallet Numbers & Channel Trust */}
+              <div className="space-y-2.5">
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
+                    bKash Merchant Wallet Number(s) / Short Code
+                  </label>
+                  <div className="flex items-center gap-2 mt-1">
+                    <input
+                      type="text"
+                      value={merchantNumber}
+                      onChange={(e) => setMerchantNumber(e.target.value)}
+                      placeholder="e.g. 01700000000, 01800000000"
+                      className="flex-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSaveMerchantNumber}
+                      disabled={savingMerchant}
+                      className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors shrink-0 disabled:opacity-50"
+                    >
+                      {savingMerchant ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                      <span>Save</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
+                      Trusted Notification Channel ARN (Spoof Protection)
+                    </label>
+                    <span
+                      className={`text-[10px] px-2 py-0.5 rounded font-bold ${
+                        trustedTopicArn.trim()
+                          ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                          : 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                      }`}
+                    >
+                      {trustedTopicArn.trim() ? 'Locked to bKash Channel' : 'Hold Until Trusted'}
+                    </span>
+                  </div>
                   <input
                     type="text"
-                    value={merchantNumber}
-                    onChange={(e) => setMerchantNumber(e.target.value)}
-                    placeholder="e.g. 01700000000, 01800000000"
-                    className="flex-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 outline-none focus:ring-2 focus:ring-blue-500"
+                    value={trustedTopicArn}
+                    onChange={(e) => setTrustedTopicArn(e.target.value)}
+                    placeholder="Pinned automatically via 'Trust' below after bKash onboarding"
+                    className="w-full mt-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 font-mono text-[11px] text-slate-900 dark:text-slate-100 placeholder-slate-400 outline-none focus:ring-2 focus:ring-blue-500"
                   />
-                  <button
-                    type="button"
-                    onClick={handleSaveMerchantNumber}
-                    disabled={savingMerchant}
-                    className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors shrink-0 disabled:opacity-50"
-                  >
-                    {savingMerchant ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                    <span>Save</span>
-                  </button>
                 </div>
               </div>
 
@@ -481,36 +532,57 @@ Method:                    POST
                   </p>
                 ) : (
                   <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                    {webhookLogs.map((log) => (
-                      <div
-                        key={log.id}
-                        className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[11px]"
-                      >
-                        <div className="min-w-0">
-                          <div className="font-semibold text-slate-800 dark:text-slate-200 truncate">
-                            {log.message_type}
-                            {log.trx_id ? ` • TrxID: ${log.trx_id}` : ''}
-                            {log.amount && Number(log.amount) > 0 ? ` • ৳${Number(log.amount).toLocaleString('en-BD')}` : ''}
+                    {webhookLogs.map((log) => {
+                      const alreadyTrusted =
+                        !!log.topic_arn &&
+                        trustedTopicArn
+                          .split(/[\s,;]+/)
+                          .map((v) => v.trim())
+                          .includes(log.topic_arn);
+                      return (
+                        <div
+                          key={log.id}
+                          className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[11px]"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                              {log.message_type}
+                              {log.trx_id ? ` • TrxID: ${log.trx_id}` : ''}
+                              {log.amount && Number(log.amount) > 0 ? ` • ৳${Number(log.amount).toLocaleString('en-BD')}` : ''}
+                            </div>
+                            <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                              {log.notes || log.created_at}
+                            </div>
                           </div>
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                            {log.notes || log.created_at}
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {log.topic_arn && log.signature_verified === 1 && !alreadyTrusted && (
+                              <button
+                                type="button"
+                                onClick={() => handleTrustTopicArn(log.topic_arn!)}
+                                className="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-700 text-white font-semibold text-[10px] transition-colors"
+                              >
+                                Trust Channel
+                              </button>
+                            )}
+                            <span
+                              className={`px-2 py-0.5 rounded font-semibold text-[10px] ${
+                                log.processing_status === 'subscription_confirmed' ||
+                                log.processing_status === 'matched' ||
+                                log.processing_status === 'matched_intent'
+                                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                  : log.processing_status === 'signature_rejected' ||
+                                      log.processing_status === 'topic_rejected' ||
+                                      log.processing_status === 'merchant_mismatch'
+                                    ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                                    : 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                              }`}
+                            >
+                              {log.processing_status.replace(/_/g, ' ')}
+                            </span>
                           </div>
                         </div>
-                        <span
-                          className={`px-2 py-0.5 rounded font-semibold text-[10px] shrink-0 ${
-                            log.processing_status === 'subscription_confirmed' ||
-                            log.processing_status === 'matched' ||
-                            log.processing_status === 'matched_intent'
-                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                              : log.processing_status === 'signature_rejected'
-                                ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
-                                : 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
-                          }`}
-                        >
-                          {log.processing_status.replace(/_/g, ' ')}
-                        </span>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>

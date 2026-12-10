@@ -1101,15 +1101,28 @@ class PaymentGatewayController {
             return;
         }
 
-        $rawNumbers = (string)($data['bkashMerchantNumber'] ?? ($data['merchantNumber'] ?? ($data['bkash_merchant_number'] ?? '')));
-        $stored = BkashSnsWebhookService::saveTenantMerchantNumber($db, $targetTenantId, $rawNumbers);
+        $hasNumbers = array_key_exists('bkashMerchantNumber', $data) || array_key_exists('merchantNumber', $data) || array_key_exists('bkash_merchant_number', $data);
+        $hasTopic = array_key_exists('trustedTopicArn', $data) || array_key_exists('topicArn', $data);
+
+        $storedNumbers = null;
+        if ($hasNumbers) {
+            $rawNumbers = (string)($data['bkashMerchantNumber'] ?? ($data['merchantNumber'] ?? ($data['bkash_merchant_number'] ?? '')));
+            $storedNumbers = BkashSnsWebhookService::saveTenantMerchantNumber($db, $targetTenantId, $rawNumbers);
+        }
+
+        $storedTopic = null;
+        if ($hasTopic) {
+            $rawTopic = (string)($data['trustedTopicArn'] ?? ($data['topicArn'] ?? ''));
+            $storedTopic = BkashSnsWebhookService::saveTenantTrustedTopicArn($db, $targetTenantId, $rawTopic);
+        }
 
         Response::json([
             'success' => true,
-            'message' => 'bKash merchant wallet number saved for webhook routing.',
+            'message' => 'bKash webhook configuration updated successfully.',
             'data' => [
                 'tenantId' => $targetTenantId,
-                'bkashMerchantNumber' => $stored,
+                'bkashMerchantNumber' => $storedNumbers,
+                'trustedTopicArn' => $storedTopic,
             ],
         ]);
     }

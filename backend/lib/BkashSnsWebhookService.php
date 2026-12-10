@@ -713,6 +713,92 @@ class BkashSnsWebhookService {
             ];
         }
 
+        // Security Gate A: Cross-Account AWS SNS Spoofing Protection (TopicArn / AWS Account Pinning)
+        $topicTrust = self::evaluateTopicTrust($db, $tenantId, $topicArn);
+        if (!$topicTrust['trusted']) {
+            if (!empty($topicTrust['has_pinned'])) {
+                self::recordLog($db, [
+                    'tenant_id' => $tenantId,
+                    'message_type' => 'Notification',
+                    'message_id' => $messageId,
+                    'topic_arn' => $topicArn,
+                    'trx_id' => $trxId,
+                    'amount' => $amount,
+                    'debit_msisdn' => $debitMsisdn,
+                    'credit_short_code' => $creditShortCode,
+                    'reference' => $reference,
+                    'signature_verified' => true,
+                    'processing_status' => 'topic_rejected',
+                    'raw_payload' => $redacted,
+                    'notes' => 'Rejected untrusted AWS SNS TopicArn (does not match pinned bKash TopicArn).',
+                ]);
+                return [
+                    'http_code' => 401,
+                    'body' => [
+                        'success' => false,
+                        'status' => 'topic_rejected',
+                        'message' => 'Unauthorized AWS SNS topic for this ISP tenant.',
+                    ],
+                ];
+            }
+
+            // No TopicArn trusted yet (initial S-3/S-6 onboarding): acknowledge 200 for bKash, but HOLD settlement cleanly!
+            self::recordLog($db, [
+                'tenant_id' => $tenantId,
+                'message_type' => 'Notification',
+                'message_id' => $messageId,
+                'topic_arn' => $topicArn,
+                'trx_id' => $trxId,
+                'amount' => $amount,
+                'debit_msisdn' => $debitMsisdn,
+                'credit_short_code' => $creditShortCode,
+                'reference' => $reference,
+                'signature_verified' => true,
+                'processing_status' => 'pending_topic_trust',
+                'raw_payload' => $redacted,
+                'notes' => 'Awaiting admin confirmation to trust this TopicArn before auto-renewing customers.',
+            ]);
+            return [
+                'http_code' => 200,
+                'body' => [
+                    'success' => true,
+                    'acknowledged' => true,
+                    'status' => 'pending_topic_trust',
+                    'trx_id' => $trxId,
+                    'tenant_id' => $tenantId,
+                    'topic_arn' => $topicArn,
+                    'message' => 'Notification acknowledged and held safely pending TopicArn trust approval.',
+                ],
+            ];
+        }
+
+        // Security Gate B: Verify creditShortCode matches tenant's configured merchant wallet (if configured)
+        if ($creditShortCode !== '' && !self::doesShortCodeMatchTenant($db, $tenantId, $creditShortCode)) {
+            self::recordLog($db, [
+                'tenant_id' => $tenantId,
+                'message_type' => 'Notification',
+                'message_id' => $messageId,
+                'topic_arn' => $topicArn,
+                'trx_id' => $trxId,
+                'amount' => $amount,
+                'debit_msisdn' => $debitMsisdn,
+                'credit_short_code' => $creditShortCode,
+                'reference' => $reference,
+                'signature_verified' => true,
+                'processing_status' => 'merchant_mismatch',
+                'raw_payload' => $redacted,
+                'notes' => "creditShortCode '{$creditShortCode}' does not match configured bKash merchant wallet.",
+            ]);
+            return [
+                'http_code' => 403,
+                'body' => [
+                    'success' => false,
+                    'status' => 'merchant_mismatch',
+                    'message' => 'Merchant short code does not match tenant configuration.',
+                ],
+            ];
+        }
+
         // 5a. If an explicit checkout payment_intent belongs to this tenant, settle idempotently via PaymentGatewayService
         if ($matchedIntent && (int)$matchedIntent['tenant_id'] === $tenantId) {
             $intentStatus = strtolower((string)($matchedIntent['status'] ?? ''));
@@ -861,6 +947,10 @@ class BkashSnsWebhookService {
         $stmtSetting->execute(['tid' => $tenantId]);
         $merchantNumber = (string)($stmtSetting->fetchColumn() ?: '');
 
+        $stmtTopic = $db->prepare("SELECT setting_value FROM tenant_settings WHERE tenant_id = :tid AND setting_key = 'bkash_sns_topic_arn' LIMIT 1");
+        $stmtTopic->execute(['tid' => $tenantId]);
+        $trustedTopicArn = (string)($stmtTopic->fetchColumn() ?: '');
+
         $stmtCode = $db->prepare("SELECT tenant_code, tenant_name FROM tenants WHERE tenant_id = :tid LIMIT 1");
         $stmtCode->execute(['tid' => $tenantId]);
         $tenantRow = $stmtCode->fetch(PDO::FETCH_ASSOC) ?: [];
@@ -885,8 +975,115 @@ class BkashSnsWebhookService {
             'tenantCode' => (string)($tenantRow['tenant_code'] ?? $tenantId),
             'tenantName' => (string)($tenantRow['tenant_name'] ?? ''),
             'bkashMerchantNumber' => $merchantNumber,
+            'trustedTopicArn' => $trustedTopicArn,
             'logs' => $logs,
         ];
+    }
+
+    /**
+     * Evaluate whether incoming AWS SNS TopicArn is trusted for this tenant.
+     */
+    public static function evaluateTopicTrust(PDO $db, int $tenantId, string $topicArn): array {
+        $topicArn = trim($topicArn);
+        if ($topicArn === '') {
+            return ['trusted' => false, 'has_pinned' => true];
+        }
+
+        $allowedArns = [];
+        $allowedAccounts = [];
+
+        $envArns = trim((string)(getenv('BKASH_SNS_ALLOWED_TOPIC_ARNS') ?: ($_ENV['BKASH_SNS_ALLOWED_TOPIC_ARNS'] ?? '')));
+        if ($envArns !== '') {
+            foreach (preg_split('/[\s,;]+/', $envArns) ?: [] as $a) {
+                $a = trim($a);
+                if ($a !== '') $allowedArns[] = $a;
+            }
+        }
+
+        $envAccounts = trim((string)(getenv('BKASH_SNS_ALLOWED_AWS_ACCOUNTS') ?: ($_ENV['BKASH_SNS_ALLOWED_AWS_ACCOUNTS'] ?? '')));
+        if ($envAccounts !== '') {
+            foreach (preg_split('/[\s,;]+/', $envAccounts) ?: [] as $acc) {
+                $acc = trim($acc);
+                if ($acc !== '') $allowedAccounts[] = $acc;
+            }
+        }
+
+        $stmt = $db->prepare("SELECT setting_value FROM tenant_settings WHERE tenant_id IN (:tid, 0) AND setting_key = 'bkash_sns_topic_arn'");
+        $stmt->execute(['tid' => $tenantId]);
+        foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) ?: [] as $val) {
+            foreach (preg_split('/[\s,;]+/', (string)$val) ?: [] as $a) {
+                $a = trim($a);
+                if ($a !== '') $allowedArns[] = $a;
+            }
+        }
+
+        $allowedArns = array_values(array_unique($allowedArns));
+        $allowedAccounts = array_values(array_unique($allowedAccounts));
+        $hasPinned = !empty($allowedArns) || !empty($allowedAccounts);
+
+        if (!$hasPinned) {
+            return ['trusted' => false, 'has_pinned' => false];
+        }
+
+        if (in_array($topicArn, $allowedArns, true)) {
+            return ['trusted' => true, 'has_pinned' => true];
+        }
+
+        // Extract 12-digit AWS account ID from arn:aws:sns:<region>:<account>:<topic>
+        $parts = explode(':', $topicArn);
+        $awsAccount = $parts[4] ?? '';
+        if ($awsAccount !== '' && in_array($awsAccount, $allowedAccounts, true)) {
+            return ['trusted' => true, 'has_pinned' => true];
+        }
+
+        return ['trusted' => false, 'has_pinned' => true];
+    }
+
+    /**
+     * If tenant configured merchant numbers, confirm incoming creditShortCode belongs to this tenant.
+     */
+    public static function doesShortCodeMatchTenant(PDO $db, int $tenantId, string $creditShortCode): bool {
+        $stmt = $db->prepare("SELECT setting_value FROM tenant_settings WHERE tenant_id = :tid AND setting_key = 'bkash_merchant_number' LIMIT 1");
+        $stmt->execute(['tid' => $tenantId]);
+        $val = trim((string)($stmt->fetchColumn() ?: ''));
+        if ($val === '') {
+            return true; // Not configured yet
+        }
+
+        $needleRaw = strtoupper(trim($creditShortCode));
+        $needleNorm = MerchantMfsService::normalizePhone($needleRaw);
+        foreach (preg_split('/[\s,;]+/', $val) ?: [] as $c) {
+            $cand = strtoupper(trim($c));
+            if ($cand === '') continue;
+            if ($cand === $needleRaw) return true;
+            $candNorm = MerchantMfsService::normalizePhone($cand);
+            if ($needleNorm !== '' && strlen($needleNorm) >= 9 && $candNorm === $needleNorm) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Save or pin allowed AWS SNS TopicArn(s) for a tenant.
+     */
+    public static function saveTenantTrustedTopicArn(PDO $db, int $tenantId, string $topicArns): string {
+        $tokens = preg_split('/[\s,;]+/', trim($topicArns)) ?: [];
+        $clean = [];
+        foreach ($tokens as $t) {
+            $v = trim($t);
+            if ($v !== '' && preg_match('/^arn:aws(-cn)?:sns:[a-z0-9-]+:\d{12}:[a-zA-Z0-9._-]+$/', $v)) {
+                $clean[] = $v;
+            }
+        }
+        $stored = substr(implode(', ', array_values(array_unique($clean))), 0, 500);
+
+        $stmt = $db->prepare("INSERT INTO tenant_settings (tenant_id, setting_key, setting_value, created_at, updated_at)
+            VALUES (:tid, 'bkash_sns_topic_arn', :v, NOW(), NOW())
+            ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_at = NOW()");
+        $stmt->execute(['tid' => $tenantId, 'v' => $stored]);
+
+        return $stored;
     }
 
     /**
