@@ -614,7 +614,7 @@ if ($method === 'POST' && ($uri === '/reports/btrc/categorize' || $uri === '/rep
     BtrcReportController::bulkUpdateCustomerCategory();
     exit;
 }
-if (($method === 'POST' || $method === 'GET') && (
+if (($method === 'POST' || $method === 'GET' || $method === 'HEAD') && (
     $uri === '/payment/webhook' || 
     $uri === '/payments/webhook' || 
     $uri === '/payments/bkash-ipn' ||

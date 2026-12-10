@@ -43,6 +43,7 @@ import {
 import api from '@/lib/api';
 import { networkService, WinboxAccessResponse } from '@/services/network.service';
 import RemoteWinboxModal from '@/components/network/RemoteWinboxModal';
+import BkashWebhookPanel from '@/components/BkashWebhookPanel';
 import { getCustomerViewTemplate, setCustomerViewTemplate, CustomerViewTemplate } from '@/lib/customerViewTemplate';
 import { tenantProfileService } from '@/services/tenant-profile.service';
 import { useToastContext } from '@/contexts/ToastContext';
@@ -1839,34 +1840,12 @@ Domain / Host:       ${window.location.origin}
               </div>
             </div>
 
-            {/* Gateway Webhook URL */}
-            <div className="p-3 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1">
-                  <Globe className="w-3.5 h-3.5 text-purple-600" />
-                  3. Gateway Webhook URL (bKash PGW, Nagad, SSLCommerz IPN)
-                </span>
-                <span className="font-mono text-[11px] text-blue-600 dark:text-blue-400 font-bold">
-                  Biller ID: #{tenant.tenantCode}
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <div className="flex-1 font-mono text-[11px] text-slate-700 dark:text-slate-300 truncate select-all">
-                  {`${window.location.origin}/api/v1/payments/webhook/${tenant.tenantCode}`}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard.writeText(`${window.location.origin}/api/v1/payments/webhook/${tenant.tenantCode}`);
-                    toast.success(`Webhook URL copied!`);
-                  }}
-                  className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-semibold text-xs shrink-0 flex items-center gap-1.5 shadow-2xs"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                  <span>Copy Webhook URL</span>
-                </button>
-              </div>
-            </div>
+            {/* bKash Merchant Webhook (IPN), Wallet Numbers & Live Logs */}
+            <BkashWebhookPanel
+              tenantId={tenant.tenantId}
+              tenantCode={tenant.tenantCode}
+              tenantName={tenant.tenantName}
+            />
           </div>
 
           <div className="p-6 space-y-4">
