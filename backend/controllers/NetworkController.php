@@ -70,6 +70,14 @@ class NetworkController {
                 if ($allowLanIps) {
                     $isLoopbackOrMetadata = (strpos($ip, '127.') === 0 || strpos($ip, '169.254.') === 0 || $ip === '0.0.0.0' || $ip === '::1');
                     if (!$isLoopbackOrMetadata) {
+                        if ($db !== null && !$isSaasAdmin && filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+                            $hubCfg = VpnHubService::getHubConfig($db, false);
+                            $vpnSubnet = trim((string)($hubCfg['vpnSubnetCidr'] ?? ''));
+                            if ($vpnSubnet !== '' && VpnHubService::ipInCidr($ip, $vpnSubnet) && !VpnHubService::isVpnTargetIp($db, $ip, $scopeTenantId)) {
+                                Response::error('Cross-tenant VPN subnet IP addresses are not permitted.', 400);
+                                exit;
+                            }
+                        }
                         continue;
                     }
                 }
@@ -1070,7 +1078,14 @@ class NetworkController {
         }
         $db = Database::getConnection();
         $tenantId = AuthMiddleware::getTenantId();
-        self::assertSafeTargetHost($ip, $db, $user, $tenantId ? (string)$tenantId : null, false);
+        if (($user['role'] ?? '') === 'saas_admin') {
+            if (!empty($input['tenantId'])) {
+                $tenantId = (string)$input['tenantId'];
+            } elseif (!empty($input['tenant_id'])) {
+                $tenantId = (string)$input['tenant_id'];
+            }
+        }
+        self::assertSafeTargetHost($ip, $db, $user, $tenantId ? (string)$tenantId : null, true);
 
         // On Edit OLT Login Test with blank password ("keep current"), reuse stored credential for authorized tenant
         if ($testType === 'login' && $password === '' && $deviceId) {
