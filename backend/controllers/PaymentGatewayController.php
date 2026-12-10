@@ -1038,12 +1038,17 @@ class PaymentGatewayController {
         $user = AuthMiddleware::requireAuth();
         $role = strtolower(trim((string)($user['role'] ?? '')));
         $userType = strtolower(trim((string)($user['user_type'] ?? '')));
-        $isSaasAdmin = in_array($role, ['saas_admin', 'super_admin'], true) || $userType === 'saas';
+        $isSaasUser = in_array($role, ['saas_admin', 'super_admin', 'saas_staff'], true) || $userType === 'saas';
 
-        if (!$isSaasAdmin && !in_array($role, ['admin', 'isp_admin', 'tenant_admin', 'manager'], true)) {
+        if (!$isSaasUser && !in_array($role, ['admin', 'isp_admin', 'tenant_admin', 'manager'], true)) {
             Response::error('Forbidden: Administrator access required', 403);
             return;
         }
+        if ($isSaasUser) {
+            require_once __DIR__ . '/../lib/SaasPermissionService.php';
+            SaasPermissionService::requireAny(['saas_view_tenants', 'saas_manage_tenants']);
+        }
+        $isSaasAdmin = $isSaasUser;
 
         $db = Database::getConnection();
         $callerTenantId = (int)AuthMiddleware::getTenantId();
@@ -1076,12 +1081,17 @@ class PaymentGatewayController {
         $user = AuthMiddleware::requireAuth();
         $role = strtolower(trim((string)($user['role'] ?? '')));
         $userType = strtolower(trim((string)($user['user_type'] ?? '')));
-        $isSaasAdmin = in_array($role, ['saas_admin', 'super_admin'], true) || $userType === 'saas';
+        $isSaasUser = in_array($role, ['saas_admin', 'super_admin', 'saas_staff'], true) || $userType === 'saas';
 
-        if (!$isSaasAdmin && !in_array($role, ['admin', 'isp_admin', 'tenant_admin'], true)) {
+        if (!$isSaasUser && !in_array($role, ['admin', 'isp_admin', 'tenant_admin'], true)) {
             Response::error('Forbidden: Administrator access required', 403);
             return;
         }
+        if ($isSaasUser) {
+            require_once __DIR__ . '/../lib/SaasPermissionService.php';
+            SaasPermissionService::requireAny('saas_manage_tenants');
+        }
+        $isSaasAdmin = $isSaasUser;
 
         $db = Database::getConnection();
         $data = json_decode(file_get_contents('php://input'), true) ?: [];

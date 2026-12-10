@@ -61,6 +61,7 @@ require_once __DIR__ . '/controllers/MerchantAppController.php';
 require_once __DIR__ . '/controllers/TenantAppsController.php';
 require_once __DIR__ . '/controllers/OutageBroadcastController.php';
 require_once __DIR__ . '/controllers/SaaSGlobalFinanceController.php';
+require_once __DIR__ . '/controllers/SaasTeamController.php';
 
 // Parse Request Path and Method
 $rawUri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
@@ -259,6 +260,21 @@ if ($method === 'GET' && ($uri === '/saas/customers' || $uri === '/api/saas/cust
 }
 if ($method === 'GET' && ($uri === '/saas/network' || $uri === '/api/saas/network')) {
     NetworkController::saasIndex();
+}
+if ($method === 'GET' && $uri === '/saas/team') {
+    SaasTeamController::index();
+}
+if ($method === 'POST' && $uri === '/saas/team') {
+    SaasTeamController::create();
+}
+if ($method === 'PUT' && preg_match('#^/saas/team/([0-9]+)$#', $uri, $m)) {
+    SaasTeamController::update($m[1]);
+}
+if ($method === 'POST' && preg_match('#^/saas/team/([0-9]+)/reset-password$#', $uri, $m)) {
+    SaasTeamController::resetPassword($m[1]);
+}
+if ($method === 'DELETE' && preg_match('#^/saas/team/([0-9]+)$#', $uri, $m)) {
+    SaasTeamController::delete($m[1]);
 }
 if ($method === 'GET' && $uri === '/saas/apps') {
     SaaSAppsController::overview();

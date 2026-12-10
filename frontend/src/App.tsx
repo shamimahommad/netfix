@@ -14,6 +14,7 @@ import SaaSPlatformBillingPage from './pages/SaaSPlatformBillingPage';
 import SaaSSettingsPage from './pages/SaaSSettingsPage';
 import SaaSAppsPage from './pages/SaaSAppsPage';
 import SaaSWhatsappPage from './pages/SaaSWhatsappPage';
+import SaaSTeamPage from './pages/SaaSTeamPage';
 import SaaSGlobalGatewayPage from './pages/SaaSGlobalGatewayPage';
 import SaaSSmsPage from './pages/SaaSSmsPage';
 import SaaSFinancePage from './pages/SaaSFinancePage';
@@ -107,6 +108,49 @@ function MerchantAccessGuard({ children }: { children: React.ReactElement }) {
       status={403}
       title="Access denied"
       message="Merchant payments access is not enabled for your account."
+    />
+  );
+}
+
+const SAAS_LANDING_CANDIDATES: Array<{ path: string; anyOf: string[] }> = [
+  { path: '/saas/dashboard', anyOf: ['saas_view_overview'] },
+  { path: '/saas/tenants', anyOf: ['saas_view_tenants', 'saas_manage_tenants'] },
+  { path: '/saas/network', anyOf: ['saas_view_network', 'saas_manage_network'] },
+  { path: '/saas/packages', anyOf: ['saas_view_billing', 'saas_manage_billing'] },
+  { path: '/saas/billing', anyOf: ['saas_view_billing', 'saas_manage_billing'] },
+  { path: '/saas/global-gateway', anyOf: ['saas_view_finance', 'saas_manage_finance'] },
+  { path: '/saas/sms', anyOf: ['saas_view_sms', 'saas_manage_sms'] },
+  { path: '/saas/finance', anyOf: ['saas_view_finance', 'saas_manage_finance'] },
+  { path: '/saas/apps', anyOf: ['saas_manage_apps'] },
+  { path: '/saas/whatsapp', anyOf: ['saas_manage_whatsapp'] },
+  { path: '/saas/team', anyOf: ['saas_manage_team'] },
+  { path: '/saas/settings', anyOf: ['saas_manage_settings', 'saas_manage_vpn_hub'] },
+];
+
+function SaasPermissionGuard({
+  anyOf,
+  fallbackRedirect = false,
+  children,
+}: {
+  anyOf: string[];
+  fallbackRedirect?: boolean;
+  children: React.ReactElement;
+}) {
+  const { isSaasOwner, hasAnyPermission } = usePermissions();
+  if (isSaasOwner || hasAnyPermission(anyOf)) {
+    return children;
+  }
+  if (fallbackRedirect) {
+    const firstAllowed = SAAS_LANDING_CANDIDATES.find((c) => hasAnyPermission(c.anyOf));
+    if (firstAllowed) {
+      return <Navigate to={firstAllowed.path} replace />;
+    }
+  }
+  return (
+    <ErrorPage
+      status={403}
+      title="Access denied"
+      message="You do not have permission to access this SaaS module."
     />
   );
 }
@@ -275,20 +319,21 @@ function AppContent() {
                 </RouteGuard>
               }
             >
-              <Route path="dashboard" element={<SaaSDashboard />} />
-              <Route path="tenants" element={<ISPsListPage />} />
+              <Route path="dashboard" element={<SaasPermissionGuard anyOf={['saas_view_overview']} fallbackRedirect><SaaSDashboard /></SaasPermissionGuard>} />
+              <Route path="tenants" element={<SaasPermissionGuard anyOf={['saas_view_tenants', 'saas_manage_tenants']}><ISPsListPage /></SaasPermissionGuard>} />
               <Route path="tenants/:tenantId/payment-callback" element={<PaymentCallbackPage />} />
-              <Route path="tenants/:tenantId" element={<ISPProfilePage />} />
-              <Route path="packages" element={<SaaSPackagesPage />} />
-              <Route path="billing" element={<SaaSPlatformBillingPage />} />
-              <Route path="global-gateway" element={<SaaSGlobalGatewayPage />} />
-              <Route path="sms" element={<SaaSSmsPage />} />
-              <Route path="finance" element={<SaaSFinancePage />} />
-              <Route path="apps" element={<SaaSAppsPage />} />
-              <Route path="whatsapp" element={<SaaSWhatsappPage />} />
-              <Route path="customers" element={<GlobalCustomersPage />} />
-              <Route path="network" element={<GlobalNetworkPage />} />
-              <Route path="settings" element={<SaaSSettingsPage />} />
+              <Route path="tenants/:tenantId" element={<SaasPermissionGuard anyOf={['saas_view_tenants', 'saas_manage_tenants', 'saas_view_network', 'saas_manage_network']}><ISPProfilePage /></SaasPermissionGuard>} />
+              <Route path="packages" element={<SaasPermissionGuard anyOf={['saas_view_billing', 'saas_manage_billing']}><SaaSPackagesPage /></SaasPermissionGuard>} />
+              <Route path="billing" element={<SaasPermissionGuard anyOf={['saas_view_billing', 'saas_manage_billing']}><SaaSPlatformBillingPage /></SaasPermissionGuard>} />
+              <Route path="global-gateway" element={<SaasPermissionGuard anyOf={['saas_view_finance', 'saas_manage_finance']}><SaaSGlobalGatewayPage /></SaasPermissionGuard>} />
+              <Route path="sms" element={<SaasPermissionGuard anyOf={['saas_view_sms', 'saas_manage_sms']}><SaaSSmsPage /></SaasPermissionGuard>} />
+              <Route path="finance" element={<SaasPermissionGuard anyOf={['saas_view_finance', 'saas_manage_finance']}><SaaSFinancePage /></SaasPermissionGuard>} />
+              <Route path="apps" element={<SaasPermissionGuard anyOf={['saas_manage_apps']}><SaaSAppsPage /></SaasPermissionGuard>} />
+              <Route path="whatsapp" element={<SaasPermissionGuard anyOf={['saas_manage_whatsapp']}><SaaSWhatsappPage /></SaasPermissionGuard>} />
+              <Route path="customers" element={<SaasPermissionGuard anyOf={['saas_view_tenants', 'saas_manage_tenants']}><GlobalCustomersPage /></SaasPermissionGuard>} />
+              <Route path="network" element={<SaasPermissionGuard anyOf={['saas_view_network', 'saas_manage_network']}><GlobalNetworkPage /></SaasPermissionGuard>} />
+              <Route path="team" element={<SaasPermissionGuard anyOf={['saas_manage_team']}><SaaSTeamPage /></SaasPermissionGuard>} />
+              <Route path="settings" element={<SaasPermissionGuard anyOf={['saas_manage_settings', 'saas_manage_vpn_hub']}><SaaSSettingsPage /></SaasPermissionGuard>} />
               <Route path="profile" element={<SaaSProfilePage />} />
               <Route path="change-password" element={<ChangePasswordPage />} />
               <Route index element={<Navigate to="/saas/dashboard" replace />} />

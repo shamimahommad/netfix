@@ -13,9 +13,25 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
 require_once __DIR__ . '/../lib/VpnHubService.php';
 
 class NetworkController {
-    public static function requireAdminOrCompanyRole(array $user): void {
+    private static function isSaasOperator(array $user): bool {
+        $role = strtolower(trim((string)($user['role'] ?? '')));
+        return in_array($role, ['saas_admin', 'super_admin'], true) || ($role === 'saas_staff' && empty($user['tenant_id']));
+    }
+
+    public static function requireAdminOrCompanyRole(array $user, bool $requireWrite = true): void {
         $role = strtolower(trim($user['role'] ?? ''));
-        $allowed = ['saas_admin', 'admin', 'manager', 'isp_admin', 'tenant_admin', 'super_admin'];
+        if ($role === 'saas_staff' && empty($user['tenant_id'])) {
+            require_once __DIR__ . '/../lib/SaasPermissionService.php';
+            $perms = $requireWrite
+                ? ['saas_manage_network', 'saas_impersonate_tenant']
+                : ['saas_view_network', 'saas_manage_network', 'saas_impersonate_tenant'];
+            if (!SaasPermissionService::hasAny(Database::getConnection(), $user, $perms)) {
+                Response::error('Forbidden: Network & OLT permission required.', 403);
+                exit;
+            }
+            return;
+        }
+        $allowed = ['saas_admin', 'super_admin', 'admin', 'manager', 'isp_admin', 'tenant_admin'];
         if (!in_array($role, $allowed, true)) {
             Response::error('Access denied. Network and system management is restricted to ISP administrators only.', 403);
             exit;
@@ -89,7 +105,7 @@ class NetworkController {
 
     public static function index(): void {
         $user = AuthMiddleware::requireAuth();
-        self::requireAdminOrCompanyRole($user);
+        self::requireAdminOrCompanyRole($user, false);
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
         VpnHubService::ensureSchema($db);
@@ -106,7 +122,7 @@ class NetworkController {
             }
         }
 
-        if ($user['role'] !== 'saas_admin' || $tenantId !== null) {
+        if (!self::isSaasOperator($user) || $tenantId !== null) {
             if ($tenantId === null) {
                 Response::json(['success' => true, 'data' => []]);
                 return;
@@ -185,12 +201,12 @@ class NetworkController {
 
     public static function show(string $id): void {
         $user = AuthMiddleware::requireAuth();
-        self::requireAdminOrCompanyRole($user);
+        self::requireAdminOrCompanyRole($user, false);
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
         VpnHubService::ensureSchema($db);
 
-        if ($user['role'] !== 'saas_admin' || $tenantId !== null) {
+        if (!self::isSaasOperator($user) || $tenantId !== null) {
             $stmt = $db->prepare("SELECT * FROM network_devices WHERE (network_device_id = :id OR device_code = :code) AND tenant_id = :tid LIMIT 1");
             $stmt->execute(['id' => $id, 'code' => $id, 'tid' => $tenantId]);
         } else {
@@ -320,7 +336,7 @@ class NetworkController {
         $user = AuthMiddleware::requireAuth();
         self::requireAdminOrCompanyRole($user);
         $tenantId = AuthMiddleware::getTenantId();
-        if ($user['role'] === 'saas_admin' && !empty($_GET['tenant_id']) && $_GET['tenant_id'] !== 'all') {
+        if (self::isSaasOperator($user) && !empty($_GET['tenant_id']) && $_GET['tenant_id'] !== 'all') {
             $tenantId = (string)$_GET['tenant_id'];
         }
         $db = Database::getConnection();
@@ -335,7 +351,7 @@ class NetworkController {
         $tenantId = AuthMiddleware::getTenantId();
         $data = $overrideData ?? (json_decode(file_get_contents('php://input'), true) ?: []);
 
-        if ($user['role'] === 'saas_admin') {
+        if (self::isSaasOperator($user)) {
             if (!empty($data['tenantId'])) {
                 $tenantId = (string)$data['tenantId'];
             } elseif (!empty($data['tenant_id'])) {
@@ -554,7 +570,7 @@ class NetworkController {
 
         $curWhere = "network_device_id = :id";
         $curParams = ['id' => $id];
-        if ($user['role'] !== 'saas_admin' || $tenantId !== null) {
+        if (!self::isSaasOperator($user) || $tenantId !== null) {
             $curWhere .= " AND tenant_id = :tid";
             $curParams['tid'] = $tenantId;
         }
@@ -1078,7 +1094,7 @@ class NetworkController {
         }
         $db = Database::getConnection();
         $tenantId = AuthMiddleware::getTenantId();
-        if (($user['role'] ?? '') === 'saas_admin') {
+        if (self::isSaasOperator($user)) {
             if (!empty($input['tenantId'])) {
                 $tenantId = (string)$input['tenantId'];
             } elseif (!empty($input['tenant_id'])) {
@@ -2674,11 +2690,11 @@ class NetworkController {
 
     public static function oltStatus(string $deviceId): void {
         $user = AuthMiddleware::requireAuth();
-        self::requireAdminOrCompanyRole($user);
+        self::requireAdminOrCompanyRole($user, false);
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
-        if ($user['role'] !== 'saas_admin' || $tenantId !== null) {
+        if (!self::isSaasOperator($user) || $tenantId !== null) {
             $stmt = $db->prepare("SELECT * FROM network_devices WHERE (network_device_id = :id OR device_code = :code) AND tenant_id = :tid LIMIT 1");
             $stmt->execute(['id' => $deviceId, 'code' => $deviceId, 'tid' => $tenantId]);
             $device = $stmt->fetch();
@@ -2710,11 +2726,11 @@ class NetworkController {
 
     public static function oltOnus(string $deviceId): void {
         $user = AuthMiddleware::requireAuth();
-        self::requireAdminOrCompanyRole($user);
+        self::requireAdminOrCompanyRole($user, false);
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
-        if ($user['role'] !== 'saas_admin' || $tenantId !== null) {
+        if (!self::isSaasOperator($user) || $tenantId !== null) {
             $stmt = $db->prepare("SELECT * FROM network_devices WHERE (network_device_id = :id OR device_code = :code) AND tenant_id = :tid LIMIT 1");
             $stmt->execute(['id' => $deviceId, 'code' => $deviceId, 'tid' => $tenantId]);
             $device = $stmt->fetch();
@@ -2888,7 +2904,7 @@ class NetworkController {
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
-        if ($user['role'] !== 'saas_admin' || $tenantId !== null) {
+        if (!self::isSaasOperator($user) || $tenantId !== null) {
             $stmt = $db->prepare("SELECT * FROM network_devices WHERE (network_device_id = :id OR device_code = :code) AND tenant_id = :tid LIMIT 1");
             $stmt->execute(['id' => $deviceId, 'code' => $deviceId, 'tid' => $tenantId]);
             $device = $stmt->fetch();
@@ -2920,11 +2936,11 @@ class NetworkController {
      */
     public static function syncStatus(string $deviceId): void {
         $user = AuthMiddleware::requireAuth();
-        self::requireAdminOrCompanyRole($user);
+        self::requireAdminOrCompanyRole($user, false);
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
-        if ($user['role'] !== 'saas_admin' || $tenantId !== null) {
+        if (!self::isSaasOperator($user) || $tenantId !== null) {
             $stmt = $db->prepare("SELECT network_device_id, last_sync_at, telemetry FROM network_devices WHERE (network_device_id = :id OR device_code = :code) AND tenant_id = :tid LIMIT 1");
             $stmt->execute(['id' => $deviceId, 'code' => $deviceId, 'tid' => $tenantId]);
             $device = $stmt->fetch();
@@ -3234,7 +3250,7 @@ class NetworkController {
         VpnHubService::ensureSchema($db);
 
         // Clean up any SSTP VPN secret on the Main MikroTik Hub before removing device record
-        if ($user['role'] !== 'saas_admin' || $tenantId !== null) {
+        if (!self::isSaasOperator($user) || $tenantId !== null) {
             $chk = $db->prepare("SELECT connection_mode, vpn_username FROM network_devices WHERE network_device_id = :id AND tenant_id = :tid LIMIT 1");
             $chk->execute(['id' => $id, 'tid' => $tenantId]);
         } else {
@@ -3248,7 +3264,7 @@ class NetworkController {
 
         // Unlink or nullify any access profiles tied to this router so deletion succeeds smoothly
         try {
-            if ($user['role'] !== 'saas_admin' || $tenantId !== null) {
+            if (!self::isSaasOperator($user) || $tenantId !== null) {
                 $db->prepare("UPDATE access_profiles SET network_device_id = NULL WHERE network_device_id = :id AND tenant_id = :tid")->execute(['id' => $id, 'tid' => $tenantId]);
             } else {
                 $db->prepare("UPDATE access_profiles SET network_device_id = NULL WHERE network_device_id = :id")->execute(['id' => $id]);
@@ -3257,7 +3273,7 @@ class NetworkController {
             // Ignore if column doesn't allow null
         }
 
-        if ($user['role'] !== 'saas_admin' || $tenantId !== null) {
+        if (!self::isSaasOperator($user) || $tenantId !== null) {
             $stmt = $db->prepare("DELETE FROM network_devices WHERE network_device_id = :id AND tenant_id = :tid");
             $stmt->execute(['id' => $id, 'tid' => $tenantId]);
         } else {
@@ -4419,13 +4435,8 @@ class NetworkController {
      * SaaS Super Admin Network Infrastructure & Fleet Telemetry
      */
     public static function saasIndex(): void {
-        $user = AuthMiddleware::requireAuth();
-        if (($user['role'] ?? '') !== 'saas_admin' && ($user['user_type'] ?? '') !== 'saas') {
-            Response::error('Access restricted to SaaS Super Administrator', 403);
-            return;
-        }
-
-        $db = Database::getConnection();
+        require_once __DIR__ . '/../lib/SaasPermissionService.php';
+        [$user, $db] = SaasPermissionService::requireAny(['saas_view_network', 'saas_manage_network']);
 
         $where = [];
         $params = [];
@@ -4571,7 +4582,8 @@ class NetworkController {
 
     private static function fetchAuthorizedRouter(PDO $db, array $user, ?string $tenantId, string $id): ?array {
         VpnHubService::ensureSchema($db);
-        if ($user['role'] !== 'saas_admin' || $tenantId !== null) {
+        $isSaasRole = in_array(strtolower(trim((string)($user['role'] ?? ''))), ['saas_admin', 'super_admin', 'saas_staff'], true);
+        if (!$isSaasRole || $tenantId !== null) {
             $stmt = $db->prepare("SELECT * FROM network_devices WHERE (network_device_id = :id OR device_code = :code) AND tenant_id = :tid LIMIT 1");
             $stmt->execute(['id' => $id, 'code' => $id, 'tid' => $tenantId]);
         } else {
@@ -4587,7 +4599,7 @@ class NetworkController {
      */
     public static function getVpnScript(string $id): void {
         $user = AuthMiddleware::requireAuth();
-        self::requireAdminOrCompanyRole($user);
+        self::requireAdminOrCompanyRole($user, false);
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
@@ -4702,7 +4714,7 @@ class NetworkController {
      */
     public static function getVpnTunnelStatus(string $id): void {
         $user = AuthMiddleware::requireAuth();
-        self::requireAdminOrCompanyRole($user);
+        self::requireAdminOrCompanyRole($user, false);
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 

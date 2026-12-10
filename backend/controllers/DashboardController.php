@@ -314,13 +314,8 @@ class DashboardController {
     }
 
     public static function saasStats(): void {
-        $user = AuthMiddleware::requireAuth();
-        if ($user['role'] !== 'saas_admin' && ($user['user_type'] ?? '') !== 'saas') {
-            Response::error('Access restricted to SaaS Super Administrator', 403);
-            return;
-        }
-
-        $db = Database::getConnection();
+        require_once __DIR__ . '/../lib/SaasPermissionService.php';
+        [$user, $db] = SaasPermissionService::requireAny('saas_view_overview');
         require_once __DIR__ . '/../lib/SaaSSchemaHelper.php';
         SaaSSchemaHelper::ensureTables($db);
 

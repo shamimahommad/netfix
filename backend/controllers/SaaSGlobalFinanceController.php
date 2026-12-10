@@ -15,15 +15,10 @@ require_once __DIR__ . '/PaymentGatewayController.php';
 
 class SaaSGlobalFinanceController {
 
-    private static function requireSaasAdmin(): array {
-        $user = AuthMiddleware::requireAuth();
-        $role = strtolower(trim((string)($user['role'] ?? '')));
-        $userType = strtolower(trim((string)($user['user_type'] ?? '')));
-        if ($role !== 'saas_admin' && $role !== 'super_admin' && $userType !== 'saas') {
-            Response::error('Access denied: SaaS Administrator privileges required', 403);
-            exit;
-        }
-        SaaSSchemaHelper::ensureTables(Database::getConnection());
+    private static function requireSaasAdmin(array|string $perms = 'saas_manage_finance'): array {
+        require_once __DIR__ . '/../lib/SaasPermissionService.php';
+        [$user, $db] = SaasPermissionService::requireAny($perms);
+        SaaSSchemaHelper::ensureTables($db);
         return $user;
     }
 
@@ -80,7 +75,7 @@ class SaaSGlobalFinanceController {
     // =========================================================================
 
     public static function getGlobalGatewayOverview(): void {
-        self::requireSaasAdmin();
+        self::requireSaasAdmin(['saas_view_finance', 'saas_manage_finance']);
         $db = Database::getConnection();
         $month = trim((string)($_GET['month'] ?? ''));
 
@@ -601,7 +596,7 @@ class SaaSGlobalFinanceController {
     // =========================================================================
 
     public static function getPlatformSmsOverview(): void {
-        self::requireSaasAdmin();
+        self::requireSaasAdmin(['saas_view_sms', 'saas_manage_sms']);
         $db = Database::getConnection();
 
         $stmtS = $db->query("SELECT * FROM sms_gateway_settings WHERE tenant_id = 0 LIMIT 1");
@@ -656,7 +651,7 @@ class SaaSGlobalFinanceController {
     }
 
     public static function savePlatformSmsConfig(): void {
-        self::requireSaasAdmin();
+        self::requireSaasAdmin('saas_manage_sms');
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
         $db = Database::getConnection();
 
@@ -686,7 +681,7 @@ class SaaSGlobalFinanceController {
     }
 
     public static function testPlatformSms(): void {
-        self::requireSaasAdmin();
+        self::requireSaasAdmin('saas_manage_sms');
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
         $phone = trim((string)($data['phone'] ?? ''));
         $message = trim((string)($data['message'] ?? 'Mugdho SaaS Global SMS Gateway test message.'));
@@ -704,7 +699,7 @@ class SaaSGlobalFinanceController {
     }
 
     public static function adjustTenantSmsCredit(): void {
-        $admin = self::requireSaasAdmin();
+        $admin = self::requireSaasAdmin('saas_manage_sms');
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
         $tid = (int)($data['tenantId'] ?? 0);
         $amount = round((float)($data['amount'] ?? 0), 2);
@@ -766,7 +761,7 @@ class SaaSGlobalFinanceController {
     // =========================================================================
 
     public static function getSmtpConfig(): void {
-        self::requireSaasAdmin();
+        self::requireSaasAdmin('saas_manage_settings');
         $db = Database::getConnection();
         $cfg = EmailService::getSmtpConfig($db);
         $cfg['password'] = $cfg['password'] !== '' ? '********' : '';
@@ -774,7 +769,7 @@ class SaaSGlobalFinanceController {
     }
 
     public static function saveSmtpConfig(): void {
-        self::requireSaasAdmin();
+        self::requireSaasAdmin('saas_manage_settings');
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
         $db = Database::getConnection();
 
@@ -795,7 +790,7 @@ class SaaSGlobalFinanceController {
     }
 
     public static function sendTestEmail(): void {
-        self::requireSaasAdmin();
+        self::requireSaasAdmin('saas_manage_settings');
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
         $to = trim((string)($data['toEmail'] ?? ''));
         $db = Database::getConnection();
@@ -817,7 +812,7 @@ class SaaSGlobalFinanceController {
     // =========================================================================
 
     public static function getFinanceOverview(): void {
-        self::requireSaasAdmin();
+        self::requireSaasAdmin(['saas_view_finance', 'saas_manage_finance']);
         $db = Database::getConnection();
 
         $subCollected = (float)$db->query("SELECT COALESCE(SUM(paid_amount), 0) FROM saas_invoices")->fetchColumn();

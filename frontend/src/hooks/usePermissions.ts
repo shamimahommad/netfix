@@ -44,21 +44,29 @@ export interface PermissionsState {
 
   // Role info
   isLevel0: boolean;
+  isSaasOwner: boolean;
+  isSaasStaff: boolean;
   isReseller: boolean;
   isSubReseller: boolean;
   isDealer: boolean;
   isAgent: boolean;
   hierarchyLevel: number;
   hasPermission: (permissionCode: string) => boolean;
+  hasAnyPermission: (permissionCodes: string[]) => boolean;
 }
 
 export function usePermissions(): PermissionsState {
   const { user } = useAuthStore();
 
   return useMemo(() => {
-    const role = (user?.role_code ?? user?.role ?? '').toLowerCase();
-    const isSaas = user?.user_type === 'saas' || role === 'saas_admin';
-    const isLevel0 = isSaas || ['admin', 'isp_admin', 'manager', 'tenant_admin', 'super_admin'].includes(role);
+    const role = (user?.role_code ?? (user as any)?.role ?? '').toLowerCase();
+    const isSaasOwner = role === 'saas_admin' || role === 'super_admin' || (user?.user_type === 'saas' && role !== 'saas_staff');
+    const isSaasStaff = role === 'saas_staff';
+    const userPerms = (user as any)?.permissions || {};
+    const isLevel0 =
+      isSaasOwner ||
+      (isSaasStaff && Boolean(userPerms.saas_impersonate_tenant)) ||
+      ['admin', 'isp_admin', 'manager', 'tenant_admin'].includes(role);
 
     const isReseller = role === 'reseller';
     const isSubReseller = role === 'sub_reseller';
@@ -72,9 +80,13 @@ export function usePermissions(): PermissionsState {
     else if (isDealer) hierarchyLevel = 3;
     else if (isAgent) hierarchyLevel = 4;
 
-    const userPerms = (user as any)?.permissions || {};
-
     const hasPermission = (code: string): boolean => {
+      if (code.startsWith('saas_')) {
+        if (isSaasOwner) return true;
+        if (isSaasStaff) return Boolean(userPerms[code]);
+        return false;
+      }
+
       // Level 0 users have full action access, and visibility restrictions do not apply to them
       if (isLevel0) {
         if (code.startsWith('hide_')) {
@@ -159,12 +171,15 @@ export function usePermissions(): PermissionsState {
 
       // Role info
       isLevel0,
+      isSaasOwner,
+      isSaasStaff,
       isReseller,
       isSubReseller,
       isDealer,
       isAgent,
       hierarchyLevel,
       hasPermission,
+      hasAnyPermission: (codes: string[]) => codes.some((c) => hasPermission(c)),
     };
   }, [user]);
 }

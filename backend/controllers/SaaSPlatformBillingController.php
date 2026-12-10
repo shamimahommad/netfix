@@ -4,17 +4,11 @@ require_once __DIR__ . '/../lib/Response.php';
 require_once __DIR__ . '/../lib/AuthMiddleware.php';
 
 class SaaSPlatformBillingController {
-    private static function checkSaasAdmin(): array {
-        $user = AuthMiddleware::requireAuth();
-        if (($user['role'] ?? '') !== 'saas_admin' && ($user['user_type'] ?? '') !== 'saas') {
-            Response::json([
-                'success' => false,
-                'message' => 'Access denied: SaaS Administrator privileges required'
-            ], 403);
-            exit;
-        }
+    private static function checkSaasAdmin(array|string $perms = 'saas_manage_billing'): array {
+        require_once __DIR__ . '/../lib/SaasPermissionService.php';
         require_once __DIR__ . '/../lib/SaaSSchemaHelper.php';
-        SaaSSchemaHelper::ensureTables(Database::getConnection());
+        [$user, $db] = SaasPermissionService::requireAny($perms);
+        SaaSSchemaHelper::ensureTables($db);
         return $user;
     }
 
@@ -28,7 +22,7 @@ class SaaSPlatformBillingController {
      * - Metrics (MRR, Total Paid, Total Due, Trial count)
      */
     public static function overview(): void {
-        self::checkSaasAdmin();
+        self::checkSaasAdmin(['saas_view_billing', 'saas_manage_billing']);
         $db = Database::getConnection();
 
         require_once __DIR__ . '/../lib/SaaSPackageAutoUpgradeService.php';

@@ -10,10 +10,8 @@ require_once __DIR__ . '/../lib/MobileAppsService.php';
 
 class SaaSAppsController {
     private static function requireSaasAdmin(): array {
-        $user = AuthMiddleware::requireAuth();
-        if (($user['role'] ?? '') !== 'saas_admin' && ($user['user_type'] ?? '') !== 'saas') {
-            Response::error('Access denied: SaaS Administrator privileges required', 403);
-        }
+        require_once __DIR__ . '/../lib/SaasPermissionService.php';
+        [$user] = SaasPermissionService::requireAny('saas_manage_apps');
         return $user;
     }
 

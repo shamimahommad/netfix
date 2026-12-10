@@ -37,7 +37,22 @@ class HierarchySecurityService {
         };
     }
 
+    private static function isSaasSupportAuthorized(array $user): bool {
+        $r = strtolower(trim((string)($user['role'] ?? '')));
+        if (in_array($r, ['saas_admin', 'super_admin'], true)) {
+            return true;
+        }
+        if ($r === 'saas_staff' && empty($user['tenant_id'])) {
+            require_once __DIR__ . '/SaasPermissionService.php';
+            return SaasPermissionService::hasPermission(Database::getConnection(), $user, 'saas_impersonate_tenant');
+        }
+        return false;
+    }
+
     public static function isIspAdmin(mixed $userOrRole): bool {
+        if (is_array($userOrRole) && strtolower(trim((string)($userOrRole['role'] ?? ''))) === 'saas_staff') {
+            return self::isSaasSupportAuthorized($userOrRole);
+        }
         $role = is_array($userOrRole) ? ($userOrRole['role'] ?? '') : (string)$userOrRole;
         return in_array(strtolower(trim($role)), ['isp_admin', 'admin', 'manager', 'tenant_admin', 'saas_admin', 'super_admin'], true);
     }
@@ -96,8 +111,8 @@ class HierarchySecurityService {
         }
 
         // Cross-tenant & SaaS-admin protection
-        if (($currentUser['role'] ?? '') !== 'saas_admin') {
-            if (($targetUser['role'] ?? '') === 'saas_admin') {
+        if (!self::isSaasSupportAuthorized($currentUser)) {
+            if (in_array(($targetUser['role'] ?? ''), ['saas_admin', 'super_admin', 'saas_staff'], true)) {
                 return false;
             }
             if (empty($currentUser['tenant_id']) || empty($targetUser['tenant_id']) || (int)$currentUser['tenant_id'] !== (int)$targetUser['tenant_id']) {
@@ -105,8 +120,8 @@ class HierarchySecurityService {
             }
         }
 
-        // Level 0 ISP Admin has downward visibility over all non-saas_admin users in the same tenant
-        if (self::getHierarchyLevel($currentUser['role']) === 0) {
+        // Level 0 ISP Admin or authorized SaaS Support has downward visibility
+        if (self::getHierarchyLevel($currentUser['role']) === 0 || self::isSaasSupportAuthorized($currentUser)) {
             return true;
         }
 
@@ -182,15 +197,15 @@ class HierarchySecurityService {
 
         $targetRole = strtolower(trim($targetUser['role'] ?? ''));
 
-        // 4. No one can impersonate a saas_admin
-        if ($targetRole === 'saas_admin') {
+        // 4. No one can impersonate a saas_admin or saas_staff
+        if (in_array($targetRole, ['saas_admin', 'super_admin', 'saas_staff'], true)) {
             return false;
         }
 
         $callerRole = strtolower(trim($currentUser['role'] ?? ''));
 
-        // 5. SaaS Admin has global downward authority across all tenant users
-        if ($callerRole === 'saas_admin') {
+        // 5. SaaS Admin or authorized SaaS Support has global downward authority across tenant users
+        if (self::isSaasSupportAuthorized($currentUser)) {
             return true;
         }
 
@@ -307,9 +322,9 @@ class HierarchySecurityService {
                 return false;
             }
 
-            // 1. Cross-tenant isolation check (caller AND optional $tenantId must match customer's tenant unless saas_admin)
+            // 1. Cross-tenant isolation check (caller AND optional $tenantId must match customer's tenant unless authorized SaaS)
             $currentUser = self::getUser($currentUserId);
-            $callerIsSaas = $currentUser && (($currentUser['role'] ?? '') === 'saas_admin');
+            $callerIsSaas = $currentUser && self::isSaasSupportAuthorized($currentUser);
             $tenantMismatch = ($tenantId !== null && (int)$customer['tenant_id'] !== (int)$tenantId);
             if ($currentUser && !$callerIsSaas) {
                 if (empty($currentUser['tenant_id']) || (int)$currentUser['tenant_id'] !== (int)$customer['tenant_id']) {
@@ -320,7 +335,7 @@ class HierarchySecurityService {
             if (!$tenantMismatch) {
                 if ($currentUser) {
                     $currentUserRole = $currentUser['role'] ?? '';
-                    $isLevel0 = (self::getHierarchyLevel($currentUserRole) === 0 || $currentUserRole === 'saas_admin');
+                    $isLevel0 = (self::getHierarchyLevel($currentUserRole) === 0 || $callerIsSaas);
 
                     // 2. Level 0 ISP Admin has authority over all customers within their tenant
                     if ($isLevel0) {
@@ -545,7 +560,7 @@ class HierarchySecurityService {
             return [];
         }
 
-        if (self::getHierarchyLevel($user['role'] ?? '') === 0 || ($user['role'] ?? '') === 'saas_admin') {
+        if (self::getHierarchyLevel($user['role'] ?? '') === 0 || self::isSaasSupportAuthorized($user)) {
             return null;
         }
 

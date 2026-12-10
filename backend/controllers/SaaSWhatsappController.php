@@ -11,12 +11,8 @@ require_once __DIR__ . '/../lib/WhatsappService.php';
 
 class SaaSWhatsappController {
     private static function requireSaasAdmin(): array {
-        $user = AuthMiddleware::requireAuth();
-        $isSaas = ($user['role'] ?? '') === 'saas_admin' || ($user['user_type'] ?? '') === 'saas';
-        if (!$isSaas) {
-            Response::error('Forbidden: Platform Administrator access required', 403);
-        }
-        return [$user, Database::getConnection()];
+        require_once __DIR__ . '/../lib/SaasPermissionService.php';
+        return SaasPermissionService::requireAny('saas_manage_whatsapp');
     }
 
     public static function overview(): void {

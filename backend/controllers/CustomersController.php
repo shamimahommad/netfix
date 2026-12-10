@@ -3063,13 +3063,8 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
      * Allows searching and filtering customers across all ISP tenants or a specific tenant.
      */
     public static function saasIndex(): void {
-        $user = AuthMiddleware::requireAuth();
-        if (($user['role'] ?? '') !== 'saas_admin' && ($user['user_type'] ?? '') !== 'saas') {
-            Response::error('Access restricted to SaaS Super Administrator', 403);
-            return;
-        }
-
-        $db = Database::getConnection();
+        require_once __DIR__ . '/../lib/SaasPermissionService.php';
+        [$user, $db] = SaasPermissionService::requireAny(['saas_view_tenants', 'saas_manage_tenants']);
 
         $page = isset($_GET['page']) ? max(1, (int)$_GET['page']) : 1;
         $limit = isset($_GET['limit']) ? max(1, min(100000, (int)$_GET['limit'])) : 25;

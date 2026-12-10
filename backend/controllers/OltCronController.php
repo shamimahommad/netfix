@@ -12,19 +12,17 @@ require_once __DIR__ . '/../lib/OltSyncService.php';
 
 class OltCronController {
 
+    private static function requireCronAccess(): ?string {
+        require_once __DIR__ . '/../lib/SaasPermissionService.php';
+        [$user] = SaasPermissionService::requireAny(['saas_manage_network', 'saas_manage_settings']);
+        return AuthMiddleware::getTenantId();
+    }
+
     /**
      * GET /saas/cron/olt/status or /cron/olt/status
      */
     public static function status(): void {
-        $user = AuthMiddleware::requireAuth();
-        $tenantId = AuthMiddleware::getTenantId();
-
-        $role = strtolower($user['role'] ?? '');
-        $isSaas = ($role === 'saas_admin');
-        if (!$isSaas) {
-            Response::error('Access restricted to SaaS Administrator', 403);
-            return;
-        }
+        $tenantId = self::requireCronAccess();
 
         $status = OltSyncService::getStatus($tenantId ? (int)$tenantId : null);
 
@@ -39,16 +37,7 @@ class OltCronController {
      * Save OLT sync interval and enabled state
      */
     public static function saveSettings(): void {
-        $user = AuthMiddleware::requireAuth();
-        $tenantId = AuthMiddleware::getTenantId();
-        $role = strtolower($user['role'] ?? '');
-
-        $isSaas = ($role === 'saas_admin');
-
-        if (!$isSaas) {
-            Response::error('Access restricted to SaaS Administrator', 403);
-            return;
-        }
+        $tenantId = self::requireCronAccess();
 
         @set_time_limit(600);
         @ini_set('max_execution_time', '600');
@@ -70,16 +59,7 @@ class OltCronController {
      * Trigger manual instant sync across active OLTs
      */
     public static function run(): void {
-        $user = AuthMiddleware::requireAuth();
-        $tenantId = AuthMiddleware::getTenantId();
-        $role = strtolower($user['role'] ?? '');
-
-        $isSaas = ($role === 'saas_admin');
-
-        if (!$isSaas) {
-            Response::error('Access restricted to SaaS Administrator', 403);
-            return;
-        }
+        $tenantId = self::requireCronAccess();
 
         @set_time_limit(600);
         @ini_set('max_execution_time', '600');

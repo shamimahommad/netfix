@@ -43,11 +43,8 @@ class PlatformSettingsController {
      * GET /saas/syslog-settings
      */
     public static function getSyslogSettings(): void {
-        $user = AuthMiddleware::requireAuth();
-        if (strtolower((string)($user['role'] ?? '')) !== 'saas_admin') {
-            Response::error('Access restricted to SaaS Administrator', 403);
-            return;
-        }
+        require_once __DIR__ . '/../lib/SaasPermissionService.php';
+        SaasPermissionService::requireAny(['saas_manage_settings', 'saas_manage_vpn_hub']);
 
         try {
             $config = self::getSyslogConfig();
@@ -75,11 +72,8 @@ class PlatformSettingsController {
      * POST /saas/syslog-settings
      */
     public static function saveSyslogSettings(): void {
-        $user = AuthMiddleware::requireAuth();
-        if (strtolower((string)($user['role'] ?? '')) !== 'saas_admin') {
-            Response::error('Access restricted to SaaS Administrator', 403);
-            return;
-        }
+        require_once __DIR__ . '/../lib/SaasPermissionService.php';
+        SaasPermissionService::requireAny(['saas_manage_settings', 'saas_manage_vpn_hub']);
 
         $body = json_decode(file_get_contents('php://input'), true) ?: [];
         $ip = trim((string)($body['syslogServerIp'] ?? ''));
@@ -218,11 +212,8 @@ class PlatformSettingsController {
      * Lists all platform cron jobs, background daemons, and live status for SaaS Admin.
      */
     public static function getCronJobs(): void {
-        $user = AuthMiddleware::requireAuth();
-        if (strtolower((string)($user['role'] ?? '')) !== 'saas_admin') {
-            Response::error('Access restricted to SaaS Administrator', 403);
-            return;
-        }
+        require_once __DIR__ . '/../lib/SaasPermissionService.php';
+        SaasPermissionService::requireAny('saas_manage_settings');
 
         try {
             $db = Database::getConnection();
@@ -413,11 +404,8 @@ class PlatformSettingsController {
     }
 
     private static function requireSaasAdmin(): void {
-        $user = AuthMiddleware::requireAuth();
-        if (strtolower((string)($user['role'] ?? '')) !== 'saas_admin') {
-            Response::error('Access restricted to SaaS Administrator', 403);
-            exit;
-        }
+        require_once __DIR__ . '/../lib/SaasPermissionService.php';
+        SaasPermissionService::requireAny('saas_manage_vpn_hub');
     }
 
     /**

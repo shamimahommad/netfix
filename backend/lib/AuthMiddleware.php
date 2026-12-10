@@ -65,7 +65,7 @@ class AuthMiddleware {
             return self::$currentUser;
         }
 
-        $stmt = $db->prepare("SELECT user_id, tenant_id, email, username, first_name, last_name, phone, status, role, role_level, parent_id, hierarchy_path, metadata, password_changed_at FROM users WHERE user_id = :id AND status = 'active' LIMIT 1");
+        $stmt = $db->prepare("SELECT user_id, tenant_id, email, username, first_name, last_name, phone, status, role, role_level, parent_id, hierarchy_path, metadata, password_changed_at, UNIX_TIMESTAMP(password_changed_at) AS password_changed_epoch FROM users WHERE user_id = :id AND status = 'active' LIMIT 1");
         $stmt->execute(['id' => $payload['user_id']]);
         $user = $stmt->fetch();
 
@@ -73,16 +73,24 @@ class AuthMiddleware {
             return null;
         }
 
-        // Invalidate tokens issued prior to a password change/reset (skip impersonation sessions unless target changed password after issue)
-        if (!empty($user['password_changed_at']) && !empty($payload['iat'])) {
-            $pwTs = strtotime((string)$user['password_changed_at']);
-            if ($pwTs !== false && (int)$payload['iat'] < $pwTs) {
+        // Invalidate tokens issued prior to a password change/reset using DB-epoch comparison to avoid PHP/MySQL timezone skew
+        if (!empty($user['password_changed_epoch']) && !empty($payload['iat'])) {
+            if ((int)$payload['iat'] < (int)$user['password_changed_epoch']) {
                 return null;
             }
         }
 
         if (empty($user['hierarchy_path']) || $user['hierarchy_path'] === '/') {
             $user['hierarchy_path'] = "/{$user['user_id']}/";
+        }
+
+        $roleLower = strtolower(trim((string)($user['role'] ?? '')));
+        if (in_array($roleLower, ['saas_admin', 'super_admin'], true) || ($roleLower === 'saas_staff' && empty($user['tenant_id']))) {
+            $user['user_type'] = 'saas';
+        } elseif ($roleLower === 'customer') {
+            $user['user_type'] = 'customer';
+        } else {
+            $user['user_type'] = 'isp';
         }
 
         // Attach impersonation data if present
@@ -111,28 +119,36 @@ class AuthMiddleware {
 
     public static function getTenantId(): ?string {
         $user = self::getUser();
-        
+        $roleLower = $user ? strtolower(trim((string)($user['role'] ?? ''))) : '';
+        $isSaasOwner = in_array($roleLower, ['saas_admin', 'super_admin'], true);
+        $isSaasStaff = ($roleLower === 'saas_staff' && empty($user['tenant_id']));
+
         // 1. Strict Tenant User Isolation:
-        // If an authenticated user belongs to an ISP/tenant (role is NOT saas_admin),
+        // If an authenticated user belongs to an ISP/tenant (NOT saas_admin / authorized saas_staff),
         // their tenant_id is STRICTLY derived from their database record.
-        // They can NEVER switch to, view, or modify another tenant's resources!
-        if ($user && $user['role'] !== 'saas_admin') {
+        if ($user && !$isSaasOwner && !$isSaasStaff) {
             if (!empty($user['tenant_id'])) {
                 return (string)$user['tenant_id'];
             }
             return null;
         }
 
-        // 2. SaaS Super Admin context switching:
-        // SaaS Super Admin can view/manage specific tenants via query param or header
-        if ($user && $user['role'] === 'saas_admin') {
-            if (isset($_GET['tenant_id']) && !empty($_GET['tenant_id']) && $_GET['tenant_id'] !== 'all') {
-                return (string)$_GET['tenant_id'];
+        // 2. SaaS Owner / Authorized SaaS Support context switching:
+        if ($user && ($isSaasOwner || $isSaasStaff)) {
+            $canSwitch = $isSaasOwner;
+            if ($isSaasStaff) {
+                require_once __DIR__ . '/SaasPermissionService.php';
+                $canSwitch = SaasPermissionService::hasPermission(Database::getConnection(), $user, 'saas_impersonate_tenant');
             }
-            $headers = function_exists('getallheaders') ? getallheaders() : [];
-            $headerTid = $headers['X-Tenant-Id'] ?? $headers['x-tenant-id'] ?? $_SERVER['HTTP_X_TENANT_ID'] ?? null;
-            if (!empty($headerTid) && $headerTid !== 'all') {
-                return (string)$headerTid;
+            if ($canSwitch) {
+                if (isset($_GET['tenant_id']) && !empty($_GET['tenant_id']) && $_GET['tenant_id'] !== 'all') {
+                    return (string)$_GET['tenant_id'];
+                }
+                $headers = function_exists('getallheaders') ? getallheaders() : [];
+                $headerTid = $headers['X-Tenant-Id'] ?? $headers['x-tenant-id'] ?? $_SERVER['HTTP_X_TENANT_ID'] ?? null;
+                if (!empty($headerTid) && $headerTid !== 'all') {
+                    return (string)$headerTid;
+                }
             }
             return null; // Global / all tenants in SaaS view
         }

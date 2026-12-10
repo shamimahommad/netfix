@@ -9,14 +9,9 @@ require_once __DIR__ . '/../lib/AuthMiddleware.php';
 require_once __DIR__ . '/../lib/CryptoService.php';
 
 class TenantsController {
-    private static function requireSaasAdmin(): array {
-        $user = AuthMiddleware::requireAuth();
-        $role = strtolower(trim($user['role'] ?? ''));
-        $userType = strtolower(trim($user['user_type'] ?? ''));
-        if ($role !== 'saas_admin' && $userType !== 'saas') {
-            Response::error('Forbidden: SaaS Super Administrator privileges required.', 403);
-            exit;
-        }
+    private static function requireSaasAdmin(array|string $perms = 'saas_manage_tenants'): array {
+        require_once __DIR__ . '/../lib/SaasPermissionService.php';
+        [$user] = SaasPermissionService::requireAny($perms);
         return $user;
     }
 
@@ -75,7 +70,7 @@ class TenantsController {
     }
 
     public static function index(): void {
-        $user = self::requireSaasAdmin();
+        $user = self::requireSaasAdmin(['saas_view_tenants', 'saas_manage_tenants', 'saas_view_network', 'saas_manage_network', 'saas_view_billing', 'saas_manage_billing', 'saas_view_finance', 'saas_manage_finance', 'saas_view_sms', 'saas_manage_sms']);
         $db = Database::getConnection();
 
         require_once __DIR__ . '/../lib/SaaSPackageAutoUpgradeService.php';
@@ -193,7 +188,7 @@ class TenantsController {
     }
 
     public static function show(string $id): void {
-        $user = self::requireSaasAdmin();
+        $user = self::requireSaasAdmin(['saas_view_tenants', 'saas_manage_tenants']);
         $db = Database::getConnection();
 
         require_once __DIR__ . '/../lib/SaaSPackageAutoUpgradeService.php';
@@ -276,7 +271,7 @@ class TenantsController {
     }
 
     public static function profile(string $id): void {
-        $user = self::requireSaasAdmin();
+        $user = self::requireSaasAdmin(['saas_view_tenants', 'saas_manage_tenants', 'saas_view_network', 'saas_manage_network']);
         $db = Database::getConnection();
 
         require_once __DIR__ . '/../lib/SaaSPackageAutoUpgradeService.php';
@@ -722,7 +717,7 @@ class TenantsController {
     }
 
     public static function lookup(string $codeOrId): void {
-        self::requireSaasAdmin();
+        self::requireSaasAdmin(['saas_view_tenants', 'saas_manage_tenants']);
         $db = Database::getConnection();
         $q = trim($codeOrId);
 
@@ -1440,7 +1435,7 @@ class TenantsController {
     }
 
     public static function delete(string $id): void {
-        self::requireSaasAdmin();
+        self::requireSaasAdmin('saas_delete_tenants');
         $db = Database::getConnection();
         $tid = (int)$id;
 

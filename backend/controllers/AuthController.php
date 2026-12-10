@@ -288,7 +288,9 @@ class AuthController {
         // Resolve assigned server and permissions for user
         require_once __DIR__ . '/../lib/HierarchySecurityService.php';
         require_once __DIR__ . '/../lib/MerchantMfsService.php';
+        require_once __DIR__ . '/../lib/SaasPermissionService.php';
         MerchantMfsService::ensureTables($db);
+        SaasPermissionService::ensureSchema($db);
         $assignedServer = null;
         if ($userType !== 'saas' && !in_array(strtolower($user['role'] ?? ''), ['admin', 'isp_admin', 'manager', 'saas_admin'], true)) {
             $assignedServer = HierarchySecurityService::getAssignedServer((int)$user['user_id']);
@@ -575,7 +577,9 @@ class AuthController {
 
         require_once __DIR__ . '/../lib/HierarchySecurityService.php';
         require_once __DIR__ . '/../lib/MerchantMfsService.php';
+        require_once __DIR__ . '/../lib/SaasPermissionService.php';
         MerchantMfsService::ensureTables($db);
+        SaasPermissionService::ensureSchema($db);
         $uid = (int)$user['user_id'];
         $role = $user['role'] ?? '';
         $level = HierarchySecurityService::getHierarchyLevel($role);
@@ -750,9 +754,8 @@ class AuthController {
         }
 
         $hash = password_hash($newPassword, PASSWORD_BCRYPT);
-        $changeTs = date('Y-m-d H:i:s');
-        $update = $db->prepare("UPDATE users SET password_hash = :hash, password_changed_at = :pca, updated_at = NOW() WHERE user_id = :id");
-        $update->execute(['hash' => $hash, 'pca' => $changeTs, 'id' => $user['user_id']]);
+        $update = $db->prepare("UPDATE users SET password_hash = :hash, password_changed_at = NOW(), updated_at = NOW() WHERE user_id = :id");
+        $update->execute(['hash' => $hash, 'id' => $user['user_id']]);
 
         // Revoke current token JTI and re-issue fresh session cookies so only this session remains valid
         $curToken = AuthMiddleware::getRequestToken();
