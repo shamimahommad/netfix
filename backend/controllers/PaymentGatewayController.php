@@ -3,6 +3,7 @@ require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../lib/Response.php';
 require_once __DIR__ . '/../lib/AuthMiddleware.php';
 require_once __DIR__ . '/../lib/PaymentGatewayService.php';
+require_once __DIR__ . '/../lib/BkashSnsWebhookService.php';
 
 class PaymentGatewayController {
 
@@ -1027,6 +1028,90 @@ class PaymentGatewayController {
         }
 
         return 0;
+    }
+
+    /**
+     * Get bKash AWS SNS Webhook URLs, Merchant Wallet Number(s), and recent delivery logs
+     * GET /payments/bkash-webhook-status  OR  GET /tenants/{id}/bkash-webhook-status
+     */
+    public static function getBkashWebhookStatus(?string $id = null): void {
+        $user = AuthMiddleware::requireAuth();
+        $role = strtolower(trim((string)($user['role'] ?? '')));
+        $userType = strtolower(trim((string)($user['user_type'] ?? '')));
+        $isSaasAdmin = in_array($role, ['saas_admin', 'super_admin'], true) || $userType === 'saas';
+
+        if (!$isSaasAdmin && !in_array($role, ['admin', 'isp_admin', 'tenant_admin', 'manager'], true)) {
+            Response::error('Forbidden: Administrator access required', 403);
+            return;
+        }
+
+        $db = Database::getConnection();
+        $callerTenantId = (int)AuthMiddleware::getTenantId();
+        $targetTenantId = $id !== null && trim($id) !== ''
+            ? self::resolveTenantId($db, $id)
+            : $callerTenantId;
+
+        if ($targetTenantId <= 0) {
+            Response::error('Tenant not found', 404);
+            return;
+        }
+
+        if (!$isSaasAdmin && $targetTenantId !== $callerTenantId) {
+            Response::error('Forbidden: Cross-tenant access denied', 403);
+            return;
+        }
+
+        $status = BkashSnsWebhookService::getTenantWebhookStatus($db, $targetTenantId, $isSaasAdmin);
+        Response::json([
+            'success' => true,
+            'data' => $status,
+        ]);
+    }
+
+    /**
+     * Save bKash Merchant Wallet Number(s) / Short Code(s) for AWS SNS Webhook routing
+     * POST /payments/bkash-webhook-config  OR  POST /tenants/{id}/bkash-webhook-config
+     */
+    public static function saveBkashWebhookConfig(?string $id = null): void {
+        $user = AuthMiddleware::requireAuth();
+        $role = strtolower(trim((string)($user['role'] ?? '')));
+        $userType = strtolower(trim((string)($user['user_type'] ?? '')));
+        $isSaasAdmin = in_array($role, ['saas_admin', 'super_admin'], true) || $userType === 'saas';
+
+        if (!$isSaasAdmin && !in_array($role, ['admin', 'isp_admin', 'tenant_admin'], true)) {
+            Response::error('Forbidden: Administrator access required', 403);
+            return;
+        }
+
+        $db = Database::getConnection();
+        $data = json_decode(file_get_contents('php://input'), true) ?: [];
+        $callerTenantId = (int)AuthMiddleware::getTenantId();
+        $requestedId = $id !== null && trim($id) !== '' ? $id : (string)($data['tenant_id'] ?? '');
+        $targetTenantId = $requestedId !== ''
+            ? self::resolveTenantId($db, $requestedId)
+            : $callerTenantId;
+
+        if ($targetTenantId <= 0) {
+            Response::error('Tenant not found', 404);
+            return;
+        }
+
+        if (!$isSaasAdmin && $targetTenantId !== $callerTenantId) {
+            Response::error('Forbidden: Cross-tenant access denied', 403);
+            return;
+        }
+
+        $rawNumbers = (string)($data['bkashMerchantNumber'] ?? ($data['merchantNumber'] ?? ($data['bkash_merchant_number'] ?? '')));
+        $stored = BkashSnsWebhookService::saveTenantMerchantNumber($db, $targetTenantId, $rawNumbers);
+
+        Response::json([
+            'success' => true,
+            'message' => 'bKash merchant wallet number saved for webhook routing.',
+            'data' => [
+                'tenantId' => $targetTenantId,
+                'bkashMerchantNumber' => $stored,
+            ],
+        ]);
     }
 }
 

@@ -12,6 +12,7 @@ require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/../../services/PaymentSplitService.php';
 require_once __DIR__ . '/../../lib/PaymentGatewayService.php';
 require_once __DIR__ . '/../../lib/MikrotikSyncService.php';
+require_once __DIR__ . '/../../lib/BkashSnsWebhookService.php';
 
 try {
     $db = Database::getConnection();
@@ -21,6 +22,33 @@ try {
     $payload = json_decode($rawInput, true);
     if (!is_array($payload)) {
         $payload = array_merge($_GET, $_POST);
+    }
+
+    // 1a. Handle bKash Merchant Webhook (AWS SNS: SubscriptionConfirmation / Notification / UnsubscribeConfirmation)
+    if (BkashSnsWebhookService::isSnsRequest($payload, $_SERVER)) {
+        $urlIspIdentifier = trim((string)(
+            $_GET['isp_id']
+            ?? $_GET['tenant_code']
+            ?? $_GET['isp']
+            ?? ($_SERVER['HTTP_X_ISP_ID'] ?? '')
+        ));
+        $urlTenantId = $urlIspIdentifier !== ''
+            ? BkashSnsWebhookService::resolveTenantByIdentifier($db, $urlIspIdentifier)
+            : null;
+
+        if ($urlIspIdentifier !== '' && !$urlTenantId) {
+            http_response_code(404);
+            echo json_encode([
+                'success' => false,
+                'message' => 'Unknown ISP tenant identifier on webhook URL.',
+            ]);
+            exit;
+        }
+
+        $snsResult = BkashSnsWebhookService::processSnsWebhook($db, $payload, $urlTenantId);
+        http_response_code((int)($snsResult['http_code'] ?? 200));
+        echo json_encode($snsResult['body'] ?? ['success' => true]);
+        exit;
     }
 
     // 2. Extract Identifier Parameters

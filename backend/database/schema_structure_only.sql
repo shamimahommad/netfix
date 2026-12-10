@@ -1443,6 +1443,33 @@ CREATE TABLE `wallets` (
   KEY `idx_wallets_status` (`status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `webhook_events_log`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `webhook_events_log` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `tenant_id` bigint(20) unsigned NOT NULL DEFAULT 0,
+  `provider` varchar(32) NOT NULL DEFAULT 'bkash_sns',
+  `message_type` varchar(50) NOT NULL,
+  `message_id` varchar(120) DEFAULT NULL,
+  `topic_arn` varchar(255) DEFAULT NULL,
+  `trx_id` varchar(80) DEFAULT NULL,
+  `amount` decimal(12,2) DEFAULT NULL,
+  `debit_msisdn` varchar(32) DEFAULT NULL,
+  `credit_short_code` varchar(32) DEFAULT NULL,
+  `reference` varchar(160) DEFAULT NULL,
+  `signature_verified` tinyint(1) NOT NULL DEFAULT 0,
+  `processing_status` varchar(50) NOT NULL DEFAULT 'received',
+  `subscribe_confirmed` tinyint(1) NOT NULL DEFAULT 0,
+  `raw_payload` longtext DEFAULT NULL,
+  `notes` varchar(255) DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_wel_tenant_created` (`tenant_id`,`created_at`),
+  KEY `idx_wel_trx` (`trx_id`),
+  KEY `idx_wel_msg_id` (`message_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `whatsapp_message_queue`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;

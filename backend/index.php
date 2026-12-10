@@ -617,16 +617,31 @@ if ($method === 'POST' && ($uri === '/reports/btrc/categorize' || $uri === '/rep
 if (($method === 'POST' || $method === 'GET') && (
     $uri === '/payment/webhook' || 
     $uri === '/payments/webhook' || 
+    $uri === '/payments/bkash-ipn' ||
     $uri === '/api/payment/webhook.php' || 
     $uri === '/payment/webhook.php' ||
     preg_match('#^/payment/webhook/([^/]+)$#', $uri, $m) ||
-    preg_match('#^/payments/webhook/([^/]+)$#', $uri, $m)
+    preg_match('#^/payments/webhook/([^/]+)$#', $uri, $m) ||
+    preg_match('#^/payments/bkash-ipn/([^/]+)$#', $uri, $m)
 )) {
     if (isset($m[1])) {
         $_GET['isp_id'] = $m[1];
     }
     require __DIR__ . '/api/payment/webhook.php';
     exit;
+}
+
+if ($method === 'GET' && $uri === '/payments/bkash-webhook-status') {
+    PaymentGatewayController::getBkashWebhookStatus(null);
+}
+if ($method === 'GET' && preg_match('#^/tenants/([^/]+)/bkash-webhook-status$#', $uri, $m)) {
+    PaymentGatewayController::getBkashWebhookStatus($m[1]);
+}
+if ($method === 'POST' && $uri === '/payments/bkash-webhook-config') {
+    PaymentGatewayController::saveBkashWebhookConfig(null);
+}
+if ($method === 'POST' && preg_match('#^/tenants/([^/]+)/bkash-webhook-config$#', $uri, $m)) {
+    PaymentGatewayController::saveBkashWebhookConfig($m[1]);
 }
 
 // ---------------------------------------------------------------------

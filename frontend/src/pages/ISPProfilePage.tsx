@@ -1765,10 +1765,12 @@ Domain / Host:       ${window.location.origin}
 2. Bill Payment API (POST):
    ${window.location.origin}/api/paybill/payment?isp=${tenant.tenantCode}
 
-[2] ONLINE GATEWAY WEBHOOK (IPN)
+[2] bKash MERCHANT WEBHOOK (IPN - HTTPS POST / TLS 1.2+)
 ------------------------------------------------
-1. Callback Webhook URL:
-   ${window.location.origin}/api/payment/webhook?isp_id=${tenant.tenantCode}
+1. Per-ISP Webhook URL (Recommended):
+   ${window.location.origin}/api/v1/payments/webhook/${tenant.tenantCode}
+2. Shared Common Webhook URL:
+   ${window.location.origin}/api/v1/payments/webhook
 ================================================`;
                   navigator.clipboard.writeText(fullText);
                   toast.success(`All Paybill & Webhook details for ${tenant.tenantCode} copied!`);
@@ -1850,12 +1852,12 @@ Domain / Host:       ${window.location.origin}
               </div>
               <div className="flex items-center gap-1.5">
                 <div className="flex-1 font-mono text-[11px] text-slate-700 dark:text-slate-300 truncate select-all">
-                  {`${window.location.origin}/api/payment/webhook?isp_id=${tenant.tenantCode}`}
+                  {`${window.location.origin}/api/v1/payments/webhook/${tenant.tenantCode}`}
                 </div>
                 <button
                   type="button"
                   onClick={() => {
-                    navigator.clipboard.writeText(`${window.location.origin}/api/payment/webhook?isp_id=${tenant.tenantCode}`);
+                    navigator.clipboard.writeText(`${window.location.origin}/api/v1/payments/webhook/${tenant.tenantCode}`);
                     toast.success(`Webhook URL copied!`);
                   }}
                   className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-semibold text-xs shrink-0 flex items-center gap-1.5 shadow-2xs"
