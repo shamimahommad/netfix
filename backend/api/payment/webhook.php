@@ -75,6 +75,15 @@ try {
     }
 
     if (empty($paymentId) && empty($trxId) && empty($invoiceId) && empty($ref)) {
+        if (($_SERVER['REQUEST_METHOD'] ?? 'POST') === 'GET') {
+            http_response_code(200);
+            echo json_encode([
+                'success' => true,
+                'status' => 'ready',
+                'message' => 'Webhook endpoint is active and ready to receive HTTPS POST notifications.',
+            ]);
+            exit;
+        }
         http_response_code(400);
         echo json_encode([
             'success' => false,

@@ -95,7 +95,7 @@ class BkashSnsWebhookService {
         if (str_contains($path, '..')) {
             return false;
         }
-        if ($requirePem && !preg_match('/^\/SimpleNotificationService-[a-zA-Z0-9._-]+\.pem$/', $path)) {
+        if ($requirePem && !preg_match('/^\/[a-zA-Z0-9\/._-]+\.pem$/i', $path)) {
             return false;
         }
         return true;
