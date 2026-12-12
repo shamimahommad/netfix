@@ -683,18 +683,28 @@ export default function SaaSDashboard() {
           <span className="text-[11px] text-slate-400">Latest logins</span>
         </div>
         <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-          {recentLogs.slice(0, 6).map((log) => (
-            <div key={log.logId} className="py-2.5 flex items-center justify-between gap-3">
-              <div className="min-w-0 truncate">
-                <span className="font-semibold text-slate-900 dark:text-white">{log.username || 'Admin'}</span>
-                <span className="text-slate-400 ml-2 font-mono text-[11px]">{log.ip}</span>
-                {log.browser && (
-                  <span className="text-slate-400 ml-2 hidden sm:inline">· {log.browser}{log.os ? ` (${log.os})` : ''}</span>
-                )}
+          {recentLogs.slice(0, 6).map((log) => {
+            const label = log.displayName || log.username || 'Admin';
+            const showTenantHint =
+              log.tenantName && log.tenantName.trim().toLowerCase() !== label.trim().toLowerCase();
+            return (
+              <div key={log.logId} className="py-2.5 flex items-center justify-between gap-3">
+                <div className="min-w-0 truncate">
+                  <span className="font-semibold text-slate-900 dark:text-white">{label}</span>
+                  {(showTenantHint || log.tenantCode) && (
+                    <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-medium text-slate-600 dark:text-slate-300">
+                      {showTenantHint ? `${log.tenantName}${log.tenantCode ? ` · #${log.tenantCode}` : ''}` : `#${log.tenantCode}`}
+                    </span>
+                  )}
+                  <span className="text-slate-400 ml-2 font-mono text-[11px]">{log.ip}</span>
+                  {log.browser && (
+                    <span className="text-slate-400 ml-2 hidden sm:inline">· {log.browser}{log.os ? ` (${log.os})` : ''}</span>
+                  )}
+                </div>
+                <span className="text-slate-400 font-mono text-[11px] shrink-0">{log.createdAt}</span>
               </div>
-              <span className="text-slate-400 font-mono text-[11px] shrink-0">{log.createdAt}</span>
-            </div>
-          ))}
+            );
+          })}
           {recentLogs.length === 0 && <p className="text-xs text-slate-400 py-4 text-center">No recent logins</p>}
         </div>
       </div>

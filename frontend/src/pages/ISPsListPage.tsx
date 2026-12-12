@@ -88,13 +88,81 @@ const getStatusBadge = (status: TenantStatus) => {
   }
 };
 
-const formatDate = (dateString: string | null): string => {
+const formatDate = (dateString: string | null | undefined): string => {
   if (!dateString) return '—';
-  return new Date(dateString).toLocaleDateString('en-US', {
+  const parsed = new Date(dateString);
+  if (Number.isNaN(parsed.getTime())) return '—';
+  return parsed.toLocaleDateString('en-US', {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
   });
+};
+
+const toDateInputValue = (dateString: string | null | undefined): string => {
+  if (!dateString) return '';
+  const match = String(dateString).match(/^(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : '';
+};
+
+const getExpiryMeta = (tenant: Tenant) => {
+  const rawDate = tenant.expiresAt || tenant.nextBillingDate || tenant.trialEndsAt || null;
+  if (!rawDate) {
+    return {
+      dateLabel: 'Not Set',
+      subLabel: tenant.status === 'trial' ? 'Trial open' : 'No expiry date',
+      toneClass: 'text-slate-400 dark:text-slate-500',
+      badgeClass: 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700',
+    };
+  }
+
+  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? `${rawDate}T23:59:59` : rawDate.replace(' ', 'T');
+  const target = new Date(normalized);
+  if (Number.isNaN(target.getTime())) {
+    return {
+      dateLabel: '—',
+      subLabel: '',
+      toneClass: 'text-slate-400',
+      badgeClass: 'bg-slate-100 dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700',
+    };
+  }
+
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const targetDayStart = new Date(target.getFullYear(), target.getMonth(), target.getDate()).getTime();
+  const diffDays = Math.round((targetDayStart - todayStart) / (1000 * 60 * 60 * 24));
+  const prefix = tenant.expirySource === 'trial' ? 'Trial · ' : '';
+
+  if (diffDays < 0) {
+    return {
+      dateLabel: formatDate(rawDate),
+      subLabel: `${prefix}Expired ${Math.abs(diffDays)}d ago`,
+      toneClass: 'text-rose-600 dark:text-rose-400 font-semibold',
+      badgeClass: 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-800/60',
+    };
+  }
+  if (diffDays === 0) {
+    return {
+      dateLabel: formatDate(rawDate),
+      subLabel: `${prefix}Expires today`,
+      toneClass: 'text-amber-600 dark:text-amber-400 font-semibold',
+      badgeClass: 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800/60',
+    };
+  }
+  if (diffDays <= 7) {
+    return {
+      dateLabel: formatDate(rawDate),
+      subLabel: `${prefix}${diffDays}d left`,
+      toneClass: 'text-amber-600 dark:text-amber-400 font-semibold',
+      badgeClass: 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800/60',
+    };
+  }
+  return {
+    dateLabel: formatDate(rawDate),
+    subLabel: `${prefix}${diffDays}d left`,
+    toneClass: 'text-slate-700 dark:text-slate-200 font-semibold',
+    badgeClass: 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800/60',
+  };
 };
 
 
@@ -118,6 +186,7 @@ function EditISPModal({ isOpen, tenant, onClose, onSuccess }: EditISPModalProps)
     businessAddress: '',
     countryCode: 'BD',
     status: 'active' as TenantStatus,
+    expiresAt: '',
     adminPassword: '',
     limits: {
       maxRouters: 10,
@@ -145,6 +214,7 @@ function EditISPModal({ isOpen, tenant, onClose, onSuccess }: EditISPModalProps)
               businessAddress: t.businessAddress || '',
               countryCode: t.countryCode || 'BD',
               status: t.status || 'active',
+              expiresAt: toDateInputValue(t.expiresAt || t.nextBillingDate || t.trialEndsAt),
               adminPassword: '',
               limits: {
                 maxRouters: t.limits?.maxRouters ?? 10,
@@ -166,6 +236,7 @@ function EditISPModal({ isOpen, tenant, onClose, onSuccess }: EditISPModalProps)
             businessAddress: tenant.businessAddress || '',
             countryCode: tenant.countryCode || 'BD',
             status: tenant.status,
+            expiresAt: toDateInputValue(tenant.expiresAt || tenant.nextBillingDate || tenant.trialEndsAt),
           }));
         });
     }
@@ -183,6 +254,7 @@ function EditISPModal({ isOpen, tenant, onClose, onSuccess }: EditISPModalProps)
         businessEmail: formData.businessEmail.trim().toLowerCase(),
         countryCode: formData.countryCode.trim().toUpperCase(),
         status: formData.status,
+        expiresAt: formData.expiresAt.trim(),
       };
 
       if (formData.businessPhone?.trim()) {
@@ -292,6 +364,19 @@ function EditISPModal({ isOpen, tenant, onClose, onSuccess }: EditISPModalProps)
                 <option value="terminated">Terminated</option>
               </select>
             </div>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block font-semibold text-slate-700 dark:text-slate-300">Subscription / Trial Expiry Date</label>
+              <span className="text-[11px] text-slate-400">Optional — leave blank if unlimited</span>
+            </div>
+            <input
+              type="date"
+              value={formData.expiresAt}
+              onChange={(e) => setFormData((p) => ({ ...p, expiresAt: e.target.value }))}
+              className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-slate-900 dark:text-slate-100"
+            />
           </div>
 
           <div>
@@ -782,6 +867,7 @@ export default function ISPsListPage() {
           <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-700/60">
             {sortedTenants.map((t) => {
               const st = getStatusBadge(t.status);
+              const exp = getExpiryMeta(t);
               return (
                 <div key={t.tenantId} onClick={() => navigate(`/saas/tenants/${t.tenantId}`)} className="p-4 space-y-2.5 text-xs">
                   <div className="flex items-start justify-between gap-2">
@@ -798,17 +884,24 @@ export default function ISPsListPage() {
                     <span>Subs: {t.activeCustomers ?? t.totalCustomers ?? 0}</span>
                     <span>Routers: {t.totalRouters || 0} · OLTs: {t.totalOlts || 0}</span>
                   </div>
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-slate-400">Created: {formatDate(t.createdAt)}</span>
+                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${exp.badgeClass}`}>
+                      <Calendar className="w-3 h-3" />
+                      {exp.dateLabel}{exp.subLabel ? ` (${exp.subLabel})` : ''}
+                    </span>
+                  </div>
                   <div className="flex items-center gap-2 pt-1" onClick={(e) => e.stopPropagation()}>
                     <button
                       type="button"
-                      onClick={() => handleLoginToTenant(t)}
+                      onClick={() => handleLogin(t)}
                       className="flex-1 py-2 rounded-xl bg-blue-600 text-white font-semibold text-xs"
                     >
                       Open Workspace
                     </button>
                     <button
                       type="button"
-                      onClick={() => setEditingTenant(t)}
+                      onClick={() => handleEdit(t)}
                       className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold text-xs"
                     >
                       Edit
@@ -819,7 +912,7 @@ export default function ISPsListPage() {
             })}
           </div>
           <div className="hidden md:block overflow-x-auto">
-            <table className="w-full min-w-[860px] text-left text-xs">
+            <table className="w-full min-w-[960px] text-left text-xs">
               <thead className="bg-slate-50/80 dark:bg-slate-900/70 border-b border-slate-200/80 dark:border-slate-700/80 text-slate-600 dark:text-slate-400 font-semibold uppercase tracking-wider">
                 <tr>
                   <th className="px-3 py-3.5 font-bold text-center" style={{ width: '5%' }}>SL</th>
@@ -830,12 +923,14 @@ export default function ISPsListPage() {
                   <SortableTableHeader label="OLTs" sortKey="totalOlts" currentSort={sortConfig} onSort={handleSort} align="center" className="px-4 py-3.5 font-bold" />
                   <SortableTableHeader label="Staff" sortKey="totalUsers" currentSort={sortConfig} onSort={handleSort} align="center" className="px-4 py-3.5 font-bold" />
                   <SortableTableHeader label="Created" sortKey="createdAt" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3.5 font-bold" />
+                  <SortableTableHeader label="Expired Date" sortKey="expiresAt" currentSort={sortConfig} onSort={handleSort} className="px-4 py-3.5 font-bold" />
                   <th className="px-4 py-3.5 font-bold text-right" style={{ width: '11%' }}>Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60 bg-white dark:bg-slate-800">
                 {sortedTenants.map((t, idx) => {
                   const st = getStatusBadge(t.status);
+                  const exp = getExpiryMeta(t);
                   const maxSubs = t.limits?.maxCustomers || 5000;
                   const activeSubs = t.activeCustomers ?? t.totalCustomers ?? 0;
                   const totalSubs = t.totalCustomers || 0;
@@ -919,8 +1014,22 @@ export default function ISPsListPage() {
                       </td>
 
                       {/* Created */}
-                      <td className="px-4 py-3 text-slate-500 dark:text-slate-400 font-mono text-[11px]">
+                      <td className="px-4 py-3 text-slate-500 dark:text-slate-400 font-mono text-[11px] whitespace-nowrap">
                         {formatDate(t.createdAt)}
+                      </td>
+
+                      {/* Expired Date */}
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <div className="flex flex-col items-start gap-1">
+                          <span className={`font-mono text-[11px] ${exp.toneClass}`}>
+                            {exp.dateLabel}
+                          </span>
+                          {exp.subLabel && (
+                            <span className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold border ${exp.badgeClass}`}>
+                              {exp.subLabel}
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       {/* Actions */}

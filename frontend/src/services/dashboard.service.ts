@@ -164,7 +164,10 @@ export interface SaaSDashboardResponse {
   tenants: SaaSTenantItem[];
   recentLogs: Array<{
     logId: number;
+    displayName?: string;
     username: string;
+    tenantName?: string | null;
+    tenantCode?: string | null;
     email: string;
     ip: string;
     browser: string;

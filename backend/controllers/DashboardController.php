@@ -457,15 +457,35 @@ class DashboardController {
         // 5. Recent Platform & ISP Admin Login Activity (no customer/reseller noise)
         $stmt = $db->query("SELECT 
             ll.id as logId,
-            CASE WHEN u.role IN ('saas_admin', 'super_admin', 'superadmin') THEN 'Mugdho' ELSE u.username END as username,
-            CASE WHEN u.role IN ('saas_admin', 'super_admin', 'superadmin') THEN 'Platform' ELSE u.email END as email,
+            CASE 
+                WHEN LOWER(u.role) IN ('saas_admin', 'super_admin', 'superadmin') THEN 'Mugdho'
+                ELSE COALESCE(
+                    NULLIF(TRIM(CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, ''))), ''),
+                    NULLIF(TRIM(t.tenant_name), ''),
+                    u.username,
+                    'Admin'
+                )
+            END as displayName,
+            CASE 
+                WHEN LOWER(u.role) IN ('saas_admin', 'super_admin', 'superadmin') THEN 'Mugdho'
+                ELSE COALESCE(
+                    NULLIF(TRIM(CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, ''))), ''),
+                    NULLIF(TRIM(t.tenant_name), ''),
+                    u.username,
+                    'Admin'
+                )
+            END as username,
+            t.tenant_name as tenantName,
+            t.tenant_code as tenantCode,
+            CASE WHEN LOWER(u.role) IN ('saas_admin', 'super_admin', 'superadmin') THEN 'Platform' ELSE u.email END as email,
             ll.ip,
             ll.browser,
             ll.os,
             ll.created_at as createdAt
             FROM login_logs ll
             LEFT JOIN users u ON u.user_id = ll.user_id
-            WHERE u.role IN ('saas_admin', 'admin', 'tenant_admin')
+            LEFT JOIN tenants t ON t.tenant_id = u.tenant_id
+            WHERE LOWER(u.role) IN ('saas_admin', 'saas_staff', 'super_admin', 'admin', 'isp_admin', 'tenant_admin')
             ORDER BY ll.id DESC LIMIT 8");
         $recentLogs = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 

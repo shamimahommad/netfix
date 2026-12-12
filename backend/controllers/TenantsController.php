@@ -69,6 +69,79 @@ class TenantsController {
         ];
     }
 
+    /**
+     * Resolve effective ISP expiry date from trial_ends_at, next_billing_date, or latest paid invoice period.
+     */
+    private static function resolveExpiryMeta(array $row, ?string $latestPeriodEnd = null): array {
+        $status = strtolower((string)($row['status'] ?? 'active'));
+        $trialEndsAt = !empty($row['trial_ends_at']) ? (string)$row['trial_ends_at'] : null;
+        $nextBillingDate = !empty($row['next_billing_date']) ? (string)$row['next_billing_date'] : null;
+        $invEnd = !empty($latestPeriodEnd) ? (string)$latestPeriodEnd : null;
+
+        $expiresAt = null;
+        $expirySource = null;
+
+        if ($status === 'trial') {
+            if ($trialEndsAt !== null) {
+                $expiresAt = $trialEndsAt;
+                $expirySource = 'trial';
+            } elseif ($nextBillingDate !== null) {
+                $expiresAt = $nextBillingDate;
+                $expirySource = 'billing';
+            } elseif ($invEnd !== null) {
+                $expiresAt = $invEnd;
+                $expirySource = 'invoice';
+            }
+        } else {
+            if ($nextBillingDate !== null) {
+                $expiresAt = $nextBillingDate;
+                $expirySource = 'billing';
+            } elseif ($invEnd !== null) {
+                $expiresAt = $invEnd;
+                $expirySource = 'invoice';
+            } elseif ($trialEndsAt !== null) {
+                $expiresAt = $trialEndsAt;
+                $expirySource = 'trial';
+            }
+        }
+
+        return [
+            'trialEndsAt' => $trialEndsAt,
+            'nextBillingDate' => $nextBillingDate,
+            'expiresAt' => $expiresAt,
+            'expirySource' => $expirySource,
+            'trial_ends_at' => $trialEndsAt,
+            'next_billing_date' => $nextBillingDate,
+            'expires_at' => $expiresAt,
+        ];
+    }
+
+    private static function getLatestPaidInvoiceEndMap(PDO $db, ?int $tenantId = null): array {
+        $map = [];
+        try {
+            if ($tenantId !== null) {
+                $stmt = $db->prepare("SELECT tenant_id, MAX(COALESCE(billing_period_end, due_date)) AS period_end
+                    FROM saas_invoices
+                    WHERE tenant_id = :tid AND status = 'paid'
+                    GROUP BY tenant_id");
+                $stmt->execute(['tid' => $tenantId]);
+            } else {
+                $stmt = $db->query("SELECT tenant_id, MAX(COALESCE(billing_period_end, due_date)) AS period_end
+                    FROM saas_invoices
+                    WHERE status = 'paid'
+                    GROUP BY tenant_id");
+            }
+            if ($stmt) {
+                foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $invRow) {
+                    if (!empty($invRow['period_end'])) {
+                        $map[(string)$invRow['tenant_id']] = (string)$invRow['period_end'];
+                    }
+                }
+            }
+        } catch (\Throwable $ignored) {}
+        return $map;
+    }
+
     public static function index(): void {
         $user = self::requireSaasAdmin(['saas_view_tenants', 'saas_manage_tenants', 'saas_view_network', 'saas_manage_network', 'saas_view_billing', 'saas_manage_billing', 'saas_view_finance', 'saas_manage_finance', 'saas_view_sms', 'saas_manage_sms']);
         $db = Database::getConnection();
@@ -105,9 +178,12 @@ class TenantsController {
             }
         } catch (\Throwable $ignored) {}
 
-        $tenants = array_map(function($r) use ($featureRows) {
+        $latestInvMap = self::getLatestPaidInvoiceEndMap($db);
+
+        $tenants = array_map(function($r) use ($featureRows, $latestInvMap) {
             $tidKey = (string)$r['tenant_id'];
             $tFlags = $featureRows[$tidKey] ?? [];
+            $expiryMeta = self::resolveExpiryMeta($r, $latestInvMap[$tidKey] ?? null);
             $fVal = static fn(string $k, bool $def): bool =>
                 (isset($tFlags[$k]) && $tFlags[$k] !== '' && $tFlags[$k] !== null)
                     ? filter_var($tFlags[$k], FILTER_VALIDATE_BOOLEAN)
@@ -139,7 +215,10 @@ class TenantsController {
                 'timezone' => $r['timezone'] ?? 'Asia/Dhaka',
                 'currencyCode' => $r['currency_code'] ?? 'BDT',
                 'status' => $r['status'] ?? 'active',
-                'trialEndsAt' => $r['trial_ends_at'],
+                'trialEndsAt' => $expiryMeta['trialEndsAt'],
+                'nextBillingDate' => $expiryMeta['nextBillingDate'],
+                'expiresAt' => $expiryMeta['expiresAt'],
+                'expirySource' => $expiryMeta['expirySource'],
                 'activatedAt' => $r['activated_at'],
                 'createdAt' => $r['created_at'],
                 'updatedAt' => $r['updated_at'] ?? $r['created_at'],
@@ -178,6 +257,9 @@ class TenantsController {
                 'max_resellers' => (int)($r['max_resellers'] ?? 50),
                 'created_at' => $r['created_at'],
                 'updated_at' => $r['updated_at'] ?? $r['created_at'],
+                'trial_ends_at' => $expiryMeta['trial_ends_at'],
+                'next_billing_date' => $expiryMeta['next_billing_date'],
+                'expires_at' => $expiryMeta['expires_at'],
             ];
         }, $rows);
 
@@ -223,6 +305,9 @@ class TenantsController {
             'maxCustomers' => (int)($tenant['max_customers'] ?? 5000),
         ], $flags);
 
+        $latestInvMap = self::getLatestPaidInvoiceEndMap($db, (int)$tenant['tenant_id']);
+        $expiryMeta = self::resolveExpiryMeta($tenant, $latestInvMap[(string)$tenant['tenant_id']] ?? null);
+
         $data = [
             // CamelCase
             'tenantId' => (string)$tenant['tenant_id'],
@@ -236,7 +321,10 @@ class TenantsController {
             'timezone' => $tenant['timezone'] ?? 'Asia/Dhaka',
             'currencyCode' => $tenant['currency_code'] ?? 'BDT',
             'status' => $tenant['status'] ?? 'active',
-            'trialEndsAt' => $tenant['trial_ends_at'],
+            'trialEndsAt' => $expiryMeta['trialEndsAt'],
+            'nextBillingDate' => $expiryMeta['nextBillingDate'],
+            'expiresAt' => $expiryMeta['expiresAt'],
+            'expirySource' => $expiryMeta['expirySource'],
             'activatedAt' => $tenant['activated_at'],
             'createdAt' => $tenant['created_at'],
             'updatedAt' => $tenant['updated_at'] ?? $tenant['created_at'],
@@ -306,6 +394,9 @@ class TenantsController {
             'maxCustomers' => (int)($tenant['max_customers'] ?? 5000),
         ], $flags);
 
+        $latestInvMap = self::getLatestPaidInvoiceEndMap($db, (int)$tenant['tenant_id']);
+        $expiryMeta = self::resolveExpiryMeta($tenant, $latestInvMap[(string)$tenant['tenant_id']] ?? null);
+
         $tenantData = [
             'tenantId' => (string)$tenant['tenant_id'],
             'tenantCode' => $tenant['tenant_code'],
@@ -318,7 +409,10 @@ class TenantsController {
             'timezone' => $tenant['timezone'] ?? 'Asia/Dhaka',
             'currencyCode' => $tenant['currency_code'] ?? 'BDT',
             'status' => $tenant['status'] ?? 'active',
-            'trialEndsAt' => $tenant['trial_ends_at'],
+            'trialEndsAt' => $expiryMeta['trialEndsAt'],
+            'nextBillingDate' => $expiryMeta['nextBillingDate'],
+            'expiresAt' => $expiryMeta['expiresAt'],
+            'expirySource' => $expiryMeta['expirySource'],
             'activatedAt' => $tenant['activated_at'],
             'createdAt' => $tenant['created_at'],
             'updatedAt' => $tenant['updated_at'] ?? $tenant['created_at'],
@@ -952,7 +1046,7 @@ class TenantsController {
             $code = preg_replace('/\D/', '', trim((string)$rawCode));
         }
 
-        $stmtCur = $db->prepare("SELECT tenant_id, business_email FROM tenants WHERE tenant_id = :id LIMIT 1");
+        $stmtCur = $db->prepare("SELECT tenant_id, business_email, status FROM tenants WHERE tenant_id = :id LIMIT 1");
         $stmtCur->execute(['id' => $id]);
         $currentTenant = $stmtCur->fetch(PDO::FETCH_ASSOC);
         $oldEmail = $currentTenant ? (string)($currentTenant['business_email'] ?? '') : '';
@@ -991,6 +1085,34 @@ class TenantsController {
         if ($address !== null) { $updates[] = "business_address = :addr"; $params['addr'] = $address; }
         if ($status !== null) { $updates[] = "status = :status"; $params['status'] = $status; }
         if ($country !== null) { $updates[] = "country_code = :country"; $params['country'] = $country; }
+
+        $hasExpiryField = array_key_exists('expiresAt', $data) || array_key_exists('expires_at', $data)
+            || array_key_exists('nextBillingDate', $data) || array_key_exists('next_billing_date', $data)
+            || array_key_exists('trialEndsAt', $data) || array_key_exists('trial_ends_at', $data);
+        if ($hasExpiryField) {
+            $rawNext = $data['nextBillingDate'] ?? ($data['next_billing_date'] ?? null);
+            $rawTrial = $data['trialEndsAt'] ?? ($data['trial_ends_at'] ?? null);
+            $rawExp = $data['expiresAt'] ?? ($data['expires_at'] ?? null);
+            $effectiveStatus = strtolower((string)($status ?? ($currentTenant['status'] ?? 'active')));
+
+            $parseDateOnly = static function ($v): ?string {
+                $s = trim((string)$v);
+                if ($s === '') return null;
+                $ts = strtotime($s);
+                return $ts !== false ? date('Y-m-d', $ts) : null;
+            };
+
+            if ($rawNext !== null || ($rawExp !== null && $effectiveStatus !== 'trial')) {
+                $val = $rawNext !== null ? $parseDateOnly($rawNext) : $parseDateOnly($rawExp);
+                $updates[] = "next_billing_date = :next_billing_date";
+                $params['next_billing_date'] = $val;
+            }
+            if ($rawTrial !== null || ($rawExp !== null && $effectiveStatus === 'trial')) {
+                $datePart = $rawTrial !== null ? $parseDateOnly($rawTrial) : $parseDateOnly($rawExp);
+                $updates[] = "trial_ends_at = :trial_ends_at";
+                $params['trial_ends_at'] = $datePart !== null ? ($datePart . ' 23:59:59') : null;
+            }
+        }
 
         if (!empty($updates)) {
             $sql = "UPDATE tenants SET " . implode(', ', $updates) . " WHERE tenant_id = :id";

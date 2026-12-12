@@ -23,6 +23,9 @@ export interface Tenant {
   currencyCode: string;
   status: TenantStatus;
   trialEndsAt: string | null;
+  nextBillingDate?: string | null;
+  expiresAt?: string | null;
+  expirySource?: 'trial' | 'billing' | 'invoice' | null;
   activatedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -82,6 +85,7 @@ export interface UpdateTenantPayload {
   timezone?: string;
   currencyCode?: string;
   status?: TenantStatus;
+  expiresAt?: string;
   adminPassword?: string; // Optional - update admin user password
 }
 
