@@ -23,13 +23,16 @@ import {
   VoiceActorId,
 } from '@/data/promoReelStoryboard';
 import {
+  SceneEightLaunchCta,
   SceneFivePayments,
-  SceneFourResellerCascade,
+  SceneFourResellerTeam,
   SceneOnePlatform,
-  SceneSixComplianceCta,
+  SceneSevenWhySwitch,
+  SceneSixNocCompliance,
   SceneThreeFtthCutoff,
   SceneTwoNetwork,
 } from '@/components/promo/PromoReelScenes';
+import ThreePromoBackdrop from '@/components/promo/ThreePromoBackdrop';
 
 const BENGALI_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
 function toBnTime(seconds: number): string {
@@ -341,11 +344,15 @@ export default function PromoReelPage() {
       case 3:
         return <SceneThreeFtthCutoff sceneElapsed={sceneElapsed} />;
       case 4:
-        return <SceneFourResellerCascade sceneElapsed={sceneElapsed} />;
+        return <SceneFourResellerTeam sceneElapsed={sceneElapsed} />;
       case 5:
         return <SceneFivePayments sceneElapsed={sceneElapsed} />;
       case 6:
-        return <SceneSixComplianceCta sceneElapsed={sceneElapsed} />;
+        return <SceneSixNocCompliance sceneElapsed={sceneElapsed} />;
+      case 7:
+        return <SceneSevenWhySwitch sceneElapsed={sceneElapsed} />;
+      case 8:
+        return <SceneEightLaunchCta sceneElapsed={sceneElapsed} />;
       default:
         return <SceneOnePlatform sceneElapsed={sceneElapsed} />;
     }
@@ -369,19 +376,11 @@ export default function PromoReelPage() {
             : 'w-full h-[calc(100vh-1rem)] rounded-2xl'
         }`}
       >
-        {/* Subtle Ambient Background Motion */}
+        {/* Real Three.js Interactive 3D WebGL Telemetry Backdrop + Soft CSS Radial Fallback */}
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-          <motion.div
-            animate={{ x: [-20, 20, -20], y: [-12, 12, -12] }}
-            transition={{ duration: 16, repeat: Infinity, ease: 'easeInOut' }}
-            className="absolute -top-32 -left-24 w-[460px] h-[460px] rounded-full bg-blue-600/15 blur-[110px]"
-          />
-          <motion.div
-            animate={{ x: [20, -20, 20], y: [14, -14, 14] }}
-            transition={{ duration: 20, repeat: Infinity, ease: 'easeInOut' }}
-            className="absolute -bottom-32 -right-24 w-[460px] h-[460px] rounded-full bg-cyan-500/12 blur-[110px]"
-          />
-          <div className="absolute inset-0 bg-[radial-gradient(rgba(148,163,184,0.08)_1px,transparent_1px)] [background-size:28px_28px]" />
+          <ThreePromoBackdrop sceneId={currentScene.id} isPlaying={isPlaying} />
+          <div className="absolute -top-32 -left-24 w-[420px] h-[420px] rounded-full bg-blue-600/12 blur-[110px]" />
+          <div className="absolute -bottom-32 -right-24 w-[420px] h-[420px] rounded-full bg-cyan-500/10 blur-[110px]" />
         </div>
 
         {/* Top Stage Header: Brand + Scene Badge + Headline */}
@@ -632,8 +631,8 @@ export default function PromoReelPage() {
             </button>
           </div>
 
-          {/* 6 Scene Jump Pills */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 pt-1">
+          {/* 8 Scene Jump Pills */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 pt-1">
             {PROMO_SCENES.map((scene) => {
               const active = currentScene.id === scene.id;
               return (

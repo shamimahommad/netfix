@@ -1,12 +1,14 @@
-import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   Activity,
+  AlertTriangle,
+  ArrowRight,
   BellRing,
   CheckCircle2,
   CreditCard,
   FileSpreadsheet,
   Globe,
+  Layers,
   Lock,
   MapPin,
   MessageSquare,
@@ -17,9 +19,12 @@ import {
   ShieldCheck,
   Smartphone,
   Sparkles,
+  Terminal,
+  TicketCheck,
   Users,
   Wallet,
   Wifi,
+  XCircle,
   Zap,
 } from 'lucide-react';
 
@@ -74,7 +79,7 @@ function AnimatedCursor({
   return (
     <motion.div
       animate={{ x, y, scale: clicking ? 0.84 : 1 }}
-      transition={{ duration: 0.75, ease: [0.22, 1, 0.36, 1] }}
+      transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
       className="pointer-events-none absolute top-0 left-0 z-40"
     >
       <div className="relative">
@@ -93,21 +98,25 @@ function AnimatedCursor({
 }
 
 /* ============================================================================
- * SCENE 1: Kinetic Hook (Chaos -> Clarity) + 3D Perspective Studio Showcase
+ * SCENE 1: Chaos -> Clarity + Multi-Surface 3D All-in-One Ecosystem
  * ========================================================================== */
 export function SceneOnePlatform({ sceneElapsed }: SceneProps) {
-  const showDashboard = sceneElapsed >= 5.5;
-  const dashElapsed = Math.max(0, sceneElapsed - 5.5);
+  const showDashboard = sceneElapsed >= 4.4;
+  const dashElapsed = Math.max(0, sceneElapsed - 4.4);
 
-  const chaosTags = ['খাতার ম্যানুয়াল হিসাব', 'মিসড বিল কালেকশন', 'রিসেলার গরমিল', 'রাউটার হ্যাং ঝামেলা'];
+  const chaosTags = [
+    'খাতার ম্যানুয়াল হিসাব',
+    'পাবলিক IP খরচ ও রাউটার হ্যাং',
+    'রিসেলার কমিশন গরমিল',
+    'bKash TrxID হাতে চেক করার কষ্ট',
+  ];
 
   if (!showDashboard) {
     return (
-      <div className="w-full h-full flex flex-col items-center justify-center px-6 relative">
-        {/* Chaos tags being struck through & dismissed */}
+      <div className="w-full h-full flex flex-col items-center justify-center px-6 relative" style={{ perspective: 1400 }}>
         <motion.div
-          animate={{ opacity: sceneElapsed > 2.8 ? 0.15 : 1, scale: sceneElapsed > 2.8 ? 0.9 : 1 }}
-          transition={{ duration: 0.5 }}
+          animate={{ opacity: sceneElapsed > 2.4 ? 0.16 : 1, scale: sceneElapsed > 2.4 ? 0.9 : 1, rotateX: sceneElapsed > 2.4 ? 12 : 0 }}
+          transition={{ duration: 0.55 }}
           className="flex flex-wrap justify-center gap-3 max-w-3xl mb-6"
         >
           {chaosTags.map((tag, i) => (
@@ -115,25 +124,24 @@ export function SceneOnePlatform({ sceneElapsed }: SceneProps) {
               key={tag}
               initial={{ opacity: 0, y: 18, scale: 0.9 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              transition={{ delay: i * 0.15, ...SPRING_SNAPPY }}
-              className="relative px-4 py-2 rounded-2xl border border-rose-500/35 bg-rose-950/35 text-rose-200 text-xs sm:text-sm font-semibold"
+              transition={{ delay: i * 0.14, ...SPRING_SNAPPY }}
+              className="px-4 py-2 rounded-2xl border border-rose-500/40 bg-rose-950/45 text-rose-200 text-xs sm:text-sm font-semibold shadow-lg"
             >
-              <span className={sceneElapsed > 1.8 ? 'line-through decoration-rose-400 decoration-2 opacity-75' : ''}>
+              <span className={sceneElapsed > 1.5 ? 'line-through decoration-rose-400 decoration-2 opacity-75' : ''}>
                 {tag}
               </span>
             </motion.div>
           ))}
         </motion.div>
 
-        {/* Kinetic Brand Slam */}
         <motion.div
-          initial={{ opacity: 0, scale: 0.8, y: 24 }}
+          initial={{ opacity: 0, scale: 0.82, y: 24 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          transition={{ delay: 1.9, duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
+          transition={{ delay: 1.55, duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
           className="text-center space-y-3"
         >
-          <div className="inline-flex items-center gap-2.5 px-5 py-2 rounded-full bg-blue-500/15 border border-blue-400/40 text-blue-200 text-xs sm:text-sm font-bold shadow-[0_0_40px_rgba(59,130,246,0.35)]">
-            <Zap className="w-4 h-4 text-cyan-300" /> সমাধান একটাই
+          <div className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-blue-500/20 border border-blue-400/40 text-blue-200 text-xs sm:text-sm font-bold shadow-[0_0_45px_rgba(59,130,246,0.35)]">
+            <Zap className="w-4 h-4 text-cyan-300" /> সব সমস্যার আধুনিক ক্লাউড সমাধান
           </div>
           <h2 className="text-4xl sm:text-6xl font-extrabold tracking-tight text-white">
             <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-cyan-300 to-emerald-300">
@@ -141,7 +149,7 @@ export function SceneOnePlatform({ sceneElapsed }: SceneProps) {
             </span>
           </h2>
           <p className="text-sm sm:text-base text-slate-300">
-            বিলিং • রাউটার • OLT • রিসেলার • মোবাইল অ্যাপ — সব একসাথে অটোমেটেড
+            অ্যাডমিন প্যানেল • ৪-টিয়ার রিসেলার • স্টাফ রোল • কাস্টমার অ্যাপ • MFS মার্চেন্ট অ্যাপ
           </p>
         </motion.div>
       </div>
@@ -149,114 +157,100 @@ export function SceneOnePlatform({ sceneElapsed }: SceneProps) {
   }
 
   return (
-    <div className="w-full h-full flex items-center justify-center px-6 relative" style={{ perspective: 1500 }}>
+    <div className="w-full h-full flex items-center justify-center px-6 relative" style={{ perspective: 1600 }}>
       <div className="w-full max-w-5xl relative flex items-center justify-center">
-        {/* Main 3D Tilted SaaS MacBook Frame */}
+        {/* Main 3D Perspective Studio Command Frame */}
         <motion.div
-          initial={{ opacity: 0, rotateX: 16, rotateY: -10, scale: 0.88, y: 30 }}
-          animate={{ opacity: 1, rotateX: 3, rotateY: -2, scale: 1, y: 0 }}
-          transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }}
-          className="w-full max-w-4xl rounded-3xl border border-slate-700/70 bg-gradient-to-b from-slate-900/95 to-slate-950/95 backdrop-blur-2xl shadow-[0_40px_110px_-15px_rgba(37,99,235,0.45)] overflow-hidden"
+          initial={{ opacity: 0, rotateX: 18, rotateY: -12, scale: 0.86, y: 34 }}
+          animate={{ opacity: 1, rotateX: 4, rotateY: -3, scale: 1, y: 0 }}
+          transition={{ duration: 0.85, ease: [0.16, 1, 0.3, 1] }}
+          style={{ transformStyle: 'preserve-3d' }}
+          className="w-full max-w-4xl rounded-3xl border border-slate-700/80 bg-gradient-to-b from-slate-900/92 to-slate-950/92 backdrop-blur-2xl shadow-[0_40px_110px_-15px_rgba(37,99,235,0.45)] overflow-hidden"
         >
-          {/* Window Bar */}
-          <div className="px-5 py-3 border-b border-slate-800/80 flex items-center justify-between bg-slate-950/80">
+          <div className="flex items-center justify-between px-5 py-3 border-b border-slate-800 bg-slate-900/85">
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-rose-500/80" />
               <span className="w-2.5 h-2.5 rounded-full bg-amber-400/80" />
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-400/80" />
-              <span className="ml-3 text-xs font-bold text-slate-200">Star Broadband — লাইভ অপারেশন</span>
+              <span className="ml-2 text-xs font-semibold text-slate-300">Star Broadband — কমান্ড ড্যাশবোর্ড</span>
             </div>
-            <div className="flex items-center gap-2 text-[11px] font-semibold text-emerald-300">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-              সিস্টেম সিঙ্কড
-            </div>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[11px] font-semibold">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" /> লাইভ রিয়েল-টাইম সিঙ্ক
+            </span>
           </div>
 
-          {/* Dashboard Inner Hero + SVG Area Sparkline */}
-          <div className="p-5 grid grid-cols-12 gap-4">
-            <div className="col-span-12 sm:col-span-8 space-y-3">
-              <div className="grid grid-cols-3 gap-3">
-                <div className="rounded-2xl bg-blue-500/10 border border-blue-400/25 p-3">
-                  <p className="text-[10px] text-slate-400">মাসিক কালেকশন</p>
-                  <p className="text-lg sm:text-xl font-extrabold text-white mt-0.5">
-                    <RollingNumber target={1245000} prefix="৳" elapsed={dashElapsed} />
-                  </p>
-                </div>
-                <div className="rounded-2xl bg-emerald-500/10 border border-emerald-400/25 p-3">
-                  <p className="text-[10px] text-slate-400">সক্রিয় গ্রাহক</p>
-                  <p className="text-lg sm:text-xl font-extrabold text-emerald-300 mt-0.5">
-                    <RollingNumber target={2450} suffix="+" elapsed={dashElapsed} />
-                  </p>
-                </div>
-                <div className="rounded-2xl bg-cyan-500/10 border border-cyan-400/25 p-3">
-                  <p className="text-[10px] text-slate-400">অটো পেমেন্ট</p>
-                  <p className="text-lg sm:text-xl font-extrabold text-cyan-300 mt-0.5">
-                    <RollingNumber target={98.4} decimals={1} suffix="%" elapsed={dashElapsed} />
-                  </p>
-                </div>
+          <div className="p-5 sm:p-6 space-y-4">
+            <div className="grid grid-cols-3 gap-3 sm:gap-4">
+              <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4">
+                <p className="text-[11px] sm:text-xs text-slate-400">মাসিক বিল আদায়</p>
+                <p className="text-xl sm:text-3xl font-extrabold text-white mt-1">
+                  <RollingNumber target={1842500} prefix="৳ " elapsed={dashElapsed} />
+                </p>
+                <span className="inline-block mt-1 text-[11px] text-emerald-400 font-semibold">১০০% অটো ম্যাচিং</span>
               </div>
-
-              {/* Animated Growth Curve Chart */}
-              <div className="rounded-2xl bg-slate-950/75 border border-slate-800/80 p-3.5 h-36 relative overflow-hidden">
-                <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
-                  <span>রিয়েল-টাইম রেভিনিউ ও অ্যাক্টিভ সেশন গ্রোথ</span>
-                  <span className="text-emerald-300 font-semibold">+৩৪% এই মাসে</span>
-                </div>
-                <svg viewBox="0 0 500 100" className="w-full h-24">
-                  <defs>
-                    <linearGradient id="promoChartFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.45" />
-                      <stop offset="100%" stopColor="#38bdf8" stopOpacity="0" />
-                    </linearGradient>
-                  </defs>
-                  <motion.path
-                    d="M 0 85 Q 80 78 140 55 T 280 42 T 400 24 T 500 10"
-                    fill="none"
-                    stroke="#38bdf8"
-                    strokeWidth="3.5"
-                    strokeLinecap="round"
-                    initial={{ pathLength: 0 }}
-                    animate={{ pathLength: 1 }}
-                    transition={{ duration: 1.8, ease: 'easeOut' }}
-                  />
-                  <motion.path
-                    d="M 0 85 Q 80 78 140 55 T 280 42 T 400 24 T 500 10 L 500 100 L 0 100 Z"
-                    fill="url(#promoChartFill)"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={{ delay: 0.4, duration: 1 }}
-                  />
-                </svg>
+              <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4">
+                <p className="text-[11px] sm:text-xs text-slate-400">সক্রিয় গ্রাহক ও লাইভ</p>
+                <p className="text-xl sm:text-3xl font-extrabold text-cyan-300 mt-1">
+                  <RollingNumber target={4850} elapsed={dashElapsed} />
+                </p>
+                <span className="inline-block mt-1 text-[11px] text-cyan-300/90 font-semibold">অনলাইন + OLT সিঙ্কড</span>
+              </div>
+              <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4">
+                <p className="text-[11px] sm:text-xs text-slate-400">সার্ভার ও পোর্টাল আপটাইম</p>
+                <p className="text-xl sm:text-3xl font-extrabold text-emerald-300 mt-1">
+                  <RollingNumber target={99.98} decimals={2} suffix="%" elapsed={dashElapsed} />
+                </p>
+                <span className="inline-block mt-1 text-[11px] text-slate-400">মাল্টি-সার্ভার সাপোর্ট</span>
               </div>
             </div>
 
-            {/* Right: Synchronized 3 Companion Pills */}
-            <div className="col-span-12 sm:col-span-4 flex flex-col justify-between gap-2.5">
+            {/* 5 Connected User Role Portals */}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
               {[
-                { label: '৪-টিয়ার রিসেলার প্যানেল', icon: Users, badge: 'অটো কমিশন' },
-                { label: 'কাস্টমার সেলফ-কেয়ার', icon: Wifi, badge: '১-ক্লিক পে' },
-                { label: 'Merchant মোবাইল অ্যাপ', icon: Smartphone, badge: 'MFS অটো সিঙ্ক' },
-              ].map((item, idx) => {
-                const Icon = item.icon;
-                return (
-                  <motion.div
-                    key={item.label}
-                    initial={{ opacity: 0, x: 24 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ delay: 0.35 + idx * 0.16, ...SPRING_SNAPPY }}
-                    className="rounded-2xl border border-slate-800 bg-slate-900/90 p-3 flex items-center gap-3"
-                  >
-                    <div className="w-9 h-9 rounded-xl bg-blue-500/15 border border-blue-400/30 flex items-center justify-center text-blue-300 shrink-0">
-                      <Icon className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-white truncate">{item.label}</p>
-                      <p className="text-[10px] text-emerald-300 font-semibold">{item.badge}</p>
-                    </div>
-                  </motion.div>
-                );
-              })}
+                { label: 'ISP অ্যাডমিন', sub: 'ফুল কন্ট্রোল ও লেজার', color: 'border-blue-500/35 bg-blue-500/10 text-blue-200' },
+                { label: '৪-টিয়ার রিসেলার', sub: 'কাস্টম রেট ও কমিশন', color: 'border-amber-500/35 bg-amber-500/10 text-amber-200' },
+                { label: 'স্টাফ পারমিশন', sub: 'সেকশনভিত্তিক এক্সেস', color: 'border-purple-500/35 bg-purple-500/10 text-purple-200' },
+                { label: 'কাস্টমার অ্যাপ', sub: 'বিল, টিকিট ও পাওয়ার', color: 'border-cyan-500/35 bg-cyan-500/10 text-cyan-200' },
+                { label: 'মার্চেন্ট অ্যাপ', sub: 'অটো SMS বিল ম্যাচিং', color: 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200' },
+              ].map((p, idx) => (
+                <motion.div
+                  key={p.label}
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.25 + idx * 0.1, ...SPRING_SNAPPY }}
+                  className={`rounded-xl border px-3 py-2.5 ${p.color}`}
+                >
+                  <p className="text-xs font-bold">{p.label}</p>
+                  <p className="text-[10px] opacity-80 mt-0.5">{p.sub}</p>
+                </motion.div>
+              ))}
             </div>
+          </div>
+        </motion.div>
+
+        {/* Floating 3D Companion App Card */}
+        <motion.div
+          initial={{ opacity: 0, x: 55, y: 30, rotateY: 14 }}
+          animate={{ opacity: 1, x: 0, y: [0, -7, 0], rotateY: 8 }}
+          transition={{
+            opacity: { delay: 0.45, duration: 0.6 },
+            x: { delay: 0.45, ...SPRING_SNAPPY },
+            y: { delay: 1, duration: 4, repeat: Infinity, ease: 'easeInOut' },
+          }}
+          className="hidden md:flex flex-col w-52 rounded-3xl border border-cyan-400/45 bg-slate-900/95 p-3.5 shadow-[0_25px_70px_rgba(34,211,238,0.28)] -ml-14 mt-20 z-20"
+        >
+          <div className="flex items-center justify-between text-[10px] text-cyan-300 font-semibold">
+            <span>Customer App APK</span>
+            <Smartphone className="w-3.5 h-3.5" />
+          </div>
+          <div className="mt-2.5 rounded-2xl bg-gradient-to-br from-blue-600 to-cyan-600 p-3 text-white">
+            <p className="text-[10px] opacity-90">সুপার স্পিড ৫০ Mbps</p>
+            <p className="text-sm font-extrabold mt-0.5">স্ট্যাটাস: অনলাইন</p>
+            <p className="text-[10px] mt-1 font-mono opacity-90">লেজার: -১৮.২ dBm</p>
+          </div>
+          <div className="mt-2.5 flex items-center justify-between text-[11px] font-bold text-slate-200">
+            <span>৳ ৮০০ মাসিক</span>
+            <span className="px-2 py-0.5 rounded-lg bg-emerald-500/20 text-emerald-300">১-ক্লিক পে</span>
           </div>
         </motion.div>
       </div>
@@ -265,158 +259,140 @@ export function SceneOnePlatform({ sceneElapsed }: SceneProps) {
 }
 
 /* ============================================================================
- * SCENE 2: SSTP VPN Beam + MikroTik ROS v6/v7 + 7 OLT Radar & Laser Gauge
+ * SCENE 2: MikroTik (No Public IP), Private IP 7 OLTs, Remote Winbox & Hotspot
  * ========================================================================== */
 export function SceneTwoNetwork({ sceneElapsed }: SceneProps) {
-  const oltEngines = ['VSOL', 'BDCOM', 'BDCOM Web', 'C-Data', 'BTPON', 'Focuscom', 'ATOP'];
-  const activeVendorIdx = Math.floor(sceneElapsed * 1.4) % oltEngines.length;
-  const isOnline = sceneElapsed < 5 || Math.floor(sceneElapsed / 3.5) % 2 === 0;
+  const pulseTick = Math.floor(sceneElapsed * 1.4) % 2 === 0;
+  const oltBrands = ['VSOL', 'BDCOM', 'C-Data', 'BTPON', 'Focuscom', 'ATOP', 'Huawei'];
 
   return (
-    <div className="w-full h-full flex items-center justify-center px-6">
-      <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
-        {/* Left: Volumetric SSTP Tunnel + Live 1s Subscriber Pulse */}
+    <div className="w-full h-full flex items-center justify-center px-6" style={{ perspective: 1500 }}>
+      <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+        {/* Left: 3D Network Topology Stack */}
         <motion.div
-          initial={{ opacity: 0, x: -30, rotateY: 8 }}
-          animate={{ opacity: 1, x: 0, rotateY: 0 }}
-          transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-          className="lg:col-span-7 rounded-3xl border border-slate-700/70 bg-slate-900/85 backdrop-blur-xl p-5 space-y-4 shadow-[0_25px_80px_-20px_rgba(6,182,212,0.28)]"
+          initial={{ opacity: 0, x: -30, rotateY: 10 }}
+          animate={{ opacity: 1, x: 0, rotateY: 3 }}
+          transition={{ duration: 0.7 }}
+          className="lg:col-span-7 rounded-3xl border border-slate-700/80 bg-slate-900/90 backdrop-blur-xl p-5 shadow-2xl space-y-4"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-cyan-300 flex items-center gap-2">
-              <Lock className="w-4 h-4" /> বিল্ট-ইন SSTP VPN • CGNAT বাইপাস
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-xs sm:text-sm font-bold text-white flex items-center gap-2">
+              <Network className="w-4 h-4 text-cyan-400" /> CGNAT / প্রাইভেট নেটওয়ার্ক অটোমেশন
             </span>
-            <span className="px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-[11px] font-bold">
-              পাবলিক IP ছাড়াই কানেক্ট
+            <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[11px] font-bold">
+              পাবলিক IP বাধ্যতামূলক নয়
             </span>
           </div>
 
-          {/* Animated Optical / VPN Bridge */}
-          <div className="rounded-2xl bg-slate-950/85 border border-slate-800 p-4">
-            <div className="flex items-center justify-between gap-2">
-              <div className="w-32 rounded-2xl bg-gradient-to-b from-blue-500/20 to-blue-950/40 border border-blue-400/40 p-3 text-center">
-                <Globe className="w-6 h-6 text-blue-300 mx-auto" />
-                <p className="text-xs font-bold text-white mt-1.5">মুগ্ধ ক্লাউড</p>
-                <p className="text-[10px] text-cyan-300">VPN হাব</p>
-              </div>
+          {/* Interactive Flow */}
+          <div className="grid grid-cols-3 gap-3 items-center py-2">
+            <motion.div
+              initial={{ scale: 0.92, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{ delay: 0.1, ...SPRING_SNAPPY }}
+              className="rounded-2xl border border-cyan-500/40 bg-cyan-950/35 p-3.5 text-center space-y-1.5"
+            >
+              <Router className="w-6 h-6 text-cyan-300 mx-auto" />
+              <p className="text-xs font-bold text-white">MikroTik v6 & v7</p>
+              <p className="text-[10px] text-cyan-200/85">বিল্ট-ইন ক্লাউড VPN টানেল</p>
+            </motion.div>
 
-              <div className="flex-1 relative h-10 flex items-center px-1">
-                <div className="w-full h-1 rounded-full bg-slate-800 overflow-hidden relative">
-                  <motion.div
-                    animate={{ x: ['-100%', '220%'] }}
-                    transition={{ duration: 1.1, repeat: Infinity, ease: 'linear' }}
-                    className="w-1/2 h-full bg-gradient-to-r from-transparent via-cyan-300 to-blue-400"
-                  />
-                </div>
-                <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-slate-900 border border-cyan-500/40 text-[10px] font-bold text-cyan-200 whitespace-nowrap">
-                  এনক্রিপ্টেড টানেল
-                </span>
+            <div className="flex flex-col items-center gap-1.5">
+              <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                <motion.div
+                  animate={{ x: ['-100%', '140%'] }}
+                  transition={{ duration: 1.15, repeat: Infinity, ease: 'linear' }}
+                  className="w-1/2 h-full bg-gradient-to-r from-transparent via-cyan-400 to-emerald-400"
+                />
               </div>
-
-              <div className="w-36 rounded-2xl bg-gradient-to-b from-emerald-500/20 to-emerald-950/40 border border-emerald-400/40 p-3 text-center">
-                <Router className="w-6 h-6 text-emerald-300 mx-auto" />
-                <p className="text-xs font-bold text-white mt-1.5">MikroTik POP-০১</p>
-                <p className="text-[10px] text-emerald-300 font-semibold">ROS v6 &amp; v7</p>
-              </div>
-            </div>
-
-            {/* 1-Second Live Session Card */}
-            <div className="mt-4 rounded-xl bg-slate-900/90 border border-slate-800 px-4 py-3 flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="relative flex h-3.5 w-3.5">
-                  <span
-                    className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
-                      isOnline ? 'bg-emerald-400' : 'bg-amber-400'
-                    }`}
-                  />
-                  <span className={`relative inline-flex rounded-full h-3.5 w-3.5 ${isOnline ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-                </div>
-                <div>
-                  <p className="text-xs sm:text-sm font-bold text-white">
-                    গ্রাহক: <span className="font-mono text-cyan-300">rahim_home</span>
-                  </p>
-                  <p className="text-[11px] text-slate-400">১ সেকেন্ডেই রিয়েল-টাইম অনলাইন-অফলাইন ও ট্রাফিক সিঙ্ক</p>
-                </div>
-              </div>
-              <span className="px-3 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-xs font-bold">
-                ১ সে. লাইভ
+              <span className="px-2.5 py-0.5 rounded-full bg-blue-500/20 border border-blue-400/40 text-blue-200 text-[10px] font-bold">
+                ১-সেকেন্ড রিয়েল-টাইম
               </span>
             </div>
+
+            <motion.div
+              initial={{ scale: 0.92, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{ delay: 0.25, ...SPRING_SNAPPY }}
+              className="rounded-2xl border border-emerald-500/40 bg-emerald-950/35 p-3.5 text-center space-y-1.5"
+            >
+              <Radio className="w-6 h-6 text-emerald-300 mx-auto" />
+              <p className="text-xs font-bold text-white">প্রাইভেট IP OLT</p>
+              <p className="text-[10px] text-emerald-200/85">LAN OLT-ও সরাসরি সিঙ্ক</p>
+            </motion.div>
           </div>
 
-          {/* Highlighted 7 OLT Vendor Chips */}
-          <div className="flex flex-wrap gap-2">
-            {oltEngines.map((v, i) => {
-              const active = i === activeVendorIdx;
-              return (
-                <motion.span
-                  key={v}
-                  animate={{ scale: active ? 1.07 : 1 }}
-                  className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition-colors ${
-                    active
-                      ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200 shadow-[0_0_18px_rgba(34,211,238,0.28)]'
-                      : 'bg-slate-950/70 border-slate-800 text-slate-300'
-                  }`}
-                >
-                  {v}
-                </motion.span>
-              );
-            })}
+          {/* 4 Unique Tools Grid */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {[
+              { icon: Terminal, title: 'Remote Winbox', desc: 'ব্রাউজার থেকেই ম্যানেজ' },
+              { icon: Wifi, title: 'Hotspot ভাউচার', desc: 'টাইম/ডাটা কার্ড বিলিং' },
+              { icon: Activity, title: 'Live গ্রাফ', desc: 'রিয়েল-টাইম আপ/ডাউন' },
+              { icon: ShieldCheck, title: 'MAC & IP লক', desc: 'অটো বাইন্ডিং সুরক্ষা' },
+            ].map((item) => (
+              <div key={item.title} className="rounded-xl border border-slate-800 bg-slate-950/75 p-2.5">
+                <item.icon className="w-4 h-4 text-cyan-300 mb-1" />
+                <p className="text-[11px] font-bold text-white">{item.title}</p>
+                <p className="text-[10px] text-slate-400">{item.desc}</p>
+              </div>
+            ))}
+          </div>
+
+          {/* 7 Supported OLT Brands */}
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            {oltBrands.map((brand, idx) => (
+              <motion.span
+                key={brand}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.35 + idx * 0.06 }}
+                className="px-2.5 py-1 rounded-lg bg-slate-800/90 border border-slate-700 text-[11px] font-bold text-slate-200"
+              >
+                {brand}
+              </motion.span>
+            ))}
           </div>
         </motion.div>
 
-        {/* Right: Circular Radial Optical Power Meter (-18.4 dBm) */}
+        {/* Right: Live ONU Optical Power & Instant Session Log */}
         <motion.div
-          initial={{ opacity: 0, x: 30, scale: 0.94 }}
-          animate={{ opacity: 1, x: 0, scale: 1 }}
-          transition={{ delay: 0.2, duration: 0.7 }}
-          className="lg:col-span-5 rounded-3xl border border-slate-700/70 bg-slate-900/90 backdrop-blur-xl p-6 flex flex-col items-center justify-center text-center space-y-4 shadow-2xl"
+          initial={{ opacity: 0, x: 30, rotateY: -10 }}
+          animate={{ opacity: 1, x: 0, rotateY: -3 }}
+          transition={{ duration: 0.7 }}
+          className="lg:col-span-5 rounded-3xl border border-cyan-500/40 bg-slate-900/95 p-5 shadow-[0_24px_75px_rgba(6,182,212,0.22)] space-y-3"
         >
-          <div className="flex items-center gap-2 text-xs font-bold text-emerald-300">
-            <Radio className="w-4 h-4 animate-pulse" /> লাইভ ONU অপটিক্যাল লেজার পাওয়ার
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-cyan-300 uppercase tracking-wider">লাইভ ONU ও সেশন ইভেন্ট</span>
+            <Activity className={`w-4 h-4 ${pulseTick ? 'text-emerald-400 scale-110' : 'text-cyan-400'} transition-transform`} />
           </div>
 
-          {/* Radial SVG Arc Gauge */}
-          <div className="relative w-44 h-44 flex items-center justify-center">
-            <svg viewBox="0 0 140 140" className="w-full h-full -rotate-90">
-              <circle cx="70" cy="70" r="56" fill="none" stroke="#1e293b" strokeWidth="11" />
-              <motion.circle
-                cx="70"
-                cy="70"
-                r="56"
-                fill="none"
-                stroke="url(#opticalGrad)"
-                strokeWidth="11"
-                strokeLinecap="round"
-                strokeDasharray={351.8}
-                initial={{ strokeDashoffset: 351.8 }}
-                animate={{ strokeDashoffset: 56 }}
-                transition={{ duration: 1.5, ease: 'easeOut' }}
-              />
-              <defs>
-                <linearGradient id="opticalGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                  <stop offset="0%" stopColor="#10b981" />
-                  <stop offset="100%" stopColor="#22d3ee" />
-                </linearGradient>
-              </defs>
-            </svg>
-            <div className="absolute inset-0 flex flex-col items-center justify-center">
-              <span className="text-2xl font-extrabold font-mono text-white">
-                -<RollingNumber target={18.4} decimals={1} elapsed={sceneElapsed} /> dBm
+          <div className="rounded-2xl border border-slate-800 bg-slate-950/85 p-3.5 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-white font-mono">rahim_home</span>
+              <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
+                অনলাইন • ১.০ সেকেন্ডে
               </span>
-              <span className="text-[11px] font-semibold text-emerald-300 mt-1">সিগন্যাল চমৎকার</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-[11px]">
+              <div className="rounded-xl bg-slate-900 p-2">
+                <p className="text-slate-400 text-[10px]">ONU লেজার Rx পাওয়ার</p>
+                <p className="text-sm font-extrabold text-emerald-300 font-mono">-১৮.৪ dBm</p>
+              </div>
+              <div className="rounded-xl bg-slate-900 p-2">
+                <p className="text-slate-400 text-[10px]">কানেক্টেড পোর্ট ও দূরত্ব</p>
+                <p className="text-sm font-extrabold text-cyan-300 font-mono">PON-2 · ১.২ কিমি</p>
+              </div>
             </div>
           </div>
 
-          <div className="w-full grid grid-cols-2 gap-2.5 text-xs">
-            <div className="rounded-xl bg-slate-950/80 border border-slate-800 py-2.5">
-              <p className="text-[10px] text-slate-400">অনলাইন ONU</p>
-              <p className="text-base font-extrabold text-emerald-300 mt-0.5">৫০৮ / ৫১২</p>
+          <div className="rounded-2xl border border-amber-500/35 bg-amber-950/25 p-3 text-xs space-y-1">
+            <div className="flex items-center justify-between font-bold text-amber-200">
+              <span>করিম ফাইবার জোন • ডাইং গ্যাস্প</span>
+              <span className="font-mono text-amber-300">-২৮.৯ dBm</span>
             </div>
-            <div className="rounded-xl bg-slate-950/80 border border-slate-800 py-2.5">
-              <p className="text-[10px] text-slate-400">হেলথ আপটাইম</p>
-              <p className="text-base font-extrabold text-cyan-300 mt-0.5">৯৯.৯%</p>
-            </div>
+            <p className="text-[11px] text-amber-200/80">
+              গ্রাহকের বিদ্যুৎ বা ফাইবার লস হলেই তাৎক্ষণিক অ্যালার্ট
+            </p>
           </div>
         </motion.div>
       </div>
@@ -425,136 +401,126 @@ export function SceneTwoNetwork({ sceneElapsed }: SceneProps) {
 }
 
 /* ============================================================================
- * SCENE 3: Interactive FTTH GIS Fiber Map + Live Cutoff Stepper with Cursor
+ * SCENE 3: FTTH GIS Fiber Map, Bulk Renew & Auto-Cutoff Engine
  * ========================================================================== */
 export function SceneThreeFtthCutoff({ sceneElapsed }: SceneProps) {
-  const stage = sceneElapsed < 4.5 ? 0 : sceneElapsed < 9 ? 1 : 2;
-  const steps = [
-    { label: '৩ দিন আগে অটো রিমাইন্ডার', desc: 'WhatsApp ও SMS-এ ১-ক্লিক পেমেন্ট লিংক', badge: 'নোটিশ প্রেরিত', color: 'border-amber-400/50 bg-amber-500/15 text-amber-200' },
-    { label: 'মেয়াদ শেষেই অটো-কাটঅফ', desc: 'সাসপেন্ডেড প্রোফাইল / সিক্রেট অটো ডিজেবল', badge: 'ডিসকানেক্টেড', color: 'border-rose-400/50 bg-rose-500/15 text-rose-200' },
-    { label: 'পেমেন্ট হলেই ১ সেকেন্ডে চালু', desc: 'বিল পরিশোধের সাথে সাথে রাউটার রিকানেক্ট', badge: 'অটো অ্যাক্টিভ', color: 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200' },
-  ];
-
-  const activePorts = Math.min(8, Math.floor(sceneElapsed * 1.4) + 1);
+  const cutoffTriggered = sceneElapsed >= 6.8;
 
   return (
-    <div className="w-full h-full flex items-center justify-center px-6">
-      <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        {/* Left: Zooming Dark GIS Fiber Map + 8-Port Splitter Visualizer */}
+    <div className="w-full h-full flex items-center justify-center px-6" style={{ perspective: 1500 }}>
+      <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+        {/* Left: Interactive 3D FTTH GIS Map */}
         <motion.div
-          initial={{ opacity: 0, scale: 0.94 }}
-          animate={{ opacity: 1, scale: 1 }}
-          className="lg:col-span-6 rounded-3xl border border-slate-700/70 bg-slate-900/85 backdrop-blur-xl p-5 flex flex-col justify-between relative overflow-hidden shadow-2xl"
+          initial={{ opacity: 0, rotateX: 12, y: 18 }}
+          animate={{ opacity: 1, rotateX: 3, y: 0 }}
+          transition={{ duration: 0.7 }}
+          className="lg:col-span-7 rounded-3xl border border-slate-700/80 bg-slate-900/90 p-5 shadow-2xl relative overflow-hidden"
         >
           <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-bold text-blue-300 flex items-center gap-1.5">
-              <MapPin className="w-4 h-4" /> FTTH GIS ফাইবার ম্যাপ ও স্প্লিটার
+            <span className="text-xs font-bold text-white flex items-center gap-2">
+              <MapPin className="w-4 h-4 text-emerald-400" /> FTTH GIS ফাইবার ম্যাপ ও নেটওয়ার্ক রুট
             </span>
-            <span className="px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-400/30 text-cyan-200 text-[11px] font-bold">
-              TJ বক্স #A4 • ১:৮
+            <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">
+              TJ বক্স • স্প্লিটার • ১:৮ পোর্ট
             </span>
           </div>
 
-          <div className="relative h-48 rounded-2xl border border-slate-800 bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:18px_18px] bg-slate-950 overflow-hidden p-3">
-            <svg viewBox="0 0 400 170" className="w-full h-full">
+          <div className="relative h-56 rounded-2xl border border-slate-800 bg-[#050A14] overflow-hidden p-4">
+            <div className="absolute inset-0 bg-[linear-gradient(to_right,rgba(30,41,59,0.45)_1px,transparent_1px),linear-gradient(to_bottom,rgba(30,41,59,0.45)_1px,transparent_1px)] bg-[size:30px_30px]" />
+
+            <svg viewBox="0 0 400 180" className="w-full h-full relative z-10">
               <motion.path
-                d="M 40 85 C 110 25, 160 120, 220 75 S 310 30, 360 55"
+                d="M 42 90 L 145 55 L 265 110 L 352 48"
                 fill="none"
-                stroke="#38bdf8"
-                strokeWidth="3.5"
-                strokeDasharray="10 6"
-                animate={{ strokeDashoffset: [32, 0] }}
-                transition={{ duration: 1.4, repeat: Infinity, ease: 'linear' }}
-              />
-              <motion.path
-                d="M 220 75 C 270 115, 315 135, 360 130"
-                fill="none"
-                stroke="#10b981"
+                stroke="#22d3ee"
                 strokeWidth="3"
-                strokeDasharray="8 6"
-                animate={{ strokeDashoffset: [28, 0] }}
-                transition={{ duration: 1.6, repeat: Infinity, ease: 'linear' }}
+                strokeDasharray="6 6"
+                animate={{ strokeDashoffset: [0, -24] }}
+                transition={{ duration: 1.5, repeat: Infinity, ease: 'linear' }}
               />
-              <circle cx="40" cy="85" r="14" fill="#1d4ed8" stroke="#93c5fd" strokeWidth="2.5" />
-              <circle cx="220" cy="75" r="15" fill="#047857" stroke="#6ee7b7" strokeWidth="2.5" />
-              <circle cx="360" cy="55" r="10" fill="#0f172a" stroke="#38bdf8" strokeWidth="2.5" />
-              <circle cx="360" cy="130" r="10" fill="#0f172a" stroke="#34d399" strokeWidth="2.5" />
+              <motion.path
+                d="M 145 55 L 245 36 L 352 135"
+                fill="none"
+                stroke="#34d399"
+                strokeWidth="2.5"
+                strokeDasharray="5 5"
+                animate={{ strokeDashoffset: [0, -20] }}
+                transition={{ duration: 1.8, repeat: Infinity, ease: 'linear' }}
+              />
+              <circle cx="42" cy="90" r="11" fill="#2563eb" stroke="#93c5fd" strokeWidth="2.5" />
+              <circle cx="145" cy="55" r="9" fill="#0d9488" stroke="#5eead4" strokeWidth="2" />
+              <circle cx="265" cy="110" r="8" fill="#0891b2" stroke="#67e8f9" strokeWidth="2" />
+              <circle cx="352" cy="48" r="7" fill="#10b981" stroke="#a7f3d0" strokeWidth="2" />
+              <circle cx="352" cy="135" r="7" fill={cutoffTriggered ? '#f43f5e' : '#f59e0b'} stroke="#fef08a" strokeWidth="2" />
             </svg>
 
-            <AnimatedCursor x={sceneElapsed < 3 ? 110 : 215} y={sceneElapsed < 3 ? 65 : 78} clicking={sceneElapsed > 3 && sceneElapsed < 3.8} />
-
-            <div className="absolute bottom-2.5 right-3 px-2.5 py-1 rounded-lg bg-slate-900/95 border border-emerald-500/40 text-[10px] font-bold text-emerald-300">
-              নিকটতম বক্স: ৯০ মিটার (ফিজিবল)
+            <div className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-slate-900/90 border border-blue-500/40 text-[10px] font-bold text-blue-200">
+              OLT-01 হাব
             </div>
-          </div>
-
-          {/* 8 Live Splitter Port LEDs */}
-          <div className="mt-3 rounded-2xl bg-slate-950/80 border border-slate-800 px-4 py-2.5 flex items-center justify-between">
-            <span className="text-[11px] font-semibold text-slate-300">স্প্লিটার পোর্ট স্ট্যাটাস:</span>
-            <div className="flex items-center gap-1.5">
-              {Array.from({ length: 8 }).map((_, i) => {
-                const used = i < 6;
-                const lit = i < activePorts;
-                return (
-                  <span
-                    key={i}
-                    className={`w-5 h-5 rounded-md text-[10px] font-bold flex items-center justify-center border transition-all ${
-                      !lit
-                        ? 'border-slate-800 bg-slate-900 text-slate-600'
-                        : used
-                        ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-300'
-                        : 'border-cyan-400/50 bg-cyan-500/20 text-cyan-200'
-                    }`}
-                  >
-                    {i + 1}
-                  </span>
-                );
-              })}
+            <div className="absolute bottom-3 left-28 px-2.5 py-1 rounded-lg bg-slate-900/90 border border-teal-500/40 text-[10px] font-bold text-teal-200">
+              TJ-২৪ • খালি পোর্ট: ৩টি
+            </div>
+            <div className="absolute bottom-3 right-3 px-2.5 py-1 rounded-lg bg-slate-900/90 border border-emerald-500/40 text-[10px] font-bold text-emerald-200">
+              ফাইবার লেন্থ: ৩৪০ মি.
             </div>
           </div>
         </motion.div>
 
-        {/* Right: Auto-Cutoff Engine Live Switchboard */}
+        {/* Right: Auto-Cutoff + Bulk Renew + Credit Ledger */}
         <motion.div
           initial={{ opacity: 0, x: 24 }}
           animate={{ opacity: 1, x: 0 }}
-          transition={{ delay: 0.15 }}
-          className="lg:col-span-6 rounded-3xl border border-slate-700/70 bg-slate-900/85 backdrop-blur-xl p-5 flex flex-col justify-between shadow-2xl space-y-3"
+          transition={{ duration: 0.7 }}
+          className="lg:col-span-5 rounded-3xl border border-slate-700/80 bg-slate-900/95 p-5 shadow-2xl space-y-3 relative"
         >
+          <AnimatedCursor x={cutoffTriggered ? 215 : 130} y={cutoffTriggered ? 132 : 48} clicking={sceneElapsed > 6.5 && sceneElapsed < 7.5} />
+
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
-              <Zap className="w-4 h-4" /> অটো-কাটঅফ ও রিমাইন্ডার ইঞ্জিন
+            <span className="text-xs font-bold text-white flex items-center gap-1.5">
+              <Zap className="w-4 h-4 text-amber-400" /> অটো-কাটঅফ ও বাল্ক বিলিং
             </span>
-            <span className="px-2.5 py-0.5 rounded-full bg-slate-800 text-[11px] text-slate-300 font-semibold">
-              VIP / Free এক্সেম্পশন
+            <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-300 border border-blue-500/35">
+              ০% মিসিং বিল
             </span>
           </div>
 
-          <div className="space-y-3 flex-1 flex flex-col justify-center">
-            {steps.map((st, idx) => {
-              const active = idx === stage;
-              return (
-                <motion.div
-                  key={st.label}
-                  animate={{ scale: active ? 1.03 : 0.98, opacity: active ? 1 : 0.45 }}
-                  transition={{ duration: 0.35 }}
-                  className={`rounded-2xl border p-4 ${active ? st.color : 'border-slate-800 bg-slate-950/70 text-slate-400'}`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs sm:text-sm font-bold text-white flex items-center gap-2">
-                      <span className="w-6 h-6 rounded-full bg-slate-950/80 border border-white/15 flex items-center justify-center text-xs">
-                        {idx + 1}
-                      </span>
-                      {st.label}
-                    </span>
-                    <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-slate-950/70 border border-white/15">
-                      {st.badge}
-                    </span>
-                  </div>
-                  <p className="text-[11px] mt-1.5 pl-8 opacity-90">{st.desc}</p>
-                </motion.div>
-              );
-            })}
+          <div className="rounded-2xl border border-slate-800 bg-slate-950/85 p-3 space-y-1.5 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-slate-100">১. প্রি-এক্সপায়ারি অ্যালার্ট</span>
+              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+            </div>
+            <p className="text-[11px] text-slate-400">মেয়াদ শেষের ৩ দিন ও ১ দিন আগে অটো SMS + WhatsApp</p>
+          </div>
+
+          <div
+            className={`rounded-2xl border p-3 transition-colors duration-300 text-xs ${
+              cutoffTriggered ? 'border-rose-500/50 bg-rose-950/35' : 'border-emerald-500/40 bg-emerald-950/25'
+            }`}
+          >
+            <div className="flex items-center justify-between font-bold">
+              <span className="text-white">২. মেয়াদ শেষে অটো ডিসকানেক্ট</span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] ${
+                  cutoffTriggered ? 'bg-rose-500/25 text-rose-200' : 'bg-emerald-500/25 text-emerald-200'
+                }`}
+              >
+                {cutoffTriggered ? 'অটো কাটঅফ সম্পন্ন' : 'এক্টিভ'}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-300 mt-1">
+              পেমেন্ট হলেই ১ সেকেন্ডে অটো চালু + ১-ক্লিক বাল্ক রিনিউ ও বকেয়া লেজার
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 text-[11px]">
+            <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-2.5">
+              <p className="font-bold text-cyan-300">১-ক্লিক বাল্ক রিনিউ</p>
+              <p className="text-slate-400 text-[10px]">একসাথে শত শত গ্রাহক রিনিউ</p>
+            </div>
+            <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-2.5">
+              <p className="font-bold text-amber-300">বকেয়া ও ক্রেডিট লেজার</p>
+              <p className="text-slate-400 text-[10px]">প্রতি টাকার নিখুঁত হিসাব</p>
+            </div>
           </div>
         </motion.div>
       </div>
@@ -563,82 +529,188 @@ export function SceneThreeFtthCutoff({ sceneElapsed }: SceneProps) {
 }
 
 /* ============================================================================
- * SCENE 4: 4-Tier Reseller Financial Waterfall (৳500 Live Split)
+ * SCENE 4: 4-Tier Reseller Cascade + Granular SaaS/Staff RBAC Permissions
  * ========================================================================== */
-export function SceneFourResellerCascade({ sceneElapsed }: SceneProps) {
-  const step = Math.min(5, Math.floor(sceneElapsed / 1.8) + 1);
+export function SceneFourResellerTeam({ sceneElapsed }: SceneProps) {
   const tiers = [
-    { role: 'ISP অ্যাডমিন', note: 'Star Broadband নেট', credit: 300, accent: 'border-blue-400/50 bg-blue-500/15 text-blue-300' },
-    { role: 'রিসেলার', note: 'টিয়ার-১ মার্জিন', credit: 50, accent: 'border-cyan-400/50 bg-cyan-500/15 text-cyan-300' },
-    { role: 'সাব-রিসেলার', note: 'টিয়ার-২ মার্জিন', credit: 50, accent: 'border-indigo-400/50 bg-indigo-500/15 text-indigo-300' },
-    { role: 'ডিলার', note: 'টিয়ার-৩ মার্জিন', credit: 25, accent: 'border-violet-400/50 bg-violet-500/15 text-violet-300' },
-    { role: 'এজেন্ট', note: 'টিয়ার-৪ কমিশন', credit: 75, accent: 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300' },
+    { role: 'ISP অ্যাডমিন / ওনার', price: 'মূল রেট: ৳ ৫০০', profit: '+৳ ১৫০ নেট লাভ', color: 'border-blue-500/45 bg-blue-950/35 text-blue-200' },
+    { role: 'মাস্টার রিসেলার (Tier 1)', price: 'বাই রেট: ৳ ৬৫০', profit: '+৳ ১২০ কমিশন', color: 'border-cyan-500/45 bg-cyan-950/35 text-cyan-200' },
+    { role: 'সাব-রিসেলার (Tier 2)', price: 'বাই রেট: ৳ ৭৭০', profit: '+৳ ১৩০ কমিশন', color: 'border-emerald-500/45 bg-emerald-950/35 text-emerald-200' },
+    { role: 'ডিলার / এরিয়া এজেন্ট (Tier 3–4)', price: 'বাই রেট: ৳ ৯০০', profit: '+৳ ১০০ মার্জিন', color: 'border-amber-500/45 bg-amber-950/35 text-amber-200' },
   ];
 
+  const activeIndex = Math.min(3, Math.floor(sceneElapsed / 2.2));
+
   return (
-    <div className="w-full h-full flex items-center justify-center px-6">
-      <div className="w-full max-w-5xl rounded-3xl border border-slate-700/70 bg-slate-900/90 backdrop-blur-xl p-6 shadow-2xl space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-emerald-500/15 border border-emerald-400/35 flex items-center justify-center text-emerald-300">
-              <Wallet className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-sm sm:text-base font-extrabold text-white">৳৫০০ গ্রাহক রিচার্জে ইনস্ট্যান্ট ওয়ালেট ক্যাসকেড</h3>
-              <p className="text-xs text-slate-400">রিসেলার • সাব-রিসেলার • ডিলার • এজেন্ট — অটো ডাবল-এন্ট্রি লেজার</p>
-            </div>
+    <div className="w-full h-full flex items-center justify-center px-6" style={{ perspective: 1500 }}>
+      <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+        {/* Left: 4-Tier Commission Waterfall */}
+        <div className="lg:col-span-7 space-y-2.5">
+          <div className="flex items-center justify-between px-1">
+            <span className="text-xs font-bold text-white flex items-center gap-1.5">
+              <Layers className="w-4 h-4 text-amber-400" /> ৪-টিয়ার অটো কমিশন ক্যাসকেড (৳১,০০০ রিচার্জে)
+            </span>
           </div>
-
-          <motion.div
-            animate={{ scale: step >= 5 ? [1, 1.06, 1] : 1 }}
-            className="px-4 py-2 rounded-2xl bg-emerald-500/15 border border-emerald-400/40 text-xs font-extrabold text-emerald-300 flex items-center gap-2"
-          >
-            <CheckCircle2 className="w-4 h-4" /> মোট ডিসবার্সড: ৳৫০০.০০
-          </motion.div>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-          {tiers.map((t, i) => {
-            const active = 5 - i <= step;
+          {tiers.map((tier, idx) => {
+            const isHighlighted = idx <= activeIndex;
             return (
               <motion.div
-                key={t.role}
-                animate={{
-                  y: active ? 0 : 14,
-                  opacity: active ? 1 : 0.38,
-                  scale: active ? 1 : 0.96,
-                }}
-                transition={SPRING_SNAPPY}
-                className={`rounded-2xl border p-4 flex flex-col justify-between min-h-[155px] ${
-                  active ? t.accent : 'border-slate-800 bg-slate-950/70 text-slate-400'
+                key={tier.role}
+                initial={{ opacity: 0, x: -24 }}
+                animate={{ opacity: 1, x: idx * 14, scale: idx === activeIndex ? 1.02 : 1 }}
+                transition={{ delay: idx * 0.14, ...SPRING_SNAPPY }}
+                className={`rounded-2xl border p-3.5 backdrop-blur-md transition-all ${tier.color} ${
+                  isHighlighted ? 'ring-1 ring-white/25 shadow-lg' : 'opacity-70'
                 }`}
               >
-                <div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider opacity-85">{t.note}</span>
-                  <h4 className="text-sm font-extrabold text-white mt-1">{t.role}</h4>
-                </div>
-
-                <div className="pt-3 border-t border-white/15">
-                  <p className="text-[10px] text-slate-300">ওয়ালেট ক্রেডিট</p>
-                  <p className="text-xl font-extrabold font-mono text-white mt-0.5">
-                    +{active ? <RollingNumber target={t.credit} prefix="৳" duration={0.7} elapsed={sceneElapsed} /> : '৳০'}
-                  </p>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-7 h-7 rounded-xl bg-white/10 flex items-center justify-center font-bold text-xs">
+                      {idx + 1}
+                    </div>
+                    <div>
+                      <p className="text-xs sm:text-sm font-bold text-white">{tier.role}</p>
+                      <p className="text-[11px] opacity-85">{tier.price}</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-950/75 border border-white/15 text-xs font-extrabold text-emerald-300">
+                    <Wallet className="w-3.5 h-3.5" />
+                    {tier.profit}
+                  </div>
                 </div>
               </motion.div>
             );
           })}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-          <div className="rounded-xl bg-slate-950/80 border border-slate-800 px-3.5 py-2.5 flex items-center gap-2 text-slate-200">
-            <ShieldCheck className="w-4 h-4 text-blue-400 shrink-0" /> কস্ট ফ্লোর লক ও এমআরপি ফলব্যাক
+        {/* Right: Hierarchy Privacy & Granular Team Permission Manager */}
+        <motion.div
+          initial={{ opacity: 0, x: 24, rotateY: -8 }}
+          animate={{ opacity: 1, x: 0, rotateY: 0 }}
+          transition={{ duration: 0.7 }}
+          className="lg:col-span-5 rounded-3xl border border-slate-700/80 bg-slate-900/95 p-5 shadow-2xl space-y-3"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-white flex items-center gap-2">
+              <Lock className="w-4 h-4 text-cyan-400" /> প্রাইভেসি ও টিম পারমিশন
+            </span>
+            <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">
+              ১০০% আইসোলেটেড
+            </span>
           </div>
-          <div className="rounded-xl bg-slate-950/80 border border-slate-800 px-3.5 py-2.5 flex items-center gap-2 text-slate-200">
-            <Activity className="w-4 h-4 text-cyan-400 shrink-0" /> ক্রেডিট লিমিট ও রিয়েল-টাইম লেজার
+
+          <div className="rounded-2xl border border-slate-800 bg-slate-950/80 p-3.5 space-y-2 text-xs">
+            <p className="font-bold text-cyan-300">হায়ারার্কি ডাটা প্রাইভেসি</p>
+            <p className="text-[11px] text-slate-300 leading-relaxed">
+              উপরের রিসেলার তার নিচের ডিলারের হিসাব দেখবেন, কিন্তু এক রিসেলার কখনোই অন্য রিসেলারের গ্রাহক, এরিয়া বা লাভের হিসাব দেখতে পারবেন না।
+            </p>
           </div>
-          <div className="rounded-xl bg-slate-950/80 border border-slate-800 px-3.5 py-2.5 flex items-center gap-2 text-slate-200">
-            <Users className="w-4 h-4 text-emerald-400 shrink-0" /> এরিয়া ও প্যাকেজ পারমিশন কন্ট্রোল
+
+          <div className="rounded-2xl border border-slate-800 bg-slate-950/80 p-3.5 space-y-2">
+            <div className="flex items-center justify-between text-xs font-bold text-white">
+              <span className="flex items-center gap-1.5"><Users className="w-3.5 h-3.5 text-amber-300" /> সেকশন-ভিত্তিক স্টাফ রোল</span>
+              <span className="text-[10px] text-slate-400">১-ক্লিকে টগল</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-[11px]">
+              {['NOC ও রাউটার', 'বিলিং ও লেজার', 'সাপোর্ট টিম', 'রিড-অনলি অডিটর'].map((perm) => (
+                <div key={perm} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-slate-200">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span className="truncate">{perm}</span>
+                </div>
+              ))}
+            </div>
           </div>
+        </motion.div>
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================================
+ * SCENE 5: bKash Official IPN Webhook, Merchant App SMS & Walled-Garden Pay
+ * ========================================================================== */
+export function SceneFivePayments({ sceneElapsed }: SceneProps) {
+  const matched = sceneElapsed >= 3.2;
+  const walledActive = sceneElapsed >= 6.8;
+
+  return (
+    <div className="w-full h-full flex items-center justify-center px-6" style={{ perspective: 1500 }}>
+      <div className="w-full max-w-5xl grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
+        {/* Left: Merchant MFS App Phone */}
+        <motion.div
+          initial={{ opacity: 0, y: 24, rotateY: 12 }}
+          animate={{ opacity: 1, y: 0, rotateY: 4 }}
+          transition={{ duration: 0.7 }}
+          className="md:col-span-5 flex justify-center"
+        >
+          <div className="w-72 rounded-[2.2rem] border-4 border-slate-700 bg-slate-950 p-4 shadow-[0_30px_90px_rgba(236,72,153,0.28)] space-y-3">
+            <div className="w-16 h-1.5 rounded-full bg-slate-800 mx-auto" />
+            <div className="flex items-center justify-between text-[11px] text-slate-400">
+              <span className="font-bold text-pink-300">Mugdho Merchant App</span>
+              <span className="text-emerald-400 font-semibold">Auto Sync</span>
+            </div>
+
+            <div className="rounded-2xl border border-pink-500/40 bg-pink-950/35 p-3 space-y-1">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-bold text-pink-300">bKash / Nagad / Rocket SMS</span>
+                <BellRing className="w-3.5 h-3.5 text-pink-300 animate-bounce" />
+              </div>
+              <p className="text-xs text-white font-semibold">৳ ১,০০০ পেমেন্ট এসেছে</p>
+              <p className="text-[11px] font-mono text-pink-200/90">TrxID: BKH9X82M1 · Ref: rahim_home</p>
+            </div>
+
+            <div
+              className={`rounded-2xl border p-3 transition-all duration-300 ${
+                matched ? 'border-emerald-500/50 bg-emerald-950/40' : 'border-slate-800 bg-slate-900'
+              }`}
+            >
+              <div className="flex items-center gap-2 text-xs font-bold text-white">
+                <CheckCircle2 className={`w-4 h-4 ${matched ? 'text-emerald-400' : 'text-slate-500'}`} />
+                {matched ? 'অটো রিকানেক্ট ও ইনভয়েস পেইড!' : 'TrxID ম্যাচিং চলছে...'}
+              </div>
+              <p className="text-[11px] text-slate-300 mt-1">
+                গ্রাহকের মেয়াদ +৩০ দিন ও রাউটার ১ সেকেন্ডে চালু
+              </p>
+            </div>
+          </div>
+        </motion.div>
+
+        {/* Right: Official Webhook + Walled-Garden Self-Pay */}
+        <div className="md:col-span-7 space-y-3">
+          <div className="rounded-3xl border border-slate-700/80 bg-slate-900/90 p-4 sm:p-5 shadow-2xl space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs sm:text-sm font-bold text-white flex items-center gap-2">
+                <CreditCard className="w-4 h-4 text-cyan-400" /> ডুয়াল পেমেন্ট ইঞ্জিন: PGW ও ফ্রি SMS App
+              </span>
+              <span className="px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-400/35 text-cyan-200 text-[10px] font-bold">
+                কোনো ম্যানুয়াল ঝামেলা নেই
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs font-bold">
+              <div className="rounded-xl bg-pink-500/15 border border-pink-500/35 text-pink-200 py-2">bKash IPN & Paybill</div>
+              <div className="rounded-xl bg-orange-500/15 border border-orange-500/35 text-orange-200 py-2">Nagad</div>
+              <div className="rounded-xl bg-purple-500/15 border border-purple-500/35 text-purple-200 py-2">Rocket / Upay</div>
+              <div className="rounded-xl bg-blue-500/15 border border-blue-500/35 text-blue-200 py-2">SSLCommerz / SurjoPay</div>
+            </div>
+          </div>
+
+          {/* Walled Garden Highlight */}
+          <motion.div
+            animate={{ scale: walledActive ? 1.02 : 1, borderColor: walledActive ? 'rgba(34,211,238,0.55)' : 'rgba(51,65,85,0.8)' }}
+            className="rounded-3xl border bg-gradient-to-br from-slate-900/95 to-cyan-950/35 p-4 sm:p-5 shadow-2xl space-y-2"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs sm:text-sm font-bold text-cyan-200 flex items-center gap-2">
+                <Globe className="w-4 h-4 text-cyan-300" /> Walled-Garden এক্সপায়ার্ড সেলফ-পে পোর্টাল
+              </span>
+              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
+                ১-ক্লিক পে
+              </span>
+            </div>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              লাইনের মেয়াদ শেষ হয়ে ইন্টারনেট বন্ধ থাকলেও গ্রাহক ব্রাউজার খুললেই অটো বিল-পে পেজে চলে যাবেন — নিজের বিকাশ/নগদ দিয়ে বিল দিলেই **১ সেকেন্ডে সংযোগ অটো চালু**! সাপোর্টে ফোন করার দরকারই হবে না।
+            </p>
+          </motion.div>
         </div>
       </div>
     </div>
@@ -646,120 +718,83 @@ export function SceneFourResellerCascade({ sceneElapsed }: SceneProps) {
 }
 
 /* ============================================================================
- * SCENE 5: 3D Smartphone MFS SMS Capture + Interactive 1-Click Payment Click
+ * SCENE 6: WhatsApp NOC, 1-Click Outage Broadcast, Support & BTRC Report
  * ========================================================================== */
-export function SceneFivePayments({ sceneElapsed }: SceneProps) {
-  const scanned = sceneElapsed > 3.2;
-  const cursorClicked = sceneElapsed > 6.5;
+export function SceneSixNocCompliance({ sceneElapsed }: SceneProps) {
+  const showOutage = sceneElapsed >= 3.5;
 
   return (
-    <div className="w-full h-full flex items-center justify-center px-6">
-      <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-        {/* Left: Realistic Smartphone Mockup */}
+    <div className="w-full h-full flex items-center justify-center px-6" style={{ perspective: 1500 }}>
+      <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+        {/* Left: WhatsApp NOC + Outage Broadcast */}
         <motion.div
-          initial={{ opacity: 0, y: 26, rotateZ: -2 }}
-          animate={{ opacity: 1, y: 0, rotateZ: 0 }}
-          transition={SPRING_SNAPPY}
-          className="lg:col-span-5 flex justify-center"
+          initial={{ opacity: 0, x: -24, rotateY: 6 }}
+          animate={{ opacity: 1, x: 0, rotateY: 0 }}
+          className="lg:col-span-6 rounded-3xl border border-emerald-500/35 bg-slate-900/95 p-5 shadow-2xl space-y-3"
         >
-          <div className="w-full max-w-[310px] rounded-[34px] border-4 border-slate-700 bg-slate-950 p-4 shadow-[0_30px_90px_-15px_rgba(236,72,153,0.3)] space-y-3 relative overflow-hidden">
-            {/* Dynamic Island */}
-            <div className="w-24 h-4 rounded-full bg-slate-900 border border-slate-800 mx-auto" />
-
-            <div className="flex items-center justify-between text-[11px] font-bold text-pink-300 pt-1">
-              <span className="flex items-center gap-1.5">
-                <Smartphone className="w-3.5 h-3.5" /> Merchant App
-              </span>
-              <span className="text-[10px] text-slate-400">bKash • Nagad • Rocket • Upay</span>
-            </div>
-
-            {/* Push SMS Card */}
-            <motion.div
-              initial={{ y: -20, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              transition={{ delay: 0.35 }}
-              className="rounded-2xl bg-slate-900 border border-pink-500/40 p-3.5 space-y-1.5 relative overflow-hidden"
-            >
-              {!scanned && (
-                <motion.div
-                  animate={{ y: [0, 75, 0] }}
-                  transition={{ duration: 1.5, repeat: Infinity }}
-                  className="absolute inset-x-0 h-0.5 bg-cyan-400 shadow-[0_0_12px_#22d3ee]"
-                />
-              )}
-              <p className="text-[10px] font-bold text-pink-300">নতুন MFS SMS ডিটেক্টেড</p>
-              <p className="text-xs text-slate-100 leading-relaxed">
-                ৳৫০০ রিসিভড • গ্রাহক: <span className="font-mono text-cyan-300">rahim_home</span>
-                <br />
-                <span className="font-mono text-pink-300 text-[11px]">bKash TrxID: BKH9X82M1</span>
-              </p>
-            </motion.div>
-
-            {/* Auto-Matched Receipt Pill */}
-            <motion.div
-              animate={{ scale: scanned ? 1 : 0.94, opacity: scanned ? 1 : 0.35 }}
-              className="rounded-2xl bg-emerald-500/15 border border-emerald-400/45 p-3.5 flex items-center gap-3"
-            >
-              <CheckCircle2 className="w-6 h-6 text-emerald-400 shrink-0" />
-              <div>
-                <p className="text-xs font-bold text-white">ইনভয়েস পেইড ও লাইন অ্যাক্টিভ</p>
-                <p className="text-[10px] text-emerald-200 mt-0.5">অটো-ম্যাচড • জিরো ম্যানুয়াল কাজ</p>
-              </div>
-            </motion.div>
-          </div>
-        </motion.div>
-
-        {/* Right: Customer Portal with Animated Cursor Clicking 1-Click Pay */}
-        <motion.div
-          initial={{ opacity: 0, x: 26 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ delay: 0.2 }}
-          className="lg:col-span-7 rounded-3xl border border-slate-700/70 bg-slate-900/90 backdrop-blur-xl p-6 space-y-4 relative overflow-hidden shadow-2xl"
-        >
-          <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-            <div>
-              <p className="text-xs text-cyan-300 font-bold flex items-center gap-1.5">
-                <CreditCard className="w-4 h-4" /> ১-ক্লিক পে ও কাস্টমার সেলফ-কেয়ার
-              </p>
-              <h4 className="text-base font-extrabold text-white mt-1">Star Broadband পোর্টাল • rahim_home</h4>
-            </div>
-            <span className="px-3 py-1 rounded-full bg-blue-500/15 border border-blue-400/30 text-blue-300 text-xs font-bold">
-              ৩০ Mbps আনলিমিটেড
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-emerald-300 flex items-center gap-2">
+              <MessageSquare className="w-4 h-4" /> অটো WhatsApp NOC ও এরিয়া আউটেজ অ্যালার্ট
+            </span>
+            <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 font-bold">
+              নিজের নম্বর থেকেই
             </span>
           </div>
 
-          <div className="grid grid-cols-3 gap-3 text-center">
-            <div className="rounded-2xl bg-slate-950/80 border border-slate-800 p-3">
-              <p className="text-[10px] text-slate-400">লেজার পাওয়ার</p>
-              <p className="text-sm font-extrabold font-mono text-emerald-300 mt-1">-18.4 dBm</p>
+          <div className="rounded-2xl border border-slate-800 bg-slate-950/90 p-3.5 text-xs space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-rose-300">● NOC অ্যালার্ট: Core-Router-02</span>
+              <span className="text-[10px] text-slate-400">তাৎক্ষণিক</span>
             </div>
-            <div className="rounded-2xl bg-slate-950/80 border border-slate-800 p-3">
-              <p className="text-[10px] text-slate-400">লাইভ স্পিড</p>
-              <p className="text-sm font-extrabold font-mono text-cyan-300 mt-1">২৮.৬ Mbps</p>
+            <p className="text-slate-300 text-[11px]">
+              রাউটার বা OLT ডাউন হওয়া মাত্র ও রিকভার হলেই অ্যাডমিন WhatsApp গ্রুপে অটো মেসেজ!
+            </p>
+          </div>
+
+          <motion.div
+            animate={{ opacity: showOutage ? 1 : 0.45, y: showOutage ? 0 : 8 }}
+            className="rounded-2xl border border-amber-500/40 bg-amber-950/30 p-3.5 text-xs space-y-1"
+          >
+            <div className="flex items-center justify-between font-bold text-amber-200">
+              <span>১-ক্লিক এরিয়া আউটেজ ব্রডকাস্ট</span>
+              <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-[10px]">৩৪০ গ্রাহককে পাঠানো হয়েছে</span>
             </div>
-            <div className="rounded-2xl bg-slate-950/80 border border-slate-800 p-3">
-              <p className="text-[10px] text-slate-400">বিলের অবস্থা</p>
-              <p className="text-sm font-extrabold text-white mt-1">{cursorClicked ? 'পরিশোধিত' : '৳৫০০ বকেয়া'}</p>
+            <p className="text-[11px] text-amber-100/80">
+              ফাইবার কাটা বা মেইনটেন্যান্সের সময় পুরো সাব-এরিয়ার সব গ্রাহককে একসাথে SMS/WhatsApp নোটিশ।
+            </p>
+          </motion.div>
+        </motion.div>
+
+        {/* Right: BTRC 15-Column Excel, Ticket & Import */}
+        <motion.div
+          initial={{ opacity: 0, x: 24, rotateY: -6 }}
+          animate={{ opacity: 1, x: 0, rotateY: 0 }}
+          className="lg:col-span-6 rounded-3xl border border-blue-500/35 bg-slate-900/95 p-5 shadow-2xl space-y-3"
+        >
+          <div className="rounded-2xl border border-emerald-500/35 bg-emerald-950/25 p-4 flex items-center justify-between gap-3">
+            <div className="space-y-1">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-300">
+                <FileSpreadsheet className="w-4 h-4" /> ১-ক্লিক BTRC Monthly Return
+              </span>
+              <p className="text-sm font-extrabold text-white">১৫-কলাম BTRC Excel অটো জেনারেট</p>
+              <p className="text-[11px] text-slate-300">এক ক্লিকেই ফরম্যাট করা Excel ডাউনলোড — ঘণ্টার পর ঘণ্টা টাইপ নয়</p>
+            </div>
+            <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center shrink-0">
+              <CheckCircle2 className="w-6 h-6 text-emerald-300" />
             </div>
           </div>
 
-          <div className="relative pt-1">
-            <motion.div
-              animate={{ scale: cursorClicked ? [1, 0.96, 1] : 1 }}
-              className={`w-full py-3 rounded-2xl text-center text-sm font-extrabold text-white shadow-lg transition-colors ${
-                cursorClicked
-                  ? 'bg-gradient-to-r from-emerald-600 to-teal-500 shadow-emerald-600/30'
-                  : 'bg-gradient-to-r from-blue-600 to-cyan-500 shadow-blue-600/30'
-              }`}
-            >
-              {cursorClicked ? 'পেমেন্ট সফল • সংযোগ ১ সেকেন্ডেই চালু হয়েছে!' : '১-ক্লিকে এখনই বিল পরিশোধ করুন'}
-            </motion.div>
-
-            <AnimatedCursor
-              x={sceneElapsed < 4.5 ? 60 : 210}
-              y={sceneElapsed < 4.5 ? -30 : 18}
-              clicking={sceneElapsed >= 6.3 && sceneElapsed <= 7.0}
-            />
+          <div className="grid grid-cols-2 gap-3 text-xs">
+            <div className="rounded-2xl border border-slate-800 bg-slate-950/85 p-3.5 space-y-1">
+              <TicketCheck className="w-4 h-4 text-cyan-300" />
+              <p className="font-bold text-white">সাপোর্ট টিকিট সিস্টেম</p>
+              <p className="text-[11px] text-slate-400">গ্রাহক অ্যাপ থেকে টিকিট, টেকনিশিয়ান অ্যাসাইন ও ট্র্যাকিং</p>
+            </div>
+            <div className="rounded-2xl border border-slate-800 bg-slate-950/85 p-3.5 space-y-1">
+              <Sparkles className="w-4 h-4 text-amber-300" />
+              <p className="font-bold text-white">Excel বাল্ক ইমপোর্ট</p>
+              <p className="text-[11px] text-slate-400">পুরোনো সফটওয়্যার থেকে ৫ মিনিটেই সব গ্রাহক ইমপোর্ট</p>
+            </div>
           </div>
         </motion.div>
       </div>
@@ -768,147 +803,158 @@ export function SceneFivePayments({ sceneElapsed }: SceneProps) {
 }
 
 /* ============================================================================
- * SCENE 6: WhatsApp NOC + BTRC Excel Sweep -> Apple Keynote CTA Finale
+ * SCENE 7: WHY LEAVE OTHERS & CHOOSE MUGDHO (Direct Competitive Breakdown)
  * ========================================================================== */
-export function SceneSixComplianceCta({ sceneElapsed }: SceneProps) {
-  const finale = sceneElapsed >= 8.8;
-  const [, setPulse] = useState(0);
-  useEffect(() => {
-    const id = setInterval(() => setPulse((p) => p + 1), 1000);
-    return () => clearInterval(id);
-  }, []);
+export function SceneSevenWhySwitch({ sceneElapsed }: SceneProps) {
+  const rows = [
+    {
+      bad: 'প্রতি রাউটারে পাবলিক IP খরচ + প্রাইভেট OLT চলে না',
+      good: 'পাবলিক IP ছাড়াই Cloud VPN + প্রাইভেট IP-তে ৭টি OLT সিঙ্ক',
+    },
+    {
+      bad: '৫–১৫ মিনিট পরপর ধীরগতির রাউটার পোলিং',
+      good: '১ সেকেন্ডে লাইভ অনলাইন/অফলাইন ও ট্রাফিক মনিটরিং',
+    },
+    {
+      bad: 'হাতে bKash TrxID চেক অথবা ব্যয়বহুল আলাদা থার্ড-পার্টি গেটওয়ে',
+      good: 'Official bKash Webhook + ফ্রি MFS SMS App (bKash/Nagad/Rocket)',
+    },
+    {
+      bad: 'লাইন বন্ধ হলে গ্রাহক ফোন করে বিরক্ত করে',
+      good: 'Walled-Garden Self-Pay — নেট ছাড়াই বিল দিয়ে ১ সেকেন্ডে চালু',
+    },
+    {
+      bad: 'রিসেলারের হাতে হিসাব ও ডেটা মিক্সিং ঝামেলা',
+      good: '৪-টিয়ার অটো কমিশন ক্যাসকেড + ১০০% হায়ারার্কি প্রাইভেসি',
+    },
+    {
+      bad: 'GIS ম্যাপ, WhatsApp NOC ও BTRC রিপোর্টের জন্য আলাদা খরচ',
+      good: 'FTTH GIS + WhatsApp NOC + BTRC Excel + ২টি অ্যাপ সব একসাথে',
+    },
+  ];
 
-  if (finale) {
-    return (
-      <div className="w-full h-full flex items-center justify-center px-6">
-        <motion.div
-          initial={{ opacity: 0, scale: 0.9, y: 20 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-          className="w-full max-w-3xl text-center space-y-6 rounded-3xl border border-blue-500/35 bg-gradient-to-b from-slate-900/95 via-slate-900/95 to-blue-950/50 p-9 shadow-[0_40px_130px_-20px_rgba(37,99,235,0.5)]"
-        >
-          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-blue-500/15 border border-blue-400/40 text-blue-200 text-xs font-bold">
-            <Sparkles className="w-4 h-4 text-cyan-300" /> বাংলাদেশের স্মার্ট ISP ক্লাউড
-          </div>
-
-          <h2 className="text-3xl sm:text-5xl font-extrabold text-white leading-tight">
-            আপনার ISP ব্যবসাকে নিয়ে যান{' '}
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-cyan-300 to-emerald-300">
-              নেক্সট লেভেলে
-            </span>
-          </h2>
-
-          <p className="text-sm sm:text-base text-slate-300 max-w-xl mx-auto leading-relaxed">
-            MikroTik • ৭ OLT • FTTH GIS • ৪-টিয়ার রিসেলার • MFS অটো-টপআপ • BTRC রিপোর্ট — সবকিছু এক অটোমেটেড সলিউশনে।
-          </p>
-
-          <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
-            <motion.div
-              animate={{ scale: [1, 1.05, 1] }}
-              transition={{ duration: 1.7, repeat: Infinity }}
-              className="px-8 py-3.5 rounded-2xl bg-gradient-to-r from-blue-600 to-cyan-500 text-white font-extrabold text-base shadow-[0_12px_35px_rgba(37,99,235,0.45)] flex items-center gap-2.5"
-            >
-              <Network className="w-5 h-5" /> আজই ফ্রি ডেমো দেখুন
-            </motion.div>
-            <div className="px-5 py-3.5 rounded-2xl border border-slate-700 bg-slate-950/80 text-slate-200 text-xs sm:text-sm font-bold">
-              ৭ দিন ফ্রি ট্রায়াল • ২৪/৭ ডেডিকেটেড সাপোর্ট
-            </div>
-          </div>
-        </motion.div>
-      </div>
-    );
-  }
+  const highlightCount = Math.min(rows.length, Math.floor(sceneElapsed / 1.45) + 1);
 
   return (
-    <div className="w-full h-full flex items-center justify-center px-6">
-      <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-5 items-center relative">
-        {/* Left: WhatsApp NOC Dark Mode Alert */}
-        <motion.div
-          initial={{ opacity: 0, x: -24 }}
-          animate={{ opacity: 1, x: 0 }}
-          className="lg:col-span-6 rounded-3xl border border-emerald-500/35 bg-slate-900/90 p-5 space-y-3 shadow-2xl"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-emerald-300 flex items-center gap-2">
-              <MessageSquare className="w-4 h-4" /> WhatsApp NOC অটো অ্যালার্ট
-            </span>
-            <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
-              অ্যান্টি-ফ্ল্যাপ সুরক্ষা
-            </span>
+    <div className="w-full h-full flex items-center justify-center px-4 sm:px-6" style={{ perspective: 1500 }}>
+      <div className="w-full max-w-5xl space-y-3">
+        <div className="grid grid-cols-12 gap-3 px-2 text-xs sm:text-sm font-extrabold">
+          <div className="col-span-5 flex items-center gap-2 text-rose-300">
+            <AlertTriangle className="w-4 h-4 shrink-0" /> সাধারণ / পুরোনো সফটওয়্যার
           </div>
-
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.35 }}
-            className="rounded-2xl rounded-tl-sm bg-emerald-950/60 border border-emerald-500/30 p-3.5 text-xs text-slate-100 leading-relaxed"
-          >
-            <p className="font-bold text-emerald-300 mb-1">Star Broadband NOC বট</p>
-            [রিকভারি অ্যালার্ট] POP-০১ রাউটার পুনরায় অনলাইন হয়েছে। মোট ডাউনটাইম: ১২ সেকেন্ড।
-          </motion.div>
-
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 1.5 }}
-            className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 flex items-center justify-between gap-3"
-          >
-            <div className="flex items-center gap-2.5">
-              <BellRing className="w-4 h-4 text-amber-300 shrink-0" />
-              <div>
-                <p className="text-xs font-bold text-white">১-ক্লিক এরিয়া আউটেজ ব্রডকাস্ট</p>
-                <p className="text-[11px] text-slate-300">SMS + WhatsApp + কাস্টমার পোর্টাল ব্যানার</p>
-              </div>
-            </div>
-            <span className="text-[10px] font-bold text-amber-300 shrink-0">সম্পন্ন</span>
-          </motion.div>
-        </motion.div>
-
-        {/* Right: 15-Column BTRC Excel Sheet Preview */}
-        <motion.div
-          initial={{ opacity: 0, x: 24 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ delay: 0.2 }}
-          className="lg:col-span-6 rounded-3xl border border-blue-500/35 bg-slate-900/90 p-5 space-y-4 shadow-2xl relative"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-blue-300 flex items-center gap-2">
-              <FileSpreadsheet className="w-4 h-4" /> ১৫-কলাম BTRC মাসিক রিটার্ন
-            </span>
-            <span className="px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-200 text-[10px] font-bold">
-              ৫% ভ্যাট অটো-হিসাব
-            </span>
+          <div className="col-span-2 text-center text-slate-500">VS</div>
+          <div className="col-span-5 flex items-center gap-2 text-cyan-300">
+            <Zap className="w-4 h-4 shrink-0" /> মুগ্ধ ISP ক্লাউড
           </div>
+        </div>
 
-          <div className="rounded-2xl border border-slate-800 bg-slate-950/90 p-3.5 text-[11px] font-mono text-slate-300 space-y-2">
-            <div className="grid grid-cols-4 gap-2 text-blue-300 font-bold border-b border-slate-800 pb-1.5">
-              <span>ক্লায়েন্ট</span>
-              <span>ব্যান্ডউইথ</span>
-              <span>আইডি</span>
-              <span className="text-right">ভ্যাট-ছাড়া</span>
-            </div>
-            <div className="grid grid-cols-4 gap-2">
-              <span>Home</span>
-              <span>30 Mbps</span>
-              <span>rahim_home</span>
-              <span className="text-right text-emerald-300">৳৪৭৬.১৯</span>
-            </div>
-            <div className="grid grid-cols-4 gap-2 opacity-75">
-              <span>SME</span>
-              <span>50 Mbps</span>
-              <span>karim_net</span>
-              <span className="text-right text-emerald-300">৳৯৫২.৩৮</span>
-            </div>
-          </div>
+        <div className="space-y-2">
+          {rows.map((r, idx) => {
+            const visible = idx < highlightCount;
+            return (
+              <motion.div
+                key={r.good}
+                initial={{ opacity: 0, y: 12, rotateX: 8 }}
+                animate={{ opacity: visible ? 1 : 0.25, y: 0, rotateX: 0 }}
+                transition={{ delay: idx * 0.08, duration: 0.35 }}
+                className="grid grid-cols-12 gap-2.5 items-stretch text-[11px] sm:text-xs"
+              >
+                <div className="col-span-5 rounded-xl border border-rose-500/30 bg-rose-950/35 px-3 py-2 flex items-center gap-2 text-rose-100/90">
+                  <XCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                  <span className="leading-snug">{r.bad}</span>
+                </div>
 
-          <div className="relative">
-            <div className="w-full py-2.5 rounded-xl bg-blue-600 text-white text-xs font-bold text-center">
-              ১-ক্লিকে BTRC Excel রিপোর্ট ডাউনলোড
-            </div>
-            <AnimatedCursor x={220} y={14} clicking={sceneElapsed > 4.2 && sceneElapsed < 5.0} />
-          </div>
-        </motion.div>
+                <div className="col-span-1 hidden sm:flex items-center justify-center text-cyan-400">
+                  <ArrowRight className="w-4 h-4" />
+                </div>
+
+                <div
+                  className={`col-span-7 sm:col-span-6 rounded-xl border px-3 py-2 flex items-center gap-2 font-semibold transition-all ${
+                    visible
+                      ? 'border-emerald-400/50 bg-gradient-to-r from-cyan-950/60 to-emerald-950/50 text-white shadow-[0_0_25px_rgba(16,185,129,0.16)]'
+                      : 'border-slate-800 bg-slate-900/60 text-slate-400'
+                  }`}
+                >
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span className="leading-snug">{r.good}</span>
+                </div>
+              </motion.div>
+            );
+          })}
+        </div>
       </div>
+    </div>
+  );
+}
+
+/* ============================================================================
+ * SCENE 8: Complete Feature Matrix Summary & Final CTA Launch Card
+ * ========================================================================== */
+export function SceneEightLaunchCta({ sceneElapsed }: SceneProps) {
+  const pulse = sceneElapsed > 1.5;
+
+  const pillars = [
+    'MikroTik v6/v7 + Cloud VPN',
+    '৭টি OLT + Private IP সিঙ্ক',
+    'FTTH GIS ফাইবার ম্যাপ',
+    '৪-টিয়ার রিসেলার ক্যাসকেড',
+    'bKash IPN + MFS SMS App',
+    'Walled-Garden এক্সপায়ার্ড পে',
+    'WhatsApp NOC & আউটেজ',
+    '১৫-কলাম BTRC Excel রিপোর্ট',
+  ];
+
+  return (
+    <div className="w-full h-full flex items-center justify-center px-6" style={{ perspective: 1600 }}>
+      <motion.div
+        initial={{ opacity: 0, scale: 0.9, rotateX: 10 }}
+        animate={{ opacity: 1, scale: 1, rotateX: 0 }}
+        transition={{ duration: 0.75, ease: [0.16, 1, 0.3, 1] }}
+        className="w-full max-w-4xl rounded-3xl border border-cyan-400/45 bg-gradient-to-br from-slate-900/95 via-slate-900/92 to-blue-950/75 p-6 sm:p-8 text-center shadow-[0_40px_120px_rgba(37,99,235,0.45)] space-y-5 relative overflow-hidden"
+      >
+        <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 text-xs font-bold">
+          <Sparkles className="w-4 h-4" /> পুরোনো সফটওয়্যার থেকে ৫ মিনিটেই Excel দিয়ে ডেটা মাইগ্রেশন
+        </div>
+
+        <h2 className="text-2xl sm:text-4xl font-extrabold text-white leading-tight">
+          একটি সফটওয়্যারেই আপনার{' '}
+          <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 via-blue-300 to-emerald-300">
+            সম্পূর্ণ ISP ব্যবসা অটোমেটেড
+          </span>
+        </h2>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-left">
+          {pillars.map((item, i) => (
+            <motion.div
+              key={item}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.1 + i * 0.06 }}
+              className="rounded-xl border border-slate-700/80 bg-slate-950/75 px-3 py-2 flex items-center gap-2 text-[11px] font-semibold text-slate-100"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+              <span>{item}</span>
+            </motion.div>
+          ))}
+        </div>
+
+        <motion.div
+          animate={{ scale: pulse ? [1, 1.03, 1] : 1 }}
+          transition={{ duration: 2.2, repeat: Infinity, ease: 'easeInOut' }}
+          className="pt-1 flex flex-col sm:flex-row items-center justify-center gap-3"
+        >
+          <a
+            href="/login"
+            className="inline-flex items-center gap-2.5 px-7 py-3.5 rounded-2xl bg-gradient-to-r from-blue-600 via-cyan-500 to-emerald-500 text-white font-extrabold text-sm sm:text-base shadow-[0_18px_45px_rgba(34,211,238,0.38)] hover:brightness-110 transition-all"
+          >
+            <Zap className="w-5 h-5" />
+            আজই ফ্রি ডেমো ও ট্রায়াল শুরু করুন
+          </a>
+          <span className="text-xs font-semibold text-slate-300">
+            ডেডিকেটেড অনবোর্ডিং ও ২৪/৭ মাইগ্রেশন সাপোর্ট
+          </span>
+        </motion.div>
+      </motion.div>
     </div>
   );
 }

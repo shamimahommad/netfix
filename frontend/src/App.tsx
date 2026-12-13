@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { ToastProvider } from './contexts/ToastContext';
@@ -20,7 +20,7 @@ import SaaSSmsPage from './pages/SaaSSmsPage';
 import SaaSFinancePage from './pages/SaaSFinancePage';
 import TenantSaasBillingPage from './pages/TenantSaasBillingPage';
 import LegalPolicyPage from './pages/LegalPolicyPage';
-import PromoReelPage from './pages/PromoReelPage';
+const PromoReelPage = lazy(() => import('./pages/PromoReelPage'));
 import GlobalCustomersPage from './pages/GlobalCustomersPage';
 import GlobalNetworkPage from './pages/GlobalNetworkPage';
 import TenantDashboard from './pages/TenantDashboard';
@@ -271,7 +271,7 @@ function AppContent() {
           {surface === 'landing' ? (
             <Routes>
               <Route path="/" element={<LandingPage />} />
-              <Route path="/promo-reel" element={<PromoReelPage />} />
+              <Route path="/promo-reel" element={<Suspense fallback={<div className="min-h-screen bg-[#040711]" />}><PromoReelPage /></Suspense>} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           ) : surface === 'pay' ? (
@@ -284,7 +284,7 @@ function AppContent() {
             <Routes>
               {/* App / Local Public & Auth routes */}
               <Route path="/landing" element={<LandingPage />} />
-              <Route path="/promo-reel" element={<PromoReelPage />} />
+              <Route path="/promo-reel" element={<Suspense fallback={<div className="min-h-screen bg-[#040711]" />}><PromoReelPage /></Suspense>} />
               <Route path="/terms" element={<LegalPolicyPage />} />
               <Route path="/privacy" element={<LegalPolicyPage />} />
               <Route path="/refund-policy" element={<LegalPolicyPage />} />
