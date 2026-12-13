@@ -769,7 +769,7 @@ export default function TenantSaasBillingPage() {
       {/* Pay Invoice Modal */}
       {payingInvoice && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-2xl max-w-md w-full p-5 sm:p-6 space-y-5 shadow-xl">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-5 shadow-xl">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
               <h3 className="text-base font-bold text-slate-900 dark:text-white">Pay SaaS Invoice</h3>
               <span className="text-xs font-semibold text-blue-600">{payingInvoice.invoiceNo}</span>
@@ -782,7 +782,7 @@ export default function TenantSaasBillingPage() {
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                 Select Payment Gateway
               </label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {(data?.paymentMethods?.length ? data.paymentMethods : [{ gateway: 'bkash', label: 'bKash' }]).map((pm) => (
                   <button
                     key={pm.gateway}

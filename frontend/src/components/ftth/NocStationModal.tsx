@@ -196,7 +196,7 @@ export default function NocStationModal({ isOpen, onClose, onSuccess, stationToE
                 Auto-Detect Current GPS
               </button>
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="text-[11px] text-slate-500 dark:text-slate-400 mb-1 block">Latitude</label>
                 <input

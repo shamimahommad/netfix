@@ -40,6 +40,11 @@ export default function AppLayout({ sidebarItems, userType, children }: AppLayou
     refreshMe();
   }, [refreshMe, location.pathname]);
 
+  // Auto-close mobile drawer on route navigation (including browser Back/Forward)
+  useEffect(() => {
+    setSidebarOpen(false);
+  }, [location.pathname]);
+
   // On mobile, lock body scroll when sidebar is open so content behind doesn't scroll
   useEffect(() => {
     if (sidebarOpen && typeof document !== 'undefined') {

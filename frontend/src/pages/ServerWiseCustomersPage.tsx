@@ -723,8 +723,8 @@ export default function ServerWiseCustomersPage() {
                       {isExpanded && (
                         <tr className="bg-slate-50/70 dark:bg-slate-950/40 border-b border-slate-100 dark:border-slate-800">
                           <td colSpan={8} className="py-3 px-4 sm:px-14">
-                            <div className="w-full max-w-3xl mx-auto rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden">
-                              <table className="w-full text-left border-collapse text-xs">
+                            <div className="w-full max-w-3xl mx-auto rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-x-auto">
+                              <table className="w-full min-w-[540px] text-left border-collapse text-xs">
                                 <thead>
                                   <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 font-semibold uppercase tracking-wider">
                                     <th className="py-2.5 px-3 text-center w-10">SL</th>

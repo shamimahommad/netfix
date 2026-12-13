@@ -1446,7 +1446,7 @@ export default function OltDetailPage() {
       {/* Full Screen Sync Loading Modal */}
       {isSyncing && !isSyncMinimized && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="relative w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden">
+          <div className="relative w-full max-w-lg max-h-[90dvh] overflow-y-auto bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-2xl">
             {/* Clean Top Progress Track */}
             <div className="h-1 w-full bg-slate-100 dark:bg-slate-800">
               <div

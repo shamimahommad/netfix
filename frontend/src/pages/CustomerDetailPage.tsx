@@ -1551,7 +1551,7 @@ export default function CustomerDetailPage() {
       {/* Router Login Modal */}
       {isRouterModalOpen && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="rounded-2xl bg-white/95 dark:bg-slate-800/95 backdrop-blur-lg shadow-2xl max-w-md w-full border border-sky-200/80 dark:border-slate-600">
+          <div className="rounded-2xl bg-white/95 dark:bg-slate-800/95 backdrop-blur-lg shadow-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto border border-sky-200/80 dark:border-slate-600">
             <div className="p-4 border-b border-sky-200/60 dark:border-slate-600 flex justify-between items-center bg-sky-50/80 dark:bg-sky-900/20 rounded-t-2xl">
               <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <span className="p-1.5 rounded-lg bg-sky-100 dark:bg-sky-900/40">
@@ -1699,7 +1699,7 @@ export default function CustomerDetailPage() {
       {/* Add Area Modal */}
       {isAddAreaModalOpen && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="rounded-2xl bg-white dark:bg-slate-800 shadow-2xl max-w-md w-full border border-sky-200/80 dark:border-slate-600">
+          <div className="rounded-2xl bg-white dark:bg-slate-800 shadow-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto border border-sky-200/80 dark:border-slate-600">
             <div className="p-4 border-b border-sky-200/60 dark:border-slate-600 flex justify-between items-center bg-sky-50/80 dark:bg-sky-900/20 rounded-t-2xl">
               <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <span className="p-1.5 rounded-lg bg-sky-100 dark:bg-sky-900/40">
@@ -1779,7 +1779,7 @@ export default function CustomerDetailPage() {
       {/* Ping Modal - sky/teal modern UI */}
       {isPingModalOpen && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="rounded-2xl bg-white/95 dark:bg-slate-800/95 backdrop-blur-lg shadow-2xl max-w-lg w-full border border-sky-200/80 dark:border-slate-600 overflow-hidden">
+          <div className="rounded-2xl bg-white/95 dark:bg-slate-800/95 backdrop-blur-lg shadow-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto border border-sky-200/80 dark:border-slate-600">
             <div className="bg-gradient-to-r from-sky-500 to-teal-600 dark:from-sky-600 dark:to-teal-700 px-5 py-4 flex justify-between items-center">
               <h3 className="text-lg font-semibold text-white flex items-center gap-2">
                 <span className="p-1.5 bg-white/20 rounded-lg">
@@ -1850,7 +1850,7 @@ export default function CustomerDetailPage() {
       {/* Sync Modal - sky/teal */}
       {isSyncModalOpen && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="rounded-2xl bg-white/95 dark:bg-slate-800/95 backdrop-blur-lg shadow-2xl max-w-lg w-full border border-sky-200/80 dark:border-slate-600 overflow-hidden">
+          <div className="rounded-2xl bg-white/95 dark:bg-slate-800/95 backdrop-blur-lg shadow-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto border border-sky-200/80 dark:border-slate-600">
             <div className="bg-gradient-to-r from-sky-500 to-teal-600 dark:from-sky-600 dark:to-teal-700 px-5 py-4 flex justify-between items-center">
               <h3 className="text-lg font-semibold text-white flex items-center gap-2">
                 <span className="p-1.5 bg-white/20 rounded-lg">
@@ -1941,7 +1941,7 @@ export default function CustomerDetailPage() {
       {/* Disconnect PPPoE Session Modal */}
       {isDisconnectModalOpen && customerData && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="rounded-2xl bg-white/95 dark:bg-slate-800/95 backdrop-blur-lg shadow-2xl max-w-lg w-full border border-red-200/80 dark:border-red-900/50 overflow-hidden">
+          <div className="rounded-2xl bg-white/95 dark:bg-slate-800/95 backdrop-blur-lg shadow-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto border border-red-200/80 dark:border-red-900/50">
             <div className="bg-gradient-to-r from-red-600 to-rose-600 px-5 py-4 flex justify-between items-center text-white">
               <h3 className="text-lg font-bold flex items-center gap-2">
                 <span className="p-1.5 bg-white/20 rounded-lg">
@@ -2412,7 +2412,7 @@ export default function CustomerDetailPage() {
       {/* Migration Modal */}
       {isChangePackageModalOpen && customerData && id && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-4 md:p-6">
-          <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl max-w-md w-full overflow-hidden flex flex-col">
+          <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto flex flex-col">
             <div className="sticky top-0 bg-gradient-to-r from-orange-500 to-red-600 dark:from-orange-600 dark:to-red-700 px-4 py-4 flex items-center justify-between z-10">
               <div className="flex items-center gap-2.5">
                 <div className="p-1.5 bg-white/20 rounded-lg backdrop-blur-sm">
@@ -2508,7 +2508,7 @@ export default function CustomerDetailPage() {
       {/* Cash Received Modal */}
       {isCashReceivedModalOpen && id && customerData && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4 sm:p-5 md:p-6">
-          <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-sky-200/80 dark:border-slate-600">
+          <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto border border-sky-200/80 dark:border-slate-600">
             <div className="sticky top-0 bg-gradient-to-r from-sky-500 to-teal-600 dark:from-sky-600 dark:to-teal-700 px-5 py-4 sm:px-6 sm:py-5 flex items-center justify-between z-10 rounded-t-2xl">
               <div className="flex items-center gap-2.5">
                 <div className="p-1.5 bg-white/20 rounded-lg backdrop-blur-sm">
@@ -2661,7 +2661,7 @@ export default function CustomerDetailPage() {
       {/* Quick SMS Notification Modal */}
       {isSmsModalOpen && customerData && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4 sm:p-5 md:p-6 animate-in fade-in duration-200">
-          <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl border border-sky-200/80 dark:border-slate-700 max-w-lg w-full overflow-hidden">
+          <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl border border-sky-200/80 dark:border-slate-700 max-w-lg w-full max-h-[90dvh] overflow-y-auto">
             <div className="bg-gradient-to-r from-teal-500 to-emerald-600 px-5 py-4 flex items-center justify-between text-white">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 bg-white/20 rounded-xl backdrop-blur-sm">

@@ -56,7 +56,7 @@ export function ToastComponent({ toast, onClose }: ToastProps) {
   return (
     <div
       className={`
-        flex items-center gap-3 px-4 py-3 rounded-lg shadow-md min-w-[300px] max-w-md
+        flex items-center gap-3 px-4 py-3 rounded-lg shadow-md w-[calc(100vw-2rem)] sm:w-auto sm:min-w-[300px] sm:max-w-md
         ${typeStyles[toast.type]}
         animate-in slide-in-from-top-5 fade-in duration-300
       `}

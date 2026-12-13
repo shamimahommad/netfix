@@ -1320,7 +1320,7 @@ export const SaaSSettingsPage: React.FC = () => {
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                   VPN Gateway IP &amp; Pool CIDR
                 </label>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <input
                     type="text"
                     value={vpnGatewayIp}
@@ -1900,7 +1900,7 @@ export const SaaSSettingsPage: React.FC = () => {
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                   VPN Gateway IP &amp; Pool CIDR
                 </label>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <input
                     type="text"
                     value={vpnGatewayIp}
@@ -2414,7 +2414,7 @@ export const SaaSSettingsPage: React.FC = () => {
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                   VPN Gateway IP &amp; Pool CIDR
                 </label>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <input
                     type="text"
                     value={vpnGatewayIp}

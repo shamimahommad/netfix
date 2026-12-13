@@ -565,7 +565,7 @@ export default function FtthMapPage() {
                 }}
               >
                 <Popup className="ftth-noc-popup">
-                  <div className="w-[280px] text-left p-1">
+                  <div className="w-[260px] max-w-[75vw] text-left p-1">
                     <div className="flex items-center justify-between pb-2 border-b border-slate-200">
                       <div>
                         <h4 className="font-bold text-slate-900 text-sm">{station.name}</h4>
@@ -657,7 +657,7 @@ export default function FtthMapPage() {
                 }}
               >
                 <Popup className="ftth-box-popup">
-                  <div className="w-[260px] text-left p-1">
+                  <div className="w-[250px] max-w-[75vw] text-left p-1">
                     {/* Header */}
                     <div className="flex items-center justify-between pb-2 border-b border-slate-200">
                       <div>

@@ -267,7 +267,7 @@ function AppContent() {
   return (
     <BrowserRouter>
       <div className="h-screen flex flex-col overflow-hidden">
-        <main className="flex-1 flex flex-col min-h-0 overflow-auto">
+        <main className="flex-1 flex flex-col min-h-0 overflow-y-auto overflow-x-hidden">
           {surface === 'landing' ? (
             <Routes>
               <Route path="/" element={<LandingPage />} />

@@ -703,7 +703,7 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
         {/* Theme Toggle */}
         <button
           onClick={toggleTheme}
-          className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors border border-slate-200 dark:border-slate-700"
+          className="min-w-[36px] min-h-[36px] p-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors border border-slate-200 dark:border-slate-700 flex items-center justify-center"
           aria-label="Toggle theme"
           title={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
         >
@@ -893,14 +893,14 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
           <button
             type="button"
             onClick={() => setIsAvatarDropdownOpen((o) => !o)}
-            className="w-8 h-8 rounded-full bg-gradient-to-br from-blue-600 to-cyan-600 flex items-center justify-center text-white shadow-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
+            className="w-9 h-9 rounded-full bg-gradient-to-br from-blue-600 to-cyan-600 flex items-center justify-center text-white shadow-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
             aria-label="User menu"
             aria-expanded={isAvatarDropdownOpen}
           >
             <span className="text-xs font-medium">{userInitials}</span>
           </button>
           {isAvatarDropdownOpen && (
-            <div className="absolute right-0 top-full mt-2 w-56 py-1.5 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 z-50">
+            <div className="absolute right-0 top-full mt-2 w-56 max-w-[calc(100vw-1rem)] py-1.5 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 z-50">
               {user?.user_type === 'saas' && location.pathname.startsWith('/dashboard') && (
                 <button
                   type="button"

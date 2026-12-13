@@ -2507,7 +2507,7 @@ Domain / Host:       ${window.location.origin}
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white dark:bg-slate-800 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-700 p-6 w-full max-w-sm"
+              className="bg-white dark:bg-slate-800 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-700 p-5 sm:p-6 w-full max-w-sm max-h-[90dvh] overflow-y-auto"
             >
               <div className="flex items-center gap-3 mb-3 text-amber-600 dark:text-amber-400">
                 <Key className="w-5 h-5" />
@@ -2567,7 +2567,7 @@ Domain / Host:       ${window.location.origin}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
               onClick={(e) => e.stopPropagation()}
-              className="bg-white dark:bg-slate-800 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-700 p-6 w-full max-w-sm"
+              className="bg-white dark:bg-slate-800 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-700 p-5 sm:p-6 w-full max-w-sm max-h-[90dvh] overflow-y-auto"
             >
               <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 mb-2">Test Payment Gateway</h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
@@ -2614,7 +2614,7 @@ Domain / Host:       ${window.location.origin}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
               onClick={(e) => e.stopPropagation()}
-              className="bg-white dark:bg-slate-800 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-700 p-6 w-full max-w-sm"
+              className="bg-white dark:bg-slate-800 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-700 p-5 sm:p-6 w-full max-w-sm max-h-[90dvh] overflow-y-auto"
             >
               <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 mb-1">Select Gateway</h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
@@ -2657,7 +2657,7 @@ Domain / Host:       ${window.location.origin}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
               onClick={(e) => e.stopPropagation()}
-              className="bg-white dark:bg-slate-800 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-700 p-6 w-full max-w-sm"
+              className="bg-white dark:bg-slate-800 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-700 p-5 sm:p-6 w-full max-w-sm max-h-[90dvh] overflow-y-auto"
             >
               <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 mb-1">Send Test SMS</h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">

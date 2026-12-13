@@ -207,7 +207,7 @@ export default function MapPage() {
                 icon={createStatusIcon(c.status)}
               >
                 <Popup>
-                  <div className="w-[240px] text-left rounded-xl overflow-hidden border border-sky-200/80 dark:border-sky-600/50 shadow-lg bg-gradient-to-br from-white to-sky-50/50 dark:from-slate-800 dark:to-sky-950/30">
+                  <div className="w-[240px] max-w-[75vw] text-left rounded-xl overflow-hidden border border-sky-200/80 dark:border-sky-600/50 shadow-lg bg-gradient-to-br from-white to-sky-50/50 dark:from-slate-800 dark:to-sky-950/30">
                     <div className="p-3">
                       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 text-sm">
                         <dt className="text-sky-600 dark:text-teal-400 font-semibold text-left">ID:</dt>

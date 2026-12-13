@@ -424,7 +424,7 @@ export default function CustomerPortalLayout() {
   };
 
   return (
-    <div className="min-h-0 flex-1 flex flex-col bg-[#eef2f7] dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 relative transition-colors duration-200 customer-portal-app">
+    <div className="min-h-0 flex-1 flex flex-col bg-[#eef2f7] dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 relative transition-colors duration-200 overflow-x-hidden customer-portal-app">
       {/* Subtle 3D Studio Backdrop matching LoginPage */}
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden z-0">
         <div className="absolute inset-x-0 top-0 h-[420px] bg-[radial-gradient(ellipse_70%_55%_at_50%_0%,rgba(255,255,255,0.92),transparent)] dark:bg-[radial-gradient(ellipse_70%_55%_at_50%_0%,rgba(30,41,59,0.5),transparent)]" />
@@ -551,7 +551,7 @@ export default function CustomerPortalLayout() {
       </header>
 
       {/* Main Content */}
-      <main className="relative z-10 flex-1 min-w-0 overflow-auto customer-portal-scrollbar flex flex-col">
+      <main className="relative z-10 flex-1 min-w-0 overflow-y-auto overflow-x-hidden customer-portal-scrollbar flex flex-col">
         <div className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 pb-28 lg:pb-8">
           {/* Active Outage & Scheduled Maintenance Banners */}
           {(() => {

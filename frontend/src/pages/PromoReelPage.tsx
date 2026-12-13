@@ -361,7 +361,7 @@ export default function PromoReelPage() {
   return (
     <div
       style={{ fontFamily: "'Noto Sans Bengali', 'Inter', sans-serif" }}
-      className="min-h-screen w-full bg-[#040711] text-slate-100 flex flex-col items-center justify-center p-2 sm:p-5 select-none overflow-hidden"
+      className="min-h-screen w-full bg-[#040711] text-slate-100 flex flex-col items-center justify-center p-2 sm:p-5 select-none overflow-x-hidden overflow-y-auto"
     >
       <style>{`@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;500;600;700;800&display=swap');`}</style>
 
@@ -370,10 +370,10 @@ export default function PromoReelPage() {
         onDoubleClick={() => {
           if (cleanRecordMode) setCleanRecordMode(false);
         }}
-        className={`relative overflow-hidden bg-[#070B14] border border-slate-800/80 shadow-[0_35px_120px_-20px_rgba(37,99,235,0.28)] flex flex-col justify-between transition-all duration-300 ${
+        className={`relative overflow-x-hidden overflow-y-auto md:overflow-hidden bg-[#070B14] border border-slate-800/80 shadow-[0_35px_120px_-20px_rgba(37,99,235,0.28)] flex flex-col justify-between transition-all duration-300 ${
           studio16x9
-            ? 'w-full max-w-[1320px] aspect-video rounded-2xl sm:rounded-3xl'
-            : 'w-full h-[calc(100vh-1rem)] rounded-2xl'
+            ? 'w-full max-w-[1320px] min-h-[460px] md:min-h-0 md:aspect-video rounded-2xl sm:rounded-3xl'
+            : 'w-full min-h-[calc(100vh-1rem)] md:h-[calc(100vh-1rem)] rounded-2xl'
         }`}
       >
         {/* Real Three.js Interactive 3D WebGL Telemetry Backdrop + Soft CSS Radial Fallback */}

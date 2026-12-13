@@ -1047,7 +1047,7 @@ export default function ResellerPage() {
             onClick={() => !submitting && setUserPanelUser(null)}
           >
             <div
-              className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col border border-slate-200 dark:border-slate-800"
+              className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-lg max-h-[90dvh] overflow-y-auto flex flex-col border border-slate-200 dark:border-slate-800"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Header */}
@@ -1403,7 +1403,7 @@ export default function ResellerPage() {
             onClick={() => !submitting && closeRechargeModal()}
           >
             <div
-              className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col border border-slate-200 dark:border-slate-800"
+              className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-lg max-h-[90dvh] overflow-y-auto flex flex-col border border-slate-200 dark:border-slate-800"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Header */}
@@ -1434,7 +1434,7 @@ export default function ResellerPage() {
               {/* Body */}
               <div className="p-5 sm:p-6 space-y-4">
                 {/* Balance & Projected Strip */}
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 px-3.5 py-2.5 flex items-center justify-between gap-2">
                     <div>
                       <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Current Balance</div>
@@ -1663,7 +1663,7 @@ export default function ResellerPage() {
       {/* Impersonation confirmation modal */}
       {impersonateConfirmTarget && (
         <div className="fixed inset-0 z-[300] flex items-center justify-center p-4 bg-black/50">
-          <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl max-w-sm w-full p-6 border border-amber-200 dark:border-amber-800">
+          <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl max-w-sm w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 border border-amber-200 dark:border-amber-800">
             <p className="text-slate-700 dark:text-slate-200 font-medium mb-2">
               Login as this user?
             </p>
@@ -2207,7 +2207,7 @@ export default function ResellerPage() {
           onClick={() => !isResettingPassword && setResetPasswordUser(null)}
         >
           <div
-            className="bg-white dark:bg-slate-800/95 rounded-2xl shadow-2xl max-w-md w-full overflow-hidden flex flex-col border border-white/20 dark:border-slate-600/50"
+            className="bg-white dark:bg-slate-800/95 rounded-2xl shadow-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto flex flex-col border border-white/20 dark:border-slate-600/50"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="p-4 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">

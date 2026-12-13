@@ -53,11 +53,11 @@ function GlobalLoadingOverlay({ visible, message }: { visible: boolean; message:
 
   return (
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/40 dark:bg-slate-950/50 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/40 dark:bg-slate-950/50 backdrop-blur-[2px]"
       aria-live="polite"
       aria-busy="true"
     >
-      <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-xl border border-slate-200/80 dark:border-slate-600/50 px-10 py-12 flex flex-col items-center gap-5 min-w-[280px]">
+      <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-xl border border-slate-200/80 dark:border-slate-600/50 px-6 sm:px-10 py-10 sm:py-12 flex flex-col items-center gap-5 w-full max-w-[320px] sm:w-auto sm:min-w-[280px]">
         {/* Gradient circle + spinner + accent dot */}
         <div className="relative">
           <div className="h-16 w-16 rounded-full bg-gradient-to-br from-blue-600 to-cyan-500 flex items-center justify-center shadow-lg shadow-blue-500/25">

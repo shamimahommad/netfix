@@ -803,7 +803,7 @@ export default function OutageBroadcastPage() {
             onClick={() => !resolving && setResolveTarget(null)}
           >
             <div
-              className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden border border-slate-200 dark:border-slate-800"
+              className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-lg max-h-[90dvh] overflow-y-auto border border-slate-200 dark:border-slate-800"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 px-5 sm:px-6 py-4 text-white flex items-center justify-between gap-3">

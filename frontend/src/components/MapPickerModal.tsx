@@ -131,8 +131,8 @@ export default function MapPickerModal({ isOpen, onClose, onSelect, initialLat, 
         </div>
 
         {/* Selected Coordinates */}
-        <div className="p-6 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50">
-          <div className="grid grid-cols-2 gap-4 mb-4">
+        <div className="p-4 sm:p-6 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
             <div>
               <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
                 Latitude

@@ -349,8 +349,8 @@ export default function CustomerReportPage() {
         </div>
 
         {sessionLoading ? (
-          <div className="p-4">
-            <table className="w-full text-xs">
+          <div className="p-4 overflow-x-auto">
+            <table className="w-full min-w-[640px] text-xs">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/50 text-left text-slate-500">
                   <th className="px-3 py-3 font-semibold text-center w-10">SL</th>

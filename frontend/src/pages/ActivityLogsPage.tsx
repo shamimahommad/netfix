@@ -960,7 +960,7 @@ export default function ActivityLogsPage() {
             {/* Modal Body */}
             <div className="p-5 space-y-4 overflow-y-auto flex-1">
               {/* Event Summary Grid */}
-              <div className="grid grid-cols-2 gap-3 p-3.5 bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60 rounded-xl text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60 rounded-xl text-xs">
                 <div>
                   <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
                     Action Event
@@ -1014,7 +1014,7 @@ export default function ActivityLogsPage() {
 
               {/* Target & Scope Details */}
               {(selectedLogForDetail.targetId || selectedLogForDetail.module) && (
-                <div className="grid grid-cols-2 gap-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   {selectedLogForDetail.targetId && (
                     <div>
                       <span className="text-[10px] text-slate-400 font-semibold uppercase">Target Reference</span>

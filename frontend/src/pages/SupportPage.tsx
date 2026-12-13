@@ -514,8 +514,8 @@ export default function SupportPage() {
 
           {/* Filter Bar */}
           <div className="bg-white dark:bg-slate-800/90 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-700/60 shadow-xs flex flex-wrap items-center justify-between gap-3.5">
-            <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[280px]">
-              <div className="relative flex-1 min-w-[220px]">
+            <div className="flex flex-wrap items-center gap-3 w-full sm:flex-1 min-w-0">
+              <div className="relative w-full sm:flex-1 sm:min-w-[220px]">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
@@ -527,7 +527,7 @@ export default function SupportPage() {
               </div>
 
               {/* Assignment Filter */}
-              <div className="min-w-[170px]">
+              <div className="w-full sm:w-auto sm:min-w-[170px]">
                 <select
                   value={assignmentFilter}
                   onChange={(e: any) => setAssignmentFilter(e.target.value)}
@@ -540,7 +540,7 @@ export default function SupportPage() {
               </div>
 
               {/* Status Filter */}
-              <div className="min-w-[150px]">
+              <div className="w-full sm:w-auto sm:min-w-[150px]">
                 <select
                   value={ticketStatusFilter}
                   onChange={(e) => setTicketStatusFilter(e.target.value)}
@@ -937,7 +937,7 @@ export default function SupportPage() {
          ========================================================================= */}
       {isCreateModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-          <div className="bg-white dark:bg-slate-800 rounded-2xl max-w-lg w-full p-6 border border-slate-200 dark:border-slate-700 shadow-xl space-y-4">
+          <div className="bg-white dark:bg-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 border border-slate-200 dark:border-slate-700 shadow-xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-3">
               <h3 className="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
                 <LifeBuoy className="w-5 h-5 text-blue-600" />
@@ -1001,7 +1001,7 @@ export default function SupportPage() {
               </div>
 
               {/* Priority & Issue Presets */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
                     Priority Level

@@ -938,7 +938,7 @@ export default function SaaSPackagesPage() {
                 <label className="block text-xs font-bold text-slate-900 dark:text-slate-100 mb-2">
                   Resource Limits & Quotas
                 </label>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-[11px] font-medium text-slate-500 mb-1">Max Customers</label>
                     <input
