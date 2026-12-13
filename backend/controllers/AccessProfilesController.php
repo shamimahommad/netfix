@@ -7,6 +7,7 @@ require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../lib/Response.php';
 require_once __DIR__ . '/../lib/AuthMiddleware.php';
 require_once __DIR__ . '/../lib/MikrotikSyncService.php';
+require_once __DIR__ . '/../lib/RedisClient.php';
 
 class AccessProfilesController {
     public static function dropdown(): void {
@@ -19,58 +20,62 @@ class AccessProfilesController {
 
         require_once __DIR__ . '/../lib/HierarchySecurityService.php';
         $callerLevel = HierarchySecurityService::getHierarchyLevel($user['role'] ?? '');
+        $callerId = (int)$user['user_id'];
+        $cacheNs = 'packages:' . (int)($tenantId ?: 0);
+        $cacheKey = 'dropdown:lvl' . ($callerLevel > 0 ? $callerId : 0);
 
-        $where = ["ap.tenant_id = :tid", "ap.status = 'enabled'"];
-        $params = ['tid' => $tenantId];
+        $items = RedisClient::rememberJson($cacheNs, $cacheKey, 120, static function () use ($db, $tenantId, $callerLevel, $callerId) {
+            $where = ["ap.tenant_id = :tid", "ap.status = 'enabled'"];
+            $params = ['tid' => $tenantId];
 
-        $selectPrice = "ap.price";
-        $joins = "";
+            $selectPrice = "ap.price";
+            $joins = "";
 
-        if ($callerLevel > 0) {
-            $callerId = (int)$user['user_id'];
-            $where[] = "(
-                ap.access_profile_id IN (SELECT package_id FROM tier_packages WHERE user_id = :caller_uid1 AND is_allowed = 1)
-                OR ap.access_profile_id IN (SELECT access_profile_id FROM reseller_plan_permission WHERE user_id = :caller_uid2 AND is_allowed = 1)
-            )";
-            $params['caller_uid1'] = $callerId;
-            $params['caller_uid2'] = $callerId;
+            if ($callerLevel > 0) {
+                $where[] = "(
+                    ap.access_profile_id IN (SELECT package_id FROM tier_packages WHERE user_id = :caller_uid1 AND is_allowed = 1)
+                    OR ap.access_profile_id IN (SELECT access_profile_id FROM reseller_plan_permission WHERE user_id = :caller_uid2 AND is_allowed = 1)
+                )";
+                $params['caller_uid1'] = $callerId;
+                $params['caller_uid2'] = $callerId;
 
-            $joins = " LEFT JOIN tier_packages tp ON tp.package_id = ap.access_profile_id AND tp.user_id = :caller_uid3 AND tp.tenant_id = :tid_tp 
-                       LEFT JOIN reseller_plan_permission rpp ON rpp.access_profile_id = ap.access_profile_id AND rpp.user_id = :caller_uid4 ";
-            $params['caller_uid3'] = $callerId;
-            $params['caller_uid4'] = $callerId;
-            $params['tid_tp'] = $tenantId;
+                $joins = " LEFT JOIN tier_packages tp ON tp.package_id = ap.access_profile_id AND tp.user_id = :caller_uid3 AND tp.tenant_id = :tid_tp 
+                           LEFT JOIN reseller_plan_permission rpp ON rpp.access_profile_id = ap.access_profile_id AND rpp.user_id = :caller_uid4 ";
+                $params['caller_uid3'] = $callerId;
+                $params['caller_uid4'] = $callerId;
+                $params['tid_tp'] = $tenantId;
 
-            $selectPrice = "COALESCE(tp.cost_price, rpp.sell_price, ap.price)";
-        }
+                $selectPrice = "COALESCE(tp.cost_price, rpp.sell_price, ap.price)";
+            }
 
-        $whereSql = implode(' AND ', $where);
+            $whereSql = implode(' AND ', $where);
 
-        $stmt = $db->prepare("SELECT 
-            ap.access_profile_id as id,
-            ap.profile_name as name,
-            {$selectPrice} as price,
-            ap.download_speed_kbps as download_kbps,
-            ap.upload_speed_kbps as upload_kbps,
-            ap.is_default
-            FROM access_profiles ap 
-            {$joins}
-            WHERE {$whereSql}
-            ORDER BY ap.price ASC");
-        $stmt->execute($params);
-        $rows = $stmt->fetchAll();
+            $stmt = $db->prepare("SELECT 
+                ap.access_profile_id as id,
+                ap.profile_name as name,
+                {$selectPrice} as price,
+                ap.download_speed_kbps as download_kbps,
+                ap.upload_speed_kbps as upload_kbps,
+                ap.is_default
+                FROM access_profiles ap 
+                {$joins}
+                WHERE {$whereSql}
+                ORDER BY ap.price ASC");
+            $stmt->execute($params);
+            $rows = $stmt->fetchAll();
 
-        $items = array_map(function($r) {
-            return [
-                'id' => (string)$r['id'],
-                'name' => $r['name'],
-                'price' => (float)($r['effective_price'] ?? $r['price']),
-                'retailPrice' => (float)$r['price'],
-                'download_kbps' => (int)$r['download_kbps'],
-                'upload_kbps' => (int)$r['upload_kbps'],
-                'is_default' => (bool)$r['is_default'],
-            ];
-        }, $rows);
+            return array_map(function($r) {
+                return [
+                    'id' => (string)$r['id'],
+                    'name' => $r['name'],
+                    'price' => (float)($r['effective_price'] ?? $r['price']),
+                    'retailPrice' => (float)$r['price'],
+                    'download_kbps' => (int)$r['download_kbps'],
+                    'upload_kbps' => (int)$r['upload_kbps'],
+                    'is_default' => (bool)$r['is_default'],
+                ];
+            }, $rows);
+        });
 
         Response::json([
             'success' => true,
@@ -86,153 +91,207 @@ class AccessProfilesController {
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
-        $where = ["ap.tenant_id = :tid"];
-        $params = ['tid' => $tenantId];
-
         require_once __DIR__ . '/../lib/HierarchySecurityService.php';
         $callerLevel = HierarchySecurityService::getHierarchyLevel($user['role'] ?? '');
-        $joins = "";
-        $selectPrice = "ap.price";
-
-        if ($callerLevel > 0) {
-            $callerId = (int)$user['user_id'];
-            // Resellers and downline tiers ONLY see packages explicitly assigned to them
-            $where[] = "(
-                ap.access_profile_id IN (SELECT package_id FROM tier_packages WHERE user_id = :caller_uid1 AND is_allowed = 1)
-                OR ap.access_profile_id IN (SELECT access_profile_id FROM reseller_plan_permission WHERE user_id = :caller_uid2 AND is_allowed = 1)
-            )";
-            $params['caller_uid1'] = $callerId;
-            $params['caller_uid2'] = $callerId;
-
-            $joins = " LEFT JOIN tier_packages tp ON tp.package_id = ap.access_profile_id AND tp.user_id = :caller_uid3 AND tp.tenant_id = :tid_tp 
-                       LEFT JOIN reseller_plan_permission rpp ON rpp.access_profile_id = ap.access_profile_id AND rpp.user_id = :caller_uid4 ";
-            $params['caller_uid3'] = $callerId;
-            $params['caller_uid4'] = $callerId;
-            $params['tid_tp'] = $tenantId;
-
-            $selectPrice = "COALESCE(tp.cost_price, rpp.sell_price, ap.price)";
-        } elseif (!empty($_GET['serverId'])) {
-            $where[] = "ap.network_device_id = :sid";
-            $params['sid'] = $_GET['serverId'];
-        }
-        if (!empty($_GET['protocol'])) {
-            $where[] = "ap.protocol = :proto";
-            $params['proto'] = $_GET['protocol'];
-        }
-        if (!empty($_GET['search'])) {
-            $where[] = "(ap.profile_name LIKE :s OR ap.profile_code LIKE :s)";
-            $params['s'] = '%' . trim($_GET['search']) . '%';
-        }
-
-        $whereSql = implode(' AND ', $where);
-
-        $stmt = $db->prepare("SELECT 
-            ap.*,
-            {$selectPrice} as effective_price,
-            COALESCE(
-                nd.device_name,
-                (
-                    SELECT nd2.device_name 
-                    FROM customer_services cs2 
-                    JOIN customer_network_accounts na2 ON na2.customer_id = cs2.customer_id 
-                    JOIN network_devices nd2 ON nd2.network_device_id = na2.network_device_id 
-                    WHERE cs2.access_profile_id = ap.access_profile_id AND nd2.device_name IS NOT NULL 
-                    LIMIT 1
-                ),
-                (
-                    SELECT nd3.device_name 
-                    FROM network_devices nd3 
-                    WHERE nd3.tenant_id = ap.tenant_id AND nd3.device_type = 'router' 
-                    ORDER BY nd3.network_device_id DESC 
-                    LIMIT 1
-                ),
-                'PPPoE Server'
-            ) as server_name,
-            COUNT(cs.customer_id) as active_subscribers
-            FROM access_profiles ap
-            {$joins}
-            LEFT JOIN network_devices nd ON nd.network_device_id = ap.network_device_id
-            LEFT JOIN customer_services cs ON cs.access_profile_id = ap.access_profile_id AND cs.status = 'active'
-            WHERE {$whereSql}
-            GROUP BY ap.access_profile_id
-            ORDER BY ap.access_profile_id DESC");
-        $stmt->execute($params);
-        $rows = $stmt->fetchAll();
-
-        $total = count($rows);
+        $callerId = (int)$user['user_id'];
         $page = max(1, (int)($_GET['page'] ?? 1));
-        $limit = max(1, min(100000, (int)($_GET['limit'] ?? 10)));
-        $totalPages = ceil($total / $limit) ?: 1;
+        $limit = max(1, min(500, (int)($_GET['limit'] ?? 10)));
+        $serverIdParam = $callerLevel === 0 ? trim((string)($_GET['serverId'] ?? '')) : '';
+        $protocolParam = trim((string)($_GET['protocol'] ?? ''));
+        $searchParam = trim((string)($_GET['search'] ?? ''));
 
-        $pagedRows = array_slice($rows, ($page - 1) * $limit, $limit);
+        $cacheNs = 'packages:' . (int)($tenantId ?: 0);
+        $cacheKey = 'list:' . md5(json_encode([
+            'lvl' => $callerLevel > 0 ? $callerId : 0,
+            'p' => $page,
+            'l' => $limit,
+            'srv' => $serverIdParam,
+            'pr' => $protocolParam,
+            's' => $searchParam,
+        ]));
 
-        $data = array_map(function($r) {
-            $color = !empty($r['color_hex']) ? $r['color_hex'] : '#2563EB';
-            $validityDays = (int)($r['validity_days'] ?? 30);
-            $validityHours = (int)($r['validity_hours'] ?? 0);
-            $volumeType = !empty($r['data_volume_type']) ? $r['data_volume_type'] : 'unlimited';
-            $volumeGb = !empty($r['data_volume_gb']) ? (int)$r['data_volume_gb'] : null;
-            $dlKbps = (int)($r['download_speed_kbps'] ?? 10240);
-            $ulKbps = (int)($r['upload_speed_kbps'] ?? 10240);
-            $activeCount = (int)($r['active_subscribers'] ?? 0);
-            $profileName = $r['profile_name'];
-            $mtkProfile = $r['mikrotik_profile_name'] ?: $profileName;
+        $result = RedisClient::rememberJson($cacheNs, $cacheKey, 60, static function () use ($db, $tenantId, $callerLevel, $callerId, $page, $limit, $serverIdParam, $protocolParam, $searchParam) {
+            $where = ["ap.tenant_id = :tid"];
+            $params = ['tid' => $tenantId];
+            $joins = "";
+            $selectPrice = "ap.price";
+
+            if ($callerLevel > 0) {
+                $where[] = "(
+                    ap.access_profile_id IN (SELECT package_id FROM tier_packages WHERE user_id = :caller_uid1 AND is_allowed = 1)
+                    OR ap.access_profile_id IN (SELECT access_profile_id FROM reseller_plan_permission WHERE user_id = :caller_uid2 AND is_allowed = 1)
+                )";
+                $params['caller_uid1'] = $callerId;
+                $params['caller_uid2'] = $callerId;
+
+                $joins = " LEFT JOIN tier_packages tp ON tp.package_id = ap.access_profile_id AND tp.user_id = :caller_uid3 AND tp.tenant_id = :tid_tp 
+                           LEFT JOIN reseller_plan_permission rpp ON rpp.access_profile_id = ap.access_profile_id AND rpp.user_id = :caller_uid4 ";
+                $params['caller_uid3'] = $callerId;
+                $params['caller_uid4'] = $callerId;
+                $params['tid_tp'] = $tenantId;
+
+                $selectPrice = "COALESCE(tp.cost_price, rpp.sell_price, ap.price)";
+            } elseif ($serverIdParam !== '') {
+                $where[] = "ap.network_device_id = :sid";
+                $params['sid'] = $serverIdParam;
+            }
+            if ($protocolParam !== '') {
+                $where[] = "ap.protocol = :proto";
+                $params['proto'] = $protocolParam;
+            }
+            if ($searchParam !== '') {
+                $where[] = "(ap.profile_name LIKE :s1 OR ap.profile_code LIKE :s2)";
+                $params['s1'] = '%' . $searchParam . '%';
+                $params['s2'] = '%' . $searchParam . '%';
+            }
+
+            $whereSql = implode(' AND ', $where);
+
+            $countStmt = $db->prepare("SELECT COUNT(*) FROM access_profiles ap WHERE {$whereSql}");
+            $countParams = array_filter($params, fn($k) => !in_array($k, ['caller_uid3', 'caller_uid4', 'tid_tp'], true), ARRAY_FILTER_USE_KEY);
+            $countStmt->execute($countParams);
+            $total = (int)$countStmt->fetchColumn();
+            $totalPages = (int)(ceil($total / $limit) ?: 1);
+            $offset = ($page - 1) * $limit;
+
+            $stmt = $db->prepare("SELECT 
+                ap.access_profile_id, ap.network_device_id, ap.profile_code, ap.profile_name, ap.protocol,
+                ap.color_hex, ap.download_speed_kbps, ap.upload_speed_kbps, ap.price,
+                {$selectPrice} as effective_price,
+                ap.status, ap.is_default, ap.validity_days, ap.validity_hours,
+                ap.data_volume_type, ap.data_volume_gb, ap.privacy,
+                ap.mikrotik_profile_id, ap.mikrotik_profile_name, ap.created_at, ap.updated_at,
+                nd.device_name as direct_server_name
+                FROM access_profiles ap
+                {$joins}
+                LEFT JOIN network_devices nd ON nd.network_device_id = ap.network_device_id
+                WHERE {$whereSql}
+                ORDER BY ap.access_profile_id DESC
+                LIMIT :lim OFFSET :off");
+            foreach ($params as $k => $v) {
+                $stmt->bindValue(':' . $k, $v);
+            }
+            $stmt->bindValue(':lim', $limit, PDO::PARAM_INT);
+            $stmt->bindValue(':off', $offset, PDO::PARAM_INT);
+            $stmt->execute();
+            $pagedRows = $stmt->fetchAll();
+
+            // Batch-fetch active subscriber counts and inferred router names for this page's profiles only
+            $profileIds = array_map(fn($r) => (int)$r['access_profile_id'], $pagedRows);
+            $subCounts = [];
+            $inferredServers = [];
+            $defaultRouterName = 'PPPoE Server';
+
+            if (!empty($profileIds)) {
+                $ph = implode(',', array_fill(0, count($profileIds), '?'));
+                $cntStmt = $db->prepare("SELECT access_profile_id, COUNT(*) as cnt FROM customer_services WHERE access_profile_id IN ({$ph}) AND status = 'active' GROUP BY access_profile_id");
+                $cntStmt->execute($profileIds);
+                while ($cRow = $cntStmt->fetch(PDO::FETCH_ASSOC)) {
+                    $subCounts[(int)$cRow['access_profile_id']] = (int)$cRow['cnt'];
+                }
+
+                $missingRouterPids = array_values(array_map(
+                    fn($r) => (int)$r['access_profile_id'],
+                    array_filter($pagedRows, fn($r) => empty($r['direct_server_name']))
+                ));
+                if (!empty($missingRouterPids)) {
+                    $ph2 = implode(',', array_fill(0, count($missingRouterPids), '?'));
+                    $srvStmt = $db->prepare("
+                        SELECT cs2.access_profile_id, MIN(nd2.device_name) as device_name
+                        FROM customer_services cs2
+                        JOIN customer_network_accounts na2 ON na2.customer_id = cs2.customer_id
+                        JOIN network_devices nd2 ON nd2.network_device_id = na2.network_device_id
+                        WHERE cs2.access_profile_id IN ({$ph2}) AND nd2.device_name IS NOT NULL
+                        GROUP BY cs2.access_profile_id
+                    ");
+                    $srvStmt->execute($missingRouterPids);
+                    while ($sRow = $srvStmt->fetch(PDO::FETCH_ASSOC)) {
+                        $inferredServers[(int)$sRow['access_profile_id']] = $sRow['device_name'];
+                    }
+
+                    $defStmt = $db->prepare("SELECT device_name FROM network_devices WHERE tenant_id = :tid AND device_type = 'router' ORDER BY network_device_id DESC LIMIT 1");
+                    $defStmt->execute(['tid' => $tenantId]);
+                    $defName = $defStmt->fetchColumn();
+                    if (!empty($defName)) {
+                        $defaultRouterName = (string)$defName;
+                    }
+                }
+            }
+
+            $data = array_map(function($r) use ($subCounts, $inferredServers, $defaultRouterName) {
+                $pid = (int)$r['access_profile_id'];
+                $color = !empty($r['color_hex']) ? $r['color_hex'] : '#2563EB';
+                $validityDays = (int)($r['validity_days'] ?? 30);
+                $validityHours = (int)($r['validity_hours'] ?? 0);
+                $volumeType = !empty($r['data_volume_type']) ? $r['data_volume_type'] : 'unlimited';
+                $volumeGb = !empty($r['data_volume_gb']) ? (int)$r['data_volume_gb'] : null;
+                $dlKbps = (int)($r['download_speed_kbps'] ?? 10240);
+                $ulKbps = (int)($r['upload_speed_kbps'] ?? 10240);
+                $activeCount = $subCounts[$pid] ?? 0;
+                $profileName = $r['profile_name'];
+                $mtkProfile = $r['mikrotik_profile_name'] ?: $profileName;
+                $serverName = !empty($r['direct_server_name'])
+                    ? $r['direct_server_name']
+                    : ($inferredServers[$pid] ?? $defaultRouterName);
+
+                return [
+                    'id' => (string)$pid,
+                    'packageId' => (string)$pid,
+                    'serverId' => (string)$r['network_device_id'],
+                    'serverName' => $serverName,
+                    'name' => $profileName,
+                    'profileName' => $profileName,
+                    'code' => $r['profile_code'],
+                    'profileCode' => $r['profile_code'],
+                    'protocol' => $r['protocol'] ?? 'pppoe',
+                    'color' => $color,
+                    'colorHex' => $color,
+                    'price' => (float)($r['effective_price'] ?? $r['price']),
+                    'retailPrice' => (float)$r['price'],
+                    'downloadSpeedKbps' => $dlKbps,
+                    'uploadSpeedKbps' => $ulKbps,
+                    'download_speed' => (int)round($dlKbps / 1024),
+                    'upload_speed' => (int)round($ulKbps / 1024),
+                    'status' => $r['status'] ?? 'enabled',
+                    'isDefault' => (bool)$r['is_default'],
+                    'validityDays' => $validityDays,
+                    'validityHours' => $validityHours,
+                    'validity' => [
+                        'days' => $validityDays,
+                        'hours' => $validityHours,
+                    ],
+                    'dataVolumeType' => $volumeType,
+                    'dataVolumeGb' => $volumeGb,
+                    'volumeType' => $volumeType,
+                    'volumeGb' => $volumeGb,
+                    'volume' => [
+                        'type' => $volumeType,
+                        'gb' => $volumeGb,
+                    ],
+                    'privacy' => $r['privacy'] ?? 'public',
+                    'mikrotikProfileId' => $r['mikrotik_profile_id'] ?? null,
+                    'mikrotikProfileName' => $mtkProfile,
+                    'mikrotikProfile' => $mtkProfile,
+                    'activeSubscribers' => $activeCount,
+                    'count' => $activeCount,
+                    'createdAt' => $r['created_at'] ?? date('Y-m-d H:i:s'),
+                    'updatedAt' => $r['updated_at'] ?? date('Y-m-d H:i:s'),
+                ];
+            }, $pagedRows);
 
             return [
-                'id' => (string)$r['access_profile_id'],
-                'packageId' => (string)$r['access_profile_id'],
-                'serverId' => (string)$r['network_device_id'],
-                'serverName' => !empty($r['server_name']) ? $r['server_name'] : 'PPPoE Server',
-                'name' => $profileName,
-                'profileName' => $profileName,
-                'code' => $r['profile_code'],
-                'profileCode' => $r['profile_code'],
-                'protocol' => $r['protocol'] ?? 'pppoe',
-                'color' => $color,
-                'colorHex' => $color,
-                'price' => (float)($r['effective_price'] ?? $r['price']),
-                'retailPrice' => (float)$r['price'],
-                'downloadSpeedKbps' => $dlKbps,
-                'uploadSpeedKbps' => $ulKbps,
-                'download_speed' => (int)round($dlKbps / 1024),
-                'upload_speed' => (int)round($ulKbps / 1024),
-                'status' => $r['status'] ?? 'enabled',
-                'isDefault' => (bool)$r['is_default'],
-                'validityDays' => $validityDays,
-                'validityHours' => $validityHours,
-                'validity' => [
-                    'days' => $validityDays,
-                    'hours' => $validityHours,
+                'success' => true,
+                'data' => $data,
+                'meta' => [
+                    'total' => $total,
+                    'page' => $page,
+                    'limit' => $limit,
+                    'totalPages' => $totalPages,
                 ],
-                'dataVolumeType' => $volumeType,
-                'dataVolumeGb' => $volumeGb,
-                'volumeType' => $volumeType,
-                'volumeGb' => $volumeGb,
-                'volume' => [
-                    'type' => $volumeType,
-                    'gb' => $volumeGb,
-                ],
-                'privacy' => $r['privacy'] ?? 'public',
-                'mikrotikProfileId' => $r['mikrotik_profile_id'] ?? null,
-                'mikrotikProfileName' => $mtkProfile,
-                'mikrotikProfile' => $mtkProfile,
-                'activeSubscribers' => $activeCount,
-                'count' => $activeCount,
-                'createdAt' => $r['created_at'] ?? date('Y-m-d H:i:s'),
-                'updatedAt' => $r['updated_at'] ?? date('Y-m-d H:i:s'),
             ];
-        }, $pagedRows);
+        });
 
-        Response::json([
-            'success' => true,
-            'data' => $data,
-            'meta' => [
-                'total' => $total,
-                'page' => $page,
-                'limit' => $limit,
-                'totalPages' => $totalPages,
-            ],
-        ]);
+        Response::json($result);
     }
 
     public static function create(): void {
@@ -293,6 +352,7 @@ class AccessProfilesController {
         ]);
 
         $id = $db->lastInsertId();
+        RedisClient::invalidateTenantScope($tenantId, ['packages']);
 
         Response::json([
             'success' => true,
@@ -387,6 +447,7 @@ class AccessProfilesController {
             $sql = "UPDATE access_profiles SET " . implode(', ', $fields) . " WHERE access_profile_id = :id AND tenant_id = :tid";
             $stmt = $db->prepare($sql);
             $stmt->execute($params);
+            RedisClient::invalidateTenantScope($tenantId, ['packages']);
         }
 
         Response::json([
@@ -411,6 +472,7 @@ class AccessProfilesController {
         // Delete package
         $stmt = $db->prepare("DELETE FROM access_profiles WHERE access_profile_id = :id AND tenant_id = :tid");
         $stmt->execute(['id' => $id, 'tid' => $tenantId]);
+        RedisClient::invalidateTenantScope($tenantId, ['packages']);
 
         Response::json([
             'success' => true,
@@ -625,6 +687,8 @@ class AccessProfilesController {
                 $importedCount++;
             }
         }
+
+        RedisClient::invalidateTenantScope($tenantId, ['packages']);
 
         Response::json([
             'success' => true,

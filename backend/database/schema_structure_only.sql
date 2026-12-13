@@ -38,7 +38,8 @@ CREATE TABLE `access_profiles` (
   PRIMARY KEY (`access_profile_id`),
   KEY `idx_profile_tenant` (`tenant_id`),
   KEY `idx_profile_device` (`network_device_id`),
-  KEY `idx_profile_status` (`status`)
+  KEY `idx_profile_status` (`status`),
+  KEY `idx_ap_tenant_proto_status` (`tenant_id`,`protocol`,`status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `activity_logs`;
@@ -64,7 +65,8 @@ CREATE TABLE `activity_logs` (
   KEY `idx_act_tenant_type_created` (`tenant_id`,`log_type`,`created_at` DESC),
   KEY `idx_act_tenant_user_created` (`tenant_id`,`user_id`,`created_at` DESC),
   KEY `idx_act_tenant_action` (`tenant_id`,`action`),
-  KEY `idx_act_target` (`tenant_id`,`target_type`,`target_id`)
+  KEY `idx_act_target` (`tenant_id`,`target_type`,`target_id`),
+  KEY `idx_act_tenant_user_id` (`tenant_id`,`user_id`,`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `billing_cron_runs`;
@@ -234,7 +236,12 @@ CREATE TABLE `customer_network_accounts` (
   `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`network_account_id`),
   KEY `idx_net_account_customer` (`customer_id`),
-  KEY `idx_net_account_user` (`username`)
+  KEY `idx_net_account_user` (`username`),
+  KEY `idx_net_acct_tenant_online` (`tenant_id`,`is_online`),
+  KEY `idx_net_acct_tenant_user` (`tenant_id`,`username`),
+  KEY `idx_net_acct_tenant_cust` (`tenant_id`,`customer_id`),
+  KEY `idx_net_acct_dev_online` (`tenant_id`,`network_device_id`,`is_online`),
+  KEY `idx_net_acct_dev_user` (`network_device_id`,`username`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `customer_services`;
@@ -256,7 +263,11 @@ CREATE TABLE `customer_services` (
   `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`customer_service_id`),
   KEY `idx_service_customer` (`customer_id`),
-  KEY `idx_service_profile` (`access_profile_id`)
+  KEY `idx_service_profile` (`access_profile_id`),
+  KEY `idx_cs_tenant_expires` (`tenant_id`,`expires_at`),
+  KEY `idx_cs_tenant_status_expires` (`tenant_id`,`status`,`expires_at`),
+  KEY `idx_cs_tenant_cust_status` (`tenant_id`,`customer_id`,`status`),
+  KEY `idx_cs_dev_profile` (`network_device_id`,`access_profile_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `customer_tickets`;
@@ -331,7 +342,12 @@ CREATE TABLE `customers` (
   KEY `idx_cust_tenant_owner_path` (`tenant_id`,`owner_path`),
   KEY `idx_cust_tenant_owner` (`tenant_id`,`owner_id`),
   KEY `idx_cust_btrc_cat` (`tenant_id`,`btrc_category`),
-  KEY `idx_cust_tenant_category` (`tenant_id`,`customer_category`)
+  KEY `idx_cust_tenant_category` (`tenant_id`,`customer_category`),
+  KEY `idx_cust_tenant_status` (`tenant_id`,`status`),
+  KEY `idx_cust_tenant_billing` (`tenant_id`,`billing_status`),
+  KEY `idx_cust_tenant_phone` (`tenant_id`,`phone`),
+  KEY `idx_cust_tenant_created` (`tenant_id`,`created_at`),
+  KEY `idx_cust_login_user` (`login_user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `device_alert_states`;
@@ -544,7 +560,12 @@ CREATE TABLE `invoices` (
   KEY `idx_invoice_status` (`status`),
   KEY `idx_invoices_invoice_no` (`invoice_no`),
   KEY `idx_invoices_creator_id` (`creator_id`),
-  KEY `idx_invoices_payment_method` (`payment_method`)
+  KEY `idx_invoices_payment_method` (`payment_method`),
+  KEY `idx_inv_tenant_status_created` (`tenant_id`,`status`,`created_at`),
+  KEY `idx_inv_tenant_cust_id` (`tenant_id`,`customer_id`,`invoice_id`),
+  KEY `idx_inv_cust_status_inv` (`customer_id`,`status`,`invoice_id`),
+  KEY `idx_inv_tenant_paid_at` (`tenant_id`,`paid_at`),
+  KEY `idx_inv_tenant_due_status` (`tenant_id`,`due_date`,`status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `login_logs`;
@@ -713,7 +734,8 @@ CREATE TABLE `network_devices` (
   UNIQUE KEY `syslog_token` (`syslog_token`),
   UNIQUE KEY `uq_network_devices_vpn_ip` (`vpn_ip`),
   KEY `idx_devices_tenant` (`tenant_id`),
-  KEY `idx_devices_status` (`status`)
+  KEY `idx_devices_status` (`status`),
+  KEY `idx_nd_tenant_type_status` (`tenant_id`,`device_type`,`status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `olt_cron_runs`;
@@ -764,7 +786,11 @@ CREATE TABLE `olt_onus` (
   PRIMARY KEY (`onu_record_id`),
   UNIQUE KEY `uq_olt_onu` (`tenant_id`,`network_device_id`,`mac_address`),
   KEY `idx_olt_mac` (`mac_address`),
-  KEY `idx_olt_device` (`network_device_id`)
+  KEY `idx_olt_device` (`network_device_id`),
+  KEY `idx_olt_tenant_status` (`tenant_id`,`status`),
+  KEY `idx_olt_tenant_pppoe` (`tenant_id`,`pppoe_username`),
+  KEY `idx_olt_dev_status` (`network_device_id`,`status`),
+  KEY `idx_olt_router_mac` (`router_mac`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `payment_gateway_settings`;
@@ -864,7 +890,8 @@ CREATE TABLE `reseller_ledger` (
   `created_by` bigint(20) unsigned DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`ledger_id`),
-  KEY `idx_ledger_tenant_user` (`tenant_id`,`user_id`)
+  KEY `idx_ledger_tenant_user` (`tenant_id`,`user_id`),
+  KEY `idx_rl_tenant_user_id` (`tenant_id`,`user_id`,`ledger_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `reseller_plan_permission`;
@@ -1308,7 +1335,11 @@ CREATE TABLE `transactions` (
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`transaction_id`),
   KEY `idx_trx_tenant` (`tenant_id`),
-  KEY `idx_trx_customer` (`customer_id`)
+  KEY `idx_trx_customer` (`customer_id`),
+  KEY `idx_trx_tenant_created` (`tenant_id`,`created_at`),
+  KEY `idx_trx_tenant_cust_id` (`tenant_id`,`customer_id`,`transaction_id`),
+  KEY `idx_trx_cust_amt_id` (`customer_id`,`amount`,`transaction_id`),
+  KEY `idx_trx_ref` (`transaction_ref`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `user_permissions`;
@@ -1398,7 +1429,9 @@ CREATE TABLE `wallet_ledger` (
   KEY `idx_wl_tenant` (`tenant_id`),
   KEY `idx_wl_purpose` (`purpose`),
   KEY `idx_wl_customer` (`source_customer_id`),
-  KEY `idx_wl_invoice` (`invoice_id`)
+  KEY `idx_wl_invoice` (`invoice_id`),
+  KEY `idx_wl_tenant_created` (`tenant_id`,`created_at`),
+  KEY `idx_wl_tenant_user_created` (`tenant_id`,`user_id`,`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `wallet_transactions`;

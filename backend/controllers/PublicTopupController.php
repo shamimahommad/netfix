@@ -176,7 +176,7 @@ class PublicTopupController {
 
             $list[] = [
                 'gateway' => $isSsl ? 'sslcommerz' : $code,
-                'label' => $isBkash ? 'bKash Direct' : ($isSurjo ? 'SurjoPay PGW' : 'Cards & NetBanking (SSLCommerz)'),
+                'label' => $isBkash ? 'bKash' : ($isSurjo ? 'SurjoPay PGW' : 'Cards & NetBanking (SSLCommerz)'),
                 'description' => $isBkash 
                     ? 'Instant recharge via bKash mobile wallet or QR code' 
                     : ($isSurjo 

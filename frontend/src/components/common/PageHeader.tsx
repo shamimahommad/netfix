@@ -85,7 +85,7 @@ export default function PageHeader({
 
         {/* Right: Actions bar */}
         {actions && (
-          <div className="flex items-center gap-2 flex-wrap shrink-0 w-full md:w-auto justify-start md:justify-end">
+          <div className="flex items-center gap-2 flex-wrap w-full md:w-auto min-w-0 md:shrink-0 justify-start md:justify-end">
             {actions}
           </div>
         )}

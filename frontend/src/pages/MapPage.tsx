@@ -1,8 +1,9 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { MapPin, RefreshCw } from 'lucide-react';
 import { customersService } from '@/services/customers.service';
 
 export type MapCustomerStatus = 'online' | 'offline' | 'expired' | 'suspended';
@@ -100,86 +101,118 @@ export default function MapPage() {
   >([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<MapCustomerStatus | 'all'>('all');
 
-  useEffect(() => {
-    let cancelled = false;
+  const fetchMapCustomers = useCallback(() => {
     setLoading(true);
     setError(null);
-    customersService
+    return customersService
       .getCustomersForMap()
       .then((data) => {
-        if (!cancelled) setCustomers(data);
+        setCustomers(data);
       })
       .catch((err) => {
-        if (!cancelled) {
-          setError(err?.response?.data?.message ?? err?.message ?? 'Failed to load map data.');
-          setCustomers([]);
-        }
+        setError(err?.response?.data?.message ?? err?.message ?? 'Failed to load map data.');
+        setCustomers([]);
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        setLoading(false);
       });
-    return () => { cancelled = true; };
   }, []);
 
+  useEffect(() => {
+    fetchMapCustomers();
+  }, [fetchMapCustomers]);
+
+  const statusCounts = useMemo(() => {
+    const counts = { online: 0, offline: 0, expired: 0, suspended: 0 };
+    for (const c of customers) {
+      if (c.status in counts) counts[c.status]++;
+    }
+    return counts;
+  }, [customers]);
+
+  const visibleCustomers = useMemo(
+    () => (statusFilter === 'all' ? customers : customers.filter((c) => c.status === statusFilter)),
+    [customers, statusFilter]
+  );
+
   return (
-    <div className="flex flex-col h-[calc(100vh-4rem)] min-h-[400px] bg-slate-100 dark:bg-slate-900">
+    <div className="flex flex-col h-[calc(100dvh-4.2rem)] min-h-[440px] bg-slate-100 dark:bg-slate-900 overflow-x-hidden">
       {/* Header */}
-      <div className="flex-shrink-0 px-4 py-3 bg-white dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-4">
-            <div className="flex items-center gap-3">
-              <h1 className="text-xl font-bold text-slate-800 dark:text-slate-100">
+      <div className="flex-shrink-0 px-3 py-2.5 sm:px-5 sm:py-3.5 bg-white dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800 shadow-xs space-y-2.5">
+        <div className="flex items-center justify-between gap-2.5">
+          {/* Left: Icon + Full Title + Pin Count */}
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border border-blue-100 dark:border-blue-900/50 flex items-center justify-center shrink-0">
+              <MapPin className="w-4 h-4 sm:w-5 sm:h-5" />
+            </div>
+            <div className="flex items-center gap-2 flex-wrap min-w-0">
+              <h1 className="text-base sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
                 Customer Map
               </h1>
-              <span className="text-sm text-slate-500 dark:text-slate-400">
-                {loading ? 'Loading…' : `${customers.length} location${customers.length !== 1 ? 's' : ''}`}
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-3 text-xs font-medium">
-              <span className="flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-full border border-white shadow" style={{ background: STATUS_COLORS.online }} />
-                Online
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-full border border-white shadow" style={{ background: STATUS_COLORS.offline }} />
-                Offline
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-full border border-white shadow" style={{ background: STATUS_COLORS.expired }} />
-                Expired
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-full border border-white shadow" style={{ background: STATUS_COLORS.suspended }} />
-                Suspended
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 whitespace-nowrap shrink-0">
+                {loading ? 'Loading…' : `${visibleCustomers.length} ${visibleCustomers.length === 1 ? 'Pin' : 'Pins'}`}
               </span>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => navigate('/dashboard/map/ftth')}
-              className="px-3 py-1.5 rounded-lg border border-teal-500 bg-teal-50 dark:bg-teal-900/30 text-teal-700 dark:text-teal-300 text-sm font-medium hover:bg-teal-100 dark:hover:bg-teal-800/50 transition-colors flex items-center gap-1.5"
-            >
-              <span>FTTH / Box Map</span>
-              <span className="text-[10px] bg-teal-200 dark:bg-teal-800 text-teal-800 dark:text-teal-200 px-1 py-0.5 rounded font-mono font-bold">GIS</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/dashboard')}
-              className="px-3 py-1.5 rounded-lg border border-sky-200 dark:border-sky-600 bg-sky-50 dark:bg-sky-900/30 text-sky-700 dark:text-teal-300 text-sm font-medium hover:bg-sky-100 dark:hover:bg-sky-800/50 transition-colors"
-            >
-              Back to Dashboard
-            </button>
-          </div>
+
+          {/* Right: Refresh Button */}
+          <button
+            type="button"
+            onClick={() => fetchMapCustomers()}
+            disabled={loading}
+            className="w-9 h-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors flex items-center justify-center shrink-0 disabled:opacity-50 cursor-pointer"
+            title="Refresh map"
+            aria-label="Refresh map"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-blue-600 dark:text-blue-400' : ''}`} />
+          </button>
         </div>
+
+        {/* Interactive Status Filter Pills (All pills visible without cutoff) */}
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px] sm:text-xs font-semibold">
+          <button
+            type="button"
+            onClick={() => setStatusFilter('all')}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
+              statusFilter === 'all'
+                ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
+                : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <span>All ({customers.length})</span>
+          </button>
+
+          {(['online', 'offline', 'expired', 'suspended'] as MapCustomerStatus[]).map((key) => {
+            const active = statusFilter === key;
+            const label = key.charAt(0).toUpperCase() + key.slice(1);
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setStatusFilter((prev) => (prev === key ? 'all' : key))}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
+                  active
+                    ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
+                    : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <span className="w-2 h-2 rounded-full shrink-0" style={{ background: STATUS_COLORS[key] }} />
+                <span>{label}</span>
+                <span className="text-[10px] opacity-75 font-mono">({statusCounts[key]})</span>
+              </button>
+            );
+          })}
+        </div>
+
         {error && (
-          <p className="mt-2 text-sm text-rose-600 dark:text-rose-400">{error}</p>
+          <p className="text-xs sm:text-sm text-rose-600 dark:text-rose-400 break-words">{error}</p>
         )}
       </div>
 
       {/* Map */}
-      <div className="flex-1 min-h-0 relative">
+      <div className="flex-1 min-h-[320px] sm:min-h-0 relative">
         {loading ? (
           <div className="absolute inset-0 flex items-center justify-center bg-slate-200/50 dark:bg-slate-800/50 z-10">
             <div className="flex flex-col items-center gap-2">
@@ -200,7 +233,7 @@ export default function MapPage() {
               attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
               url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
             />
-            {customers.map((c) => (
+            {visibleCustomers.map((c) => (
               <Marker
                 key={c.customerId}
                 position={[c.latitude, c.longitude]}
@@ -222,7 +255,7 @@ export default function MapPage() {
                         <dd className="text-slate-800 dark:text-slate-200 min-w-0">{formatExpDate(c.expDate)}</dd>
                       </dl>
                     </div>
-                    <div className="px-3 pb-3 pt-2 flex items-center gap-3 border-t border-sky-100 dark:border-sky-800/50">
+                    <div className="px-3 pb-3 pt-2 flex items-center justify-between gap-3 border-t border-sky-100 dark:border-sky-800/50">
                       <span
                         className={`shrink-0 px-2 py-1 rounded-md text-xs font-semibold ${
                           c.status === 'online'
@@ -239,7 +272,7 @@ export default function MapPage() {
                       <button
                         type="button"
                         onClick={() => navigate(`/dashboard/customers/view/${c.customerId}`)}
-                        className="shrink-0 py-1.5 px-3 rounded-lg bg-sky-500 hover:bg-sky-600 text-white text-xs font-semibold shadow-sm"
+                        className="shrink-0 min-h-[32px] py-1 px-3 rounded-lg bg-sky-500 hover:bg-sky-600 text-white text-xs font-semibold shadow-sm cursor-pointer"
                       >
                         View
                       </button>

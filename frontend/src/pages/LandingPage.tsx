@@ -31,7 +31,7 @@ export default function LandingPage() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen w-full font-['Inter',system-ui,sans-serif] bg-[#eef2f7] dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 relative overflow-x-hidden transition-colors duration-200">
+      <div className="min-h-screen w-full font-['Inter',system-ui,sans-serif] bg-[#eef2f7] dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 relative overflow-x-clip transition-colors duration-200">
         {/* Clean Architectural Backdrop */}
         <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
           <div className="absolute inset-x-0 top-0 h-[420px] bg-[radial-gradient(ellipse_70%_55%_at_50%_0%,rgba(255,255,255,0.92),transparent)] dark:bg-[radial-gradient(ellipse_70%_55%_at_50%_0%,rgba(30,41,59,0.45),transparent)]" />

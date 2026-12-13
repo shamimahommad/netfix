@@ -8,6 +8,8 @@ require_once __DIR__ . '/../lib/Response.php';
 require_once __DIR__ . '/../lib/AuthMiddleware.php';
 require_once __DIR__ . '/../lib/TenantSequenceService.php';
 require_once __DIR__ . '/../lib/HierarchySecurityService.php';
+require_once __DIR__ . '/../lib/QueryHelper.php';
+require_once __DIR__ . '/../lib/RedisClient.php';
 
 class BillingController {
     public static function accounts(string $filterType = 'all'): void {
@@ -123,60 +125,12 @@ class BillingController {
             COALESCE(ap.profile_name, '30Mbps') as package_name,
             COALESCE(ap.price, 500.00) as package_price,
             cs.expires_at as expiry_date,
-            cs.billing_cycle,
-            COALESCE(inv.total_balance_due, 0) as balance_due,
-            COALESCE(last_pay.last_payment_date, last_tx.tx_date) as last_payment_date,
-            COALESCE(last_pay.collector_username, last_tx.tx_username) as last_collector_username,
-            COALESCE(last_pay.collector_first_name, last_tx.tx_first_name) as last_collector_first_name,
-            COALESCE(last_pay.collector_last_name, last_tx.tx_last_name) as last_collector_last_name,
-            COALESCE(last_pay.collector_role, last_tx.tx_role) as last_collector_role,
-            last_tx.tx_method
+            cs.billing_cycle
             FROM customers c
             LEFT JOIN users owner_u ON owner_u.user_id = c.owner_id
             LEFT JOIN customer_services cs ON cs.customer_id = c.customer_id AND cs.status != 'cancelled'
             LEFT JOIN access_profiles ap ON ap.access_profile_id = cs.access_profile_id
             LEFT JOIN customer_network_accounts na ON na.customer_id = c.customer_id
-            LEFT JOIN (
-                SELECT customer_id, SUM(balance_due) as total_balance_due 
-                FROM invoices 
-                WHERE status = 'pending' 
-                GROUP BY customer_id
-            ) inv ON inv.customer_id = c.customer_id
-            LEFT JOIN (
-                SELECT 
-                    i1.customer_id,
-                    COALESCE(i1.paid_at, i1.invoice_date, i1.created_at) as last_payment_date,
-                    u.username as collector_username,
-                    u.first_name as collector_first_name,
-                    u.last_name as collector_last_name,
-                    u.role as collector_role
-                FROM invoices i1
-                INNER JOIN (
-                    SELECT customer_id, MAX(invoice_id) as max_inv_id 
-                    FROM invoices 
-                    WHERE status = 'paid' 
-                    GROUP BY customer_id
-                ) latest_inv ON i1.invoice_id = latest_inv.max_inv_id
-                LEFT JOIN users u ON u.user_id = COALESCE(i1.collected_by, i1.created_by, i1.creator_id)
-            ) last_pay ON last_pay.customer_id = c.customer_id
-            LEFT JOIN (
-                SELECT 
-                    t1.customer_id,
-                    t1.created_at as tx_date,
-                    t1.method as tx_method,
-                    utx.username as tx_username,
-                    utx.first_name as tx_first_name,
-                    utx.last_name as tx_last_name,
-                    utx.role as tx_role
-                FROM transactions t1
-                INNER JOIN (
-                    SELECT customer_id, MAX(transaction_id) as max_tx_id 
-                    FROM transactions 
-                    WHERE amount > 0 
-                    GROUP BY customer_id
-                ) latest_tx ON t1.transaction_id = latest_tx.max_tx_id
-                LEFT JOIN users utx ON utx.user_id = COALESCE(t1.collector_user_id, t1.initiator_user_id)
-            ) last_tx ON last_tx.customer_id = c.customer_id
             WHERE {$whereSql}
             ORDER BY c.customer_id DESC
             LIMIT {$limit} OFFSET {$offset}";
@@ -184,6 +138,7 @@ class BillingController {
         $stmt = $db->prepare($query);
         $stmt->execute($params);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        QueryHelper::enrichCustomerBillingMeta($db, $rows);
 
         $now = time();
         $data = array_map(function($r) use ($now) {
@@ -299,6 +254,7 @@ class BillingController {
 
         $callerUserId = (int)($user['user_id'] ?? 0);
         require_once __DIR__ . '/../lib/HierarchySecurityService.php';
+require_once __DIR__ . '/../lib/QueryHelper.php';
 
         // Permission check 1: General recharge permission
         if (!HierarchySecurityService::hasPermission($callerUserId, 'can_recharge')) {
@@ -425,32 +381,35 @@ class BillingController {
 
             $resellerId = null;
             $cOwnerId = !empty($cOwner['owner_id']) ? (int)$cOwner['owner_id'] : null;
-            if ($cOwnerId) {
-                $uCheck = HierarchySecurityService::getUser($cOwnerId);
-                if ($uCheck && in_array(strtolower($uCheck['role'] ?? ''), ['agent', 'dealer', 'sub_reseller', 'reseller'], true)) {
-                    $resellerId = $cOwnerId;
-                    $targetResellerUser = $uCheck;
-                }
+            $pathIds = !empty($cOwner['owner_path'])
+                ? array_filter(array_map('intval', explode('/', trim($cOwner['owner_path'], '/'))))
+                : [];
+            $createdById = !empty($cOwner['created_by']) ? (int)$cOwner['created_by'] : null;
+
+            $userMap = QueryHelper::batchFetchUsersById(
+                $db,
+                array_merge($cOwnerId ? [$cOwnerId] : [], $pathIds, $createdById ? [$createdById] : [])
+            );
+            $resellerRoles = ['agent', 'dealer', 'sub_reseller', 'reseller'];
+
+            if ($cOwnerId && isset($userMap[$cOwnerId]) && in_array(strtolower($userMap[$cOwnerId]['role'] ?? ''), $resellerRoles, true)) {
+                $resellerId = $cOwnerId;
+                $targetResellerUser = $userMap[$cOwnerId];
             }
 
-            if (!$resellerId && !empty($cOwner['owner_path'])) {
-                $pathIds = array_filter(array_map('intval', explode('/', trim($cOwner['owner_path'], '/'))));
+            if (!$resellerId && !empty($pathIds)) {
                 foreach (array_reverse($pathIds) as $pUid) {
-                    $uCheck = HierarchySecurityService::getUser($pUid);
-                    if ($uCheck && in_array(strtolower($uCheck['role'] ?? ''), ['agent', 'dealer', 'sub_reseller', 'reseller'], true)) {
+                    if (isset($userMap[$pUid]) && in_array(strtolower($userMap[$pUid]['role'] ?? ''), $resellerRoles, true)) {
                         $resellerId = $pUid;
-                        $targetResellerUser = $uCheck;
+                        $targetResellerUser = $userMap[$pUid];
                         break;
                     }
                 }
             }
 
-            if (!$resellerId && !empty($cOwner['created_by'])) {
-                $uCheck = HierarchySecurityService::getUser((int)$cOwner['created_by']);
-                if ($uCheck && in_array(strtolower($uCheck['role'] ?? ''), ['agent', 'dealer', 'sub_reseller', 'reseller'], true)) {
-                    $resellerId = (int)$cOwner['created_by'];
-                    $targetResellerUser = $uCheck;
-                }
+            if (!$resellerId && $createdById && isset($userMap[$createdById]) && in_array(strtolower($userMap[$createdById]['role'] ?? ''), $resellerRoles, true)) {
+                $resellerId = $createdById;
+                $targetResellerUser = $userMap[$createdById];
             }
 
             if (!$resellerId || !$targetResellerUser) {
@@ -627,6 +586,8 @@ class BillingController {
             }
             $successMsg .= $mtMsg;
 
+            RedisClient::invalidateTenantScope($tenantId, ['dash', 'areas']);
+
             Response::json([
                 'success' => true,
                 'message' => $successMsg,
@@ -671,6 +632,7 @@ class BillingController {
         }
 
         require_once __DIR__ . '/../lib/HierarchySecurityService.php';
+require_once __DIR__ . '/../lib/QueryHelper.php';
         $callerUserId = (int)($user['user_id'] ?? 0);
         if (!HierarchySecurityService::hasPermission($callerUserId, 'can_recharge')) {
             Response::error('You do not have permission to recharge or renew customer services', 403);
@@ -744,6 +706,7 @@ class BillingController {
         }
 
         if ($successCount > 0 && $tenantId) {
+            RedisClient::invalidateTenantScope($tenantId, ['dash', 'areas']);
             try {
                 require_once __DIR__ . '/../lib/SaaSPackageAutoUpgradeService.php';
                 SaaSPackageAutoUpgradeService::evaluateAndAutoUpgrade(
@@ -879,13 +842,13 @@ class BillingController {
         }
 
         if (!empty($_GET['dateFrom'])) {
-            $where[] = "DATE(i.created_at) >= :date_from";
-            $params['date_from'] = $_GET['dateFrom'];
+            $where[] = "i.created_at >= :date_from";
+            $params['date_from'] = substr((string)$_GET['dateFrom'], 0, 10) . ' 00:00:00';
         }
 
         if (!empty($_GET['dateTo'])) {
-            $where[] = "DATE(i.created_at) <= :date_to";
-            $params['date_to'] = $_GET['dateTo'];
+            $where[] = "i.created_at <= :date_to";
+            $params['date_to'] = substr((string)$_GET['dateTo'], 0, 10) . ' 23:59:59';
         }
 
         if (!empty($_GET['ownerId'])) {
@@ -920,7 +883,19 @@ class BillingController {
         $total = (int)$countStmt->fetchColumn();
 
         $query = "SELECT 
-            i.*,
+            i.invoice_id,
+            i.invoice_number,
+            i.customer_id,
+            i.invoice_date,
+            i.due_date,
+            i.status,
+            i.subtotal,
+            i.total_amount,
+            i.paid_amount,
+            i.balance_due,
+            i.sell_price,
+            i.commission_amount,
+            i.created_at,
             c.customer_code,
             c.full_name as customer_name,
             c.phone as customer_phone,
@@ -1082,7 +1057,19 @@ class BillingController {
         $whereSql = implode(' AND ', $where);
 
         $query = "SELECT 
-            i.*,
+            i.invoice_id,
+            i.invoice_number,
+            i.customer_id,
+            i.invoice_date,
+            i.due_date,
+            i.status,
+            i.subtotal,
+            i.total_amount,
+            i.paid_amount,
+            i.balance_due,
+            i.sell_price,
+            i.commission_amount,
+            i.created_at,
             c.customer_code,
             c.full_name as customer_name,
             c.phone as customer_phone,

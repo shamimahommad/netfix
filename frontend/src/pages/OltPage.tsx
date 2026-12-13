@@ -788,7 +788,7 @@ export default function OltPage() {
     <div className="w-full min-w-0 space-y-6">
       {/* Page Header */}
       <PageHeader
-        className="sticky top-14 sm:top-[72px] z-20"
+        className="sm:sticky sm:top-0 z-20"
         icon={
           <svg className="w-5 h-5 text-blue-600 dark:text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z" />
@@ -811,8 +811,8 @@ export default function OltPage() {
           </span>
         }
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative w-full sm:w-56">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <div className="relative w-full sm:w-56 min-w-0">
               <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
                 <Search className="w-3.5 h-3.5" />
               </span>
@@ -822,7 +822,7 @@ export default function OltPage() {
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search OLT..."
                 aria-label="Search OLT"
-                className="w-full pl-8 pr-7 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                className="w-full pl-8 pr-8 py-2 min-h-[38px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
               />
               {searchQuery && (
                 <button
@@ -839,7 +839,7 @@ export default function OltPage() {
               <button
                 onClick={handleSyncAllOlts}
                 disabled={isSyncingAll}
-                className="inline-flex items-center gap-2 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-medium text-sm rounded-lg transition-all border border-slate-300 dark:border-slate-700 shadow-sm active:scale-95 disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-2 px-3.5 py-2 min-h-[38px] bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-medium text-sm rounded-lg transition-all border border-slate-300 dark:border-slate-700 shadow-sm active:scale-95 disabled:opacity-50 whitespace-nowrap"
                 title="Trigger hardware sync for all active OLT devices"
               >
                 <RefreshCw className={`w-4 h-4 text-blue-500 ${isSyncingAll ? 'animate-spin' : ''}`} />
@@ -851,7 +851,7 @@ export default function OltPage() {
                 resetForm();
                 setShowAddModal(true);
               }}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm rounded-lg transition-all shadow-sm active:scale-95"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[38px] flex-1 sm:flex-none bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm rounded-lg transition-all shadow-sm active:scale-95 whitespace-nowrap"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
@@ -864,14 +864,14 @@ export default function OltPage() {
 
       {/* SaaS Admin ISP Filter Bar */}
       {isSaas && (
-        <div className="bg-white/80 dark:bg-slate-800/80 backdrop-blur-md rounded-2xl border border-slate-200/60 dark:border-slate-700/60 p-4 shadow-sm flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-900/40 text-teal-600 dark:text-teal-400 flex items-center justify-center">
+        <div className="bg-white/80 dark:bg-slate-800/80 backdrop-blur-md rounded-2xl border border-slate-200/60 dark:border-slate-700/60 p-3.5 sm:p-4 shadow-sm flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-900/40 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
               <Building2 className="w-5 h-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">ISP Tenant Scope</h4>
-              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 break-words">
                 {selectedTenantFilter === 'all' 
                   ? 'Showing OLTs across All ISPs' 
                   : `Showing OLTs for: ${tenantsList.find(t => String(t.tenantId) === String(selectedTenantFilter))?.tenantName || selectedTenant?.name || 'Selected ISP'}`
@@ -879,8 +879,8 @@ export default function OltPage() {
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2.5">
-            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">Filter ISP:</span>
+          <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2.5 w-full sm:w-auto min-w-0">
+            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 shrink-0">Filter ISP:</span>
             <select
               value={selectedTenantFilter}
               onChange={(e) => {
@@ -898,7 +898,7 @@ export default function OltPage() {
                   }
                 }
               }}
-              className="px-3.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition-all cursor-pointer shadow-sm"
+              className="w-full sm:w-auto min-w-0 max-w-full min-h-[38px] px-3.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition-all cursor-pointer shadow-sm"
             >
               <option value="all">All ISPs (Global List)</option>
               {tenantsList.map((t) => (
@@ -913,19 +913,19 @@ export default function OltPage() {
 
         {/* Add OLT Modal */}
         {showAddModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-sm animate-in fade-in duration-200">
-            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/60 backdrop-blur-sm animate-in fade-in duration-200">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xl w-full max-w-2xl max-h-[92dvh] flex flex-col overflow-hidden">
               {/* Clean Header */}
-              <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-white dark:bg-slate-900 shrink-0">
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border border-blue-100 dark:border-blue-900/50 flex items-center justify-center shrink-0">
+              <div className="px-4 py-3.5 sm:px-6 sm:py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2.5 bg-white dark:bg-slate-900 shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border border-blue-100 dark:border-blue-900/50 flex items-center justify-center shrink-0">
                     <Cpu className="w-5 h-5" />
                   </div>
                   <div className="min-w-0">
-                    <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 truncate">
+                    <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate">
                       Add OLT Device
                     </h2>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2 sm:truncate">
                       Configure OLT hardware, vendor protocol, and ports — auto-sync starts on save
                     </p>
                   </div>
@@ -933,7 +933,7 @@ export default function OltPage() {
                 <button
                   type="button"
                   onClick={() => { setShowAddModal(false); resetForm(); }}
-                  className="p-2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
+                  className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
                   aria-label="Close modal"
                 >
                   <X className="w-4 h-4" />
@@ -942,7 +942,7 @@ export default function OltPage() {
 
               {/* Scrollable Form Body */}
               <form onSubmit={handleAddSubmit} className="flex flex-col flex-1 min-h-0">
-                <div className="p-6 space-y-5 overflow-y-auto flex-1">
+                <div className="p-4 sm:p-6 space-y-4 sm:space-y-5 overflow-y-auto flex-1">
                   {/* Section 1: Hardware Identity */}
                   <div className="space-y-3.5">
                     <div className="border-b border-slate-100 dark:border-slate-800 pb-2">
@@ -1308,12 +1308,12 @@ export default function OltPage() {
                           Verify reachability and credentials before adding the OLT
                         </p>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:shrink-0">
                         <button
                           type="button"
                           onClick={() => handleTestPing(formData)}
                           disabled={isTestingPing || isTestingLogin || !formData.managementIp}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[36px] flex-1 sm:flex-none text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
                         >
                           {isTestingPing ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Radio className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />}
                           <span>{isTestingPing ? 'Pinging...' : 'Ping Test'}</span>
@@ -1323,7 +1323,7 @@ export default function OltPage() {
                           type="button"
                           onClick={() => handleTestLogin(formData)}
                           disabled={isTestingPing || isTestingLogin || !formData.managementIp || !formData.apiUsername}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[36px] flex-1 sm:flex-none text-xs font-semibold rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
                         >
                           {isTestingLogin ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Key className="w-3.5 h-3.5" />}
                           <span>{isTestingLogin ? 'Verifying...' : 'Login Test'}</span>
@@ -1333,7 +1333,7 @@ export default function OltPage() {
 
                     {testResult && (
                       <div
-                        className={`px-3.5 py-2.5 rounded-xl text-xs font-medium flex items-center justify-between border ${
+                        className={`px-3.5 py-2.5 rounded-xl text-xs font-medium flex flex-wrap items-center justify-between gap-2 border ${
                           testResult.success
                             ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
                             : 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-800 text-red-800 dark:text-red-200'
@@ -1345,7 +1345,7 @@ export default function OltPage() {
                           ) : (
                             <AlertTriangle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0" />
                           )}
-                          <span className="truncate">{testResult.message}</span>
+                          <span className="break-words">{testResult.message}</span>
                         </div>
                         {testResult.latencyMs !== undefined && testResult.latencyMs !== null && (
                           <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 shrink-0">
@@ -1358,23 +1358,23 @@ export default function OltPage() {
                 </div>
 
                 {/* Sticky Footer */}
-                <div className="px-6 py-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/60 flex items-center justify-between gap-3 shrink-0">
+                <div className="px-4 py-3.5 sm:px-6 sm:py-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/60 flex items-center justify-between gap-3 shrink-0">
                   <span className="text-xs text-slate-500 dark:text-slate-400 hidden sm:inline-flex items-center gap-1.5">
                     <Zap className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                     Auto-sync begins right after saving
                   </span>
-                  <div className="flex items-center gap-2.5 ml-auto">
+                  <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto sm:ml-auto">
                     <button
                       type="button"
                       onClick={() => { setShowAddModal(false); resetForm(); }}
-                      className="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors"
+                      className="px-4 py-2 min-h-[38px] flex-1 sm:flex-none rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors"
                     >
                       Cancel
                     </button>
                     <button
                       type="submit"
                       disabled={isSubmitting}
-                      className="inline-flex items-center gap-2 px-6 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-sm transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-2 min-h-[38px] flex-1 sm:flex-none rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-sm transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
                     >
                       {isSubmitting ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4" />}
                       <span>{isSubmitting ? 'Adding OLT...' : 'Add OLT Device'}</span>
@@ -1402,9 +1402,9 @@ export default function OltPage() {
                 />
               </div>
 
-              <div className="p-6 space-y-5">
+              <div className="p-4 sm:p-6 space-y-4 sm:space-y-5">
                 <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3.5">
+                  <div className="flex items-center gap-3 min-w-0">
                     <div
                       className={`w-11 h-11 rounded-xl flex items-center justify-center border shrink-0 ${
                         syncAllState === 'error'
@@ -1459,7 +1459,7 @@ export default function OltPage() {
                     type="button"
                     disabled={syncAllState === 'syncing'}
                     onClick={() => setShowSyncAllModal(false)}
-                    className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="w-full sm:w-auto px-5 py-2 min-h-[38px] rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {syncAllState === 'syncing' ? 'Syncing in progress...' : 'Done'}
                   </button>
@@ -1471,30 +1471,30 @@ export default function OltPage() {
 
         {/* Edit OLT Modal */}
         {showEditModal && editingDevice && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
-              <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/60 dark:bg-slate-900/60">
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400 flex items-center justify-center">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xl w-full max-w-2xl max-h-[92dvh] flex flex-col overflow-hidden [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+              <div className="px-4 py-3.5 sm:px-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2.5 bg-slate-50/60 dark:bg-slate-900/60 shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
                     <Zap className="w-5 h-5" />
                   </div>
-                  <div>
-                    <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  <div className="min-w-0">
+                    <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate">
                       Edit OLT Device
                     </h2>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">Update OLT configuration and credentials</p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">Update OLT configuration and credentials</p>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => { setShowEditModal(false); setEditingDevice(null); resetForm(); }}
-                  className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                  className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center shrink-0 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <form onSubmit={handleEditSubmit} className="p-5 space-y-3 overflow-y-auto flex-1">
+              <form onSubmit={handleEditSubmit} className="p-4 sm:p-5 space-y-3.5 overflow-y-auto flex-1">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
@@ -1796,12 +1796,12 @@ export default function OltPage() {
                         Connection Verification:
                       </span>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => handleTestPing(formData)}
                         disabled={isTestingPing || isTestingLogin || !formData.managementIp}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 transition-all shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-[36px] flex-1 sm:flex-none text-xs font-semibold rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 transition-all shadow-xs disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
                       >
                         {isTestingPing ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Radio className="w-3.5 h-3.5" />}
                         <span>{isTestingPing ? 'Pinging...' : 'PING Test'}</span>
@@ -1811,7 +1811,7 @@ export default function OltPage() {
                         type="button"
                         onClick={() => handleTestLogin(formData)}
                         disabled={isTestingPing || isTestingLogin || !formData.managementIp || !formData.apiUsername}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-teal-200 dark:border-teal-800 bg-white dark:bg-slate-800 text-teal-600 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-900/30 transition-all shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-[36px] flex-1 sm:flex-none text-xs font-semibold rounded-lg border border-teal-200 dark:border-teal-800 bg-white dark:bg-slate-800 text-teal-600 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-900/30 transition-all shadow-xs disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
                       >
                         {isTestingLogin ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Key className="w-3.5 h-3.5" />}
                         <span>{isTestingLogin ? 'Checking...' : 'Login Test'}</span>
@@ -1820,21 +1820,21 @@ export default function OltPage() {
                   </div>
 
                   {testResult && (
-                    <div className={`mt-2 px-3 py-1.5 rounded-lg text-xs font-medium flex items-center justify-between border ${
+                    <div className={`mt-2 px-3 py-1.5 rounded-lg text-xs font-medium flex flex-wrap items-center justify-between gap-2 border ${
                       testResult.success
                         ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
                         : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
                     }`}>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
                         {testResult.success ? (
                           <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
                         ) : (
                           <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
                         )}
-                        <span>{testResult.message}</span>
+                        <span className="break-words">{testResult.message}</span>
                       </div>
                       {testResult.latencyMs !== undefined && testResult.latencyMs !== null && (
-                        <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-white/70 dark:bg-slate-900/70">
+                        <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-white/70 dark:bg-slate-900/70 shrink-0">
                           {testResult.latencyMs} ms
                         </span>
                       )}
@@ -1843,18 +1843,18 @@ export default function OltPage() {
                 </div>
 
                 {/* Form Actions Footer */}
-                <div className="flex items-center justify-end gap-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
+                <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2.5 border-t border-slate-100 dark:border-slate-800">
                   <button
                     type="button"
                     onClick={() => { setShowEditModal(false); setEditingDevice(null); resetForm(); }}
-                    className="px-4 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold rounded-xl hover:bg-slate-50 dark:hover:bg-slate-700 transition-all"
+                    className="px-4 py-2 min-h-[38px] flex-1 sm:flex-none bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold rounded-xl hover:bg-slate-50 dark:hover:bg-slate-700 transition-all"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={isSubmitting}
-                    className="px-5 py-1.5 bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold rounded-xl transition-all shadow-sm hover:shadow active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="px-5 py-2 min-h-[38px] flex-1 sm:flex-none bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold rounded-xl transition-all shadow-sm hover:shadow active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isSubmitting ? 'Updating...' : 'Update OLT'}
                   </button>
@@ -1882,11 +1882,165 @@ export default function OltPage() {
           </div>
         )}
 
-        {/* Devices Table - same structure as MikroTik */}
-        {!isLoading && !error && devices.length > 0 && (
+        {/* Devices Mobile Cards + Desktop Table */}
+        {!isLoading && !error && devices.length > 0 && (() => {
+          const renderMoreDropdownContent = (device: NetworkDevice) => (
+            <>
+              {/* Contextual OLT Header */}
+              <div className="px-3 py-2.5 bg-slate-50/90 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-700/80">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                    {device.deviceName}
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase bg-blue-100/80 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 shrink-0">
+                    {(device.vendor || 'OLT').toUpperCase()}
+                  </span>
+                </div>
+                <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                  {device.managementIp || 'No IP configured'}
+                </div>
+              </div>
+
+              {/* Primary OLT Operations */}
+              <div className="p-1.5 space-y-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenPingMenuId(null);
+                    navigate(`/dashboard/network/olt/${device.networkDeviceId}`);
+                  }}
+                  className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/25 flex items-center gap-2.5 transition-colors"
+                >
+                  <Zap className="w-4 h-4 shrink-0" />
+                  <span>View ONUs & Details</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSyncSingleOlt(device)}
+                  disabled={Boolean(syncingDeviceIds[device.networkDeviceId])}
+                  className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-indigo-900/25 flex items-center gap-2.5 transition-colors disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0 ${syncingDeviceIds[device.networkDeviceId] ? 'animate-spin' : ''}`} />
+                  <span>{syncingDeviceIds[device.networkDeviceId] ? 'Syncing ONUs...' : 'Sync ONUs Now'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenPingMenuId(null);
+                    handleEdit(device);
+                  }}
+                  className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-teal-50 dark:hover:bg-teal-900/25 flex items-center gap-2.5 transition-colors"
+                >
+                  <Pencil className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+                  <span>Edit OLT Settings</span>
+                </button>
+              </div>
+
+              {/* Health & Monitoring */}
+              <div className="p-1.5 border-t border-slate-100 dark:border-slate-700/80 space-y-0.5">
+                <div className="px-2.5 py-1 text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
+                  Health & Ping
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handlePingNow(device)}
+                  className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-900/25 flex items-center gap-2.5 transition-colors"
+                >
+                  <Activity className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span>Ping Now</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSetPingInterval(device)}
+                  className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-blue-900/25 flex items-center justify-between gap-2 transition-colors"
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    <Clock className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                    <span>Ping Interval</span>
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
+                    {device.customPingInterval ? `${device.customPingInterval}s` : 'Default'}
+                  </span>
+                </button>
+                {device.customPingInterval && (
+                  <button
+                    type="button"
+                    onClick={() => handleResetPingInterval(device)}
+                    className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-medium text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-900/25 flex items-center gap-2.5 transition-colors"
+                  >
+                    <RotateCcw className="w-4 h-4 shrink-0" />
+                    <span>Reset Ping Interval</span>
+                  </button>
+                )}
+              </div>
+
+              {/* Compact Status Switcher */}
+              <div className="p-1.5 border-t border-slate-100 dark:border-slate-700/80">
+                <div className="px-2.5 py-1 text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
+                  Device Status
+                </div>
+                <div className="grid grid-cols-2 gap-1 px-1 pb-1">
+                  {([
+                    { key: 'active', dot: 'bg-emerald-500' },
+                    { key: 'inactive', dot: 'bg-slate-400' },
+                    { key: 'maintenance', dot: 'bg-amber-500' },
+                    { key: 'offline', dot: 'bg-red-500' },
+                    { key: 'decommissioned', dot: 'bg-zinc-500' },
+                  ] as const).map(({ key, dot }) => {
+                    const isCurrent = device.status === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => {
+                          setOpenPingMenuId(null);
+                          handleStatusChange(device, key);
+                        }}
+                        disabled={isCurrent}
+                        className={`px-2 py-1.5 rounded-lg text-[11px] font-medium flex items-center justify-between gap-1 transition-colors ${
+                          isCurrent
+                            ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 cursor-default'
+                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/70 border border-transparent'
+                        } ${key === 'decommissioned' ? 'col-span-2' : ''}`}
+                      >
+                        <span className="inline-flex items-center gap-1.5 truncate">
+                          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot}`} />
+                          <span className="truncate">{getStatusLabel(key)}</span>
+                        </span>
+                        {isCurrent && <Check className="w-3 h-3 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Danger Zone */}
+              <div className="p-1.5 border-t border-slate-100 dark:border-slate-700/80 space-y-0.5">
+                <button
+                  type="button"
+                  onClick={() => handleDisable(device)}
+                  disabled={device.status !== 'active'}
+                  className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-medium text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-900/20 flex items-center gap-2.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <Power className="w-4 h-4 shrink-0" />
+                  <span>Disable OLT</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDeletePermanent(device)}
+                  className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center gap-2.5 transition-colors"
+                >
+                  <Trash2 className="w-4 h-4 shrink-0" />
+                  <span>Delete OLT</span>
+                </button>
+              </div>
+            </>
+          );
+
+          return (
           <div className="bg-white/80 dark:bg-slate-800/80 backdrop-blur-lg rounded-2xl border border-slate-200/50 dark:border-slate-700/50 shadow-xl overflow-hidden">
             {filteredDevices.length === 0 ? (
-              <div className="p-10 text-center space-y-3">
+              <div className="p-8 sm:p-10 text-center space-y-3">
                 <Search className="w-8 h-8 text-slate-400 mx-auto" />
                 <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
                   No OLT matches &quot;{searchQuery}&quot;
@@ -1894,13 +2048,146 @@ export default function OltPage() {
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors"
+                  className="px-4 py-2 min-h-[36px] rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors"
                 >
                   Clear Search
                 </button>
               </div>
             ) : (
-            <div className="overflow-x-auto">
+            <>
+            {/* Mobile Card Layout (< md) */}
+            <div className="md:hidden divide-y divide-slate-200 dark:divide-slate-700">
+              {sortedDevices.map((device, idx) => {
+                const mKey = `m_${device.networkDeviceId}`;
+                const vendorLabel = device.vendor === 'cdata' ? 'C-DATA / IT-LINK' : (device.vendor || 'olt').toUpperCase();
+                const ponInfo = `${(device.ponType || 'gpon').toUpperCase()} (${device.totalPonPorts || 8}P)`;
+
+                return (
+                  <div key={mKey} className="p-3.5 sm:p-4 space-y-3 bg-white dark:bg-slate-800">
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                          <span className="text-xs font-mono text-slate-400 shrink-0">#{idx + 1}</span>
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/dashboard/network/olt/${device.networkDeviceId}`)}
+                            className="text-sm font-bold text-slate-900 dark:text-slate-100 hover:text-blue-600 dark:hover:text-blue-400 truncate max-w-full text-left"
+                          >
+                            {device.deviceName}
+                          </button>
+                          {device.deviceCode && (
+                            <span className="text-[11px] font-mono text-slate-400 shrink-0">({device.deviceCode})</span>
+                          )}
+                        </div>
+                        {(syncingDeviceIds[device.networkDeviceId] || (isSaas && device.tenantName)) && (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 min-w-0">
+                            {syncingDeviceIds[device.networkDeviceId] && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                                <RefreshCw className="w-2.5 h-2.5 animate-spin shrink-0" />
+                                <span>Syncing ONUs...</span>
+                              </span>
+                            )}
+                            {isSaas && device.tenantName && (
+                              <span className="inline-flex items-center gap-1 max-w-full px-1.5 py-0.5 rounded text-[10px] font-semibold bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
+                                <Building2 className="w-2.5 h-2.5 shrink-0" />
+                                <span className="truncate">{device.tenantName}</span>
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                      <span className={`shrink-0 inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${getStatusBadgeClass(device.status)}`}>
+                        {getStatusLabel(device.status)}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5 text-xs bg-slate-50 dark:bg-slate-900/50 rounded-xl p-2.5 border border-slate-200/60 dark:border-slate-700/60">
+                      <div className="min-w-0">
+                        <span className="text-slate-400 block text-[10px]">Brand & PON</span>
+                        <div className="truncate font-semibold text-blue-600 dark:text-blue-400">
+                          {vendorLabel} <span className="text-slate-500 dark:text-slate-400 font-mono font-normal">· {ponInfo}</span>
+                        </div>
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-slate-400 block text-[10px]">Health</span>
+                        <PingStatusIndicator
+                          deviceId={device.networkDeviceId}
+                          fallbackStatus={device.pingStatus}
+                          fallbackLatency={device.latencyMs}
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-slate-400 block text-[10px]">Management IP</span>
+                        <span className="font-mono font-semibold text-slate-800 dark:text-slate-200 truncate block">
+                          {device.managementIp || '—'}
+                        </span>
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-slate-400 block text-[10px]">Ports (Web / CLI)</span>
+                        <span className="font-mono text-slate-700 dark:text-slate-300 truncate block">
+                          {device.webPort || 80} / {device.managementPort || 23}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/dashboard/network/olt/${device.networkDeviceId}`)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:hover:bg-blue-900/50 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800 rounded-xl text-xs font-semibold transition-all active:scale-95 whitespace-nowrap"
+                        >
+                          <Zap className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                          <span>ONUs</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSyncSingleOlt(device)}
+                          disabled={Boolean(syncingDeviceIds[device.networkDeviceId])}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] bg-indigo-50 hover:bg-indigo-100 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/60 rounded-xl text-xs font-semibold transition-all disabled:opacity-50 whitespace-nowrap"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${syncingDeviceIds[device.networkDeviceId] ? 'animate-spin' : ''}`} />
+                          <span>Sync</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleEdit(device)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] bg-teal-50 hover:bg-teal-100 text-teal-700 dark:bg-teal-950/40 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800/60 rounded-xl text-xs font-semibold transition-all whitespace-nowrap"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          <span>Edit</span>
+                        </button>
+                      </div>
+                      <div className="relative shrink-0">
+                        <button
+                          type="button"
+                          ref={(el) => (pingMenuRefs.current[mKey] = el)}
+                          onClick={() => setOpenPingMenuId(openPingMenuId === mKey ? null : mKey)}
+                          className={`p-2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl border transition-colors ${
+                            openPingMenuId === mKey
+                              ? 'bg-slate-100 dark:bg-slate-700 text-slate-900 dark:text-slate-100 border-slate-200 dark:border-slate-600'
+                              : 'text-slate-500 dark:text-slate-400 bg-slate-100/80 dark:bg-slate-700/60 hover:bg-slate-200 dark:hover:bg-slate-700 border-transparent'
+                          }`}
+                          title="More actions"
+                        >
+                          <MoreVertical className="w-4 h-4" />
+                        </button>
+                        <ActionDropdown
+                          isOpen={openPingMenuId === mKey}
+                          onClose={() => setOpenPingMenuId(null)}
+                          triggerButton={pingMenuRefs.current[mKey]}
+                        >
+                          {renderMoreDropdownContent(device)}
+                        </ActionDropdown>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table Layout (>= md) */}
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full min-w-[760px]">
                 <thead className="bg-gradient-to-r from-slate-50 to-slate-100 dark:from-slate-700/50 dark:to-slate-800/50 border-b border-slate-200 dark:border-slate-700">
                   <tr>
@@ -2013,154 +2300,7 @@ export default function OltPage() {
                                 <MoreVertical className="w-4 h-4" />
                               </button>
                               <ActionDropdown isOpen={openPingMenuId === device.networkDeviceId} onClose={() => setOpenPingMenuId(null)} triggerButton={pingMenuRefs.current[device.networkDeviceId]}>
-                                {/* Contextual OLT Header */}
-                                <div className="px-3 py-2.5 bg-slate-50/90 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-700/80">
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
-                                      {device.deviceName}
-                                    </span>
-                                    <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase bg-blue-100/80 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 shrink-0">
-                                      {(device.vendor || 'OLT').toUpperCase()}
-                                    </span>
-                                  </div>
-                                  <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                                    {device.managementIp || 'No IP configured'}
-                                  </div>
-                                </div>
-
-                                {/* Primary OLT Operations */}
-                                <div className="p-1.5 space-y-0.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setOpenPingMenuId(null);
-                                      navigate(`/dashboard/network/olt/${device.networkDeviceId}`);
-                                    }}
-                                    className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/25 flex items-center gap-2.5 transition-colors"
-                                  >
-                                    <Zap className="w-4 h-4 shrink-0" />
-                                    <span>View ONUs & Details</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleSyncSingleOlt(device)}
-                                    disabled={Boolean(syncingDeviceIds[device.networkDeviceId])}
-                                    className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-indigo-900/25 flex items-center gap-2.5 transition-colors disabled:opacity-50"
-                                  >
-                                    <RefreshCw className={`w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0 ${syncingDeviceIds[device.networkDeviceId] ? 'animate-spin' : ''}`} />
-                                    <span>{syncingDeviceIds[device.networkDeviceId] ? 'Syncing ONUs...' : 'Sync ONUs Now'}</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setOpenPingMenuId(null);
-                                      handleEdit(device);
-                                    }}
-                                    className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-teal-50 dark:hover:bg-teal-900/25 flex items-center gap-2.5 transition-colors"
-                                  >
-                                    <Pencil className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
-                                    <span>Edit OLT Settings</span>
-                                  </button>
-                                </div>
-
-                                {/* Health & Monitoring */}
-                                <div className="p-1.5 border-t border-slate-100 dark:border-slate-700/80 space-y-0.5">
-                                  <div className="px-2.5 py-1 text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
-                                    Health & Ping
-                                  </div>
-                                  <button
-                                    type="button"
-                                    onClick={() => handlePingNow(device)}
-                                    className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-900/25 flex items-center gap-2.5 transition-colors"
-                                  >
-                                    <Activity className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                                    <span>Ping Now</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleSetPingInterval(device)}
-                                    className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-blue-900/25 flex items-center justify-between gap-2 transition-colors"
-                                  >
-                                    <span className="inline-flex items-center gap-2.5">
-                                      <Clock className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
-                                      <span>Ping Interval</span>
-                                    </span>
-                                    <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
-                                      {device.customPingInterval ? `${device.customPingInterval}s` : 'Default'}
-                                    </span>
-                                  </button>
-                                  {device.customPingInterval && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleResetPingInterval(device)}
-                                      className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-medium text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-900/25 flex items-center gap-2.5 transition-colors"
-                                    >
-                                      <RotateCcw className="w-4 h-4 shrink-0" />
-                                      <span>Reset Ping Interval</span>
-                                    </button>
-                                  )}
-                                </div>
-
-                                {/* Compact Status Switcher */}
-                                <div className="p-1.5 border-t border-slate-100 dark:border-slate-700/80">
-                                  <div className="px-2.5 py-1 text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
-                                    Device Status
-                                  </div>
-                                  <div className="grid grid-cols-2 gap-1 px-1 pb-1">
-                                    {([
-                                      { key: 'active', dot: 'bg-emerald-500' },
-                                      { key: 'inactive', dot: 'bg-slate-400' },
-                                      { key: 'maintenance', dot: 'bg-amber-500' },
-                                      { key: 'offline', dot: 'bg-red-500' },
-                                      { key: 'decommissioned', dot: 'bg-zinc-500' },
-                                    ] as const).map(({ key, dot }) => {
-                                      const isCurrent = device.status === key;
-                                      return (
-                                        <button
-                                          key={key}
-                                          type="button"
-                                          onClick={() => {
-                                            setOpenPingMenuId(null);
-                                            handleStatusChange(device, key);
-                                          }}
-                                          disabled={isCurrent}
-                                          className={`px-2 py-1.5 rounded-lg text-[11px] font-medium flex items-center justify-between gap-1 transition-colors ${
-                                            isCurrent
-                                              ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 cursor-default'
-                                              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/70 border border-transparent'
-                                          } ${key === 'decommissioned' ? 'col-span-2' : ''}`}
-                                        >
-                                          <span className="inline-flex items-center gap-1.5 truncate">
-                                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot}`} />
-                                            <span className="truncate">{getStatusLabel(key)}</span>
-                                          </span>
-                                          {isCurrent && <Check className="w-3 h-3 shrink-0" />}
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
-                                </div>
-
-                                {/* Danger Zone */}
-                                <div className="p-1.5 border-t border-slate-100 dark:border-slate-700/80 space-y-0.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDisable(device)}
-                                    disabled={device.status !== 'active'}
-                                    className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-medium text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-900/20 flex items-center gap-2.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                                  >
-                                    <Power className="w-4 h-4 shrink-0" />
-                                    <span>Disable OLT</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeletePermanent(device)}
-                                    className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center gap-2.5 transition-colors"
-                                  >
-                                    <Trash2 className="w-4 h-4 shrink-0" />
-                                    <span>Delete OLT</span>
-                                  </button>
-                                </div>
+                                {renderMoreDropdownContent(device)}
                               </ActionDropdown>
                             </div>
                           </div>
@@ -2171,13 +2311,15 @@ export default function OltPage() {
                 </tbody>
               </table>
             </div>
+            </>
             )}
           </div>
-        )}
+          );
+        })()}
 
         {/* Empty State */}
         {!isLoading && !error && devices.length === 0 && (
-          <div className="bg-white/80 dark:bg-slate-800/80 backdrop-blur-lg rounded-2xl border border-slate-200/50 dark:border-slate-700/50 shadow-xl p-12 text-center">
+          <div className="bg-white/80 dark:bg-slate-800/80 backdrop-blur-lg rounded-2xl border border-slate-200/50 dark:border-slate-700/50 shadow-xl p-6 sm:p-12 text-center">
             <div className="inline-flex items-center justify-center w-20 h-20 rounded-full bg-gradient-to-br from-teal-100 to-cyan-100 dark:from-teal-900/30 dark:to-cyan-900/30 mb-6">
               <svg className="w-10 h-10 text-teal-600 dark:text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0" />

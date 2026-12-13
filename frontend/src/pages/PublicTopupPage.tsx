@@ -736,7 +736,7 @@ export default function PublicTopupPage() {
                         if (isBkash) {
                           accentText = 'text-pink-600 dark:text-pink-400';
                           borderHover = 'hover:border-pink-500/60 dark:hover:border-pink-400/50';
-                          badgeLabel = 'bKash Direct';
+                          badgeLabel = 'bKash';
                         } else if (isSurjo) {
                           accentText = 'text-amber-600 dark:text-amber-400';
                           borderHover = 'hover:border-amber-500/60 dark:hover:border-amber-400/50';

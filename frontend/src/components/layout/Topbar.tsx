@@ -439,9 +439,9 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
   };
 
   return (
-    <>
+    <div className="sticky top-0 z-30 shrink-0 w-full">
       {impersonated && (
-        <div className="sticky top-0 z-40 flex items-center justify-between gap-3 px-4 py-2 bg-amber-500 text-amber-950 shadow-md">
+        <div className="flex items-center justify-between gap-3 px-4 py-2 bg-amber-500 text-amber-950 shadow-md">
           <span className="text-sm font-medium truncate">
             Impersonating: {authUser ? `${authUser.first_name} ${authUser.last_name}`.trim() || authUser.email || (authUser as any).username : '—'}
           </span>
@@ -455,7 +455,7 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
           </button>
         </div>
       )}
-    <header className="sticky top-0 z-30 flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-5 lg:px-6 2xl:px-8 py-2 2xl:py-2.5 bg-card border-b border-border shadow-sm">
+    <header className="flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-5 lg:px-6 2xl:px-8 py-2 2xl:py-2.5 bg-card border-b border-border shadow-sm">
       {/* Left: Menu + Search */}
       <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0 max-w-full sm:max-w-xs lg:max-w-sm 2xl:max-w-md">
         {/* Mobile menu button */}
@@ -1015,6 +1015,6 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
         </button>
       </div>
     </header>
-    </>
+    </div>
   );
 }

@@ -407,5 +407,89 @@ class RedisClient {
             @unlink($fallbackFile);
         }
     }
+
+    private static array $namespaceVersionMemo = [];
+
+    /**
+     * Get the current monotonic epoch version for a tenant-scoped cache namespace.
+     */
+    public static function getNamespaceVersion(string $namespace): int {
+        if (isset(self::$namespaceVersionMemo[$namespace])) {
+            return self::$namespaceVersionMemo[$namespace];
+        }
+        $ver = 1;
+        try {
+            $r = self::getInstance();
+            if ($r && $r->isConnected()) {
+                $raw = $r->get("v:{$namespace}");
+                if ($raw !== null && is_numeric($raw) && (int)$raw > 0) {
+                    $ver = (int)$raw;
+                }
+            }
+        } catch (\Throwable $ignored) {}
+        self::$namespaceVersionMemo[$namespace] = $ver;
+        return $ver;
+    }
+
+    /**
+     * O(1) instant invalidation for an entire tenant/module cache namespace without KEYS/SCAN.
+     */
+    public static function bumpNamespaceVersion(string $namespace): void {
+        unset(self::$namespaceVersionMemo[$namespace]);
+        try {
+            $r = self::getInstance();
+            if ($r && $r->isConnected()) {
+                $next = $r->incr("v:{$namespace}");
+                if ($next !== false) {
+                    self::$namespaceVersionMemo[$namespace] = (int)$next;
+                    $r->expire("v:{$namespace}", 604800); // 7 days
+                }
+            }
+        } catch (\Throwable $ignored) {}
+    }
+
+    /**
+     * Tenant-scoped JSON read-through cache backed by Redis RAM.
+     * Transparently falls back to $loader() whenever Redis is disabled or unreachable.
+     */
+    public static function rememberJson(string $namespace, string $subKey, int $ttlSeconds, callable $loader) {
+        try {
+            $r = self::getInstance();
+            if ($r && $r->isConnected()) {
+                $ver = self::getNamespaceVersion($namespace);
+                $fullKey = "c:{$namespace}:v{$ver}:{$subKey}";
+                $cached = $r->get($fullKey);
+                if ($cached !== null && $cached !== '') {
+                    $decoded = json_decode($cached, true);
+                    if (is_array($decoded)) {
+                        return $decoded;
+                    }
+                }
+                $fresh = $loader();
+                if (is_array($fresh)) {
+                    $encoded = json_encode($fresh, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                    if (is_string($encoded)) {
+                        $r->set($fullKey, $encoded, max(1, $ttlSeconds));
+                    }
+                }
+                return $fresh;
+            }
+        } catch (\Throwable $ignored) {}
+
+        return $loader();
+    }
+
+    /**
+     * Invalidate all common read-heavy caches belonging to a tenant after writes.
+     */
+    public static function invalidateTenantScope(int|string|null $tenantId, array $namespaces = ['dash', 'packages', 'areas', 'network', 'settings']): void {
+        if ($tenantId === null || $tenantId === '' || (int)$tenantId <= 0) {
+            return;
+        }
+        $tid = (int)$tenantId;
+        foreach ($namespaces as $ns) {
+            self::bumpNamespaceVersion("{$ns}:{$tid}");
+        }
+    }
 }
 

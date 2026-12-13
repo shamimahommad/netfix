@@ -455,6 +455,11 @@ class MikrotikSyslogCollector {
             $this->stateBuffer = [];
             $this->flushStateUpdates($stateRecords);
             $flushedCount += count($stateRecords);
+            unset($stateRecords);
+        }
+
+        if ($flushedCount > 0 && ($this->totalReceived % 5000) < $this->maxBatchSize) {
+            gc_collect_cycles();
         }
 
         // Periodic Telemetry Output
@@ -501,7 +506,7 @@ class MikrotikSyslogCollector {
                         uptime_seconds = 0
                     WHERE tenant_id = :tid
                       AND network_device_id = :rid
-                      AND LOWER(username) = LOWER(:uname)
+                      AND username = :uname
                 ");
 
                 $stmtOffline = $this->db->prepare("
@@ -514,34 +519,37 @@ class MikrotikSyslogCollector {
                         download_bytes = COALESCE(:down, download_bytes)
                     WHERE tenant_id = :tid
                       AND network_device_id = :rid
-                      AND LOWER(username) = LOWER(:uname)
+                      AND username = :uname
                 ");
 
-                foreach ($records as $item) {
-                    if ($item['event_type'] === 'connected') {
-                        $stmtOnline->execute([
-                            'ip' => $item['assigned_ip'],
-                            'mac' => $item['caller_mac'],
-                            'ts' => $item['logged_at'],
-                            'tid' => $item['tenant_id'],
-                            'rid' => $item['router_id'],
-                            'uname' => $item['username'],
-                        ]);
-                    } else {
-                        $stmtOffline->execute([
-                            'ts' => $item['logged_at'],
-                            'reason' => $item['disconnect_reason'],
-                            'up' => $item['bytes_uploaded'],
-                            'down' => $item['bytes_downloaded'],
-                            'tid' => $item['tenant_id'],
-                            'rid' => $item['router_id'],
-                            'uname' => $item['username'],
-                        ]);
+                foreach (array_chunk($records, 500) as $chunk) {
+                    foreach ($chunk as $item) {
+                        if ($item['event_type'] === 'connected') {
+                            $stmtOnline->execute([
+                                'ip' => $item['assigned_ip'],
+                                'mac' => $item['caller_mac'],
+                                'ts' => $item['logged_at'],
+                                'tid' => $item['tenant_id'],
+                                'rid' => $item['router_id'],
+                                'uname' => $item['username'],
+                            ]);
+                        } else {
+                            $stmtOffline->execute([
+                                'ts' => $item['logged_at'],
+                                'reason' => $item['disconnect_reason'],
+                                'up' => $item['bytes_uploaded'],
+                                'down' => $item['bytes_downloaded'],
+                                'tid' => $item['tenant_id'],
+                                'rid' => $item['router_id'],
+                                'uname' => $item['username'],
+                            ]);
+                        }
                     }
                 }
 
                 $this->db->commit();
                 $this->totalStateSynced += count($records);
+                unset($records);
                 return;
             } catch (\Throwable $e) {
                 if ($this->db && $this->db->inTransaction()) {

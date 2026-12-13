@@ -271,6 +271,10 @@ class ResellersController {
         if (!$parentUser || ($callerRole !== 'saas_admin' && !empty($parentUser['tenant_id']) && (string)$parentUser['tenant_id'] !== (string)$tenantId)) {
             Response::error('Invalid parent user for this tenant', 400);
         }
+        $parentLevel = HierarchySecurityService::getHierarchyLevel($parentUser['role'] ?? '');
+        if ($parentLevel >= $targetHierarchyLevel) {
+            Response::error('Selected parent tier must be higher in hierarchy than the child role', 400);
+        }
         $parentPath = $parentUser['hierarchy_path'] ?? "/{$parentId}/";
 
         // Strict Server Assignment: Resellers & Agents NEVER select a server.
@@ -282,9 +286,11 @@ class ResellersController {
                 Response::error('Server Assignment Required: No server has been assigned to your reseller account by ISP Admin. Please contact ISP Admin before adding downlines.', 400);
             }
         } else {
-            $parentLevel = HierarchySecurityService::getHierarchyLevel($parentUser['role'] ?? '');
             if ($parentLevel > 0) {
                 $assignedServerId = HierarchySecurityService::getAssignedServerId($parentId);
+                if (!$assignedServerId && !empty($data['serverId'])) {
+                    $assignedServerId = (string)$data['serverId'];
+                }
             } else {
                 $assignedServerId = !empty($data['serverId']) ? (string)$data['serverId'] : null;
             }
@@ -746,21 +752,18 @@ class ResellersController {
             $db->prepare("UPDATE customers SET owner_path = REPLACE(owner_path, :needle, '/') WHERE owner_path LIKE :pattern")
                ->execute(['needle' => "/{$userId}/", 'pattern' => "%/{$userId}/%"]);
 
-            // 2. Reassign direct child sub-resellers to the new parent and splice deleted userId from all descendant hierarchy_path values
+            // Reassign direct child sub-resellers and strip deleted userId from all descendant paths in single SQL statements
             $db->prepare("UPDATE users SET parent_id = :newOwner WHERE parent_id = :id")
                ->execute(['newOwner' => $newOwnerId, 'id' => $userId]);
 
-            $descStmt = $db->prepare("SELECT user_id, hierarchy_path FROM users WHERE hierarchy_path LIKE :pattern AND user_id != :id");
-            $descStmt->execute(['pattern' => "%/{$userId}/%", 'id' => $userId]);
-            $descendants = $descStmt->fetchAll(PDO::FETCH_ASSOC);
-            if ($descendants) {
-                $updPathStmt = $db->prepare("UPDATE users SET hierarchy_path = :hp WHERE user_id = :duid");
-                foreach ($descendants as $desc) {
-                    $cleanPath = str_replace("/{$userId}/", '/', (string)$desc['hierarchy_path']);
-                    $cleanPath = preg_replace('#/+#', '/', $cleanPath);
-                    $updPathStmt->execute(['hp' => $cleanPath, 'duid' => $desc['user_id']]);
-                }
-            }
+            $db->prepare("UPDATE users
+                SET hierarchy_path = REPLACE(REPLACE(hierarchy_path, :seg, '/'), '//', '/')
+                WHERE hierarchy_path LIKE :pattern AND user_id != :id")
+               ->execute([
+                   'seg' => "/{$userId}/",
+                   'pattern' => "%/{$userId}/%",
+                   'id' => $userId,
+               ]);
 
             // 3. Delete user-specific child records
             $db->prepare("DELETE FROM user_permissions WHERE user_id = :id")->execute(['id' => $userId]);
@@ -1838,18 +1841,44 @@ class ResellersController {
             Response::error('Access denied', 403);
         }
 
-        $sql = "SELECT * FROM reseller_ledger WHERE user_id = :uid";
+        $page = isset($_GET['page']) ? max(1, (int)$_GET['page']) : 1;
+        $limit = isset($_GET['limit']) ? max(1, min(500, (int)$_GET['limit'])) : 200;
+        $offset = ($page - 1) * $limit;
+
+        $where = "user_id = :uid";
         $params = ['uid' => $targetUid];
         if ($tenantId !== null) {
-            $sql .= " AND tenant_id = :tid";
+            $where .= " AND tenant_id = :tid";
             $params['tid'] = $tenantId;
         }
-        $sql .= " ORDER BY ledger_id DESC";
+
+        $countStmt = $db->prepare("SELECT COUNT(*) FROM reseller_ledger WHERE {$where}");
+        $countStmt->execute($params);
+        $total = (int)$countStmt->fetchColumn();
+
+        $sql = "SELECT ledger_id, tenant_id, user_id, debit, credit, reference_type, reference_id, notes, created_by, created_at
+                FROM reseller_ledger
+                WHERE {$where}
+                ORDER BY ledger_id DESC
+                LIMIT :lim OFFSET :off";
         $stmt = $db->prepare($sql);
-        $stmt->execute($params);
+        foreach ($params as $k => $v) {
+            $stmt->bindValue(':' . $k, $v);
+        }
+        $stmt->bindValue(':lim', $limit, PDO::PARAM_INT);
+        $stmt->bindValue(':off', $offset, PDO::PARAM_INT);
+        $stmt->execute();
         $rows = $stmt->fetchAll();
 
-        Response::json(['items' => $rows ?: []]);
+        Response::json([
+            'items' => $rows ?: [],
+            'pagination' => [
+                'page' => $page,
+                'limit' => $limit,
+                'total' => $total,
+                'totalPages' => max(1, (int)ceil($total / $limit)),
+            ],
+        ]);
     }
 
     public static function loginLog(?string $userId = null): void {

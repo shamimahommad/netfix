@@ -9,6 +9,23 @@ export default defineConfig({
       '@': path.resolve(__dirname, './src'),
     },
   },
+  build: {
+    chunkSizeWarningLimit: 700,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-react': ['react', 'react-dom', 'react-router-dom'],
+          'vendor-charts': ['recharts'],
+          'vendor-maps': ['leaflet', 'react-leaflet'],
+          'vendor-icons': ['lucide-react'],
+          'vendor-motion': ['framer-motion'],
+          'vendor-export': ['exceljs', 'jspdf', 'jspdf-autotable'],
+          'vendor-three': ['three'],
+          'vendor-ui': ['sweetalert2', 'zustand', 'axios'],
+        },
+      },
+    },
+  },
   server: {
     host: true,
     port: 4001,

@@ -613,16 +613,16 @@ export default function PackagePlansPage() {
   const renderModal = () => {
     if (!isModalOpen) return null;
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/50 backdrop-blur-xs">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-3xl max-h-[92dvh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
           {/* Header */}
-          <div className="p-5 sm:p-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/40">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+          <div className="p-4 sm:p-6 border-b border-slate-100 dark:border-slate-800 flex items-start sm:items-center justify-between gap-2.5 bg-slate-50/50 dark:bg-slate-800/40 shrink-0">
+            <div className="flex items-start sm:items-center gap-3 min-w-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
                 <Package className="w-5 h-5" />
               </div>
-              <div>
-                <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+              <div className="min-w-0">
+                <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 truncate">
                   {editing ? 'Edit Package Plan' : 'Add New Package Plan'}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -635,14 +635,14 @@ export default function PackagePlansPage() {
                 setIsModalOpen(false);
                 resetForm();
               }}
-              className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center shrink-0 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
           {/* Form Body */}
-          <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-5 overflow-y-auto flex-1">
+          <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-5 overflow-y-auto flex-1">
             {/* Section 1: Router & Protocol */}
             <div>
               <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-3">
@@ -968,20 +968,20 @@ export default function PackagePlansPage() {
             </div>
 
             {/* Modal Actions */}
-            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-3">
+            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-end gap-2.5 sm:gap-3">
               <button
                 type="button"
                 onClick={() => {
                   setIsModalOpen(false);
                   resetForm();
                 }}
-                className="px-4 py-2 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors text-sm font-medium"
+                className="px-4 py-2 min-h-[38px] flex-1 sm:flex-none border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/60 rounded-xl transition-colors text-sm font-semibold"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg transition-colors text-sm shadow-sm"
+                className="px-5 py-2 min-h-[38px] flex-1 sm:flex-none bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl transition-all active:scale-95 text-sm shadow-sm"
               >
                 {editing ? 'Update Plan' : 'Create Plan'}
               </button>
@@ -997,22 +997,22 @@ export default function PackagePlansPage() {
     if (!isImportModalOpen) return null;
 
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden">
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-4xl max-h-[92dvh] flex flex-col overflow-hidden">
           {/* Header */}
-          <div className="p-5 sm:p-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/40">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center shadow-xs">
+          <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 flex items-start sm:items-center justify-between gap-2.5 bg-slate-50/50 dark:bg-slate-800/40 shrink-0">
+            <div className="flex items-start sm:items-center gap-3 min-w-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center shadow-xs shrink-0">
                 <Download className="w-5 h-5" />
               </div>
-              <div>
-                <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <div className="min-w-0">
+                <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 flex flex-wrap items-center gap-2">
                   <span>Import Packages from MikroTik</span>
                   <span className="text-[11px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 px-2 py-0.5 rounded-full border border-emerald-500/20">
                     Live Router Sync
                   </span>
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   Scan bandwidth profiles from your MikroTik router and import as Mugdho billing plans
                 </p>
               </div>
@@ -1020,7 +1020,7 @@ export default function PackagePlansPage() {
             <button
               type="button"
               onClick={() => setIsImportModalOpen(false)}
-              className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center shrink-0 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
               <X className="w-5 h-5" />
             </button>
@@ -1074,7 +1074,7 @@ export default function PackagePlansPage() {
                 type="button"
                 onClick={() => handleScanMikrotik()}
                 disabled={isScanningMikrotik}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-1.5 w-full sm:w-auto px-3.5 py-2 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isScanningMikrotik ? 'animate-spin text-emerald-600' : ''}`} />
                 <span>Re-Scan Profiles</span>
@@ -1120,15 +1120,15 @@ export default function PackagePlansPage() {
             ) : (
               <div className="space-y-3">
                 {/* Search Bar for Scanned Profiles */}
-                <div className="flex items-center justify-between gap-3">
-                  <div className="relative flex-1 max-w-xs">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="relative flex-1 w-full sm:max-w-xs">
                     <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                     <input
                       type="text"
                       value={importSearch}
                       onChange={(e) => setImportSearch(e.target.value)}
                       placeholder="Filter scanned profiles..."
-                      className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-emerald-500/20"
+                      className="w-full pl-8 pr-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-emerald-500/20"
                     />
                   </div>
 
@@ -1256,17 +1256,17 @@ export default function PackagePlansPage() {
           </div>
 
           {/* Modal Footer */}
-          <div className="p-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="p-3.5 sm:p-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-3 shrink-0">
             <div className="text-xs text-slate-600 dark:text-slate-400">
               <strong className="text-slate-900 dark:text-slate-100 font-bold">{selectedImportCount}</strong> of{' '}
               {scannedProfiles.length} profile(s) selected for import
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => setIsImportModalOpen(false)}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-lg text-xs font-semibold transition-colors"
+                className="px-4 py-2 min-h-[38px] flex-1 sm:flex-none border border-slate-200 dark:border-slate-700 bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-semibold transition-colors"
               >
                 Cancel
               </button>
@@ -1274,7 +1274,7 @@ export default function PackagePlansPage() {
                 type="button"
                 onClick={handleExecuteImport}
                 disabled={selectedImportCount === 0 || isImporting}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold shadow-sm transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[38px] flex-1 sm:flex-none bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all active:scale-95 disabled:opacity-50 cursor-pointer whitespace-nowrap"
               >
                 {isImporting ? (
                   <>
@@ -1305,16 +1305,16 @@ export default function PackagePlansPage() {
         subtitle="Manage bandwidth profiles, PPPoE tiers, hotspot cards, and billing rates"
         badge={`${pagination.total} Plans`}
         actions={
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             {selectedIds.length > 0 && (
               <button
                 type="button"
                 onClick={handleBulkDelete}
                 disabled={bulkDeleting}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-sm font-medium shadow-sm transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[38px] w-full sm:w-auto rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition-all active:scale-95 disabled:opacity-50 cursor-pointer whitespace-nowrap"
                 title="Delete selected packages"
               >
-                <Trash2 className="w-4 h-4" />
+                <Trash2 className="w-4 h-4 shrink-0" />
                 <span>{bulkDeleting ? 'Deleting...' : `Delete (${selectedIds.length})`}</span>
               </button>
             )}
@@ -1322,18 +1322,20 @@ export default function PackagePlansPage() {
               type="button"
               onClick={() => loadPackages(pagination.page)}
               disabled={loading}
-              className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] min-w-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/70 text-xs sm:text-sm font-semibold shadow-2xs transition-all active:scale-95 disabled:opacity-50"
               title="Refresh package list"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-blue-600' : ''}`} />
+              <span className="sr-only sm:not-sr-only">Refresh</span>
             </button>
             <button
               type="button"
               onClick={handleOpenImportModal}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium shadow-sm transition-all active:scale-95 cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[38px] flex-1 sm:flex-none rounded-xl border border-emerald-200 dark:border-emerald-800/80 bg-emerald-50/90 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 text-xs sm:text-sm font-semibold shadow-2xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
               title="Scan and import bandwidth profiles directly from MikroTik"
             >
-              <Download className="w-4 h-4" /> Import from MikroTik
+              <Download className="w-4 h-4 shrink-0" />
+              <span>Import MikroTik</span>
             </button>
             <button
               type="button"
@@ -1341,55 +1343,56 @@ export default function PackagePlansPage() {
                 resetForm();
                 setIsModalOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium shadow-sm transition-colors active:scale-95 cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[38px] flex-1 sm:flex-none rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition-all active:scale-95 cursor-pointer whitespace-nowrap"
             >
-              <Plus className="w-4 h-4" /> Add Package
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>Add Package</span>
             </button>
           </div>
         }
       />
 
       {/* KPI Stats Row */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
-        <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-4">
+        <div className="p-3.5 sm:p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center gap-3 min-w-0">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
             <Package className="w-5 h-5" />
           </div>
           <div className="min-w-0">
-            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Total Plans</p>
-            <p className="text-xl font-bold text-slate-900 dark:text-slate-100">{stats.total}</p>
+            <p className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 truncate">Total Plans</p>
+            <p className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100">{stats.total}</p>
           </div>
         </div>
 
-        <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-sky-50 dark:bg-sky-900/30 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+        <div className="p-3.5 sm:p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center gap-3 min-w-0">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-sky-50 dark:bg-sky-900/30 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
             <Wifi className="w-5 h-5" />
           </div>
           <div className="min-w-0">
-            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">PPPoE Broadband</p>
-            <p className="text-xl font-bold text-slate-900 dark:text-slate-100">{stats.pppoeCount}</p>
+            <p className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 truncate">PPPoE Plans</p>
+            <p className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100">{stats.pppoeCount}</p>
           </div>
         </div>
 
         {isHotspotEnabled && (
-          <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+          <div className="p-3.5 sm:p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
               <Radio className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Hotspot Cards</p>
-              <p className="text-xl font-bold text-slate-900 dark:text-slate-100">{stats.hotspotCount}</p>
+              <p className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 truncate">Hotspot Cards</p>
+              <p className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100">{stats.hotspotCount}</p>
             </div>
           </div>
         )}
 
-        <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+        <div className={`${!isHotspotEnabled ? 'col-span-2 sm:col-span-1' : ''} p-3.5 sm:p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center gap-3 min-w-0`}>
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
             <Users className="w-5 h-5" />
           </div>
           <div className="min-w-0">
-            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Total Customers</p>
-            <p className="text-xl font-bold text-slate-900 dark:text-slate-100">{stats.totalSubscribers}</p>
+            <p className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 truncate">Total Customers</p>
+            <p className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100">{stats.totalSubscribers}</p>
           </div>
         </div>
       </div>
@@ -1451,9 +1454,185 @@ export default function PackagePlansPage() {
         </div>
       </div>
 
-      {/* Main Table */}
+      {/* Main List: Mobile Cards + Desktop Table */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Mobile Card View (< md) */}
+        <div className="md:hidden">
+          {loading ? (
+            <div className="p-8 text-center text-slate-400">
+              <RefreshCw className="w-6 h-6 animate-spin mx-auto text-blue-600 mb-2" />
+              <span className="text-xs font-medium">Loading package plans...</span>
+            </div>
+          ) : packages.length === 0 ? (
+            <div className="p-6 text-center text-slate-400 space-y-3">
+              <Package className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600" />
+              <div>
+                <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">No package plans found</p>
+                <p className="text-xs text-slate-400 mt-1">
+                  Create a package manually or import profiles directly from MikroTik.
+                </p>
+              </div>
+              <div className="flex flex-col gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={handleOpenImportModal}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[38px] border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 rounded-xl text-xs font-semibold"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Import from MikroTik</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetForm();
+                    setIsModalOpen(true);
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[38px] bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold shadow-xs"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Add Package</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="px-3.5 py-2.5 bg-slate-50/90 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
+                  <ModernCheckbox
+                    checked={allPageSelected}
+                    indeterminate={somePageSelected}
+                    onChange={toggleSelectAll}
+                    ariaLabel="Select all packages"
+                    size="sm"
+                  />
+                  <span>Select All ({sortedPackages.length})</span>
+                </label>
+                {selectedIds.length > 0 && (
+                  <span className="text-[11px] font-semibold text-blue-600 dark:text-blue-400">
+                    {selectedIds.length} selected
+                  </span>
+                )}
+              </div>
+
+              <div className="divide-y divide-slate-200 dark:divide-slate-800">
+                {sortedPackages.map((pkg, idx) => {
+                  const subscriberCount = pkg.count ?? (pkg as any).activeSubscribers ?? 0;
+                  const dlSpeed =
+                    pkg.download_speed ??
+                    ((pkg as any).downloadSpeedKbps ? Math.round((pkg as any).downloadSpeedKbps / 1024) : 10);
+                  const ulSpeed =
+                    pkg.upload_speed ??
+                    ((pkg as any).uploadSpeedKbps ? Math.round((pkg as any).uploadSpeedKbps / 1024) : 10);
+                  const validityDays = pkg.validity?.days ?? (pkg as any).validityDays ?? 30;
+                  const isSelected = selectedIds.includes(pkg.id);
+
+                  return (
+                    <div
+                      key={`m_${pkg.id}`}
+                      className={`p-3.5 space-y-3 transition-colors ${
+                        isSelected ? 'bg-blue-50/50 dark:bg-blue-950/20' : 'bg-white dark:bg-slate-900'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="flex items-start gap-2.5 flex-1 min-w-0">
+                          <div className="pt-0.5 shrink-0">
+                            <ModernCheckbox
+                              checked={isSelected}
+                              onChange={(checked) => toggleSelectOne(pkg.id, checked)}
+                              ariaLabel={`Select ${pkg.name}`}
+                              size="sm"
+                            />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0"
+                                style={{ backgroundColor: pkg.color || '#2563EB' }}
+                              />
+                              <span className="text-xs font-mono text-slate-400 shrink-0">
+                                #{(pagination.page - 1) * pagination.limit + idx + 1}
+                              </span>
+                              <p className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                                {pkg.name}
+                              </p>
+                            </div>
+                            <p className="text-[11px] font-mono text-slate-400 truncate mt-0.5">
+                              {pkg.code || (pkg as any).profileCode || '—'}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col items-end gap-1 shrink-0">
+                          <span className="text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                            ৳{Number(pkg.price || 0).toLocaleString()}
+                          </span>
+                          <StatusBadge status={pkg.status === 'enabled' ? 'active' : 'suspended'} />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2.5 text-xs bg-slate-50 dark:bg-slate-800/60 rounded-xl p-2.5 border border-slate-200/60 dark:border-slate-700/60">
+                        <div className="min-w-0">
+                          <span className="text-[10px] text-slate-400 block">Bandwidth (DL / UL)</span>
+                          <div className="flex items-center gap-1.5 font-semibold mt-0.5">
+                            <span className="text-blue-600 dark:text-blue-400 inline-flex items-center">
+                              <ArrowDown className="w-3 h-3 mr-0.5" />
+                              {dlSpeed}M
+                            </span>
+                            <span className="text-slate-300 dark:text-slate-600">/</span>
+                            <span className="text-indigo-600 dark:text-indigo-400 inline-flex items-center">
+                              <ArrowUp className="w-3 h-3 mr-0.5" />
+                              {ulSpeed}M
+                            </span>
+                          </div>
+                        </div>
+                        <div className="min-w-0">
+                          <span className="text-[10px] text-slate-400 block">Validity & Users</span>
+                          <div className="font-semibold text-slate-700 dark:text-slate-200 mt-0.5 truncate">
+                            {validityDays} Days · {subscriberCount} Users
+                          </div>
+                        </div>
+                        <div className="min-w-0">
+                          <span className="text-[10px] text-slate-400 block">Router / Server</span>
+                          <span className="text-slate-700 dark:text-slate-300 font-medium truncate block mt-0.5">
+                            {pkg.serverName || 'Default Router'}
+                          </span>
+                        </div>
+                        <div className="min-w-0">
+                          <span className="text-[10px] text-slate-400 block">Protocol</span>
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold uppercase bg-slate-200/70 dark:bg-slate-700 text-slate-700 dark:text-slate-200 mt-0.5">
+                            {pkg.protocol || 'pppoe'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openEdit(pkg)}
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[36px] rounded-xl border border-blue-200 dark:border-blue-800/70 bg-blue-50/80 hover:bg-blue-100 dark:bg-blue-950/40 dark:hover:bg-blue-900/50 text-blue-700 dark:text-blue-300 text-xs font-semibold transition-all active:scale-95"
+                        >
+                          <Edit className="w-3.5 h-3.5" />
+                          <span>Edit Plan</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(pkg)}
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[36px] rounded-xl border border-rose-200 dark:border-rose-800/70 bg-rose-50/80 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 text-xs font-semibold transition-all active:scale-95"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Desktop Table View (>= md) */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs sm:text-sm">
             <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-semibold uppercase tracking-wider text-[11px] sticky top-0 z-10">
               <tr>
@@ -1494,11 +1673,11 @@ export default function PackagePlansPage() {
                     <p className="text-xs text-slate-400 mt-1">
                       Create a new package manually or import profiles directly from your MikroTik router.
                     </p>
-                    <div className="flex items-center justify-center gap-2 mt-4">
+                    <div className="flex items-center justify-center gap-2.5 mt-4">
                       <button
                         type="button"
                         onClick={handleOpenImportModal}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold shadow-xs"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[36px] border border-emerald-200 dark:border-emerald-800 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 rounded-xl text-xs font-semibold transition-colors"
                       >
                         <Download className="w-3.5 h-3.5" /> Import from MikroTik
                       </button>
@@ -1508,7 +1687,7 @@ export default function PackagePlansPage() {
                           resetForm();
                           setIsModalOpen(true);
                         }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[36px] bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold shadow-xs transition-colors"
                       >
                         <Plus className="w-3.5 h-3.5" /> Add Package
                       </button>
@@ -1604,22 +1783,23 @@ export default function PackagePlansPage() {
                       </td>
 
                       <td className="py-3 px-4 text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-1">
+                        <div className="flex items-center justify-end gap-1.5">
                           <button
                             type="button"
                             onClick={() => openEdit(pkg)}
-                            className="p-1.5 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-blue-200/80 dark:border-blue-800/60 bg-blue-50/70 hover:bg-blue-100 dark:bg-blue-950/30 dark:hover:bg-blue-900/50 text-blue-700 dark:text-blue-300 text-xs font-semibold transition-all active:scale-95"
                             title="Edit Package"
                           >
-                            <Edit className="w-4 h-4" />
+                            <Edit className="w-3.5 h-3.5" />
+                            <span>Edit</span>
                           </button>
                           <button
                             type="button"
                             onClick={() => handleDelete(pkg)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                            className="p-1.5 rounded-lg border border-rose-200/80 dark:border-rose-800/60 bg-rose-50/70 hover:bg-rose-100 dark:bg-rose-950/30 dark:hover:bg-rose-900/50 text-rose-600 dark:text-rose-400 transition-all active:scale-95"
                             title="Delete Package"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </td>
@@ -1633,8 +1813,8 @@ export default function PackagePlansPage() {
 
         {/* Pagination Footer */}
         {!loading && pagination.total > 0 && (
-          <div className="px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center justify-between gap-3 bg-slate-50/50 dark:bg-slate-800/30">
-            <p>
+          <div className="px-4 sm:px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-3 bg-slate-50/50 dark:bg-slate-800/30">
+            <p className="text-center sm:text-left">
               Showing{' '}
               <span className="font-semibold text-slate-700 dark:text-slate-300">
                 {(pagination.page - 1) * pagination.limit + 1}
@@ -1650,18 +1830,18 @@ export default function PackagePlansPage() {
                 type="button"
                 onClick={() => loadPackages(pagination.page - 1)}
                 disabled={pagination.page <= 1}
-                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-2xs"
+                className="p-2 min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-2xs"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
-              <span className="px-2 text-xs font-medium text-slate-700 dark:text-slate-300">
+              <span className="px-2.5 text-xs font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
                 Page {pagination.page} of {Math.ceil(pagination.total / pagination.limit) || 1}
               </span>
               <button
                 type="button"
                 onClick={() => loadPackages(pagination.page + 1)}
                 disabled={pagination.page >= Math.ceil(pagination.total / pagination.limit)}
-                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-2xs"
+                className="p-2 min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-2xs"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>

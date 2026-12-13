@@ -89,7 +89,7 @@ function TrafficTooltip({ active, payload, label, isDark }: CustomTooltipProps) 
 
   return (
     <div
-      className={`min-w-[205px] rounded-xl border px-3.5 py-2.5 shadow-xl backdrop-blur-md text-xs ${
+      className={`min-w-[175px] sm:min-w-[205px] rounded-xl border px-3 sm:px-3.5 py-2 sm:py-2.5 shadow-xl backdrop-blur-md text-xs ${
         isDark
           ? 'bg-slate-950/90 border-slate-700/80 text-slate-100'
           : 'bg-white/95 border-slate-200 text-slate-900'
@@ -356,7 +356,7 @@ export default function LiveTrafficPage() {
   }, [trafficData, currentRx, currentTx, showRx, showTx]);
 
   return (
-    <div className="w-full min-w-0 space-y-6">
+    <div className="w-full min-w-0 space-y-3 sm:space-y-5">
       <PageHeader
         backTo={paramUserId ? `/dashboard/customers/view/${paramUserId}` : '/dashboard/customers'}
         icon={<Activity className="w-5 h-5 text-blue-600 dark:text-blue-400" />}
@@ -377,26 +377,26 @@ export default function LiveTrafficPage() {
           </span>
         }
         actions={
-          <div className="flex items-center gap-2.5 flex-wrap">
+          <div className="flex items-center gap-2 w-full sm:w-auto">
             <button
               type="button"
               onClick={() => setIsPaused((prev) => !prev)}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold border transition-all ${
+              className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[36px] rounded-xl text-xs sm:text-sm font-semibold border transition-all whitespace-nowrap ${
                 isPaused
                   ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 shadow-sm'
                   : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60'
               }`}
             >
-              {isPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
+              {isPaused ? <Play className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> : <Pause className="w-3.5 h-3.5 sm:w-4 sm:h-4" />}
               <span>{isPaused ? 'Resume' : 'Pause'}</span>
             </button>
 
             <button
               type="button"
               onClick={handleResetHistory}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors"
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[36px] rounded-xl text-xs sm:text-sm font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors whitespace-nowrap"
             >
-              <RotateCcw className="w-4 h-4" />
+              <RotateCcw className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               <span>Reset</span>
             </button>
           </div>
@@ -404,79 +404,79 @@ export default function LiveTrafficPage() {
       />
 
       {/* Live Telemetry Summary Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-4">
         {/* Download (Rx) */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm flex items-start justify-between gap-3">
-          <div className="min-w-0 space-y-1">
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Download (Rx)</p>
-            <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-sky-600 dark:text-sky-400 truncate">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl sm:rounded-2xl p-3 sm:p-5 shadow-sm flex items-start justify-between gap-2 sm:gap-3 min-w-0">
+          <div className="min-w-0 space-y-0.5 sm:space-y-1">
+            <p className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 truncate">Download (Rx)</p>
+            <p className="text-base sm:text-2xl font-bold font-mono tabular-nums text-sky-600 dark:text-sky-400 truncate">
               {formatSpeed(currentRx)}
             </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+            <p className="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums truncate">
               Peak: {formatSpeed(peakRx)}
             </p>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-sky-50 dark:bg-sky-500/10 border border-sky-200/70 dark:border-sky-500/20 flex items-center justify-center shrink-0">
-            <ArrowDownToLine className="w-5 h-5 text-sky-600 dark:text-sky-400" />
+          <div className="w-7 h-7 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-sky-50 dark:bg-sky-500/10 border border-sky-200/70 dark:border-sky-500/20 flex items-center justify-center shrink-0">
+            <ArrowDownToLine className="w-3.5 h-3.5 sm:w-5 sm:h-5 text-sky-600 dark:text-sky-400" />
           </div>
         </div>
 
         {/* Upload (Tx) */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm flex items-start justify-between gap-3">
-          <div className="min-w-0 space-y-1">
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Upload (Tx)</p>
-            <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-rose-600 dark:text-rose-400 truncate">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl sm:rounded-2xl p-3 sm:p-5 shadow-sm flex items-start justify-between gap-2 sm:gap-3 min-w-0">
+          <div className="min-w-0 space-y-0.5 sm:space-y-1">
+            <p className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 truncate">Upload (Tx)</p>
+            <p className="text-base sm:text-2xl font-bold font-mono tabular-nums text-rose-600 dark:text-rose-400 truncate">
               {formatSpeed(currentTx)}
             </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+            <p className="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums truncate">
               Peak: {formatSpeed(peakTx)}
             </p>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200/70 dark:border-rose-500/20 flex items-center justify-center shrink-0">
-            <ArrowUpFromLine className="w-5 h-5 text-rose-600 dark:text-rose-400" />
+          <div className="w-7 h-7 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200/70 dark:border-rose-500/20 flex items-center justify-center shrink-0">
+            <ArrowUpFromLine className="w-3.5 h-3.5 sm:w-5 sm:h-5 text-rose-600 dark:text-rose-400" />
           </div>
         </div>
 
         {/* Total / Average Throughput */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm flex items-start justify-between gap-3">
-          <div className="min-w-0 space-y-1">
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Combined Rate</p>
-            <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-indigo-600 dark:text-indigo-400 truncate">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl sm:rounded-2xl p-3 sm:p-5 shadow-sm flex items-start justify-between gap-2 sm:gap-3 min-w-0">
+          <div className="min-w-0 space-y-0.5 sm:space-y-1">
+            <p className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 truncate">Combined Rate</p>
+            <p className="text-base sm:text-2xl font-bold font-mono tabular-nums text-indigo-600 dark:text-indigo-400 truncate">
               {formatSpeed(currentRx + currentTx)}
             </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums truncate">
+            <p className="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums truncate">
               Avg: {formatSpeed(avgRx)} / {formatSpeed(avgTx)}
             </p>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200/70 dark:border-indigo-500/20 flex items-center justify-center shrink-0">
-            <Gauge className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+          <div className="w-7 h-7 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200/70 dark:border-indigo-500/20 flex items-center justify-center shrink-0">
+            <Gauge className="w-3.5 h-3.5 sm:w-5 sm:h-5 text-indigo-600 dark:text-indigo-400" />
           </div>
         </div>
 
         {/* Session Details */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm flex items-start justify-between gap-3">
-          <div className="min-w-0 space-y-1">
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Session Telemetry</p>
-            <p className="text-sm sm:text-base font-bold font-mono text-slate-900 dark:text-slate-100 truncate">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl sm:rounded-2xl p-3 sm:p-5 shadow-sm flex items-start justify-between gap-2 sm:gap-3 min-w-0">
+          <div className="min-w-0 space-y-0.5 sm:space-y-1">
+            <p className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 truncate">Session Telemetry</p>
+            <p className="text-xs sm:text-base font-bold font-mono text-slate-900 dark:text-slate-100 truncate">
               {sessionIp || 'No Active IP'}
             </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-mono truncate">
+            <p className="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 font-mono truncate">
               {sessionUptime ? `Up ${sessionUptime}` : sessionMac || 'Waiting for session'}
             </p>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200/70 dark:border-emerald-500/20 flex items-center justify-center shrink-0">
-            <Wifi className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+          <div className="w-7 h-7 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200/70 dark:border-emerald-500/20 flex items-center justify-center shrink-0">
+            <Wifi className="w-3.5 h-3.5 sm:w-5 sm:h-5 text-emerald-600 dark:text-emerald-400" />
           </div>
         </div>
       </div>
 
       {/* Main Modern Chart Card */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-sm space-y-5 min-w-0">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-3.5 sm:p-6 shadow-sm space-y-3 sm:space-y-5 min-w-0">
         {/* Card Section Header + Interactive Controls */}
-        <div className="border-b border-slate-100 dark:border-slate-800 pb-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          <div>
-            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-              <Activity className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+        <div className="border-b border-slate-100 dark:border-slate-800 pb-3 sm:pb-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 sm:gap-4">
+          <div className="min-w-0">
+            <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 flex flex-wrap items-center gap-2">
+              <Activity className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
               <span>Real-Time Download & Upload Graph</span>
               {!isPaused && sessionStatus === 'online' && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
@@ -485,7 +485,7 @@ export default function LiveTrafficPage() {
                 </span>
               )}
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5 break-words">
               {username ? (
                 <>
                   Interface <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">&lt;pppoe-{username}&gt;</span> on{' '}
@@ -499,13 +499,13 @@ export default function LiveTrafficPage() {
           </div>
 
           {/* Series Toggles, Window Size & Chart Mode */}
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5">
             {/* Clickable Legend Pills */}
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setShowRx((prev) => (!prev || showTx ? !prev : prev))}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[34px] sm:min-h-[36px] rounded-xl text-xs font-semibold border transition-all ${
                   showRx
                     ? 'bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-500/30'
                     : 'bg-slate-50 dark:bg-slate-800/60 text-slate-400 border-slate-200 dark:border-slate-700 opacity-60'
@@ -518,7 +518,7 @@ export default function LiveTrafficPage() {
               <button
                 type="button"
                 onClick={() => setShowTx((prev) => (!prev || showRx ? !prev : prev))}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[34px] sm:min-h-[36px] rounded-xl text-xs font-semibold border transition-all ${
                   showTx
                     ? 'bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/30'
                     : 'bg-slate-50 dark:bg-slate-800/60 text-slate-400 border-slate-200 dark:border-slate-700 opacity-60'
@@ -536,7 +536,7 @@ export default function LiveTrafficPage() {
                   key={pts}
                   type="button"
                   onClick={() => setMaxHistoryPoints(pts)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
+                  className={`px-2 sm:px-2.5 py-1 min-h-[30px] rounded-lg text-[11px] sm:text-xs font-semibold transition-all ${
                     maxHistoryPoints === pts
                       ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
                       : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
@@ -552,7 +552,7 @@ export default function LiveTrafficPage() {
               <button
                 type="button"
                 onClick={() => setChartType('area')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
+                className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 min-h-[30px] rounded-lg text-[11px] sm:text-xs font-semibold transition-all ${
                   chartType === 'area'
                     ? 'bg-blue-600 text-white shadow-xs'
                     : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
@@ -564,7 +564,7 @@ export default function LiveTrafficPage() {
               <button
                 type="button"
                 onClick={() => setChartType('line')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
+                className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 min-h-[30px] rounded-lg text-[11px] sm:text-xs font-semibold transition-all ${
                   chartType === 'line'
                     ? 'bg-blue-600 text-white shadow-xs'
                     : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
@@ -576,7 +576,7 @@ export default function LiveTrafficPage() {
               <button
                 type="button"
                 onClick={() => setChartType('bar')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
+                className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 min-h-[30px] rounded-lg text-[11px] sm:text-xs font-semibold transition-all ${
                   chartType === 'bar'
                     ? 'bg-blue-600 text-white shadow-xs'
                     : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
@@ -590,7 +590,7 @@ export default function LiveTrafficPage() {
         </div>
 
         {/* Chart Canvas */}
-        <div className="w-full h-[300px] sm:h-[360px] lg:h-[390px] relative min-w-0 rounded-xl bg-slate-50/60 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800/80 p-3 sm:p-4">
+        <div className="w-full h-[215px] sm:h-[340px] lg:h-[390px] relative min-w-0 rounded-xl bg-slate-50/60 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800/80 p-1.5 sm:p-4">
           {trafficData.length === 0 ? (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-slate-500 dark:text-slate-400">
               {username ? (
@@ -638,10 +638,10 @@ export default function LiveTrafficPage() {
                 />
                 <YAxis
                   stroke={chartColors.axisStroke}
-                  tick={{ fill: chartColors.tickFill, fontSize: 11 }}
+                  tick={{ fill: chartColors.tickFill, fontSize: 10 }}
                   tickLine={false}
                   axisLine={false}
-                  width={52}
+                  width={44}
                   domain={[0, maxRecordedSpeed]}
                   tickFormatter={formatSpeedY}
                 />
@@ -689,10 +689,10 @@ export default function LiveTrafficPage() {
                 />
                 <YAxis
                   stroke={chartColors.axisStroke}
-                  tick={{ fill: chartColors.tickFill, fontSize: 11 }}
+                  tick={{ fill: chartColors.tickFill, fontSize: 10 }}
                   tickLine={false}
                   axisLine={false}
-                  width={52}
+                  width={44}
                   domain={[0, maxRecordedSpeed]}
                   tickFormatter={formatSpeedY}
                 />
@@ -755,10 +755,10 @@ export default function LiveTrafficPage() {
                 />
                 <YAxis
                   stroke={chartColors.axisStroke}
-                  tick={{ fill: chartColors.tickFill, fontSize: 11 }}
+                  tick={{ fill: chartColors.tickFill, fontSize: 10 }}
                   tickLine={false}
                   axisLine={false}
-                  width={52}
+                  width={44}
                   domain={[0, maxRecordedSpeed]}
                   tickFormatter={formatSpeedY}
                 />
@@ -792,8 +792,8 @@ export default function LiveTrafficPage() {
         </div>
 
         {/* Footer Status Strip */}
-        <div className="pt-1 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
-          <div className="flex items-center gap-3">
+        <div className="pt-0.5 flex flex-wrap items-center justify-between gap-2 sm:gap-3 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <span className="inline-flex items-center gap-1.5">
               <RefreshCw className={`w-3.5 h-3.5 ${isPolling && !isPaused ? 'animate-spin text-blue-500' : ''}`} />
               <span>{isPaused ? 'Polling paused' : '2s real-time interval'}</span>

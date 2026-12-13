@@ -69,7 +69,10 @@ export interface ServerWiseReportRow {
 }
 
 export const customersService = {
-  async getCustomers(filters: CustomersFilters & { type?: string } = {}): Promise<CustomersResponse> {
+  async getCustomers(
+    filters: CustomersFilters & { type?: string } = {},
+    signal?: AbortSignal,
+  ): Promise<CustomersResponse> {
     const params = new URLSearchParams();
     
     if (filters.status) {
@@ -100,7 +103,7 @@ export const customersService = {
     const queryString = params.toString();
     const url = `/customers${queryString ? `?${queryString}` : ''}`;
     
-    const response = await api.get<CustomersResponse>(url);
+    const response = await api.get<CustomersResponse>(url, { signal });
     return response.data;
   },
 

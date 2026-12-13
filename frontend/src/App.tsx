@@ -8,95 +8,103 @@ import PublicRoute from './components/PublicRoute';
 import LoginPage from './pages/LoginPage';
 import SaaSLayout from './components/layout/SaaSLayout';
 import TenantLayout from './components/layout/TenantLayout';
-import SaaSDashboard from './pages/SaaSDashboard';
-import SaaSPackagesPage from './pages/SaaSPackagesPage';
-import SaaSPlatformBillingPage from './pages/SaaSPlatformBillingPage';
-import SaaSSettingsPage from './pages/SaaSSettingsPage';
-import SaaSAppsPage from './pages/SaaSAppsPage';
-import SaaSWhatsappPage from './pages/SaaSWhatsappPage';
-import SaaSTeamPage from './pages/SaaSTeamPage';
-import SaaSGlobalGatewayPage from './pages/SaaSGlobalGatewayPage';
-import SaaSSmsPage from './pages/SaaSSmsPage';
-import SaaSFinancePage from './pages/SaaSFinancePage';
-import TenantSaasBillingPage from './pages/TenantSaasBillingPage';
-import LegalPolicyPage from './pages/LegalPolicyPage';
-const PromoReelPage = lazy(() => import('./pages/PromoReelPage'));
-import GlobalCustomersPage from './pages/GlobalCustomersPage';
-import GlobalNetworkPage from './pages/GlobalNetworkPage';
-import TenantDashboard from './pages/TenantDashboard';
-import CustomersPage from './pages/CustomersPage';
-import CustomerDetailPage from './pages/CustomerDetailPage';
-import EditCustomerPage from './pages/EditCustomerPage';
-import ISPsListPage from './pages/ISPsListPage';
-import ISPProfilePage from './pages/ISPProfilePage';
-import BillingPage from './pages/BillingPage';
-import AutoCutoffEnginePage from './pages/AutoCutoffEnginePage';
-import SMSPage from './pages/SMSPage';
-import SupportPage from './pages/SupportPage';
-import NetworkPage from './pages/NetworkPage';
-import MikroTikPage from './pages/MikroTikPage';
-import OltPage from './pages/OltPage';
-import OltDetailPage from './pages/OltDetailPage';
-import PackageCopyPage from './pages/PackageCopyPage';
-import PlaceholderPage from './pages/PlaceholderPage';
-import PppoeLogsPage from './pages/PppoeLogsPage';
-import ChangePasswordPage from './pages/ChangePasswordPage';
-import SaaSProfilePage from './pages/SaaSProfilePage';
-import MerchantPaymentsPage from './pages/MerchantPaymentsPage';
+import ErrorPage from './pages/ErrorPage';
 import FeatureGuard from './components/FeatureGuard';
-import PackagePlansPage from './pages/PackagePlansPage';
 import { RouteGuard } from './components/RouteGuard';
 import { AdminOnlyGuard } from './components/AdminOnlyGuard';
 import AgentRestrictedGuard from './components/AgentRestrictedGuard';
-import ServiceAreasPage from './pages/ServiceAreasPage';
-import SubAreasPage from './pages/SubAreasPage';
-import LiveTrafficPage from './pages/LiveTrafficPage';
-import NetworkMonitoringPage from './pages/NetworkMonitoringPage';
-import ResellerPage from './pages/ResellerPage';
-import PlanPermissionPage from './pages/PlanPermissionPage';
-import LoginLogPage from './pages/LoginLogPage';
-import CustomerTaskLogsPage from './pages/CustomerTaskLogsPage';
-import CustomerLogsPage from './pages/CustomerLogsPage';
-import CustomerInvoicesPage from './pages/CustomerInvoicesPage';
-import BulkCustomerRenewPage from './pages/BulkCustomerRenewPage';
-import RechargeHistoryPage from './pages/RechargeHistoryPage';
-import CustomerPaymentsPage from './pages/CustomerPaymentsPage';
-import TopupBalancePage from './pages/TopupBalancePage';
-import ResellerWiseCustomersPage from './pages/ResellerWiseCustomersPage';
-import MyPackagesPage from './pages/MyPackagesPage';
-import AreaWiseCustomersPage from './pages/AreaWiseCustomersPage';
-import ImportPage from './pages/ImportPage';
-import CompanyProfilePage from './pages/CompanyProfilePage';
-import TenantAppsPage from './pages/TenantAppsPage';
-import TenantWhatsappPage from './pages/TenantWhatsappPage';
-import OutageBroadcastPage from './pages/OutageBroadcastPage';
-import ServerWiseCustomersPage from './pages/ServerWiseCustomersPage';
-import InvoicesReportPage from './pages/InvoicesReportPage';
-import FinancialLedgerPage from './pages/FinancialLedgerPage';
-import ReconciliationReportPage from './pages/ReconciliationReportPage';
-import OnlineTransactionsPage from './pages/OnlineTransactionsPage';
-import BtrcReportPage from './pages/BtrcReportPage';
-import MapPage from './pages/MapPage';
-import FtthMapPage from './pages/FtthMapPage';
-import ActivityLogsPage from './pages/ActivityLogsPage';
-import PaymentCallbackPage from './pages/PaymentCallbackPage';
-import CustomerLoginPage from './pages/CustomerLoginPage';
-import CustomerDashboardPage from './pages/CustomerDashboardPage';
-import CustomerPayBillPage from './pages/CustomerPayBillPage';
-import CustomerPaymentHistoryPage from './pages/CustomerPaymentHistoryPage';
-import CustomerTicketPage from './pages/CustomerTicketPage';
-import CustomerReportPage from './pages/CustomerReportPage';
-import CustomerPaymentCallbackPage from './pages/CustomerPaymentCallbackPage';
-import PublicTopupPage from './pages/PublicTopupPage';
-import MockGatewayCheckoutPage from './pages/MockGatewayCheckoutPage';
 import CustomerPortalLayout from './components/layout/CustomerPortalLayout';
-import Footer from './components/layout/Footer';
 import { CustomerPortalProvider } from './contexts/CustomerPortalContext';
-import ErrorPage from './pages/ErrorPage';
-import LandingPage from './pages/LandingPage';
 import { getPortalSurface } from './lib/domainRouting';
 import { useAuthStore } from './stores/authStore';
 import { usePermissions } from './hooks/usePermissions';
+
+// Lazy-loaded Route Chunks for fast initial login & dashboard shell paint
+const SaaSDashboard = lazy(() => import('./pages/SaaSDashboard'));
+const SaaSPackagesPage = lazy(() => import('./pages/SaaSPackagesPage'));
+const SaaSPlatformBillingPage = lazy(() => import('./pages/SaaSPlatformBillingPage'));
+const SaaSSettingsPage = lazy(() => import('./pages/SaaSSettingsPage'));
+const SaaSAppsPage = lazy(() => import('./pages/SaaSAppsPage'));
+const SaaSWhatsappPage = lazy(() => import('./pages/SaaSWhatsappPage'));
+const SaaSTeamPage = lazy(() => import('./pages/SaaSTeamPage'));
+const SaaSGlobalGatewayPage = lazy(() => import('./pages/SaaSGlobalGatewayPage'));
+const SaaSSmsPage = lazy(() => import('./pages/SaaSSmsPage'));
+const SaaSFinancePage = lazy(() => import('./pages/SaaSFinancePage'));
+const TenantSaasBillingPage = lazy(() => import('./pages/TenantSaasBillingPage'));
+const LegalPolicyPage = lazy(() => import('./pages/LegalPolicyPage'));
+const PromoReelPage = lazy(() => import('./pages/PromoReelPage'));
+const GlobalCustomersPage = lazy(() => import('./pages/GlobalCustomersPage'));
+const GlobalNetworkPage = lazy(() => import('./pages/GlobalNetworkPage'));
+const TenantDashboard = lazy(() => import('./pages/TenantDashboard'));
+const CustomersPage = lazy(() => import('./pages/CustomersPage'));
+const CustomerDetailPage = lazy(() => import('./pages/CustomerDetailPage'));
+const EditCustomerPage = lazy(() => import('./pages/EditCustomerPage'));
+const ISPsListPage = lazy(() => import('./pages/ISPsListPage'));
+const ISPProfilePage = lazy(() => import('./pages/ISPProfilePage'));
+const BillingPage = lazy(() => import('./pages/BillingPage'));
+const AutoCutoffEnginePage = lazy(() => import('./pages/AutoCutoffEnginePage'));
+const SMSPage = lazy(() => import('./pages/SMSPage'));
+const SupportPage = lazy(() => import('./pages/SupportPage'));
+const NetworkPage = lazy(() => import('./pages/NetworkPage'));
+const MikroTikPage = lazy(() => import('./pages/MikroTikPage'));
+const OltPage = lazy(() => import('./pages/OltPage'));
+const OltDetailPage = lazy(() => import('./pages/OltDetailPage'));
+const PackageCopyPage = lazy(() => import('./pages/PackageCopyPage'));
+const PlaceholderPage = lazy(() => import('./pages/PlaceholderPage'));
+const PppoeLogsPage = lazy(() => import('./pages/PppoeLogsPage'));
+const ChangePasswordPage = lazy(() => import('./pages/ChangePasswordPage'));
+const SaaSProfilePage = lazy(() => import('./pages/SaaSProfilePage'));
+const MerchantPaymentsPage = lazy(() => import('./pages/MerchantPaymentsPage'));
+const PackagePlansPage = lazy(() => import('./pages/PackagePlansPage'));
+const ServiceAreasPage = lazy(() => import('./pages/ServiceAreasPage'));
+const SubAreasPage = lazy(() => import('./pages/SubAreasPage'));
+const LiveTrafficPage = lazy(() => import('./pages/LiveTrafficPage'));
+const NetworkMonitoringPage = lazy(() => import('./pages/NetworkMonitoringPage'));
+const ResellerPage = lazy(() => import('./pages/ResellerPage'));
+const PlanPermissionPage = lazy(() => import('./pages/PlanPermissionPage'));
+const LoginLogPage = lazy(() => import('./pages/LoginLogPage'));
+const CustomerLogsPage = lazy(() => import('./pages/CustomerLogsPage'));
+const CustomerInvoicesPage = lazy(() => import('./pages/CustomerInvoicesPage'));
+const BulkCustomerRenewPage = lazy(() => import('./pages/BulkCustomerRenewPage'));
+const RechargeHistoryPage = lazy(() => import('./pages/RechargeHistoryPage'));
+const CustomerPaymentsPage = lazy(() => import('./pages/CustomerPaymentsPage'));
+const TopupBalancePage = lazy(() => import('./pages/TopupBalancePage'));
+const ResellerWiseCustomersPage = lazy(() => import('./pages/ResellerWiseCustomersPage'));
+const MyPackagesPage = lazy(() => import('./pages/MyPackagesPage'));
+const AreaWiseCustomersPage = lazy(() => import('./pages/AreaWiseCustomersPage'));
+const ImportPage = lazy(() => import('./pages/ImportPage'));
+const CompanyProfilePage = lazy(() => import('./pages/CompanyProfilePage'));
+const TenantAppsPage = lazy(() => import('./pages/TenantAppsPage'));
+const TenantWhatsappPage = lazy(() => import('./pages/TenantWhatsappPage'));
+const OutageBroadcastPage = lazy(() => import('./pages/OutageBroadcastPage'));
+const ServerWiseCustomersPage = lazy(() => import('./pages/ServerWiseCustomersPage'));
+const InvoicesReportPage = lazy(() => import('./pages/InvoicesReportPage'));
+const FinancialLedgerPage = lazy(() => import('./pages/FinancialLedgerPage'));
+const ReconciliationReportPage = lazy(() => import('./pages/ReconciliationReportPage'));
+const OnlineTransactionsPage = lazy(() => import('./pages/OnlineTransactionsPage'));
+const BtrcReportPage = lazy(() => import('./pages/BtrcReportPage'));
+const MapPage = lazy(() => import('./pages/MapPage'));
+const FtthMapPage = lazy(() => import('./pages/FtthMapPage'));
+const ActivityLogsPage = lazy(() => import('./pages/ActivityLogsPage'));
+const PaymentCallbackPage = lazy(() => import('./pages/PaymentCallbackPage'));
+const CustomerLoginPage = lazy(() => import('./pages/CustomerLoginPage'));
+const CustomerDashboardPage = lazy(() => import('./pages/CustomerDashboardPage'));
+const CustomerPayBillPage = lazy(() => import('./pages/CustomerPayBillPage'));
+const CustomerPaymentHistoryPage = lazy(() => import('./pages/CustomerPaymentHistoryPage'));
+const CustomerTicketPage = lazy(() => import('./pages/CustomerTicketPage'));
+const CustomerReportPage = lazy(() => import('./pages/CustomerReportPage'));
+const CustomerPaymentCallbackPage = lazy(() => import('./pages/CustomerPaymentCallbackPage'));
+const PublicTopupPage = lazy(() => import('./pages/PublicTopupPage'));
+const MockGatewayCheckoutPage = lazy(() => import('./pages/MockGatewayCheckoutPage'));
+const LandingPage = lazy(() => import('./pages/LandingPage'));
+
+function RouteLoadingFallback() {
+  return (
+    <div className="flex items-center justify-center min-h-[45vh] w-full">
+      <div className="w-8 h-8 rounded-full border-2 border-slate-200 dark:border-slate-700 border-t-blue-600 animate-spin" />
+    </div>
+  );
+}
 
 function MerchantAccessGuard({ children }: { children: React.ReactElement }) {
   const { isLevel0, canUseMerchantApp } = usePermissions();
@@ -268,6 +276,7 @@ function AppContent() {
     <BrowserRouter>
       <div className="h-screen flex flex-col overflow-hidden">
         <main className="flex-1 flex flex-col min-h-0 overflow-y-auto overflow-x-hidden">
+          <Suspense fallback={<RouteLoadingFallback />}>
           {surface === 'landing' ? (
             <Routes>
               <Route path="/" element={<LandingPage />} />
@@ -445,6 +454,7 @@ function AppContent() {
               <Route path="*" element={<ErrorPage status={404} />} />
             </Routes>
           )}
+          </Suspense>
         </main>
       </div>
     </BrowserRouter>

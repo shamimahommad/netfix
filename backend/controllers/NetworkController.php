@@ -11,6 +11,7 @@ require_once __DIR__ . '/../lib/RouterosAPI.php';
 require_once __DIR__ . '/../lib/TenantSequenceService.php';
 require_once __DIR__ . '/../lib/ActivityLogger.php';
 require_once __DIR__ . '/../lib/VpnHubService.php';
+require_once __DIR__ . '/../lib/RedisClient.php';
 
 class NetworkController {
     private static function isSaasOperator(array $user): bool {
@@ -141,56 +142,67 @@ class NetworkController {
         }
 
         $whereSql = !empty($where) ? "WHERE " . implode(' AND ', $where) : "";
+        $typeKey = !empty($_GET['type']) ? strtolower(trim((string)$_GET['type'])) : 'all';
+        $cacheNs = 'network:' . (int)($tenantId ?: 0);
 
-        $stmt = $db->prepare("SELECT nd.*, t.tenant_name, t.tenant_code 
-                              FROM network_devices nd 
-                              LEFT JOIN tenants t ON t.tenant_id = nd.tenant_id 
-                              {$whereSql} 
-                              ORDER BY nd.network_device_id DESC");
-        $stmt->execute($params);
-        $rows = $stmt->fetchAll();
+        $devices = RedisClient::rememberJson($cacheNs, "list:{$typeKey}", 30, static function () use ($db, $whereSql, $params) {
+            $stmt = $db->prepare("SELECT
+                nd.network_device_id, nd.tenant_id, nd.device_code, nd.device_name,
+                nd.device_type, nd.vendor, nd.status, nd.connection_mode,
+                nd.management_ip, nd.vpn_ip, nd.vpn_username, nd.dns_name,
+                nd.management_port, nd.winbox_port, nd.remote_winbox_port, nd.web_port,
+                nd.api_type, nd.api_username, nd.is_production, nd.custom_ping_interval,
+                nd.snmp_community, nd.snmp_port, nd.pon_type, nd.total_pon_ports,
+                nd.last_sync_at, nd.created_at, t.tenant_name, t.tenant_code
+                FROM network_devices nd
+                LEFT JOIN tenants t ON t.tenant_id = nd.tenant_id
+                {$whereSql}
+                ORDER BY nd.network_device_id DESC");
+            $stmt->execute($params);
+            $rows = $stmt->fetchAll();
 
-        $devices = array_map(function($r) {
-            $devId = (string)$r['network_device_id'];
-            return [
-                'networkDeviceId' => $devId,
-                'deviceId' => $devId,
-                'device_id' => $devId,
-                'id' => $devId,
-                'deviceCode' => $r['device_code'],
-                'deviceName' => $r['device_name'],
-                'deviceType' => $r['device_type'],
-                'vendor' => $r['vendor'],
-                'status' => $r['status'],
-                'connectionMode' => $r['connection_mode'] ?? 'direct',
-                'managementIp' => $r['management_ip'],
-                'vpnIp' => $r['vpn_ip'] ?? null,
-                'vpnUsername' => $r['vpn_username'] ?? null,
-                'dnsName' => $r['dns_name'] ?? null,
-                'managementPort' => (int)$r['management_port'],
-                'winboxPort' => $r['winbox_port'] ? (int)$r['winbox_port'] : null,
-                'remoteWinboxPort' => !empty($r['remote_winbox_port']) ? (int)$r['remote_winbox_port'] : null,
-                'webPort' => $r['web_port'] ? (int)$r['web_port'] : null,
-                'apiType' => $r['api_type'] ?? null,
-                'useSsl' => (($r['api_type'] ?? '') === 'api-ssl' || (int)$r['management_port'] === 8729),
-                'apiUsername' => $r['api_username'],
-                'isProduction' => (bool)$r['is_production'],
-                'customPingInterval' => $r['custom_ping_interval'],
-                'snmpCommunity' => $r['snmp_community'] ?? 'public',
-                'snmpPort' => (int)($r['snmp_port'] ?? 161),
-                'ponType' => $r['pon_type'] ?? 'gpon',
-                'totalPonPorts' => (int)($r['total_pon_ports'] ?? 8),
-                'lastSyncAt' => $r['last_sync_at'],
-                'createdAt' => $r['created_at'],
-                'tenantId' => (string)$r['tenant_id'],
-                'tenantName' => $r['tenant_name'] ?? null,
-                'tenantCode' => $r['tenant_code'] ?? null,
-                // Real-time calculated status
-                'pingStatus' => ($r['status'] === 'active' || $r['status'] === 'online') ? 'online' : ($r['status'] === 'auth_failed' ? 'auth_failed' : 'offline'),
-                'latencyMs' => ($r['status'] === 'active' || $r['status'] === 'online') ? 12 : null,
-                'offlineSince' => ($r['status'] === 'offline' && !empty($r['last_sync_at'])) ? date('c', strtotime($r['last_sync_at']) ?: time()) : null,
-            ];
-        }, $rows);
+            return array_map(function($r) {
+                $devId = (string)$r['network_device_id'];
+                return [
+                    'networkDeviceId' => $devId,
+                    'deviceId' => $devId,
+                    'device_id' => $devId,
+                    'id' => $devId,
+                    'deviceCode' => $r['device_code'],
+                    'deviceName' => $r['device_name'],
+                    'deviceType' => $r['device_type'],
+                    'vendor' => $r['vendor'],
+                    'status' => $r['status'],
+                    'connectionMode' => $r['connection_mode'] ?? 'direct',
+                    'managementIp' => $r['management_ip'],
+                    'vpnIp' => $r['vpn_ip'] ?? null,
+                    'vpnUsername' => $r['vpn_username'] ?? null,
+                    'dnsName' => $r['dns_name'] ?? null,
+                    'managementPort' => (int)$r['management_port'],
+                    'winboxPort' => $r['winbox_port'] ? (int)$r['winbox_port'] : null,
+                    'remoteWinboxPort' => !empty($r['remote_winbox_port']) ? (int)$r['remote_winbox_port'] : null,
+                    'webPort' => $r['web_port'] ? (int)$r['web_port'] : null,
+                    'apiType' => $r['api_type'] ?? null,
+                    'useSsl' => (($r['api_type'] ?? '') === 'api-ssl' || (int)$r['management_port'] === 8729),
+                    'apiUsername' => $r['api_username'],
+                    'isProduction' => (bool)$r['is_production'],
+                    'customPingInterval' => $r['custom_ping_interval'],
+                    'snmpCommunity' => $r['snmp_community'] ?? 'public',
+                    'snmpPort' => (int)($r['snmp_port'] ?? 161),
+                    'ponType' => $r['pon_type'] ?? 'gpon',
+                    'totalPonPorts' => (int)($r['total_pon_ports'] ?? 8),
+                    'lastSyncAt' => $r['last_sync_at'],
+                    'createdAt' => $r['created_at'],
+                    'tenantId' => (string)$r['tenant_id'],
+                    'tenantName' => $r['tenant_name'] ?? null,
+                    'tenantCode' => $r['tenant_code'] ?? null,
+                    // Real-time calculated status
+                    'pingStatus' => ($r['status'] === 'active' || $r['status'] === 'online') ? 'online' : ($r['status'] === 'auth_failed' ? 'auth_failed' : 'offline'),
+                    'latencyMs' => ($r['status'] === 'active' || $r['status'] === 'online') ? 12 : null,
+                    'offlineSince' => ($r['status'] === 'offline' && !empty($r['last_sync_at'])) ? date('c', strtotime($r['last_sync_at']) ?: time()) : null,
+                ];
+            }, $rows);
+        });
 
         Response::json([
             'success' => true,
@@ -518,6 +530,8 @@ class NetworkController {
             if ($isOlt && $id) {
                 $syncStatus = self::launchBackgroundOltSync((int)$id, $deviceName, $ip);
             }
+            RedisClient::invalidateTenantScope($tenantId, ['network', 'packages']);
+            RedisClient::bumpNamespaceVersion('network:0');
 
             Response::json([
                 'success' => true,
@@ -715,7 +729,9 @@ class NetworkController {
             $devTenantId = $existingDevice['tenant_id'] ?? $tenantId ?? null;
             if ($devTenantId !== null) {
                 RedisClient::cacheDel('ping:status:' . (int)$devTenantId, $cacheDir . '/ping_status_' . (int)$devTenantId . '.json');
+                RedisClient::invalidateTenantScope($devTenantId, ['network', 'packages']);
             }
+            RedisClient::bumpNamespaceVersion('network:0');
             RedisClient::cacheDel('ping:status:all', $cacheDir . '/ping_status_all.json');
             foreach (glob($cacheDir . '/ping_*.json') ?: [] as $cf) {
                 @unlink($cf);
@@ -3280,6 +3296,8 @@ class NetworkController {
             $stmt = $db->prepare("DELETE FROM network_devices WHERE network_device_id = :id");
             $stmt->execute(['id' => $id]);
         }
+        RedisClient::invalidateTenantScope($tenantId, ['network', 'packages']);
+        RedisClient::bumpNamespaceVersion('network:0');
 
         Response::json(['success' => true, 'message' => 'Device deleted successfully']);
     }

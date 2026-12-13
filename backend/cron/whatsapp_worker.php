@@ -71,7 +71,7 @@ try {
 
             $isOnline = false;
             foreach (array_slice($ports, 0, 3) as $port) {
-                $conn = @fsockopen($ip, $port, $errno, $errstr, 2.0);
+                $conn = @fsockopen($ip, $port, $errno, $errstr, 1.2);
                 if (is_resource($conn)) {
                     fclose($conn);
                     $isOnline = true;
@@ -81,6 +81,7 @@ try {
 
             WhatsappService::evaluateDeviceHealth($db, $dev, $isOnline);
         }
+        unset($devices);
     }
 
     // 2. Drain WhatsApp Queue with Anti-Ban random spacing

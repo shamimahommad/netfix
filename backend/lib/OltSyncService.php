@@ -256,84 +256,93 @@ class OltSyncService {
             } catch (\Throwable $e) {}
 
             try {
-                $sql = "INSERT INTO olt_onus (tenant_id, network_device_id, pon_port, pon_port_name, onu_id, mac_address, router_mac, vlan_id, pppoe_username, rx_power_dbm, status, uptime, last_sync_at) 
-                        VALUES (:tid, :did, :pon, :pname, :onuid, :mac, :rmac, :vlan, :pppoe, :rx, :status, :uptime, NOW())
-                        ON DUPLICATE KEY UPDATE 
-                            pon_port = VALUES(pon_port),
-                            pon_port_name = VALUES(pon_port_name),
-                            onu_id = VALUES(onu_id),
-                            router_mac = COALESCE(VALUES(router_mac), router_mac),
-                            vlan_id = COALESCE(VALUES(vlan_id), vlan_id),
-                            pppoe_username = COALESCE(VALUES(pppoe_username), pppoe_username),
-                            rx_power_dbm = VALUES(rx_power_dbm),
-                            status = VALUES(status),
-                            uptime = VALUES(uptime),
-                            last_sync_at = NOW()";
-                $insStmt = $db->prepare($sql);
-
                 $db->beginTransaction();
-                foreach ($onus as $onu) {
-                    $onuId = $onu['onuId'];
-                    $onuMac = $onu['macAddress'];
-                    $macEntry = $macTable[$onuId] ?? ($macTable[$onuMac] ?? null);
-                    $routerMac = $macEntry['routerMac'] ?? null;
-                    $vlanId = $macEntry['vlanId'] ?? null;
-                    $pppoeUser = null;
+                foreach (array_chunk($onus, 250) as $batch) {
+                    $placeholders = [];
+                    $bindings = [];
+                    foreach ($batch as $onu) {
+                        $onuId = $onu['onuId'] ?? 1;
+                        $onuMac = $onu['macAddress'] ?? ($onu['mac'] ?? '');
+                        $macEntry = $macTable[$onuId] ?? ($macTable[$onuMac] ?? null);
+                        $routerMac = $macEntry['routerMac'] ?? null;
+                        $vlanId = $macEntry['vlanId'] ?? null;
+                        $pppoeUser = ($routerMac && isset($custMap[$routerMac])) ? $custMap[$routerMac] : null;
+                        $pName = !empty($onu['ponPortName']) ? $onu['ponPortName'] : (!empty($onu['portName']) ? $onu['portName'] : ('PON0/0/' . ($onu['ponPort'] ?? 1)));
+                        $uptimeVal = !empty($onu['aliveTime']) ? $onu['aliveTime'] : (!empty($onu['uptime']) ? $onu['uptime'] : null);
 
-                    if ($routerMac && isset($custMap[$routerMac])) {
-                        $pppoeUser = $custMap[$routerMac];
+                        $placeholders[] = '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())';
+                        array_push(
+                            $bindings,
+                            $tenantId,
+                            $deviceId,
+                            $onu['ponPort'] ?? 1,
+                            $pName,
+                            $onuId,
+                            $onuMac,
+                            $routerMac,
+                            $vlanId,
+                            $pppoeUser,
+                            $onu['rxPowerDbm'] ?? null,
+                            $onu['status'] ?? 'online',
+                            $uptimeVal
+                        );
                     }
-
-                    $pName = !empty($onu['ponPortName']) ? $onu['ponPortName'] : (!empty($onu['portName']) ? $onu['portName'] : ("PON0/0/" . ($onu['ponPort'] ?? 1)));
-
-                    $insStmt->execute([
-                        'tid' => $tenantId,
-                        'did' => $deviceId,
-                        'pon' => $onu['ponPort'] ?? 1,
-                        'pname' => $pName,
-                        'onuid' => $onu['onuId'] ?? 1,
-                        'mac' => $onu['macAddress'] ?? ($onu['mac'] ?? ''),
-                        'rmac' => $routerMac,
-                        'vlan' => $vlanId,
-                        'pppoe' => $pppoeUser,
-                        'rx' => $onu['rxPowerDbm'] ?? null,
-                        'status' => $onu['status'] ?? 'online',
-                        'uptime' => !empty($onu['aliveTime']) ? $onu['aliveTime'] : (!empty($onu['uptime']) ? $onu['uptime'] : null),
-                    ]);
+                    $bulkSql = "INSERT INTO olt_onus (tenant_id, network_device_id, pon_port, pon_port_name, onu_id, mac_address, router_mac, vlan_id, pppoe_username, rx_power_dbm, status, uptime, last_sync_at)
+                                VALUES " . implode(', ', $placeholders) . "
+                                ON DUPLICATE KEY UPDATE
+                                    pon_port = VALUES(pon_port),
+                                    pon_port_name = VALUES(pon_port_name),
+                                    onu_id = VALUES(onu_id),
+                                    router_mac = COALESCE(VALUES(router_mac), router_mac),
+                                    vlan_id = COALESCE(VALUES(vlan_id), vlan_id),
+                                    pppoe_username = COALESCE(VALUES(pppoe_username), pppoe_username),
+                                    rx_power_dbm = VALUES(rx_power_dbm),
+                                    status = VALUES(status),
+                                    uptime = VALUES(uptime),
+                                    last_sync_at = NOW()";
+                    $db->prepare($bulkSql)->execute($bindings);
+                    unset($placeholders, $bindings);
                 }
                 $db->commit();
             } catch (\Throwable $e) {
                 if ($db->inTransaction()) $db->rollBack();
                 error_log("OLT ONU detailed sync error: " . $e->getMessage() . " - attempting basic fallback");
 
-                // Fallback: insert with basic columns guaranteed in standard schema
+                // Fallback: bulk insert with basic columns guaranteed in standard schema
                 try {
-                    $basicSql = "INSERT INTO olt_onus (tenant_id, network_device_id, pon_port, pon_port_name, onu_id, mac_address, rx_power_dbm, status, uptime, last_sync_at) 
-                                 VALUES (:tid, :did, :pon, :pname, :onuid, :mac, :rx, :status, :uptime, NOW())
-                                 ON DUPLICATE KEY UPDATE 
-                                     pon_port = VALUES(pon_port),
-                                     pon_port_name = VALUES(pon_port_name),
-                                     onu_id = VALUES(onu_id),
-                                     rx_power_dbm = VALUES(rx_power_dbm),
-                                     status = VALUES(status),
-                                     uptime = VALUES(uptime),
-                                     last_sync_at = NOW()";
-                    $basicStmt = $db->prepare($basicSql);
-
                     $db->beginTransaction();
-                    foreach ($onus as $onu) {
-                        $pName = !empty($onu['ponPortName']) ? $onu['ponPortName'] : (!empty($onu['portName']) ? $onu['portName'] : ("PON0/0/" . ($onu['ponPort'] ?? 1)));
-                        $basicStmt->execute([
-                            'tid' => $tenantId,
-                            'did' => $deviceId,
-                            'pon' => $onu['ponPort'] ?? 1,
-                            'pname' => $pName,
-                            'onuid' => $onu['onuId'] ?? 1,
-                            'mac' => $onu['macAddress'] ?? ($onu['mac'] ?? ''),
-                            'rx' => $onu['rxPowerDbm'] ?? null,
-                            'status' => $onu['status'] ?? 'online',
-                            'uptime' => !empty($onu['aliveTime']) ? $onu['aliveTime'] : (!empty($onu['uptime']) ? $onu['uptime'] : null),
-                        ]);
+                    foreach (array_chunk($onus, 250) as $batch) {
+                        $placeholders = [];
+                        $bindings = [];
+                        foreach ($batch as $onu) {
+                            $pName = !empty($onu['ponPortName']) ? $onu['ponPortName'] : (!empty($onu['portName']) ? $onu['portName'] : ('PON0/0/' . ($onu['ponPort'] ?? 1)));
+                            $uptimeVal = !empty($onu['aliveTime']) ? $onu['aliveTime'] : (!empty($onu['uptime']) ? $onu['uptime'] : null);
+                            $placeholders[] = '(?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())';
+                            array_push(
+                                $bindings,
+                                $tenantId,
+                                $deviceId,
+                                $onu['ponPort'] ?? 1,
+                                $pName,
+                                $onu['onuId'] ?? 1,
+                                $onu['macAddress'] ?? ($onu['mac'] ?? ''),
+                                $onu['rxPowerDbm'] ?? null,
+                                $onu['status'] ?? 'online',
+                                $uptimeVal
+                            );
+                        }
+                        $basicBulkSql = "INSERT INTO olt_onus (tenant_id, network_device_id, pon_port, pon_port_name, onu_id, mac_address, rx_power_dbm, status, uptime, last_sync_at)
+                                         VALUES " . implode(', ', $placeholders) . "
+                                         ON DUPLICATE KEY UPDATE
+                                             pon_port = VALUES(pon_port),
+                                             pon_port_name = VALUES(pon_port_name),
+                                             onu_id = VALUES(onu_id),
+                                             rx_power_dbm = VALUES(rx_power_dbm),
+                                             status = VALUES(status),
+                                             uptime = VALUES(uptime),
+                                             last_sync_at = NOW()";
+                        $db->prepare($basicBulkSql)->execute($bindings);
+                        unset($placeholders, $bindings);
                     }
                     $db->commit();
                 } catch (\Throwable $e2) {
@@ -341,6 +350,7 @@ class OltSyncService {
                     error_log("OLT ONU basic fallback sync failed: " . $e2->getMessage());
                 }
             }
+            unset($custMap, $macTable);
         }
 
         // Auto-reconciliation: Purge any ONUs from the database that were removed/deleted on the physical OLT

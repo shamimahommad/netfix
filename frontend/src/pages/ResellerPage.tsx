@@ -34,6 +34,7 @@ import {
   ArrowUpRight,
   ArrowDownLeft,
   Hash,
+  GitBranch,
 } from 'lucide-react';
 import { PageHeader } from '@/components/common';
 import ModernCheckbox from '@/components/common/ModernCheckbox';
@@ -299,6 +300,18 @@ function AvatarInitials({ name }: { name: string }) {
   );
 }
 
+const TIER_HIERARCHY_LEVEL: Record<string, number> = {
+  admin: 0,
+  isp_admin: 0,
+  manager: 0,
+  tenant_admin: 0,
+  saas_admin: 0,
+  reseller: 1,
+  sub_reseller: 2,
+  dealer: 3,
+  agent: 4,
+};
+
 /** Strict Tier Chain: Agent cannot add. Dealer adds Agent. Sub Reseller adds Dealer or Agent. Reseller adds Sub Reseller. Admin adds all tiers. */
 function getAllowedAddRoles(roleCode: string | undefined): ResellerRole[] {
   const r = (roleCode ?? '').toLowerCase();
@@ -350,8 +363,9 @@ export default function ResellerPage() {
     username: '',
     password: '',
     phone: '',
-    role: 'agent',
+    role: isAdmin ? 'reseller' : (allowedAddRoles[0] ?? 'agent'),
     serverId: '',
+    parentId: '',
     status: 'active',
     credit_limit: 0,
     opening_balance: 0,
@@ -460,11 +474,16 @@ export default function ResellerPage() {
       toast.error('Username cannot contain @. Please enter a username, not an email.');
       return;
     }
-    const serverId =
+    const selectedAddParent = addForm.parentId
+      ? list.find((r) => String(r.userId) === String(addForm.parentId))
+      : undefined;
+    const effectiveServerId =
       addForm.role !== 'admin'
-        ? (isAdmin ? addForm.serverId : (user?.assigned_server_id || servers[0]?.id))
+        ? isAdmin
+          ? selectedAddParent?.serverId || addForm.serverId
+          : user?.assigned_server_id || servers[0]?.id
         : undefined;
-    if (isAdmin && addForm.role !== 'admin' && !serverId) {
+    if (isAdmin && addForm.role !== 'admin' && !effectiveServerId) {
       toast.error('Server is required for non-Admin roles');
       return;
     }
@@ -473,7 +492,8 @@ export default function ResellerPage() {
       await resellerService.create({
         ...addForm,
         username,
-        serverId: serverId || undefined,
+        parentId: isCompanyAdmin && addForm.parentId ? addForm.parentId : undefined,
+        serverId: effectiveServerId || undefined,
         credit_limit: isAdmin ? (addForm.credit_limit ? Number(addForm.credit_limit) : undefined) : 0,
         opening_balance: isAdmin ? (addForm.opening_balance ? Number(addForm.opening_balance) : undefined) : 0,
       });
@@ -485,8 +505,9 @@ export default function ResellerPage() {
         username: '',
         password: '',
         phone: '',
-        role: 'agent',
+        role: isAdmin ? 'reseller' : (allowedAddRoles[0] ?? 'agent'),
         serverId: '',
+        parentId: '',
         status: 'active',
         credit_limit: 0,
         opening_balance: 0,
@@ -725,13 +746,13 @@ export default function ResellerPage() {
         subtitle={pageSubtitle}
         badge={`${list.length} Users`}
         actions={
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
             {/* View Mode Toggle */}
-            <div className="flex items-center rounded-xl p-1 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-sm">
+            <div className="flex items-center rounded-xl p-1 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-sm max-w-full">
               <button
                 type="button"
                 onClick={() => setViewMode('table')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
                   viewMode === 'table'
                     ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-sm'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -742,13 +763,13 @@ export default function ResellerPage() {
               <button
                 type="button"
                 onClick={() => setViewMode('tree')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
                   viewMode === 'tree'
                     ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-sm'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                 }`}
               >
-                <Layers className="w-3.5 h-3.5" /> Hierarchy Tree
+                <Layers className="w-3.5 h-3.5 shrink-0" /> Hierarchy Tree
               </button>
             </div>
 
@@ -756,7 +777,7 @@ export default function ResellerPage() {
               <button
                 type="button"
                 onClick={() => setFilterPanelOpen((o) => !o)}
-                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border text-sm font-medium transition-colors shadow-sm ${
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs sm:text-sm font-medium whitespace-nowrap transition-colors shadow-sm ${
                   filterPanelOpen
                     ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300'
                     : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60'
@@ -770,9 +791,9 @@ export default function ResellerPage() {
               <button
                 type="button"
                 onClick={() => setAddOpen(true)}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm shadow-sm transition-all active:scale-95"
+                className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-medium text-xs sm:text-sm whitespace-nowrap shadow-sm transition-all active:scale-95"
               >
-                <UserPlus className="w-4 h-4" /> {addBtnLabel}
+                <UserPlus className="w-4 h-4 shrink-0" /> {addBtnLabel}
               </button>
             )}
           </div>
@@ -831,12 +852,12 @@ export default function ResellerPage() {
 
       {/* Main table card */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4 bg-slate-50/80 dark:bg-slate-800/50">
-          <div className="flex items-center gap-3">
+        <div className="p-3 sm:p-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-slate-50/80 dark:bg-slate-800/50">
+          <div className="flex flex-wrap items-center gap-2.5">
             <select
               value={rowsPerPage}
               onChange={(e) => setRowsPerPage(Number(e.target.value))}
-              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-3 py-1.5 text-xs font-medium focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none"
+              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-3 py-2 text-xs font-medium focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none"
             >
               <option value={10}>10 rows</option>
               <option value={20}>20 rows</option>
@@ -849,12 +870,12 @@ export default function ResellerPage() {
             <button
               type="button"
               onClick={handleExport}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700/60 text-xs font-medium transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700/60 text-xs font-medium transition-colors"
             >
               <ExportIcon /> Export
             </button>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="w-full sm:w-64 min-w-0">
             <div className="relative">
               <input
                 id="reseller-search"
@@ -869,9 +890,9 @@ export default function ResellerPage() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search name, username..."
-                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 pl-8 pr-3 py-1.5 text-xs w-48 sm:w-60 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none"
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 pl-8 pr-3 py-2 text-xs focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none"
               />
-              <svg className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
               </svg>
             </div>
@@ -883,11 +904,123 @@ export default function ResellerPage() {
             <div className="w-10 h-10 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
             <p className="text-slate-500 dark:text-slate-400 text-sm font-medium">Loading resellers…</p>
           </div>
-        ) : list.length === 0 ? (
+        ) : paginated.length === 0 ? (
           <div className="p-16 text-center text-slate-500 dark:text-slate-400 text-sm font-medium">No users match the filters.</div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left min-w-[800px] border-collapse text-sm">
+          <>
+            {/* Mobile Card View (< md) */}
+            <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+              {paginated.map((r, idx) => (
+                <div key={r.userId} className="p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <AvatarInitials name={r.name} />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                            {r.name}
+                          </span>
+                          <span className="text-[11px] font-mono text-slate-400">#{r.userId}</span>
+                        </div>
+                        <div className="text-xs font-mono text-slate-500 dark:text-slate-400 truncate">
+                          @{r.username}
+                        </div>
+                        {isCompanyAdmin && r.parentUsername && r.role !== 'reseller' && (
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5">
+                            <span>Under:</span>
+                            <span className="font-semibold text-indigo-600 dark:text-indigo-400 truncate">@{r.parentUsername}</span>
+                          </div>
+                        )}
+                        {isCompanyAdmin && r.role === 'reseller' && (
+                          <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
+                            Direct Reseller
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <span
+                      className={`inline-block shrink-0 px-2 py-0.5 rounded text-[11px] font-semibold ${
+                        STATUS_BADGE_CLASS[r.status] || 'bg-gray-100'
+                      }`}
+                    >
+                      {r.status === 'active' ? 'Active' : r.status === 'inactive' ? 'Inactive' : 'Suspended'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50/80 dark:bg-slate-800/40 rounded-xl p-2.5 border border-slate-100 dark:border-slate-800">
+                    <div>
+                      <span className="text-[10px] uppercase tracking-wider text-slate-400 block">Role</span>
+                      <span
+                        className={`inline-block mt-0.5 px-2 py-0.5 rounded text-[11px] font-semibold ${
+                          ROLE_BADGE_CLASS[r.role] || 'bg-gray-100 text-gray-800'
+                        }`}
+                      >
+                        {RESELLER_ROLE_LABELS[r.role] || r.role}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] uppercase tracking-wider text-slate-400 block">Balance</span>
+                      <span className={`font-bold font-mono text-sm ${(r.balance ?? 0) < 0 ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                        {formatCurrency(r.balance)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] uppercase tracking-wider text-slate-400 block">Credit Limit</span>
+                      <span className="font-semibold text-slate-700 dark:text-slate-200 font-mono">
+                        {r.credit_limit != null ? formatCurrency(r.credit_limit) : '৳0'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] uppercase tracking-wider text-slate-400 block">Phone (#{pageStart + idx + 1})</span>
+                      <span className="font-mono text-slate-700 dark:text-slate-200 truncate block">
+                        {r.phone || '—'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    {permissions.canTransferBalance && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAddBalanceUserId(r.userId);
+                          setAddBalanceAmount('');
+                          setRechargeAction('credit');
+                          setRechargeMethod('cash');
+                          setRechargeTransactionId('');
+                          setRechargeRemarks('');
+                          setRechargeSendSms(false);
+                        }}
+                        className="flex-1 min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-50 hover:bg-cyan-100 dark:bg-cyan-900/30 dark:hover:bg-cyan-800/40 text-cyan-700 dark:text-cyan-300 border border-cyan-200/80 dark:border-cyan-800/60 text-xs font-semibold"
+                      >
+                        <Wallet className="w-3.5 h-3.5" /> Recharge
+                      </button>
+                    )}
+                    {canImpersonateMap[r.userId] && (
+                      <button
+                        type="button"
+                        onClick={() => setImpersonateConfirmTarget(r)}
+                        className="flex-1 min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 dark:bg-rose-900/30 dark:hover:bg-rose-800/40 text-rose-700 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800/60 text-xs font-semibold"
+                      >
+                        <LoginAsIcon /> Login As
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setUserPanelUser(r)}
+                      className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold"
+                      aria-label="More actions"
+                    >
+                      <DotsHorizontalIcon /> Manage
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Table View (>= md) */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left min-w-[800px] border-collapse text-sm">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800/90 text-xs font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider">
                   <th className="px-4 py-3 w-12">SL</th>
@@ -1016,8 +1149,9 @@ export default function ResellerPage() {
                 </tbody>
               </table>
             </div>
-          )}
-        </div>
+          </>
+        )}
+      </div>
 
       {/* User Action Panel modal — Clean SaaS card grid, zero blur */}
       {userPanelUser && (() => {
@@ -1851,7 +1985,21 @@ export default function ResellerPage() {
                       </span>
                       <select
                         value={allowedAddRoles.includes(addForm.role) ? addForm.role : (allowedAddRoles[0] ?? 'agent')}
-                        onChange={(e) => setAddForm((f) => ({ ...f, role: e.target.value as ResellerRole }))}
+                        onChange={(e) => {
+                          const nextRole = e.target.value as ResellerRole;
+                          const nextLevel = TIER_HIERARCHY_LEVEL[nextRole] ?? 99;
+                          setAddForm((f) => {
+                            const currentParent = f.parentId ? list.find((u) => String(u.userId) === String(f.parentId)) : undefined;
+                            const currentParentLevel = currentParent ? (TIER_HIERARCHY_LEVEL[(currentParent.role || '').toLowerCase()] ?? 99) : 0;
+                            const keepParent = currentParent && currentParentLevel > 0 && currentParentLevel < nextLevel;
+                            return {
+                              ...f,
+                              role: nextRole,
+                              parentId: keepParent ? f.parentId : '',
+                              serverId: keepParent && currentParent?.serverId ? currentParent.serverId : f.serverId,
+                            };
+                          });
+                        }}
                         className="w-full pl-9 pr-8 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/60 text-slate-900 dark:text-white focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all capitalize"
                       >
                         {allowedAddRoles.map((r) => (
@@ -1883,56 +2031,114 @@ export default function ResellerPage() {
                     </div>
                   </div>
 
-                  {/* Server (POP) */}
-                  <div className="sm:col-span-2">
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                      Server (POP Router) {isAdmin ? (addForm.role !== 'admin' ? <span className="text-rose-500">*</span> : <span className="text-slate-400 text-[11px] font-normal">(Optional for Admin)</span>) : null}
-                    </label>
-                    {isAdmin ? (
-                      <div className="relative">
-                        <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                          <Server className="w-4 h-4" />
-                        </span>
-                        <select
-                          value={addForm.serverId ?? ''}
-                          onChange={(e) => setAddForm((f) => ({ ...f, serverId: e.target.value || undefined }))}
-                          className="w-full pl-9 pr-8 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/60 text-slate-900 dark:text-white focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all"
-                        >
-                          <option value="">{addForm.role === 'admin' ? '— All Routers / Global Access —' : '— Select Assigned MikroTik / POP Router —'}</option>
-                          {servers.map((s) => (
-                            <option key={s.id} value={s.id}>{s.name}</option>
-                          ))}
-                        </select>
-                        {addForm.role !== 'admin' && (
-                          <span className="text-[11px] text-amber-600 dark:text-amber-400 mt-1 block">
-                            Assigned router controls customer creation & PPPoE authentication for this reseller.
+                  {/* Parent Reseller / Upline (Shown for Admin when creating Sub Reseller / Dealer / Agent) */}
+                  {isCompanyAdmin && (TIER_HIERARCHY_LEVEL[addForm.role] ?? 1) > 1 && (() => {
+                    const targetLevel = TIER_HIERARCHY_LEVEL[addForm.role] ?? 4;
+                    const eligibleParents = list.filter((u) => {
+                      const lvl = TIER_HIERARCHY_LEVEL[(u.role || '').toLowerCase()] ?? 99;
+                      return lvl > 0 && lvl < targetLevel;
+                    });
+                    return (
+                      <div className="sm:col-span-2">
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Parent / Upline Reseller <span className="text-slate-400 text-[11px] font-normal">(Optional)</span>
+                        </label>
+                        <div className="relative">
+                          <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                            <GitBranch className="w-4 h-4" />
                           </span>
+                          <select
+                            value={addForm.parentId ?? ''}
+                            onChange={(e) => {
+                              const pid = e.target.value;
+                              const parentObj = pid ? list.find((u) => String(u.userId) === pid) : undefined;
+                              setAddForm((f) => ({
+                                ...f,
+                                parentId: pid,
+                                serverId: parentObj?.serverId ? parentObj.serverId : f.serverId,
+                              }));
+                            }}
+                            className="w-full pl-9 pr-8 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/60 text-slate-900 dark:text-white focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all"
+                          >
+                            <option value="">— Direct under Company (ISP Admin) —</option>
+                            {eligibleParents.map((p) => (
+                              <option key={p.userId} value={p.userId}>
+                                {p.name} (@{p.username}) • {RESELLER_ROLE_LABELS[(p.role || '').toLowerCase() as ResellerRole] || p.role}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 block">
+                          Select a higher-tier reseller to place this {RESELLER_ROLE_LABELS[addForm.role] || addForm.role} directly under them without logging into their account.
+                        </span>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Server (POP) */}
+                  {(() => {
+                    const selectedParent = addForm.parentId
+                      ? list.find((u) => String(u.userId) === String(addForm.parentId))
+                      : undefined;
+                    const parentLockedServerName = selectedParent?.serverId
+                      ? (servers.find((s) => String(s.id) === String(selectedParent.serverId))?.name || `Server #${selectedParent.serverId}`)
+                      : null;
+                    return (
+                      <div className="sm:col-span-2">
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Server (POP Router) {isAdmin ? (addForm.role !== 'admin' && !parentLockedServerName ? <span className="text-rose-500">*</span> : <span className="text-slate-400 text-[11px] font-normal">(Inherited from Parent)</span>) : null}
+                        </label>
+                        {isAdmin && !parentLockedServerName ? (
+                          <div className="relative">
+                            <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                              <Server className="w-4 h-4" />
+                            </span>
+                            <select
+                              value={addForm.serverId ?? ''}
+                              onChange={(e) => setAddForm((f) => ({ ...f, serverId: e.target.value || undefined }))}
+                              className="w-full pl-9 pr-8 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/60 text-slate-900 dark:text-white focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all"
+                            >
+                              <option value="">{addForm.role === 'admin' ? '— All Routers / Global Access —' : '— Select Assigned MikroTik / POP Router —'}</option>
+                              {servers.map((s) => (
+                                <option key={s.id} value={s.id}>{s.name}</option>
+                              ))}
+                            </select>
+                            {addForm.role !== 'admin' && (
+                              <span className="text-[11px] text-amber-600 dark:text-amber-400 mt-1 block">
+                                Assigned router controls customer creation & PPPoE authentication for this reseller.
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="space-y-1.5">
+                            <div className="relative flex items-center">
+                              <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-blue-600 dark:text-blue-400">
+                                <Server className="w-4 h-4" />
+                              </span>
+                              <input
+                                type="text"
+                                readOnly
+                                disabled
+                                value={parentLockedServerName || user?.assigned_server_name || servers[0]?.name || 'Inherited Assigned Server'}
+                                className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100/70 dark:bg-slate-800/50 text-slate-700 dark:text-slate-300 cursor-not-allowed font-medium text-sm"
+                              />
+                              <span className="absolute inset-y-0 right-0 pr-3.5 flex items-center pointer-events-none text-amber-500">
+                                <Lock className="w-4 h-4" />
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                              <Lock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                              <span>
+                                {selectedParent
+                                  ? `Automatically inherited from parent reseller (@${selectedParent.username}).`
+                                  : "Server selection is locked to your parent reseller's assigned server. Downlines automatically operate under this server."}
+                              </span>
+                            </p>
+                          </div>
                         )}
                       </div>
-                    ) : (
-                      <div className="space-y-1.5">
-                        <div className="relative flex items-center">
-                          <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-blue-600 dark:text-blue-400">
-                            <Server className="w-4 h-4" />
-                          </span>
-                          <input
-                            type="text"
-                            readOnly
-                            disabled
-                            value={user?.assigned_server_name || servers[0]?.name || 'Inherited Assigned Server'}
-                            className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100/70 dark:bg-slate-800/50 text-slate-700 dark:text-slate-300 cursor-not-allowed font-medium text-sm"
-                          />
-                          <span className="absolute inset-y-0 right-0 pr-3.5 flex items-center pointer-events-none text-amber-500">
-                            <Lock className="w-4 h-4" />
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                          <Lock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                          <span>Server selection is locked to your parent reseller's assigned server. Downlines automatically operate under this server.</span>
-                        </p>
-                      </div>
-                    )}
-                  </div>
+                    );
+                  })()}
                 </div>
               </div>
 

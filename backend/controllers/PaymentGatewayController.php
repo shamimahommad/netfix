@@ -282,7 +282,7 @@ class PaymentGatewayController {
 
             $methods[] = [
                 'gateway' => $isSsl ? 'ssl' : $code,
-                'label' => $isBkash ? 'bKash Direct' : ($isSurjo ? 'SurjoPay PGW' : 'SSLCommerz Gateway'),
+                'label' => $isBkash ? 'bKash' : ($isSurjo ? 'SurjoPay PGW' : 'SSLCommerz Gateway'),
                 'description' => $isBkash 
                     ? 'Instant recharge via bKash mobile wallet or QR code' 
                     : ($isSurjo 

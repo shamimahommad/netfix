@@ -1,5 +1,6 @@
 import { useParams, useSearchParams } from 'react-router-dom';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useNavigate } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import { billingService } from '@/services/billing.service';
@@ -22,8 +23,19 @@ import { runSequentialCustomerBulkAction, runSaasDeleteAllCustomers } from '@/li
 import { customersService } from '@/services/customers.service';
 import { smsService } from '@/services/sms.service';
 import ModernCheckbox from '@/components/common/ModernCheckbox';
-import { SortableTableHeader, BulkDeleteProgressModal, BulkSmsModal, BulkRenewModal } from '@/components/common';
-import type { BulkDeleteProgressState } from '@/components/common';
+import {
+  SortableTableHeader,
+  BulkDeleteProgressModal,
+  BulkSmsModal,
+  BulkRenewModal,
+  CustomerAdvancedFilterPanel,
+  CustomerActiveFilterChips,
+  EMPTY_ADVANCED_FILTERS,
+  countActiveAdvancedFilters,
+  deriveCustomerFilterOptions,
+  filterCustomerList,
+} from '@/components/common';
+import type { BulkDeleteProgressState, CustomerAdvancedFilters } from '@/components/common';
 import { MemoCustomerRow } from '@/components/common/MemoCustomerRow';
 import { useTableSort } from '@/hooks/useTableSort';
 import { useAuthStore } from '@/stores/authStore';
@@ -31,7 +43,7 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { useFeatureAvailability } from '@/hooks/useTenantSettings';
 import { escapeHtml } from '@/lib/swal';
 // page header and metrics integrated directly
-import { Users, Receipt, CreditCard, AlertCircle } from 'lucide-react';
+import { Users, Receipt, CreditCard, AlertCircle, Filter as FilterIcon, ChevronDown } from 'lucide-react';
 
 const BILLING_TYPES = {
   all: { title: 'All Accounts', filter: 'all' },
@@ -249,6 +261,15 @@ export default function BillingPage() {
   const [totalCount, setTotalCount] = useState(0);
   const [newCustomersCount, setNewCustomersCount] = useState<number | null>(null);
   const [search, setSearch] = useState(searchParams.get('search') || '');
+  const debouncedSearch = useDebouncedValue(search, 300);
+  const loadAbortRef = useRef<AbortController | null>(null);
+  const [statusFilter, setStatusFilter] = useState(searchParams.get('status') || '');
+  const [showFilterPanel, setShowFilterPanel] = useState(false);
+  const [advancedFilters, setAdvancedFilters] = useState<CustomerAdvancedFilters>(() => ({
+    ...EMPTY_ADVANCED_FILTERS,
+    area: searchParams.get('area') || '',
+    billingStatus: searchParams.get('billingStatus') || '',
+  }));
   const [selectedCustomers, setSelectedCustomers] = useState<Set<string>>(new Set());
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showExportSubmenu, setShowExportSubmenu] = useState(false);
@@ -315,26 +336,52 @@ export default function BillingPage() {
       : []),
   ];
 
-  // Update search from URL params
+  // Update filters from URL params and close panel when switching billing tabs
   useEffect(() => {
     const urlSearch = searchParams.get('search') || '';
+    const urlStatus = searchParams.get('status') || '';
+    const urlArea = searchParams.get('area') || '';
+    const urlBillingStatus = searchParams.get('billingStatus') || '';
     setSearch(urlSearch);
+    if (urlStatus) setStatusFilter(urlStatus);
+    if (urlArea || urlBillingStatus) {
+      setAdvancedFilters((prev) => ({
+        ...prev,
+        ...(urlArea ? { area: urlArea } : {}),
+        ...(urlBillingStatus ? { billingStatus: urlBillingStatus } : {}),
+      }));
+    }
   }, [searchParams]);
 
-  // Reset selection and pagination immediately when billing type (tab) or search/date filters change
+  useEffect(() => {
+    setShowFilterPanel(false);
+  }, [type]);
+
+  useEffect(() => {
+    if (!showFilterPanel) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowFilterPanel(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [showFilterPanel]);
+
+  // Reset selection and pagination immediately when billing type (tab) or filters change
   useEffect(() => {
     setSelectedCustomers(new Set());
     setCurrentPage(1);
-  }, [type, dateRange, startDate, endDate, search]);
+  }, [type, dateRange, startDate, endDate, search, statusFilter, advancedFilters]);
 
-  // Load customers when filters change (including search)
+  // Load customers when filters change (using 300ms debounced search & unmount cleanup)
   useEffect(() => {
-    const timeoutId = setTimeout(() => {
-      loadCustomers();
-    }, 300); // Debounce search by 300ms
+    loadCustomers(debouncedSearch);
+  }, [type, dateRange, startDate, endDate, debouncedSearch]);
 
-    return () => clearTimeout(timeoutId);
-  }, [type, dateRange, startDate, endDate, search]);
+  useEffect(() => {
+    return () => {
+      loadAbortRef.current?.abort();
+    };
+  }, []);
 
   const moreMenuItems = [
     ...(canEditCustomer ? ['Suspend / Restore'] : []),
@@ -800,15 +847,20 @@ export default function BillingPage() {
     return [1, '...', current - 1, current, current + 1, '...', total];
   };
 
-  const loadCustomers = async () => {
+  const loadCustomers = async (activeSearchValue?: string) => {
+    loadAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
+
     setIsLoading(true);
     setError(null);
     try {
       const filterType = billingType.filter as any;
+      const effectiveSearch = activeSearchValue !== undefined ? activeSearchValue : search;
       
       const filters: any = {
         limit: 100000,
-        search: search || undefined,
+        search: effectiveSearch || undefined,
       };
 
       // Add date range filters for New Customers
@@ -820,24 +872,23 @@ export default function BillingPage() {
         }
       }
 
-      const response = await billingService.getBillingAccounts(filterType, filters);
-      
-      // Debug: Log to see what data we're getting
-      console.log('Billing accounts response:', response);
-      if (response.data && response.data.length > 0) {
-        console.log('Sample customer data:', response.data[0]);
-        console.log('Fields:', Object.keys(response.data[0]));
-      }
-      
+      const response = await billingService.getBillingAccounts(filterType, filters, controller.signal);
+      if (controller.signal.aborted) return;
+
       setCustomers(response.data || []);
       setTotalCount(response.meta?.total || 0);
       setNewCustomersCount(response.meta?.newCustomersCount || null);
     } catch (err: any) {
+      if (err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError' || err?.name === 'AbortError' || controller.signal.aborted) {
+        return;
+      }
       console.error('Error loading billing accounts:', err);
       setError('Failed to load billing accounts');
       toast.error('Failed to load billing accounts');
     } finally {
-      setIsLoading(false);
+      if (!controller.signal.aborted) {
+        setIsLoading(false);
+      }
     }
   };
 
@@ -1027,22 +1078,52 @@ export default function BillingPage() {
     }
   };
 
-  const totalCustomers = customers.length;
+  const currentUserId = (user as any)?.user_id || (user as any)?.id || null;
+
+  const filterOptions = useMemo(
+    () => deriveCustomerFilterOptions(customers, advancedFilters.area, currentUserId),
+    [customers, advancedFilters.area, currentUserId]
+  );
+
+  const activeAdvancedFilterCount = useMemo(
+    () => countActiveAdvancedFilters(advancedFilters, false),
+    [advancedFilters]
+  );
+
+  const clearAllFilters = () => {
+    setSearch('');
+    setStatusFilter('');
+    setAdvancedFilters(EMPTY_ADVANCED_FILTERS);
+    setCurrentPage(1);
+  };
+
+  const filteredCustomers = useMemo(
+    () =>
+      filterCustomerList(customers, {
+        search: debouncedSearch,
+        statusFilter,
+        filters: advancedFilters,
+        currentUserId,
+      }),
+    [customers, debouncedSearch, statusFilter, advancedFilters, currentUserId]
+  );
+
+  const totalCustomers = filteredCustomers.length;
   const { totalBilled, totalAdvance, totalDue } = useMemo(() => {
     let billed = 0;
     let adv = 0;
     let due = 0;
-    for (let i = 0; i < customers.length; i++) {
-      const c: any = customers[i];
+    for (let i = 0; i < filteredCustomers.length; i++) {
+      const c: any = filteredCustomers[i];
       billed += parseFloat(String(c.bill_amount || c.package_price || 0)) || 0;
       const bal = Number(c.balance ?? 0) || 0;
       if (bal > 0) adv += bal;
       else if (bal < 0) due += Math.abs(bal);
     }
     return { totalBilled: billed, totalAdvance: adv, totalDue: due };
-  }, [customers]);
+  }, [filteredCustomers]);
 
-  const { sortConfig, handleSort, sortedRows: sortedCustomers } = useTableSort(customers, {
+  const { sortConfig, handleSort, sortedRows: sortedCustomers } = useTableSort(filteredCustomers, {
     accessors: {
       id: (c: any) => c.customer_code || c.customerCode || c.customer_id || '',
       userId: (c: any) => c.username || '',
@@ -1062,6 +1143,10 @@ export default function BillingPage() {
   const effectivePageSize = pageSize === 'all' ? Math.max(1, totalEntries) : pageSize;
   const totalPages = pageSize === 'all' ? 1 : Math.max(1, Math.ceil(totalEntries / effectivePageSize));
   const validCurrentPage = Math.min(Math.max(1, currentPage), totalPages);
+  const goToPage = (nextPage: number) => {
+    setCurrentPage(Math.min(totalPages, Math.max(1, nextPage)));
+    setShowFilterPanel(false);
+  };
   const startIndex = pageSize === 'all' ? 0 : (validCurrentPage - 1) * effectivePageSize;
   const endIndex = pageSize === 'all' ? totalEntries : Math.min(startIndex + effectivePageSize, totalEntries);
   const paginatedCustomers = useMemo(
@@ -1293,18 +1378,44 @@ export default function BillingPage() {
                 />
               </div>
               <div className="w-32 sm:w-36 relative">
-                <select className="w-full px-2.5 py-1.5 sm:py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none text-xs sm:text-sm text-slate-900 dark:text-slate-100 transition-all">
-                  <option>All Status</option>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => {
+                    setStatusFilter(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  className="w-full px-2.5 py-1.5 sm:py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none text-xs sm:text-sm text-slate-900 dark:text-slate-100 transition-all"
+                >
+                  <option value="">All Status</option>
+                  <option value="active">Active</option>
+                  <option value="expired">Expired</option>
+                  <option value="suspended">Suspended</option>
+                  <option value="pending_activation">Pending Activation</option>
+                  <option value="cancelled">Cancelled</option>
+                  <option value="terminated">Terminated</option>
                 </select>
               </div>
+              <button type="submit" className="hidden" aria-hidden="true" tabIndex={-1} />
               <button
-                type="submit"
-                className="px-3.5 py-1.5 sm:py-2 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg transition-all shadow-sm active:scale-95 whitespace-nowrap text-xs sm:text-sm flex items-center justify-center gap-1.5"
+                type="button"
+                onClick={() => setShowFilterPanel((prev) => !prev)}
+                aria-expanded={showFilterPanel}
+                className={`px-3.5 py-1.5 sm:py-2 font-medium rounded-lg transition-all shadow-sm active:scale-95 whitespace-nowrap text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer border ${
+                  showFilterPanel || activeAdvancedFilterCount > 0
+                    ? 'bg-blue-600 hover:bg-blue-700 text-white border-blue-600'
+                    : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 dark:border-slate-700'
+                }`}
               >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                </svg>
-                Filter
+                <FilterIcon className="w-4 h-4" />
+                <span>Filter</span>
+                {activeAdvancedFilterCount > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold bg-white text-blue-600">
+                    {activeAdvancedFilterCount}
+                  </span>
+                )}
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform duration-200 ${showFilterPanel ? 'rotate-180' : ''}`}
+                />
               </button>
 
               {/* Date Range Picker for New Customers */}
@@ -1422,6 +1533,31 @@ export default function BillingPage() {
               </button>
             </div>
           </div>
+
+          <CustomerActiveFilterChips
+            search={search}
+            onClearSearch={() => setSearch('')}
+            statusFilter={statusFilter}
+            onClearStatusFilter={() => setStatusFilter('')}
+            filters={advancedFilters}
+            onChangeFilters={setAdvancedFilters}
+            owners={filterOptions.owners}
+            matchedCount={filteredCustomers.length}
+            onClearAll={clearAllFilters}
+          />
+
+          {showFilterPanel && (
+            <CustomerAdvancedFilterPanel
+              filters={advancedFilters}
+              onChangeFilters={setAdvancedFilters}
+              options={filterOptions}
+              matchedCount={filteredCustomers.length}
+              totalCount={customers.length}
+              onReset={clearAllFilters}
+              onRefresh={() => loadCustomers()}
+              onClose={() => setShowFilterPanel(false)}
+            />
+          )}
         </div>
 
         {/* Loading State - same as Customers */}
@@ -1445,7 +1581,7 @@ export default function BillingPage() {
         )}
 
         {/* Empty State - same as Customers */}
-        {!isLoading && !error && customers.length === 0 && (
+        {!isLoading && !error && sortedCustomers.length === 0 && (
           <div className="bg-white/80 dark:bg-slate-800/80 backdrop-blur-lg rounded-xl md:rounded-2xl border border-slate-200/50 dark:border-slate-700/50 shadow-xl overflow-hidden">
             <div className="p-12 text-center">
               <div className="inline-flex items-center justify-center w-20 h-20 rounded-full bg-gradient-to-br from-blue-100 to-indigo-100 dark:from-blue-900/30 dark:to-indigo-900/30 mb-6">
@@ -1455,8 +1591,19 @@ export default function BillingPage() {
               </div>
               <h3 className="text-xl font-bold text-slate-900 dark:text-slate-100 mb-2">No accounts found</h3>
               <p className="text-sm text-slate-600 dark:text-slate-400 mb-6">
-                {search ? 'Try adjusting your search criteria' : `No ${billingType.title.toLowerCase()} found`}
+                {search || activeAdvancedFilterCount > 0 || statusFilter
+                  ? 'No accounts match your current search or filter criteria.'
+                  : `No ${billingType.title.toLowerCase()} found`}
               </p>
+              {(search || activeAdvancedFilterCount > 0 || statusFilter) && (
+                <button
+                  type="button"
+                  onClick={clearAllFilters}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition-all cursor-pointer"
+                >
+                  Clear All Filters
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -1469,7 +1616,7 @@ export default function BillingPage() {
         )}
 
         {/* Table */}
-        {!isLoading && !error && customers.length > 0 && (
+        {!isLoading && !error && sortedCustomers.length > 0 && (
           <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl shadow-sm overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[1200px]" style={{ tableLayout: 'auto' }}>
@@ -1752,9 +1899,9 @@ export default function BillingPage() {
               <div className="flex items-center gap-1 select-none">
                 <button
                   type="button"
-                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  onClick={() => goToPage(validCurrentPage - 1)}
                   disabled={validCurrentPage <= 1}
-                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-xs sm:text-sm transition-colors disabled:text-slate-300 dark:disabled:text-slate-600 disabled:cursor-not-allowed text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  className="w-9 h-9 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-xs sm:text-sm transition-colors disabled:text-slate-300 dark:disabled:text-slate-600 disabled:cursor-not-allowed text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                   title="Previous page"
                 >
                   ‹
@@ -1773,8 +1920,8 @@ export default function BillingPage() {
                     <button
                       key={`page-${pageNum}`}
                       type="button"
-                      onClick={() => setCurrentPage(pageNum)}
-                      className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-xs sm:text-sm font-semibold transition-all ${
+                      onClick={() => goToPage(pageNum)}
+                      className={`w-9 h-9 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-xs sm:text-sm font-semibold transition-all ${
                         isActive
                           ? 'bg-blue-600 text-white shadow-xs cursor-default'
                           : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white cursor-pointer'
@@ -1786,9 +1933,9 @@ export default function BillingPage() {
                 })}
                 <button
                   type="button"
-                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  onClick={() => goToPage(validCurrentPage + 1)}
                   disabled={validCurrentPage >= totalPages}
-                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-xs sm:text-sm transition-colors disabled:text-slate-300 dark:disabled:text-slate-600 disabled:cursor-not-allowed text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  className="w-9 h-9 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-xs sm:text-sm transition-colors disabled:text-slate-300 dark:disabled:text-slate-600 disabled:cursor-not-allowed text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                   title="Next page"
                 >
                   ›
@@ -1800,7 +1947,7 @@ export default function BillingPage() {
             <div className="bg-slate-50/80 dark:bg-slate-800/60 px-6 py-4 border-t border-slate-200 dark:border-slate-800">
               <div className="flex items-center justify-between flex-wrap gap-4">
                 <div className="text-base font-medium text-slate-600 dark:text-slate-400">
-                  Total Customers: <span className="text-blue-600 dark:text-blue-400 font-semibold">{customers.length}</span>
+                  Total Customers: <span className="text-blue-600 dark:text-blue-400 font-semibold">{totalEntries}</span>
                   {selectedCustomers.size > 0 && (
                     <span className="text-slate-500 dark:text-slate-400 font-normal"> ({selectedCustomers.size} selected)</span>
                   )}

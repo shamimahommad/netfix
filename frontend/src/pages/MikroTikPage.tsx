@@ -10,7 +10,7 @@ import { usePingStatus } from '@/hooks/usePingStatus';
 import { usePingStatusStore } from '@/stores/pingStatusStore';
 import { PageHeader, SortableTableHeader } from '@/components/common';
 import { useTableSort } from '@/hooks/useTableSort';
-import { Lock, Activity, Server, Cpu, RefreshCw, X, Users, Clock, AlertTriangle, CheckCircle2, Radio, Key, Building2, Eye, EyeOff, Zap, Shield, ShieldCheck, Terminal, Copy, Check } from 'lucide-react';
+import { Lock, Activity, Server, Cpu, RefreshCw, X, Users, Clock, AlertTriangle, CheckCircle2, Radio, Key, Building2, Eye, EyeOff, Zap, Shield, ShieldCheck, Terminal, Copy, Check, Search } from 'lucide-react';
 import SyslogSetupModal from '@/components/network/SyslogSetupModal';
 import { useAuthStore } from '@/stores/authStore';
 import { useTenantStore } from '@/stores/tenantStore';
@@ -127,6 +127,8 @@ export default function MikroTikPage() {
     return selectedTenant?.tenantId || 'all';
   });
   const [devices, setDevices] = useState<NetworkDevice[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | NetworkDevice['status']>('all');
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -457,7 +459,30 @@ export default function MikroTikPage() {
     loadDevices(selectedTenantFilter);
   }, [selectedTenantFilter]);
 
-  const { sortConfig, handleSort, sortedRows: sortedDevices } = useTableSort(devices, {
+  const filteredDevices = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return devices.filter((d) => {
+      if (statusFilter !== 'all' && d.status !== statusFilter) {
+        return false;
+      }
+      if (!q) return true;
+      const fields = [
+        d.deviceName,
+        d.deviceCode,
+        d.managementIp,
+        d.vpnIp,
+        d.dnsName,
+        d.apiUsername,
+        d.tenantName,
+        d.tenantCode,
+        d.managementPort ? String(d.managementPort) : '',
+        d.winboxPort ? String(d.winboxPort) : '',
+      ];
+      return fields.some((f) => f && f.toLowerCase().includes(q));
+    });
+  }, [devices, searchQuery, statusFilter]);
+
+  const { sortConfig, handleSort, sortedRows: sortedDevices } = useTableSort(filteredDevices, {
     accessors: {
       ping: (d) => d.pingLatencyMs ?? 999999,
     },
@@ -1168,16 +1193,16 @@ export default function MikroTikPage() {
       }`;
 
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xl w-full max-w-2xl max-h-[92vh] overflow-hidden flex flex-col">
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xl w-full max-w-2xl max-h-[92dvh] overflow-hidden flex flex-col">
           {/* Modal Header */}
-          <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/70 dark:bg-slate-900/80 shrink-0">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+          <div className="px-4 py-3.5 sm:px-6 sm:py-4 border-b border-slate-100 dark:border-slate-800 flex items-start sm:items-center justify-between gap-2.5 bg-slate-50/70 dark:bg-slate-900/80 shrink-0">
+            <div className="flex items-start sm:items-center gap-3 min-w-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
                 <Server className="w-5 h-5" />
               </div>
-              <div>
-                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <div className="min-w-0">
+                <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 flex flex-wrap items-center gap-2">
                   {isEdit ? 'Edit MikroTik Server' : 'Add MikroTik Server'}
                   <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
                     RouterOS
@@ -1193,7 +1218,7 @@ export default function MikroTikPage() {
             <button
               type="button"
               onClick={closeModal}
-              className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center shrink-0 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
@@ -1201,7 +1226,7 @@ export default function MikroTikPage() {
 
           {/* Modal Form */}
           <form onSubmit={isEdit ? handleEditSubmit : handleAddSubmit} className="flex flex-col min-h-0 flex-1">
-            <div className="overflow-y-auto px-6 py-5 space-y-5 flex-1">
+            <div className="overflow-y-auto px-4 py-4 sm:px-6 sm:py-5 space-y-5 flex-1">
               {/* Access Topology Selector: Direct Real IP vs Behind NAT (SSTP VPN) */}
               <div className="space-y-2">
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
@@ -1547,12 +1572,12 @@ export default function MikroTikPage() {
                           Pre-flight Verification
                         </span>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
                           onClick={() => handleTestPing(formData)}
                           disabled={isTestingPing || isTestingLogin || !formData.managementIp}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 transition-all shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                          className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-[36px] flex-1 sm:flex-none text-xs font-semibold rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 transition-all shadow-xs disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
                         >
                           {isTestingPing ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Radio className="w-3.5 h-3.5" />}
                           <span>{isTestingPing ? 'Pinging...' : 'PING Test'}</span>
@@ -1562,7 +1587,7 @@ export default function MikroTikPage() {
                           type="button"
                           onClick={() => handleTestLogin(formData)}
                           disabled={isTestingPing || isTestingLogin || !formData.managementIp || !formData.apiUsername}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-900/30 transition-all shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                          className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-[36px] flex-1 sm:flex-none text-xs font-semibold rounded-lg border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-900/30 transition-all shadow-xs disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
                         >
                           {isTestingLogin ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Key className="w-3.5 h-3.5" />}
                           <span>{isTestingLogin ? 'Checking...' : 'Login Test'}</span>
@@ -1571,21 +1596,21 @@ export default function MikroTikPage() {
                     </div>
 
                     {testResult && (
-                      <div className={`mt-2.5 px-3 py-2 rounded-lg text-xs font-medium flex items-center justify-between border ${
+                      <div className={`mt-2.5 px-3 py-2 rounded-lg text-xs font-medium flex flex-wrap items-center justify-between gap-2 border ${
                         testResult.success
                           ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
                           : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
                       }`}>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
                           {testResult.success ? (
                             <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
                           ) : (
                             <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
                           )}
-                          <span>{testResult.message}</span>
+                          <span className="break-words">{testResult.message}</span>
                         </div>
                         {testResult.latencyMs !== undefined && testResult.latencyMs !== null && (
-                          <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-white/70 dark:bg-slate-900/70">
+                          <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-white/70 dark:bg-slate-900/70 shrink-0">
                             {testResult.latencyMs} ms
                           </span>
                         )}
@@ -1597,18 +1622,18 @@ export default function MikroTikPage() {
             </div>
 
             {/* Modal Footer */}
-            <div className="px-6 py-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/60 flex items-center justify-end gap-3 shrink-0">
+            <div className="px-4 py-3.5 sm:px-6 sm:py-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/60 flex flex-wrap items-center justify-end gap-2.5 sm:gap-3 shrink-0">
               <button
                 type="button"
                 onClick={closeModal}
-                className="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors disabled:opacity-50"
+                className="px-4 py-2 min-h-[38px] flex-1 sm:flex-none rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="inline-flex items-center gap-2 px-6 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-sm transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-2 min-h-[38px] flex-1 sm:flex-none rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-sm transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <span>
                   {isSubmitting
@@ -1636,7 +1661,7 @@ export default function MikroTikPage() {
         subtitle="Manage routers, API sockets, credentials, and live interface traffic"
         badge={`${devices.length} Servers`}
         actions={
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 w-full sm:w-auto">
             {devices.length > 0 && (
               <button
                 type="button"
@@ -1644,7 +1669,7 @@ export default function MikroTikPage() {
                   setSyslogRouterId(String(devices[0]?.networkDeviceId || ''));
                   setShowSyslogModal(true);
                 }}
-                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors"
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[36px] rounded-xl text-xs font-semibold border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors whitespace-nowrap"
                 title="Configure MikroTik remote syslog streaming"
               >
                 <Zap className="w-3.5 h-3.5" />
@@ -1656,7 +1681,7 @@ export default function MikroTikPage() {
                 resetForm();
                 setShowAddModal(true);
               }}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm rounded-lg transition-all shadow-sm active:scale-95"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[36px] bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm rounded-lg transition-all shadow-sm active:scale-95 whitespace-nowrap"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
@@ -1669,14 +1694,14 @@ export default function MikroTikPage() {
 
       {/* SaaS Admin ISP Filter Bar */}
       {isSaas && (
-        <div className="bg-white/80 dark:bg-slate-800/80 backdrop-blur-md rounded-2xl border border-slate-200/60 dark:border-slate-700/60 p-4 shadow-sm flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+        <div className="bg-white/80 dark:bg-slate-800/80 backdrop-blur-md rounded-2xl border border-slate-200/60 dark:border-slate-700/60 p-3.5 sm:p-4 shadow-sm flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
               <Building2 className="w-5 h-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">ISP Tenant Scope</h4>
-              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 break-words">
                 {selectedTenantFilter === 'all' 
                   ? 'Showing routers across All ISPs' 
                   : `Showing routers for: ${tenantsList.find(t => String(t.tenantId) === String(selectedTenantFilter))?.tenantName || selectedTenant?.name || 'Selected ISP'}`
@@ -1684,8 +1709,8 @@ export default function MikroTikPage() {
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2.5">
-            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">Filter ISP:</span>
+          <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2.5 w-full sm:w-auto min-w-0">
+            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 shrink-0">Filter ISP:</span>
             <select
               value={selectedTenantFilter}
               onChange={(e) => {
@@ -1703,7 +1728,7 @@ export default function MikroTikPage() {
                   }
                 }
               }}
-              className="px-3.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all cursor-pointer shadow-sm"
+              className="w-full sm:w-auto min-w-0 max-w-full min-h-[38px] px-3.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all cursor-pointer shadow-sm"
             >
               <option value="all">All ISPs (Global List)</option>
               {tenantsList.map((t) => (
@@ -1722,17 +1747,17 @@ export default function MikroTikPage() {
 
         {/* Router Diagnostics Modal */}
         {selectedRouterForDiag && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-3xl max-h-[90vh] overflow-hidden flex flex-col">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-3xl max-h-[92dvh] overflow-hidden flex flex-col">
               {/* Header */}
-              <div className="p-5 border-b border-slate-200 dark:border-slate-800 bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 text-white flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="p-2.5 bg-emerald-500/20 border border-emerald-500/30 rounded-xl text-emerald-400">
-                    <Activity className="w-6 h-6 animate-pulse" />
+              <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
+                <div className="flex items-start sm:items-center gap-3 min-w-0">
+                  <div className="p-2 sm:p-2.5 bg-emerald-500/20 border border-emerald-500/30 rounded-xl text-emerald-400 shrink-0">
+                    <Activity className="w-5 h-5 sm:w-6 sm:h-6 animate-pulse" />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-xl font-bold tracking-tight">
+                      <h2 className="text-base sm:text-xl font-bold tracking-tight break-words">
                         {diagData?.identity || selectedRouterForDiag.deviceName}
                       </h2>
                       <span className="text-xs px-2 py-0.5 rounded-full bg-slate-700/80 text-slate-300 font-mono">
@@ -1751,18 +1776,18 @@ export default function MikroTikPage() {
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-slate-400 font-mono mt-0.5">
+                    <p className="text-xs text-slate-400 font-mono mt-0.5 break-all">
                       {selectedRouterForDiag.managementIp}:{selectedRouterForDiag.managementPort}
                       {selectedRouterForDiag.winboxPort ? ` • Winbox: ${selectedRouterForDiag.winboxPort}` : ''}
                     </p>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center justify-end gap-2 shrink-0">
                   <button
                     onClick={handleRefreshDiagnostics}
                     disabled={diagLoading}
-                    className="p-2 px-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl transition-all disabled:opacity-50 flex items-center gap-1.5 text-xs font-semibold shadow-md active:scale-95"
+                    className="p-2 px-3 min-h-[36px] bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl transition-all disabled:opacity-50 flex items-center gap-1.5 text-xs font-semibold shadow-md active:scale-95 whitespace-nowrap"
                     title={diagIsPaused ? "Click to restart 5-minute live stream" : "Refresh live stats"}
                   >
                     <RefreshCw className={`w-4 h-4 ${diagLoading ? 'animate-spin' : ''}`} />
@@ -1770,7 +1795,7 @@ export default function MikroTikPage() {
                   </button>
                   <button
                     onClick={handleCloseDiagnostics}
-                    className="p-2 text-slate-400 hover:text-white hover:bg-white/10 rounded-xl transition-all"
+                    className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 rounded-xl transition-all"
                   >
                     <X className="w-5 h-5" />
                   </button>
@@ -1778,7 +1803,7 @@ export default function MikroTikPage() {
               </div>
 
               {/* Modal Body */}
-              <div className="p-6 overflow-y-auto space-y-6">
+              <div className="p-4 sm:p-6 overflow-y-auto space-y-4 sm:space-y-6 flex-1 min-h-0">
                 {/* 5-Minute Auto-Pause Notice Banner */}
                 {diagIsPaused && (
                   <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-800 dark:text-amber-300">
@@ -1860,9 +1885,9 @@ export default function MikroTikPage() {
                 {diagData && (
                   <>
                     {/* Top 4 Stat Cards */}
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3.5">
                       {/* Active PPPoE Users */}
-                      <div className="p-4 rounded-xl bg-gradient-to-br from-indigo-50 to-blue-50 dark:from-indigo-950/30 dark:to-blue-950/30 border border-indigo-100 dark:border-indigo-900/40 shadow-sm">
+                      <div className="p-3 sm:p-4 min-w-0 rounded-xl bg-gradient-to-br from-indigo-50 to-blue-50 dark:from-indigo-950/30 dark:to-blue-950/30 border border-indigo-100 dark:border-indigo-900/40 shadow-sm">
                         <div className="flex items-center justify-between text-indigo-600 dark:text-indigo-400 mb-2">
                           <Users className="w-5 h-5" />
                           <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-indigo-200/60 dark:bg-indigo-900/60">Live</span>
@@ -1876,7 +1901,7 @@ export default function MikroTikPage() {
                       </div>
 
                       {/* System Uptime */}
-                      <div className="p-4 rounded-xl bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-emerald-950/30 dark:to-teal-950/30 border border-emerald-100 dark:border-emerald-900/40 shadow-sm">
+                      <div className="p-3 sm:p-4 min-w-0 rounded-xl bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-emerald-950/30 dark:to-teal-950/30 border border-emerald-100 dark:border-emerald-900/40 shadow-sm">
                         <div className="flex items-center justify-between text-emerald-600 dark:text-emerald-400 mb-2">
                           <Clock className="w-5 h-5" />
                           <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-emerald-200/60 dark:bg-emerald-900/60">Uptime</span>
@@ -1890,7 +1915,7 @@ export default function MikroTikPage() {
                       </div>
 
                       {/* RouterOS Version */}
-                      <div className="p-4 rounded-xl bg-gradient-to-br from-sky-50 to-cyan-50 dark:from-sky-950/30 dark:to-cyan-950/30 border border-sky-100 dark:border-sky-900/40 shadow-sm">
+                      <div className="p-3 sm:p-4 min-w-0 rounded-xl bg-gradient-to-br from-sky-50 to-cyan-50 dark:from-sky-950/30 dark:to-cyan-950/30 border border-sky-100 dark:border-sky-900/40 shadow-sm">
                         <div className="flex items-center justify-between text-sky-600 dark:text-sky-400 mb-2">
                           <Server className="w-5 h-5" />
                           <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-sky-200/60 dark:bg-sky-900/60">OS</span>
@@ -1904,22 +1929,22 @@ export default function MikroTikPage() {
                       </div>
 
                       {/* CPU Architecture */}
-                      <div className="p-4 rounded-xl bg-gradient-to-br from-amber-50 to-orange-50 dark:from-amber-950/30 dark:to-orange-950/30 border border-amber-100 dark:border-amber-900/40 shadow-sm">
+                      <div className="p-3 sm:p-4 min-w-0 rounded-xl bg-gradient-to-br from-amber-50 to-orange-50 dark:from-amber-950/30 dark:to-orange-950/30 border border-amber-100 dark:border-amber-900/40 shadow-sm">
                         <div className="flex items-center justify-between text-amber-600 dark:text-amber-400 mb-2">
                           <Cpu className="w-5 h-5" />
                           <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-amber-200/60 dark:bg-amber-900/60">CPU</span>
                         </div>
-                        <div className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                        <div className="text-lg font-bold text-slate-900 dark:text-slate-100 truncate">
                           {diagData.cpu_cores} Cores
                         </div>
-                        <div className="text-xs text-slate-600 dark:text-slate-400 font-medium mt-0.5">
+                        <div className="text-xs text-slate-600 dark:text-slate-400 font-medium mt-0.5 truncate">
                           {diagData.cpu_arch || 'Hardware Cores'}
                         </div>
                       </div>
                     </div>
 
                     {/* Hardware Utilization Bars */}
-                    <div className="space-y-4 p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-700/80 shadow-sm">
+                    <div className="space-y-4 p-4 sm:p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-700/80 shadow-sm">
                       <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200 flex items-center gap-2">
                         <Activity className="w-4 h-4 text-blue-500" />
                         Hardware Resource Utilization
@@ -1945,7 +1970,7 @@ export default function MikroTikPage() {
 
                       {/* RAM Usage Progress */}
                       <div className="space-y-1.5">
-                        <div className="flex justify-between text-xs font-semibold">
+                        <div className="flex flex-wrap justify-between gap-1 text-xs font-semibold">
                           <span className="text-slate-700 dark:text-slate-300">Memory (RAM)</span>
                           <span className="text-slate-500 dark:text-slate-400 font-normal">
                             {diagData.free_ram} free / {diagData.total_ram} ({diagData.ram_usage_percent}% used)
@@ -1963,7 +1988,7 @@ export default function MikroTikPage() {
 
                       {/* HDD Usage Progress */}
                       <div className="space-y-1.5">
-                        <div className="flex justify-between text-xs font-semibold">
+                        <div className="flex flex-wrap justify-between gap-1 text-xs font-semibold">
                           <span className="text-slate-700 dark:text-slate-300">Storage (HDD)</span>
                           <span className="text-slate-500 dark:text-slate-400 font-normal">
                             {diagData.free_hdd} free / {diagData.total_hdd} ({diagData.hdd_usage_percent}% used)
@@ -1981,20 +2006,20 @@ export default function MikroTikPage() {
                     </div>
 
                     {/* Router Identity & Specs Grid */}
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                      <div className="p-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 text-xs">
+                      <div className="p-3 min-w-0 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
                         <span className="text-slate-400 font-medium">Board Model</span>
-                        <p className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5">{diagData.model}</p>
+                        <p className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5 break-words">{diagData.model}</p>
                       </div>
-                      <div className="p-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                      <div className="p-3 min-w-0 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
                         <span className="text-slate-400 font-medium">Identity Name</span>
-                        <p className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5">{diagData.identity}</p>
+                        <p className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5 break-words">{diagData.identity}</p>
                       </div>
-                      <div className="p-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                      <div className="p-3 min-w-0 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
                         <span className="text-slate-400 font-medium">API Port</span>
                         <p className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5 font-mono">{selectedRouterForDiag.managementPort}</p>
                       </div>
-                      <div className="p-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                      <div className="p-3 min-w-0 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
                         <span className="text-slate-400 font-medium">Winbox Port</span>
                         <p className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5 font-mono">{selectedRouterForDiag.winboxPort || '8291'}</p>
                       </div>
@@ -2004,7 +2029,7 @@ export default function MikroTikPage() {
               </div>
 
               {/* Modal Footer */}
-              <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 flex justify-end">
+              <div className="p-3.5 sm:p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 flex justify-end shrink-0">
                 <button
                   type="button"
                   onClick={() => {
@@ -2012,7 +2037,7 @@ export default function MikroTikPage() {
                     setDiagData(null);
                     setDiagError(null);
                   }}
-                  className="px-5 py-2 bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-200 font-semibold rounded-xl text-sm transition-all"
+                  className="px-5 py-2 min-h-[38px] bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-200 font-semibold rounded-xl text-sm transition-all"
                 >
                   Close
                 </button>
@@ -2039,8 +2064,9 @@ export default function MikroTikPage() {
           </div>
         )}
 
-        {/* Devices Table / Mobile Cards */}
+        {/* Devices Search & Filter Toolbar + Table / Mobile Cards */}
         {!isLoading && !error && devices.length > 0 && (() => {
+          const hasActiveFilter = searchQuery.trim() !== '' || statusFilter !== 'all';
           const renderMoreMenuItems = (device: NetworkDevice) => (
             <>
               {/* Live Diagnostics Action */}
@@ -2378,82 +2404,170 @@ export default function MikroTikPage() {
           );
 
           return (
+          <div className="space-y-3 sm:space-y-4">
+            {/* Search & Status Filter Bar */}
+            <div className="bg-white/90 dark:bg-slate-800/80 backdrop-blur-md rounded-2xl border border-slate-200/70 dark:border-slate-700/70 p-3 sm:p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+              <div className="relative flex-1 min-w-0">
+                <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                  <Search className="w-4 h-4" />
+                </span>
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search router name, code, IP, VPN IP, DNS, or username..."
+                  aria-label="Search MikroTik routers"
+                  className="w-full pl-10 pr-9 py-2 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Clear search"
+                    className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value as 'all' | NetworkDevice['status'])}
+                  aria-label="Filter routers by status"
+                  className="flex-1 sm:flex-none min-w-[130px] min-h-[38px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all cursor-pointer"
+                >
+                  <option value="all">All Status ({devices.length})</option>
+                  <option value="active">Active</option>
+                  <option value="offline">Offline</option>
+                  <option value="inactive">Inactive</option>
+                  <option value="maintenance">Maintenance</option>
+                </select>
+
+                <span className="text-xs font-semibold px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-900/70 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700/70 whitespace-nowrap">
+                  {hasActiveFilter ? `${sortedDevices.length} of ${devices.length}` : `${devices.length} Routers`}
+                </span>
+
+                {hasActiveFilter && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setStatusFilter('all');
+                    }}
+                    className="px-3 py-1.5 min-h-[36px] rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors whitespace-nowrap"
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+            </div>
+
           <div className="bg-white/80 dark:bg-slate-800/80 backdrop-blur-lg rounded-2xl border border-slate-200/50 dark:border-slate-700/50 shadow-xl overflow-hidden">
+            {sortedDevices.length === 0 ? (
+              <div className="p-8 sm:p-10 text-center space-y-3">
+                <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-700/60 text-slate-400">
+                  <Search className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                    No matching routers found
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+                    No MikroTik servers matched your search or status filter.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setStatusFilter('all');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[36px] rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white transition-colors"
+                >
+                  Clear Filters
+                </button>
+              </div>
+            ) : (
+            <>
             {/* Mobile Card Layout (< md) */}
             <div className="md:hidden divide-y divide-slate-200 dark:divide-slate-700">
               {sortedDevices.map((device, idx) => {
                 const mKey = `m_${device.networkDeviceId}`;
                 return (
-                  <div key={mKey} className="p-4 space-y-3 bg-white dark:bg-slate-800">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-xs font-mono text-slate-400">#{idx + 1}</span>
+                  <div key={mKey} className="p-3.5 sm:p-4 space-y-3 bg-white dark:bg-slate-800">
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                          <span className="text-xs font-mono text-slate-400 shrink-0">#{idx + 1}</span>
                           <button
                             onClick={() => handleOpenDiagnostics(device)}
-                            className="text-sm font-bold text-slate-900 dark:text-slate-100 hover:text-blue-600 dark:hover:text-blue-400 truncate"
+                            className="text-sm font-bold text-slate-900 dark:text-slate-100 hover:text-blue-600 dark:hover:text-blue-400 truncate max-w-full text-left"
                           >
                             {device.deviceName}
                           </button>
-                          <span className="text-[11px] font-mono text-slate-400">({device.deviceCode})</span>
+                          <span className="text-[11px] font-mono text-slate-400 shrink-0">({device.deviceCode})</span>
                         </div>
                         {isSaas && device.tenantName && (
-                          <div className="mt-1">
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                          <div className="mt-1 min-w-0">
+                            <span className="inline-flex items-center gap-1 max-w-full px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
                               <Building2 className="w-2.5 h-2.5 shrink-0" />
                               <span className="truncate">{device.tenantName}</span>
                             </span>
                           </div>
                         )}
                       </div>
-                      <DeviceStatusBadge deviceId={device.networkDeviceId} fallbackStatus={device.status} />
+                      <div className="shrink-0">
+                        <DeviceStatusBadge deviceId={device.networkDeviceId} fallbackStatus={device.status} />
+                      </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 dark:bg-slate-900/50 rounded-xl p-2.5 border border-slate-200/60 dark:border-slate-700/60">
-                      <div>
+                    <div className="grid grid-cols-2 gap-2.5 text-xs bg-slate-50 dark:bg-slate-900/50 rounded-xl p-2.5 border border-slate-200/60 dark:border-slate-700/60">
+                      <div className="min-w-0">
                         <span className="text-slate-400 block text-[10px]">IP / Tunnel</span>
-                        <div className="flex items-center gap-1 font-mono text-slate-700 dark:text-slate-200">
+                        <div className="flex items-center gap-1 font-mono text-slate-700 dark:text-slate-200 min-w-0">
                           <span className="truncate">{device.managementIp || '—'}</span>
                           {device.connectionMode === 'vpn_tunnel' && (
-                            <span className="px-1 py-0.5 rounded text-[9px] font-bold bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">VPN</span>
+                            <span className="px-1 py-0.5 rounded text-[9px] font-bold bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 shrink-0">VPN</span>
                           )}
                         </div>
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <span className="text-slate-400 block text-[10px]">Ping</span>
                         <PingStatusIndicator deviceId={device.networkDeviceId} fallbackStatus={device.pingStatus} fallbackLatency={device.latencyMs} />
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <span className="text-slate-400 block text-[10px]">Ports (API / Win / Web)</span>
-                        <span className="font-mono text-slate-700 dark:text-slate-300">
+                        <span className="font-mono text-slate-700 dark:text-slate-300 truncate block">
                           {device.managementPort} / {device.winboxPort || '—'} / {device.webPort || '—'}
                         </span>
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <span className="text-slate-400 block text-[10px]">Username</span>
                         <span className="font-mono text-slate-700 dark:text-slate-300 truncate block">{device.apiUsername || '—'}</span>
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
-                      <div className="flex items-center gap-1.5 flex-wrap">
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <div className="flex items-center gap-1.5 flex-wrap min-w-0">
                         <button
                           onClick={() => handleOpenWinboxModal(device)}
-                          className="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800/60 rounded-lg text-xs font-semibold flex items-center gap-1"
+                          className="px-2.5 py-1.5 min-h-[36px] bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800/60 rounded-lg text-xs font-semibold flex items-center gap-1 whitespace-nowrap"
                         >
                           <ShieldCheck className="w-3.5 h-3.5" />
                           <span>Winbox</span>
                         </button>
                         <button
                           onClick={() => handleOpenDiagnostics(device)}
-                          className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60 rounded-lg text-xs font-semibold flex items-center gap-1"
+                          className="px-2.5 py-1.5 min-h-[36px] bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60 rounded-lg text-xs font-semibold flex items-center gap-1 whitespace-nowrap"
                         >
                           <Activity className="w-3.5 h-3.5 text-emerald-500" />
                           <span>Details</span>
                         </button>
                         <button
                           onClick={() => handleEdit(device)}
-                          className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800/60 rounded-lg text-xs font-semibold"
+                          className="px-2.5 py-1.5 min-h-[36px] bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800/60 rounded-lg text-xs font-semibold whitespace-nowrap"
                         >
                           Edit
                         </button>
@@ -2461,7 +2575,7 @@ export default function MikroTikPage() {
                       <button
                         ref={(el) => (pingMenuRefs.current[mKey] = el)}
                         onClick={() => setOpenPingMenuId(openPingMenuId === mKey ? null : mKey)}
-                        className="p-2 text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 rounded-lg transition-colors"
+                        className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center shrink-0 text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 rounded-lg transition-colors"
                         title="More options"
                       >
                         <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
@@ -2633,6 +2747,9 @@ export default function MikroTikPage() {
                 </tbody>
               </table>
             </div>
+            </>
+            )}
+          </div>
           </div>
           );
         })()}
@@ -2672,18 +2789,18 @@ export default function MikroTikPage() {
 
         {/* Remote MikroTik SSTP VPN Setup Script Modal */}
         {showVpnScriptModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm">
-            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xl w-full max-w-2xl max-h-[92vh] overflow-hidden flex flex-col">
-              <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/70 dark:bg-slate-900/80 shrink-0">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/60 backdrop-blur-sm">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xl w-full max-w-2xl max-h-[92dvh] overflow-hidden flex flex-col">
+              <div className="px-4 py-3.5 sm:px-6 sm:py-4 border-b border-slate-100 dark:border-slate-800 flex items-start sm:items-center justify-between gap-2.5 bg-slate-50/70 dark:bg-slate-900/80 shrink-0">
+                <div className="flex items-start sm:items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
                     <Shield className="w-5 h-5" />
                   </div>
-                  <div>
-                    <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  <div className="min-w-0">
+                    <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 break-words">
                       Remote MikroTik SSTP VPN Setup
                     </h2>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 break-words">
                       {vpnScriptData?.deviceName || 'Router'} · Static VPN IP:{' '}
                       <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">
                         {vpnScriptData?.vpnIp || '—'}
@@ -2694,13 +2811,13 @@ export default function MikroTikPage() {
                 <button
                   type="button"
                   onClick={() => setShowVpnScriptModal(false)}
-                  className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                  className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center shrink-0 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <div className="overflow-y-auto px-6 py-5 space-y-4 flex-1">
+              <div className="overflow-y-auto px-4 py-4 sm:px-6 sm:py-5 space-y-4 flex-1">
                 {isLoadingVpnModal || !vpnScriptData ? (
                   <div className="py-12 flex flex-col items-center justify-center gap-3">
                     <div className="w-8 h-8 rounded-full border-2 border-slate-200 border-t-blue-600 animate-spin" />
@@ -2708,32 +2825,32 @@ export default function MikroTikPage() {
                   </div>
                 ) : (
                   <>
-                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
-                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800">
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-2.5 text-xs">
+                      <div className="p-3 min-w-0 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800">
                         <span className="text-[10px] font-semibold text-slate-400 block">VPN Hostname</span>
                         <span className="font-mono font-bold text-slate-900 dark:text-slate-100 truncate block mt-0.5">
                           {vpnScriptData.vpnPublicDomain}:{vpnScriptData.vpnSstpPort}
                         </span>
                       </div>
-                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800">
+                      <div className="p-3 min-w-0 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800">
                         <span className="text-[10px] font-semibold text-slate-400 block">Static Tunnel IP</span>
-                        <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 block mt-0.5">
+                        <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 truncate block mt-0.5">
                           {vpnScriptData.vpnIp}
                         </span>
                       </div>
-                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800">
+                      <div className="p-3 min-w-0 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800">
                         <span className="text-[10px] font-semibold text-slate-400 block">API Port (Auto)</span>
                         <span className="font-mono font-bold text-blue-600 dark:text-blue-400 block mt-0.5">
                           {vpnScriptData.apiPort || 'Auto'}
                         </span>
                       </div>
-                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800">
+                      <div className="p-3 min-w-0 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800">
                         <span className="text-[10px] font-semibold text-slate-400 block">Tunnel User</span>
                         <span className="font-mono font-bold text-slate-900 dark:text-slate-100 truncate block mt-0.5">
                           {vpnScriptData.vpnUsername}
                         </span>
                       </div>
-                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800">
+                      <div className="col-span-2 sm:col-span-1 p-3 min-w-0 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800">
                         <span className="text-[10px] font-semibold text-slate-400 block">Tunnel State</span>
                         <span
                           className={`font-bold inline-flex items-center gap-1.5 mt-0.5 ${
@@ -2790,13 +2907,13 @@ export default function MikroTikPage() {
                 )}
               </div>
 
-              <div className="px-6 py-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/60 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
-                <div className="flex flex-wrap items-center gap-2">
+              <div className="px-4 py-3.5 sm:px-6 sm:py-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/60 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                   <button
                     type="button"
                     onClick={handleRefreshVpnStatus}
                     disabled={isSyncingVpn || isLoadingVpnModal}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 transition-colors disabled:opacity-50"
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[36px] flex-1 sm:flex-none rounded-xl text-xs font-semibold border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 transition-colors disabled:opacity-50 whitespace-nowrap"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${isSyncingVpn ? 'animate-spin' : ''}`} />
                     <span>Check Tunnel Status</span>
@@ -2805,7 +2922,7 @@ export default function MikroTikPage() {
                     type="button"
                     onClick={handleSyncVpnTunnel}
                     disabled={isSyncingVpn || isLoadingVpnModal}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 transition-colors disabled:opacity-50"
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[36px] flex-1 sm:flex-none rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 transition-colors disabled:opacity-50 whitespace-nowrap"
                   >
                     <Zap className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                     <span>Sync Secret to Hub</span>
@@ -2815,7 +2932,7 @@ export default function MikroTikPage() {
                 <button
                   type="button"
                   onClick={() => setShowVpnScriptModal(false)}
-                  className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm transition-colors"
+                  className="px-5 py-2 min-h-[38px] w-full sm:w-auto rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm transition-colors"
                 >
                   Done
                 </button>

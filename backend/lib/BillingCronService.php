@@ -468,12 +468,22 @@ class BillingCronService {
                     continue;
                 }
 
+                // Pre-load WhatsApp tenant config once per tenant instead of per-customer inside loop
+                $waCfg = null;
+                try {
+                    require_once __DIR__ . '/WhatsappService.php';
+                    $waCfg = WhatsappService::getTenantConfig($db, $tid, false);
+                } catch (\Throwable $waCfgErr) {
+                    $waCfg = null;
+                }
+
                 // Group by Router
                 $routerGroups = [];
                 foreach ($expiredSubscribers as $s) {
                     $rId = (int)($s['network_device_id'] ?: 0);
                     $routerGroups[$rId][] = $s;
                 }
+                unset($expiredSubscribers);
 
                 foreach ($routerGroups as $rId => $users) {
                     $apiClient = null;
@@ -550,10 +560,8 @@ class BillingCronService {
                                 SmsService::sendSingle($db, $tid, (string)$u['phone'], $cutoffMsg, 'expiry_cutoff');
                             } catch (\Throwable $smsEx) {}
                         }
-                        if (!empty($u['phone'])) {
+                        if (!empty($u['phone']) && $waCfg !== null) {
                             try {
-                                require_once __DIR__ . '/WhatsappService.php';
-                                $waCfg = WhatsappService::getTenantConfig($db, $tid, false);
                                 $payLink = $payLink ?? self::buildPublicPaymentUrl($tid, $code);
                                 $waCutoffMsg = WhatsappService::renderTemplate($waCfg['tplExpiryCutoff'], [
                                     'name' => (string)($u['full_name'] ?: 'Customer'),
@@ -587,14 +595,17 @@ class BillingCronService {
                             ]);
                         } catch (\Throwable $actEx) {}
 
-                        $affectedSubscribers[] = [
-                            'customerId' => $cid,
-                            'customerCode' => $code,
-                            'name' => $u['full_name'],
-                            'pppoeUsername' => $uname,
-                            'expiresAt' => $u['expires_at'],
-                            'routerStatus' => $routerActionStatus,
-                        ];
+                        if (count($affectedSubscribers) < 200) {
+                            $affectedSubscribers[] = [
+                                'customerId' => $cid,
+                                'customerCode' => $code,
+                                'name' => $u['full_name'],
+                                'pppoeUsername' => $uname,
+                                'expiresAt' => $u['expires_at'],
+                                'routerStatus' => $routerActionStatus,
+                            ];
+                        }
+                        unset($payLink);
                     }
 
                     if ($apiClient) {
@@ -603,6 +614,11 @@ class BillingCronService {
                         } catch (\Throwable $e) {}
                     }
                 }
+                unset($routerGroups);
+                try {
+                    require_once __DIR__ . '/RedisClient.php';
+                    RedisClient::invalidateTenantScope($tid, ['dash', 'areas']);
+                } catch (\Throwable $ignored) {}
             }
 
             $durationMs = (int)round((microtime(true) - $startTime) * 1000);

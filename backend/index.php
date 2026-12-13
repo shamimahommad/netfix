@@ -349,6 +349,9 @@ if ($method === 'GET' && $uri === '/customers/reports/area-wise') {
 if ($method === 'GET' && $uri === '/customers/reports/server-wise') {
     CustomersController::reportsServerWise();
 }
+if ($method === 'GET' && $uri === '/customers/map') {
+    CustomersController::map();
+}
 if ($method === 'POST' && $uri === '/customers/onboard') {
     CustomersController::onboard();
 }

@@ -121,6 +121,7 @@ export interface CreateResellerPayload {
   password: string;
   phone?: string;
   serverId?: string;
+  parentId?: string;
   role: ResellerRole;
   status?: 'active' | 'suspended';
   credit_limit?: number;

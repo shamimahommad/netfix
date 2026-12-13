@@ -9,6 +9,8 @@ require_once __DIR__ . '/../lib/AuthMiddleware.php';
 require_once __DIR__ . '/../lib/TenantSequenceService.php';
 require_once __DIR__ . '/../lib/HierarchySecurityService.php';
 require_once __DIR__ . '/../lib/ActivityLogger.php';
+require_once __DIR__ . '/../lib/QueryHelper.php';
+require_once __DIR__ . '/../lib/RedisClient.php';
 
 class CustomersController {
     private static function normalizeCustomerCategory(?string $raw, array $meta = []): string {
@@ -176,13 +178,6 @@ class CustomersController {
             COALESCE(ap.price, 500.00) as package_price,
             cs.expires_at as expiry_date,
             cs.billing_cycle,
-            COALESCE(inv.total_balance_due, 0) as balance_due,
-            COALESCE(last_pay.last_payment_date, last_tx.tx_date) as last_payment_date,
-            COALESCE(last_pay.collector_username, last_tx.tx_username) as last_collector_username,
-            COALESCE(last_pay.collector_first_name, last_tx.tx_first_name) as last_collector_first_name,
-            COALESCE(last_pay.collector_last_name, last_tx.tx_last_name) as last_collector_last_name,
-            COALESCE(last_pay.collector_role, last_tx.tx_role) as last_collector_role,
-            last_tx.tx_method,
             nd.device_name as server_name,
             sa.name as area_name,
             sub.name as sub_area_name,
@@ -200,47 +195,6 @@ class CustomersController {
             LEFT JOIN service_areas sa ON sa.service_area_id = CAST(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.service_area_id')) AS UNSIGNED)
             LEFT JOIN sub_areas sub ON sub.sub_area_id = CAST(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.sub_area_id')) AS UNSIGNED)
             LEFT JOIN users u ON u.user_id = c.owner_id
-            LEFT JOIN (
-                SELECT customer_id, SUM(balance_due) as total_balance_due 
-                FROM invoices 
-                WHERE status = 'pending' 
-                GROUP BY customer_id
-            ) inv ON inv.customer_id = c.customer_id
-            LEFT JOIN (
-                SELECT 
-                    i1.customer_id,
-                    COALESCE(i1.paid_at, i1.invoice_date, i1.created_at) as last_payment_date,
-                    u.username as collector_username,
-                    u.first_name as collector_first_name,
-                    u.last_name as collector_last_name,
-                    u.role as collector_role
-                FROM invoices i1
-                INNER JOIN (
-                    SELECT customer_id, MAX(invoice_id) as max_inv_id 
-                    FROM invoices 
-                    WHERE status = 'paid' 
-                    GROUP BY customer_id
-                ) latest_inv ON i1.invoice_id = latest_inv.max_inv_id
-                LEFT JOIN users u ON u.user_id = COALESCE(i1.collected_by, i1.created_by, i1.creator_id)
-            ) last_pay ON last_pay.customer_id = c.customer_id
-            LEFT JOIN (
-                SELECT 
-                    t1.customer_id,
-                    t1.created_at as tx_date,
-                    t1.method as tx_method,
-                    utx.username as tx_username,
-                    utx.first_name as tx_first_name,
-                    utx.last_name as tx_last_name,
-                    utx.role as tx_role
-                FROM transactions t1
-                INNER JOIN (
-                    SELECT customer_id, MAX(transaction_id) as max_tx_id 
-                    FROM transactions 
-                    WHERE amount > 0 
-                    GROUP BY customer_id
-                ) latest_tx ON t1.transaction_id = latest_tx.max_tx_id
-                LEFT JOIN users utx ON utx.user_id = COALESCE(t1.collector_user_id, t1.initiator_user_id)
-            ) last_tx ON last_tx.customer_id = c.customer_id
             WHERE {$whereSql}
             ORDER BY c.customer_id DESC
             LIMIT :lim OFFSET :off";
@@ -273,6 +227,8 @@ class CustomersController {
                 throw $pe;
             }
         }
+
+        QueryHelper::enrichCustomerBillingMeta($db, $rows);
 
         $now = time();
         $isHidePassword = HierarchySecurityService::hasPermission($callerId, 'hide_customer_password');
@@ -548,50 +504,51 @@ class CustomersController {
 
         // Resolve Connected By: Strictly show the lowest/last reseller or agent under whom this customer is
         $targetConnectedUser = null;
+        $resellerRoles = ['agent', 'dealer', 'sub_reseller', 'reseller'];
+
+        $candidateOwnerId = !empty($customer['owner_id']) ? (int)$customer['owner_id'] : null;
+        $pathIds = !empty($customer['owner_path'])
+            ? array_filter(array_map('intval', explode('/', trim($customer['owner_path'], '/'))))
+            : [];
+        $createdById = !empty($customer['created_by']) ? (int)$customer['created_by'] : null;
+
+        // Batch-load all candidate hierarchy users in one query (eliminates N+1 path queries)
+        $userMap = QueryHelper::batchFetchUsersById(
+            $db,
+            array_merge($candidateOwnerId ? [$candidateOwnerId] : [], $pathIds, $createdById ? [$createdById] : []),
+            'user_id, first_name, last_name, username, role'
+        );
 
         // 1. Check direct owner_id first if owner is a reseller/agent
-        $candidateOwnerId = !empty($customer['owner_id']) ? (int)$customer['owner_id'] : null;
-        if ($candidateOwnerId) {
-            $stmtOwner = $db->prepare("SELECT user_id, first_name, last_name, username, role FROM users WHERE user_id = :uid LIMIT 1");
-            $stmtOwner->execute(['uid' => $candidateOwnerId]);
-            $ownerRow = $stmtOwner->fetch(PDO::FETCH_ASSOC);
-            if ($ownerRow && in_array(strtolower($ownerRow['role']), ['agent', 'dealer', 'sub_reseller', 'reseller'], true)) {
+        if ($candidateOwnerId && isset($userMap[$candidateOwnerId])) {
+            $ownerRow = $userMap[$candidateOwnerId];
+            if (in_array(strtolower($ownerRow['role'] ?? ''), $resellerRoles, true)) {
                 $targetConnectedUser = $ownerRow;
             }
         }
 
-        // 2. If direct owner is not a reseller/agent, inspect owner_path from right to left (deepest / leaf downline first)
-        if (!$targetConnectedUser && !empty($customer['owner_path'])) {
-            $pathIds = array_filter(array_map('intval', explode('/', trim($customer['owner_path'], '/'))));
-            $pathIdsReversed = array_reverse($pathIds);
-            foreach ($pathIdsReversed as $pUid) {
-                $stmtPath = $db->prepare("SELECT user_id, first_name, last_name, username, role FROM users WHERE user_id = :uid LIMIT 1");
-                $stmtPath->execute(['uid' => $pUid]);
-                $pathRow = $stmtPath->fetch(PDO::FETCH_ASSOC);
-                if ($pathRow && in_array(strtolower($pathRow['role']), ['agent', 'dealer', 'sub_reseller', 'reseller'], true)) {
-                    $targetConnectedUser = $pathRow;
+        // 2. Inspect owner_path from right to left (deepest / leaf downline first)
+        if (!$targetConnectedUser && !empty($pathIds)) {
+            foreach (array_reverse($pathIds) as $pUid) {
+                if (isset($userMap[$pUid]) && in_array(strtolower($userMap[$pUid]['role'] ?? ''), $resellerRoles, true)) {
+                    $targetConnectedUser = $userMap[$pUid];
                     break;
                 }
             }
         }
 
         // 3. Fallback to created_by if created by a reseller/agent
-        if (!$targetConnectedUser && !empty($customer['created_by'])) {
-            $stmtCreated = $db->prepare("SELECT user_id, first_name, last_name, username, role FROM users WHERE user_id = :uid LIMIT 1");
-            $stmtCreated->execute(['uid' => (int)$customer['created_by']]);
-            $createdRow = $stmtCreated->fetch(PDO::FETCH_ASSOC);
-            if ($createdRow && in_array(strtolower($createdRow['role']), ['agent', 'dealer', 'sub_reseller', 'reseller'], true)) {
-                $targetConnectedUser = $createdRow;
+        if (!$targetConnectedUser && $createdById && isset($userMap[$createdById])) {
+            if (in_array(strtolower($userMap[$createdById]['role'] ?? ''), $resellerRoles, true)) {
+                $targetConnectedUser = $userMap[$createdById];
             }
         }
 
-        // 4. If still no reseller or agent is found, fall back to owner or creator (direct office / admin)
+        // 4. Fall back to owner or creator (direct office / admin)
         if (!$targetConnectedUser) {
-            $fallbackUid = !empty($customer['owner_id']) ? (int)$customer['owner_id'] : (!empty($customer['created_by']) ? (int)$customer['created_by'] : null);
-            if ($fallbackUid) {
-                $stmtFb = $db->prepare("SELECT user_id, first_name, last_name, username, role FROM users WHERE user_id = :uid LIMIT 1");
-                $stmtFb->execute(['uid' => $fallbackUid]);
-                $targetConnectedUser = $stmtFb->fetch(PDO::FETCH_ASSOC) ?: null;
+            $fallbackUid = $candidateOwnerId ?: $createdById;
+            if ($fallbackUid && isset($userMap[$fallbackUid])) {
+                $targetConnectedUser = $userMap[$fallbackUid];
             }
         }
 
@@ -806,6 +763,8 @@ class CustomersController {
             require_once __DIR__ . '/../lib/TenantSequenceService.php';
 require_once __DIR__ . '/../lib/HierarchySecurityService.php';
 require_once __DIR__ . '/../lib/ActivityLogger.php';
+require_once __DIR__ . '/../lib/QueryHelper.php';
+require_once __DIR__ . '/../lib/RedisClient.php';
             $fallbackCode = TenantSequenceService::peekNextCode($db, (string)$tenantId, 'customer', 6);
             Response::json([
                 'success' => true,
@@ -970,6 +929,8 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
 
             require_once __DIR__ . '/../lib/HierarchySecurityService.php';
 require_once __DIR__ . '/../lib/ActivityLogger.php';
+require_once __DIR__ . '/../lib/QueryHelper.php';
+require_once __DIR__ . '/../lib/RedisClient.php';
             $callerRole = strtolower($user['role'] ?? '');
             $callerLevel = HierarchySecurityService::getHierarchyLevel($callerRole);
             $isLevel0 = ($callerLevel === 0 || $callerRole === 'saas_admin');
@@ -1035,6 +996,8 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
                 // If caller is Reseller/Agent, ensure package is assigned to them
                 require_once __DIR__ . '/../lib/HierarchySecurityService.php';
 require_once __DIR__ . '/../lib/ActivityLogger.php';
+require_once __DIR__ . '/../lib/QueryHelper.php';
+require_once __DIR__ . '/../lib/RedisClient.php';
                 $callerLevel = HierarchySecurityService::getHierarchyLevel($user['role'] ?? '');
                 if ($callerLevel > 0) {
                     $stmtAllowPkg = $db->prepare("SELECT (
@@ -1210,6 +1173,7 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
             } catch (\Throwable $actErr) {}
 
             self::evaluateSaasAutoUpgrade($db, (int)$tenantId, isset($user['user_id']) ? (int)$user['user_id'] : null, 'customer_onboard');
+            RedisClient::invalidateTenantScope($tenantId, ['dash', 'areas']);
 
             Response::json([
                 'success' => true,
@@ -1628,6 +1592,7 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
 
         if (!empty($customerTenantId)) {
             self::evaluateSaasAutoUpgrade($db, (int)$customerTenantId, isset($user['user_id']) ? (int)$user['user_id'] : null, 'customer_update');
+            RedisClient::invalidateTenantScope($customerTenantId, ['dash', 'areas']);
         }
 
         Response::json([
@@ -1738,6 +1703,8 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
             Response::error('Failed to permanently delete customer. Please try again later.', 500);
             return;
         }
+
+        RedisClient::invalidateTenantScope($customer['tenant_id'] ?? $tenantId, ['dash', 'areas']);
 
         Response::json([
             'success' => true,
@@ -3203,6 +3170,99 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
                 'newThisMonth' => (int)($metrics['new_this_month'] ?? 0),
             ]
         ]);
+    }
+
+    public static function map(): void {
+        $user = AuthMiddleware::requireAuth();
+        if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
+            Response::error('Forbidden', 403);
+        }
+        $tenantId = AuthMiddleware::getTenantId();
+        $db = Database::getConnection();
+
+        $where = [
+            "c.latitude IS NOT NULL",
+            "c.longitude IS NOT NULL",
+            "(c.latitude != 0 OR c.longitude != 0)",
+            "c.status NOT IN ('cancelled', 'terminated')",
+        ];
+        $params = [];
+
+        if ($tenantId !== null) {
+            $where[] = "c.tenant_id = :tid";
+            $params['tid'] = $tenantId;
+        } elseif (($user['role'] ?? '') !== 'saas_admin') {
+            Response::error('Tenant context required', 403);
+        }
+
+        $callerId = (int)$user['user_id'];
+        $scope = HierarchySecurityService::getDownwardScopeClause($callerId, null, 'c', 'u');
+        if (!empty($scope['whereSql'])) {
+            $where[] = $scope['whereSql'];
+            $params = array_merge($params, $scope['params']);
+        }
+
+        $whereSql = implode(' AND ', $where);
+        $sql = "SELECT
+            c.customer_id,
+            c.full_name,
+            c.phone,
+            c.status as raw_status,
+            c.billing_status,
+            c.latitude,
+            c.longitude,
+            na.username,
+            na.is_online,
+            cs.expires_at
+            FROM customers c
+            LEFT JOIN users u ON u.user_id = c.owner_id
+            LEFT JOIN customer_network_accounts na ON na.customer_id = c.customer_id
+            LEFT JOIN customer_services cs ON cs.customer_id = c.customer_id AND cs.status != 'cancelled'
+            WHERE {$whereSql}
+            GROUP BY c.customer_id
+            ORDER BY c.customer_id DESC";
+
+        $stmt = $db->prepare($sql);
+        $stmt->execute($params);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+        $now = time();
+        $result = [];
+        foreach ($rows as $row) {
+            $rawStatus = strtolower((string)($row['raw_status'] ?? 'active'));
+            $billingStatus = strtolower((string)($row['billing_status'] ?? ''));
+            $expiresAt = $row['expires_at'] ?? null;
+            $isExpired = ($billingStatus === 'expired' || $rawStatus === 'expired');
+            if (!$isExpired && !empty($expiresAt) && !str_starts_with((string)$expiresAt, '0000')) {
+                $expTs = strtotime((string)$expiresAt);
+                if ($expTs !== false && $expTs < $now) {
+                    $isExpired = true;
+                }
+            }
+
+            if ($isExpired) {
+                $mapStatus = 'expired';
+            } elseif ($rawStatus === 'suspended' || $billingStatus === 'suspended') {
+                $mapStatus = 'suspended';
+            } elseif (!empty($row['is_online'])) {
+                $mapStatus = 'online';
+            } else {
+                $mapStatus = 'offline';
+            }
+
+            $result[] = [
+                'customerId' => (string)$row['customer_id'],
+                'fullName' => (string)$row['full_name'],
+                'phone' => $row['phone'] !== null ? (string)$row['phone'] : null,
+                'username' => !empty($row['username']) ? (string)$row['username'] : null,
+                'expDate' => $expiresAt ? (string)$expiresAt : null,
+                'status' => $mapStatus,
+                'latitude' => (float)$row['latitude'],
+                'longitude' => (float)$row['longitude'],
+            ];
+        }
+
+        Response::json($result);
     }
 
     private static function evaluateSaasAutoUpgrade(PDO $db, int $tenantId, ?int $actorUserId, string $triggerSource): ?array {

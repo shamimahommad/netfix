@@ -163,7 +163,7 @@ export default function SubAreasPage() {
               resetForm();
               setIsModalOpen(true);
             }}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm shadow-sm transition-all active:scale-95"
+            className="inline-flex items-center gap-2 px-4 py-2 min-h-[36px] rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm shadow-sm transition-all active:scale-95 whitespace-nowrap cursor-pointer"
           >
             <Plus className="w-4 h-4" /> Add Sub Area
           </button>
@@ -192,22 +192,25 @@ export default function SubAreasPage() {
           animate="animate"
           className="rounded-2xl bg-white/90 dark:bg-slate-800/90 backdrop-blur-xl border border-slate-200/60 dark:border-slate-700/60 shadow-xl overflow-hidden"
         >
-          <div className="p-5 border-b border-slate-200/60 dark:border-slate-700/60 flex flex-col sm:flex-row sm:items-center gap-4">
+          <div className="p-4 sm:p-5 border-b border-slate-200/60 dark:border-slate-700/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
             <h2 className="text-sm font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wide flex items-center gap-2 shrink-0">
-              <Layers className="w-4 h-4" />
-              All Sub Areas
+              <Layers className="w-4 h-4 text-blue-500" />
+              <span>All Sub Areas</span>
+              <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-medium">
+                {filteredSubAreas.length}
+              </span>
             </h2>
-            <div className="flex-1 relative">
+            <div className="w-full sm:w-72 relative min-w-0">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search by name, description or area..."
-                className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-900/50 text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:ring-2 focus:ring-indigo-500/50 focus:border-indigo-500 transition-all text-sm"
+                className="w-full pl-9 pr-4 py-2 rounded-xl border border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-900/50 text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:ring-2 focus:ring-indigo-500/50 focus:border-indigo-500 transition-all text-xs sm:text-sm outline-none"
               />
             </div>
           </div>
-          <div className="overflow-x-auto max-h-[420px] overflow-y-auto">
+          <div>
             {loading ? (
               <div className="p-12 flex flex-col items-center justify-center text-slate-500 dark:text-slate-400">
                 <div className="w-10 h-10 border-2 border-indigo-500/30 border-t-indigo-600 rounded-full animate-spin mb-4" />
@@ -240,7 +243,79 @@ export default function SubAreasPage() {
                 )}
               </motion.div>
             ) : (
-              <table className="w-full min-w-[720px] text-left border-collapse">
+              <>
+                {/* Mobile Sub-Area Card List (< md) */}
+                <div className="md:hidden divide-y divide-slate-200/70 dark:divide-slate-700/70">
+                  {sortedSubAreas.map((sub, index) => (
+                    <div key={`sub-mobile-${sub.subAreaId}`} className="p-4 space-y-2.5">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div
+                            className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-white font-bold text-xs shadow-sm"
+                            style={{
+                              background: `linear-gradient(135deg, ${CHART_COLORS[index % CHART_COLORS.length]}, ${CHART_COLORS[(index + 1) % CHART_COLORS.length]})`,
+                            }}
+                          >
+                            {sub.name.charAt(0).toUpperCase()}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-bold text-slate-900 dark:text-slate-100 text-sm truncate">
+                              {sub.name}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                              <span className="inline-flex items-center gap-1 font-medium text-blue-600 dark:text-blue-400">
+                                <MapPin className="w-3 h-3 shrink-0" />
+                                {getParentName(sub.serviceAreaId)}
+                              </span>
+                              <span className="inline-flex items-center gap-1 text-slate-400">
+                                <Calendar className="w-3 h-3 shrink-0" />
+                                {formatDate(sub.createdAt)}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditing(sub);
+                              setForm({
+                                name: sub.name,
+                                description: sub.description || '',
+                                serviceAreaId: sub.serviceAreaId,
+                              });
+                              setIsModalOpen(true);
+                            }}
+                            className="min-w-[36px] min-h-[36px] p-2 rounded-xl text-slate-600 dark:text-slate-400 hover:bg-blue-100 dark:hover:bg-blue-900/40 hover:text-blue-600 dark:hover:text-blue-400 flex items-center justify-center"
+                            title="Edit"
+                          >
+                            <Edit className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(sub)}
+                            className="min-w-[36px] min-h-[36px] p-2 rounded-xl text-slate-600 dark:text-slate-400 hover:bg-red-100 dark:hover:bg-red-900/40 hover:text-red-600 dark:hover:text-red-400 flex items-center justify-center"
+                            title="Delete"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {sub.description && (
+                        <p className="text-xs text-slate-500 dark:text-slate-400 break-words flex items-start gap-1.5">
+                          <FileText className="w-3.5 h-3.5 shrink-0 mt-0.5 text-slate-400" />
+                          <span>{sub.description}</span>
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                {/* Desktop Table View (>= md) */}
+                <div className="hidden md:block overflow-x-auto max-h-[520px] overflow-y-auto">
+                  <table className="w-full min-w-[720px] text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-900/50 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
                     <th className="py-3 px-4 w-12">SL</th>
@@ -315,8 +390,10 @@ export default function SubAreasPage() {
                       </td>
                     </tr>
                   ))}
-                </tbody>
-              </table>
+                  </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </div>
         </motion.section>
@@ -394,7 +471,7 @@ export default function SubAreasPage() {
                     placeholder="Optional description"
                   />
                 </div>
-                <div className="flex justify-end gap-3 pt-2">
+                <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-2">
                   <motion.button
                     type="button"
                     whileHover={{ scale: 1.02 }}
@@ -403,7 +480,7 @@ export default function SubAreasPage() {
                       setIsModalOpen(false);
                       resetForm();
                     }}
-                    className="px-5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 font-medium hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                    className="w-full sm:w-auto px-5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 font-medium hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
                   >
                     Cancel
                   </motion.button>
@@ -411,7 +488,7 @@ export default function SubAreasPage() {
                     type="submit"
                     whileHover={{ scale: 1.02 }}
                     whileTap={{ scale: 0.98 }}
-                    className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-sm hover:shadow transition-all active:scale-95"
+                    className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-sm hover:shadow transition-all active:scale-95"
                   >
                     {editing ? 'Update' : 'Create'}
                   </motion.button>

@@ -34,8 +34,6 @@ const itemUp = {
   animate: { opacity: 1, y: 0 },
 };
 
-const CHART_COLORS = ['#3b82f6', '#8b5cf6', '#06b6d4', '#10b981', '#f59e0b', '#ec4899'];
-
 function formatDate(s?: string | null): string {
   if (!s) return '—';
   try {
@@ -206,11 +204,11 @@ export default function ServiceAreasPage() {
         subtitle="Manage geographical coverage zones and view comprehensive client breakdowns"
         badge={`${configuredAreasCount} Areas`}
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={load}
               disabled={loading}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-medium text-sm shadow-sm hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-all active:scale-95 disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[36px] min-w-[36px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-medium text-sm shadow-sm hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-all active:scale-95 disabled:opacity-50"
               title="Refresh statistics"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
@@ -221,7 +219,7 @@ export default function ServiceAreasPage() {
                 resetForm();
                 setIsModalOpen(true);
               }}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm shadow-sm hover:shadow-md transition-all active:scale-95"
+              className="inline-flex items-center gap-2 px-4 py-2 min-h-[36px] rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm shadow-sm hover:shadow-md transition-all active:scale-95 whitespace-nowrap"
             >
               <Plus className="w-4 h-4" /> Add Area
             </button>
@@ -245,13 +243,14 @@ export default function ServiceAreasPage() {
       </AnimatePresence>
 
       {/* Summary KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3.5">
         <MetricCard
           title="Total Areas"
           value={configuredAreasCount}
           subtext="Configured zones"
           icon={<MapPin className="w-4 h-4" />}
           variant="blue"
+          className="p-3 sm:p-5"
         />
         <MetricCard
           title="Total Customers"
@@ -260,6 +259,7 @@ export default function ServiceAreasPage() {
           icon={<Users className="w-4 h-4" />}
           variant="indigo"
           onClick={() => navigate('/dashboard/customers/all')}
+          className="p-3 sm:p-5"
         />
         <MetricCard
           title="Active Lines"
@@ -268,6 +268,7 @@ export default function ServiceAreasPage() {
           icon={<CheckCircle2 className="w-4 h-4" />}
           variant="emerald"
           onClick={() => navigate('/dashboard/customers/all?status=active')}
+          className="p-3 sm:p-5"
         />
         <MetricCard
           title="Expired / Left"
@@ -276,6 +277,7 @@ export default function ServiceAreasPage() {
           icon={<Clock className="w-4 h-4" />}
           variant="rose"
           onClick={() => navigate('/dashboard/customers/all?billingStatus=Expired')}
+          className="p-3 sm:p-5"
         />
         <MetricCard
           title="PPPoE / Hotspot"
@@ -283,6 +285,7 @@ export default function ServiceAreasPage() {
           subtext="Protocol distribution"
           icon={<Wifi className="w-4 h-4" />}
           variant="cyan"
+          className="p-3 sm:p-5"
         />
         <MetricCard
           title="Free / VIP"
@@ -290,6 +293,7 @@ export default function ServiceAreasPage() {
           subtext="Special accounts"
           icon={<Crown className="w-4 h-4" />}
           variant="purple"
+          className="p-3 sm:p-5"
         />
       </div>
 
@@ -302,8 +306,8 @@ export default function ServiceAreasPage() {
       >
         {/* Toolbar */}
         <div className="p-4 sm:p-5 border-b border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <Layers className="w-4 h-4 text-blue-500" />
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <Layers className="w-4 h-4 text-blue-500 shrink-0" />
             <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-200 uppercase tracking-wide">
               Area Breakdown List
             </h2>
@@ -323,7 +327,7 @@ export default function ServiceAreasPage() {
         </div>
 
         {/* Areas Table / List */}
-        <div className="overflow-x-auto">
+        <div>
           {loading ? (
             <div className="p-16 flex flex-col items-center justify-center text-slate-500 dark:text-slate-400">
               <div className="w-9 h-9 border-2 border-blue-500/30 border-t-blue-600 rounded-full animate-spin mb-3" />
@@ -355,7 +359,131 @@ export default function ServiceAreasPage() {
               )}
             </motion.div>
           ) : (
-            <table className="w-full min-w-[1020px] text-left border-collapse">
+            <>
+              {/* Mobile Area Card List (< md) */}
+              <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                {sortedAreas.map((area, index) => {
+                  const areaId = area.serviceAreaId || area.id;
+                  const total = area.totalUsers || 0;
+                  const active = area.activeUsers || 0;
+                  const expired = area.expiredUsers || 0;
+                  const left = area.leftUsers || 0;
+                  const pppoe = area.pppoeUsers || 0;
+                  const hotspot = area.hotspotUsers || 0;
+                  const free = area.freeUsers || 0;
+                  const vip = area.vipUsers || 0;
+
+                  return (
+                    <div key={areaId || `area-mobile-${index}`} className="p-3.5 space-y-2.5">
+                      {/* Header Row */}
+                      <div className="flex items-center justify-between gap-2.5">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-bold text-slate-900 dark:text-slate-100 text-sm truncate">
+                              {area.name}
+                            </span>
+                            {area.isUnassigned && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-500 font-medium">
+                                Default
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            #{index + 1}
+                            {area.createdAt ? ` · ${formatDate(area.createdAt)}` : ''}
+                          </div>
+                        </div>
+
+                        {!area.isUnassigned && (
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditing(area);
+                                setForm({ name: area.name, description: area.description || '' });
+                                setIsModalOpen(true);
+                              }}
+                              className="min-w-[36px] min-h-[36px] p-2 rounded-lg text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors flex items-center justify-center"
+                              title="Edit area"
+                            >
+                              <Edit className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(area)}
+                              className="min-w-[36px] min-h-[36px] p-2 rounded-lg text-slate-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors flex items-center justify-center"
+                              title="Delete area"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {area.description && (
+                        <p className="text-xs text-slate-500 dark:text-slate-400 break-words">
+                          {area.description}
+                        </p>
+                      )}
+
+                      {/* Clean Segmented Status Bar */}
+                      <div className="grid grid-cols-4 divide-x divide-slate-200/80 dark:divide-slate-700/70 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 text-center overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/dashboard/customers/all?area=${encodeURIComponent(area.name)}`)}
+                          className="py-2 px-1 hover:bg-slate-100/80 dark:hover:bg-slate-800 transition-colors"
+                        >
+                          <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400">Total</div>
+                          <div className="text-xs font-bold text-slate-900 dark:text-slate-100 mt-0.5">{total}</div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/dashboard/customers/all?area=${encodeURIComponent(area.name)}&status=active`)}
+                          className="py-2 px-1 hover:bg-slate-100/80 dark:hover:bg-slate-800 transition-colors"
+                        >
+                          <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400">Active</div>
+                          <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">{active}</div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/dashboard/customers/all?area=${encodeURIComponent(area.name)}&billingStatus=Expired`)}
+                          className="py-2 px-1 hover:bg-slate-100/80 dark:hover:bg-slate-800 transition-colors"
+                        >
+                          <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400">Expired</div>
+                          <div className="text-xs font-bold text-amber-600 dark:text-amber-400 mt-0.5">{expired}</div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/dashboard/customers/all?area=${encodeURIComponent(area.name)}&status=terminated`)}
+                          className="py-2 px-1 hover:bg-slate-100/80 dark:hover:bg-slate-800 transition-colors"
+                        >
+                          <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400">Left</div>
+                          <div className="text-xs font-bold text-rose-600 dark:text-rose-400 mt-0.5">{left}</div>
+                        </button>
+                      </div>
+
+                      {/* Clean Summary & Clients Link */}
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                        <span className="truncate">
+                          PPPoE {pppoe} · Hotspot {hotspot} · Free {free} · VIP {vip}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/dashboard/customers/all?area=${encodeURIComponent(area.name)}`)}
+                          className="inline-flex items-center gap-1 font-semibold text-blue-600 dark:text-blue-400 hover:underline shrink-0 py-1"
+                        >
+                          <span>Clients</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Table View (>= md) */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full min-w-[1020px] text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-800/50 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
                   <th className="py-3 px-4 w-12">SL</th>
@@ -394,44 +522,32 @@ export default function ServiceAreasPage() {
                       </td>
                       {/* Area Name & Info */}
                       <td className="py-3.5 px-4">
-                        <div className="flex items-center gap-3">
-                          <div
-                            className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-white font-bold text-xs shadow-sm"
-                            style={{
-                              background: area.isUnassigned
-                                ? 'linear-gradient(135deg, #64748b, #475569)'
-                                : `linear-gradient(135deg, ${CHART_COLORS[index % CHART_COLORS.length]}, ${CHART_COLORS[(index + 1) % CHART_COLORS.length]})`,
-                            }}
-                          >
-                            {area.name.charAt(0).toUpperCase()}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span className="font-semibold text-slate-900 dark:text-slate-100 truncate text-sm">
-                                {area.name}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-semibold text-slate-900 dark:text-slate-100 truncate text-sm">
+                              {area.name}
+                            </span>
+                            {area.isUnassigned && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-500 font-medium">
+                                Default
                               </span>
-                              {area.isUnassigned && (
-                                <span className="px-1.5 py-0.5 rounded text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-500 font-medium">
-                                  Default
-                                </span>
-                              )}
-                            </div>
-                            <div className="flex items-center gap-3 text-[11px] text-slate-400 mt-0.5">
-                              {area.description ? (
-                                <span className="flex items-center gap-1 truncate max-w-[220px]" title={area.description}>
-                                  <FileText className="w-3 h-3 shrink-0" />
-                                  {area.description}
-                                </span>
-                              ) : (
-                                <span>No description</span>
-                              )}
-                              {area.createdAt && (
-                                <span className="flex items-center gap-1 shrink-0">
-                                  <Calendar className="w-3 h-3" />
-                                  {formatDate(area.createdAt)}
-                                </span>
-                              )}
-                            </div>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-3 text-[11px] text-slate-400 mt-0.5">
+                            {area.description ? (
+                              <span className="flex items-center gap-1 truncate max-w-[220px]" title={area.description}>
+                                <FileText className="w-3 h-3 shrink-0" />
+                                {area.description}
+                              </span>
+                            ) : (
+                              <span>No description</span>
+                            )}
+                            {area.createdAt && (
+                              <span className="flex items-center gap-1 shrink-0">
+                                <Calendar className="w-3 h-3" />
+                                {formatDate(area.createdAt)}
+                              </span>
+                            )}
                           </div>
                         </div>
                       </td>
@@ -591,8 +707,10 @@ export default function ServiceAreasPage() {
                     </motion.tr>
                   );
                 })}
-              </tbody>
-            </table>
+                </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
       </motion.section>

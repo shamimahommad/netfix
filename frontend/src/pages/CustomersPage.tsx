@@ -1,5 +1,6 @@
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { createPortal } from 'react-dom';
 import type { ReactNode } from 'react';
 import { customersService } from '@/services/customers.service';
@@ -19,8 +20,19 @@ import { openChangeExpiryDateModal } from '@/lib/changeExpiryDateModal';
 import { openLeftCustomerModal } from '@/lib/leftCustomerModal';
 import { openDeleteCustomerModal } from '@/lib/deleteCustomerModal';
 import { runSequentialCustomerBulkAction, runSaasDeleteAllCustomers } from '@/lib/bulkCustomerActions';
-import { PageHeader, BulkDeleteProgressModal, BulkSmsModal, BulkRenewModal } from '@/components/common';
-import type { BulkDeleteProgressState } from '@/components/common';
+import {
+  PageHeader,
+  BulkDeleteProgressModal,
+  BulkSmsModal,
+  BulkRenewModal,
+  CustomerAdvancedFilterPanel,
+  CustomerActiveFilterChips,
+  EMPTY_ADVANCED_FILTERS,
+  countActiveAdvancedFilters,
+  deriveCustomerFilterOptions,
+  filterCustomerList,
+} from '@/components/common';
+import type { BulkDeleteProgressState, CustomerAdvancedFilters } from '@/components/common';
 import { MemoCustomerRow } from '@/components/common/MemoCustomerRow';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useFeatureAvailability } from '@/hooks/useTenantSettings';
@@ -398,10 +410,20 @@ export default function CustomersPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState(searchParams.get('search') || '');
+  const debouncedSearch = useDebouncedValue(search, 300);
+  const loadAbortRef = useRef<AbortController | null>(null);
   const urlOwnerId = searchParams.get('ownerId') || '';
   const urlServerId = searchParams.get('serverId') || '';
   const urlStatusFromUrl = searchParams.get('status') || '';
+  const urlAreaFromUrl = searchParams.get('area') || '';
+  const urlBillingStatusFromUrl = searchParams.get('billingStatus') || '';
   const [statusFilter, setStatusFilter] = useState(urlStatusFromUrl || '');
+  const [showFilterPanel, setShowFilterPanel] = useState(false);
+  const [advancedFilters, setAdvancedFilters] = useState<CustomerAdvancedFilters>(() => ({
+    ...EMPTY_ADVANCED_FILTERS,
+    area: urlAreaFromUrl || '',
+    billingStatus: urlBillingStatusFromUrl || '',
+  }));
   const [selectedCustomers, setSelectedCustomers] = useState<Set<string>>(new Set());
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showExportSubmenu, setShowExportSubmenu] = useState(false);
@@ -504,10 +526,38 @@ export default function CustomersPage() {
 
   const customerType = CUSTOMER_TYPES[type] || CUSTOMER_TYPES.all;
 
-  // Sync status filter when URL status param changes (e.g. from Reseller Wise drill-down)
+  // Sync URL filter params when URL changes (e.g. from Reseller Wise or Service Areas drill-down)
   useEffect(() => {
     if (urlStatusFromUrl) setStatusFilter(urlStatusFromUrl);
   }, [urlStatusFromUrl]);
+
+  useEffect(() => {
+    setShowFilterPanel(false);
+  }, [type]);
+
+  useEffect(() => {
+    if (urlAreaFromUrl || urlBillingStatusFromUrl) {
+      setAdvancedFilters((prev) => ({
+        ...prev,
+        ...(urlAreaFromUrl ? { area: urlAreaFromUrl } : {}),
+        ...(urlBillingStatusFromUrl ? { billingStatus: urlBillingStatusFromUrl } : {}),
+      }));
+    }
+  }, [urlAreaFromUrl, urlBillingStatusFromUrl]);
+
+  useEffect(() => {
+    if (!showFilterPanel) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowFilterPanel(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [showFilterPanel]);
+
+  const goToPage = (nextPage: number) => {
+    setCurrentPage(Math.min(totalPages, Math.max(1, nextPage)));
+    setShowFilterPanel(false);
+  };
 
   // Sync search when URL search param changes
   useEffect(() => {
@@ -523,7 +573,7 @@ export default function CustomersPage() {
   useEffect(() => {
     setSelectedCustomers(new Set());
     setCurrentPage(1);
-  }, [type, statusFilter, urlOwnerId, urlServerId]);
+  }, [type, statusFilter, advancedFilters, urlOwnerId, urlServerId]);
 
   useEffect(() => {
     if (type === 'add') return;
@@ -533,13 +583,14 @@ export default function CustomersPage() {
   // Fallback debounced server search if total records exceed in-memory limit
   useEffect(() => {
     if (total <= 5000) return;
+    loadCustomers(debouncedSearch);
+  }, [debouncedSearch, total]);
 
-    const timer = setTimeout(() => {
-      loadCustomers(search);
-    }, 400);
-
-    return () => clearTimeout(timer);
-  }, [search, total]);
+  useEffect(() => {
+    return () => {
+      loadAbortRef.current?.abort();
+    };
+  }, []);
 
   // Calculate dropdown position
   const calculateDropdownPosition = (buttonElement: HTMLButtonElement, dropdownWidth: number = 224, maxHeight: number = 320) => {
@@ -692,6 +743,10 @@ export default function CustomersPage() {
   }, [showMoreMenu, openActionMenu, actionMenuPosition, moreMenuPosition]);
 
   const loadCustomers = async (serverSearch?: string) => {
+    loadAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
+
     setIsLoading(true);
     setError(null);
 
@@ -732,10 +787,15 @@ export default function CustomersPage() {
         filters.status = 'active';
       }
 
-      const response = await customersService.getCustomers({
-        ...filters,
-        type: type, // Pass type to trigger realtime sync on backend
-      });
+      const response = await customersService.getCustomers(
+        {
+          ...filters,
+          type: type, // Pass type to trigger realtime sync on backend
+        },
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+
       let fetchedCustomers = response.data || [];
 
       // Client-side filtering for online/offline
@@ -752,11 +812,16 @@ export default function CustomersPage() {
       setCustomers(fetchedCustomers);
       setTotal(response.meta?.total ?? fetchedCustomers.length);
     } catch (err: any) {
+      if (err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError' || err?.name === 'AbortError' || controller.signal.aborted) {
+        return;
+      }
       const errorMessage = err.message || 'Failed to load customers. Please try again.';
       setError(errorMessage);
       toast.error(errorMessage);
     } finally {
-      setIsLoading(false);
+      if (!controller.signal.aborted) {
+        setIsLoading(false);
+      }
     }
   };
 
@@ -866,43 +931,37 @@ export default function CustomersPage() {
     return diffDays > 0 ? diffDays : 0;
   };
 
-  // Live client-side search filtering across multiple fields:
-  // Name, phone/mobile, customer code, formatted ID, username, IP, MAC, area, sub-area, server, package, email, billing status
-  const filteredCustomers = useMemo(() => {
-    if (!search.trim()) return customers;
-    const q = search.trim().toLowerCase();
-    return customers.filter((c) => {
-      const fullName = (c.full_name || c.fullName || '').toLowerCase();
-      const phone = (c.phone || c.mobile || '').toLowerCase();
-      const customerCode = (c.customer_code || c.customerCode || '').toLowerCase();
-      const formattedCode = formatCustomerIdDisplay(c.customer_code || c.customerCode || '').toLowerCase();
-      const username = (c.username || '').toLowerCase();
-      const ip = (c.ip_address || '').toLowerCase();
-      const mac = (c.mac_address || '').toLowerCase();
-      const area = (c.area_name || '').toLowerCase();
-      const subArea = (c.sub_area_name || '').toLowerCase();
-      const server = (c.server_name || '').toLowerCase();
-      const pkg = (c.package_name || '').toLowerCase();
-      const email = (c.email || '').toLowerCase();
-      const billingStatus = (c.billing_status || '').toLowerCase();
+  const currentUserId = (user as any)?.user_id || (user as any)?.id || null;
+  const lockOnlineFilter = type === 'online' || type === 'offline';
 
-      return (
-        fullName.includes(q) ||
-        phone.includes(q) ||
-        customerCode.includes(q) ||
-        formattedCode.includes(q) ||
-        username.includes(q) ||
-        ip.includes(q) ||
-        mac.includes(q) ||
-        area.includes(q) ||
-        subArea.includes(q) ||
-        server.includes(q) ||
-        pkg.includes(q) ||
-        email.includes(q) ||
-        billingStatus.includes(q)
-      );
-    });
-  }, [customers, search]);
+  const filterOptions = useMemo(
+    () => deriveCustomerFilterOptions(customers, advancedFilters.area, currentUserId),
+    [customers, advancedFilters.area, currentUserId]
+  );
+
+  const activeAdvancedFilterCount = useMemo(
+    () => countActiveAdvancedFilters(advancedFilters, lockOnlineFilter),
+    [advancedFilters, lockOnlineFilter]
+  );
+
+  const clearAllFilters = () => {
+    setSearch('');
+    setStatusFilter('');
+    setAdvancedFilters(EMPTY_ADVANCED_FILTERS);
+    setCurrentPage(1);
+  };
+
+  // Live client-side search (debounced) & multi-attribute advanced filtering:
+  const filteredCustomers = useMemo(
+    () =>
+      filterCustomerList(customers, {
+        search: debouncedSearch,
+        filters: advancedFilters,
+        lockOnlineFilter,
+        currentUserId,
+      }),
+    [customers, debouncedSearch, advancedFilters, lockOnlineFilter, currentUserId]
+  );
 
   // Apply sorting to filtered customers
   const sortedCustomers = useMemo(() => {
@@ -1818,10 +1877,30 @@ export default function CustomersPage() {
             )}
             <button
               type="submit"
-              className="px-3.5 py-1.5 sm:py-2 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg transition-all shadow-sm active:scale-95 whitespace-nowrap text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer"
+              className="hidden"
+              aria-hidden="true"
+              tabIndex={-1}
+            />
+            <button
+              type="button"
+              onClick={() => setShowFilterPanel((prev) => !prev)}
+              aria-expanded={showFilterPanel}
+              className={`px-3.5 py-1.5 sm:py-2 font-medium rounded-lg transition-all shadow-sm active:scale-95 whitespace-nowrap text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer border ${
+                showFilterPanel || activeAdvancedFilterCount > 0
+                  ? 'bg-blue-600 hover:bg-blue-700 text-white border-blue-600'
+                  : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 dark:border-slate-700'
+              }`}
             >
-              <SearchIcon className="w-4 h-4" />
-              Filter
+              <FilterIcon className="w-4 h-4" />
+              <span>Filter</span>
+              {activeAdvancedFilterCount > 0 && (
+                <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold bg-white text-blue-600">
+                  {activeAdvancedFilterCount}
+                </span>
+              )}
+              <ChevronDownIcon
+                className={`w-3.5 h-3.5 transition-transform duration-200 ${showFilterPanel ? 'rotate-180' : ''}`}
+              />
             </button>
           </form>
 
@@ -1865,6 +1944,36 @@ export default function CustomersPage() {
             </button>
           </div>
         </div>
+
+        <CustomerActiveFilterChips
+          search={search}
+          onClearSearch={() => setSearch('')}
+          statusFilter={statusFilter}
+          onClearStatusFilter={() => setStatusFilter('')}
+          hideStatusChip={Boolean(customerType.statusFilter)}
+          filters={advancedFilters}
+          onChangeFilters={setAdvancedFilters}
+          owners={filterOptions.owners}
+          matchedCount={filteredCustomers.length}
+          lockOnlineFilter={lockOnlineFilter}
+          lockedOnlineValue={type === 'online' ? 'online' : type === 'offline' ? 'offline' : undefined}
+          onClearAll={clearAllFilters}
+        />
+
+        {showFilterPanel && (
+          <CustomerAdvancedFilterPanel
+            filters={advancedFilters}
+            onChangeFilters={setAdvancedFilters}
+            options={filterOptions}
+            matchedCount={filteredCustomers.length}
+            totalCount={customers.length}
+            lockOnlineFilter={lockOnlineFilter}
+            lockedOnlineValue={type === 'online' ? 'online' : type === 'offline' ? 'offline' : undefined}
+            onReset={clearAllFilters}
+            onRefresh={() => loadCustomers(total > 5000 ? search : undefined)}
+            onClose={() => setShowFilterPanel(false)}
+          />
+        )}
       </div>
 
         {/* Loading State */}
@@ -1888,7 +1997,7 @@ export default function CustomersPage() {
         )}
 
         {/* Empty State */}
-        {!isLoading && !error && customers.length === 0 && (
+        {!isLoading && !error && allSortedCustomers.length === 0 && (
           <div className="bg-white/80 dark:bg-slate-800/80 backdrop-blur-lg rounded-xl md:rounded-2xl border border-slate-200/50 dark:border-slate-700/50 shadow-xl overflow-hidden">
               <div className="p-12 text-center">
                 <div className="inline-flex items-center justify-center w-20 h-20 rounded-full bg-gradient-to-br from-blue-100 to-indigo-100 dark:from-blue-900/30 dark:to-indigo-900/30 mb-6">
@@ -1898,8 +2007,19 @@ export default function CustomersPage() {
                 </div>
                 <h3 className="text-xl font-bold text-slate-900 dark:text-slate-100 mb-2">No customers found</h3>
                 <p className="text-sm text-slate-600 dark:text-slate-400 mb-6">
-                  {search ? 'Try adjusting your search criteria' : customerType.description}
+                  {search || activeAdvancedFilterCount > 0 || statusFilter
+                    ? 'No customers match your current search or filter criteria.'
+                    : customerType.description}
                 </p>
+                {(search || activeAdvancedFilterCount > 0 || statusFilter) && (
+                  <button
+                    type="button"
+                    onClick={clearAllFilters}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition-all cursor-pointer"
+                  >
+                    Clear All Filters
+                  </button>
+                )}
               </div>
           </div>
         )}
@@ -1912,7 +2032,7 @@ export default function CustomersPage() {
         )}
 
         {/* Table */}
-        {!isLoading && !error && customers.length > 0 && (
+        {!isLoading && !error && allSortedCustomers.length > 0 && (
           <div className="bg-white/80 dark:bg-slate-800/80 backdrop-blur-lg rounded-xl md:rounded-2xl border border-slate-200/50 dark:border-slate-700/50 shadow-xl overflow-hidden">
             {/* Desktop (≥1024px) or Mobile (<1024px) — render only active viewport table */}
             {isDesktopViewport ? (
@@ -3103,9 +3223,9 @@ export default function CustomersPage() {
             <div className="flex items-center gap-1 select-none">
               <button
                 type="button"
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                onClick={() => goToPage(validCurrentPage - 1)}
                 disabled={validCurrentPage <= 1}
-                className="w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-xs sm:text-sm transition-colors disabled:text-slate-300 dark:disabled:text-slate-600 disabled:cursor-not-allowed text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="w-9 h-9 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-xs sm:text-sm transition-colors disabled:text-slate-300 dark:disabled:text-slate-600 disabled:cursor-not-allowed text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                 title="Previous page"
               >
                 ‹
@@ -3124,8 +3244,8 @@ export default function CustomersPage() {
                   <button
                     key={`page-${pageNum}`}
                     type="button"
-                    onClick={() => setCurrentPage(pageNum)}
-                    className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-xs sm:text-sm font-semibold transition-all ${
+                    onClick={() => goToPage(pageNum)}
+                    className={`w-9 h-9 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-xs sm:text-sm font-semibold transition-all ${
                       isActive
                         ? 'bg-blue-600 text-white shadow-xs cursor-default'
                         : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white cursor-pointer'
@@ -3137,9 +3257,9 @@ export default function CustomersPage() {
               })}
               <button
                 type="button"
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                onClick={() => goToPage(validCurrentPage + 1)}
                 disabled={validCurrentPage >= totalPages}
-                className="w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-xs sm:text-sm transition-colors disabled:text-slate-300 dark:disabled:text-slate-600 disabled:cursor-not-allowed text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="w-9 h-9 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-xs sm:text-sm transition-colors disabled:text-slate-300 dark:disabled:text-slate-600 disabled:cursor-not-allowed text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                 title="Next page"
               >
                 ›

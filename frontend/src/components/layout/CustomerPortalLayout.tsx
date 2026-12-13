@@ -424,7 +424,7 @@ export default function CustomerPortalLayout() {
   };
 
   return (
-    <div className="min-h-0 flex-1 flex flex-col bg-[#eef2f7] dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 relative transition-colors duration-200 overflow-x-hidden customer-portal-app">
+    <div className="h-full min-h-0 flex-1 flex flex-col bg-[#eef2f7] dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 relative transition-colors duration-200 overflow-x-clip customer-portal-app">
       {/* Subtle 3D Studio Backdrop matching LoginPage */}
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden z-0">
         <div className="absolute inset-x-0 top-0 h-[420px] bg-[radial-gradient(ellipse_70%_55%_at_50%_0%,rgba(255,255,255,0.92),transparent)] dark:bg-[radial-gradient(ellipse_70%_55%_at_50%_0%,rgba(30,41,59,0.5),transparent)]" />
@@ -434,7 +434,7 @@ export default function CustomerPortalLayout() {
       </div>
 
       {/* Top Navigation Bar */}
-      <header className="sticky top-0 z-30 w-full bg-[#eef2f7]/85 dark:bg-[#0b0f17]/85 backdrop-blur-md border-b border-slate-200/80 dark:border-white/[0.07] transition-colors">
+      <header className="sticky top-0 z-30 shrink-0 w-full bg-[#eef2f7]/85 dark:bg-[#0b0f17]/85 backdrop-blur-md border-b border-slate-200/80 dark:border-white/[0.07] transition-colors">
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
           <div className="flex items-center justify-between h-16 gap-3">
             {/* Brand Tile */}
@@ -551,7 +551,7 @@ export default function CustomerPortalLayout() {
       </header>
 
       {/* Main Content */}
-      <main className="relative z-10 flex-1 min-w-0 overflow-y-auto overflow-x-hidden customer-portal-scrollbar flex flex-col">
+      <main className="relative z-10 flex-1 min-w-0 min-h-0 overflow-y-auto overflow-x-clip customer-portal-scrollbar flex flex-col">
         <div className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 pb-28 lg:pb-8">
           {/* Active Outage & Scheduled Maintenance Banners */}
           {(() => {

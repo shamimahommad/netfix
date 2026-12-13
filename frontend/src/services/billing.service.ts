@@ -25,6 +25,7 @@ export const billingService = {
   async getBillingAccounts(
     filterType: 'all' | 'active' | 'new-customers' | 'expire-3-days' | 'expire-7-days' | 'expired' | 'suspended' | 'left',
     filters: BillingAccountsFilters = {},
+    signal?: AbortSignal,
   ): Promise<BillingAccountsResponse> {
     const params = new URLSearchParams();
     
@@ -50,7 +51,7 @@ export const billingService = {
     const queryString = params.toString();
     const url = `/billing/accounts/${filterType}${queryString ? `?${queryString}` : ''}`;
     
-    const response = await api.get<BillingAccountsResponse>(url);
+    const response = await api.get<BillingAccountsResponse>(url, { signal });
     return response.data;
   },
 

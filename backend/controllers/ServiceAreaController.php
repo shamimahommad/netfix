@@ -7,6 +7,7 @@ require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../lib/Response.php';
 require_once __DIR__ . '/../lib/AuthMiddleware.php';
 require_once __DIR__ . '/../lib/HierarchySecurityService.php';
+require_once __DIR__ . '/../lib/RedisClient.php';
 
 class ServiceAreaController {
     public static function listAreas(): void {
@@ -27,6 +28,10 @@ class ServiceAreaController {
             return;
         }
 
+        $cacheNs = 'areas:' . (int)($tenantId ?: 0);
+        $cacheKey = 'areas_list:u' . ($isLevel0 ? 0 : $callerId) . ':z' . md5(json_encode($allowedZoneIds));
+
+        $areas = RedisClient::rememberJson($cacheNs, $cacheKey, 60, static function () use ($db, $tenantId, $callerId, $isLevel0, $allowedZoneIds, $user) {
         $params = ['tid' => $tenantId];
         $custTable = "customers c";
         $unassignedScopeWhere = "";
@@ -169,6 +174,9 @@ class ServiceAreaController {
         }
         }
 
+        return $areas;
+        });
+
         Response::json([
             'success' => true,
             'data' => $areas,
@@ -202,6 +210,7 @@ class ServiceAreaController {
         ]);
 
         $id = $db->lastInsertId();
+        RedisClient::invalidateTenantScope($tenantId, ['areas']);
 
         Response::json([
             'success' => true,
@@ -240,6 +249,7 @@ class ServiceAreaController {
             'id' => $id,
             'tid' => $tenantId,
         ]);
+        RedisClient::invalidateTenantScope($tenantId, ['areas']);
 
         Response::json([
             'success' => true,
@@ -271,6 +281,7 @@ class ServiceAreaController {
 
         $stmt = $db->prepare("DELETE FROM service_areas WHERE service_area_id = :id AND tenant_id = :tid");
         $stmt->execute(['id' => $id, 'tid' => $tenantId]);
+        RedisClient::invalidateTenantScope($tenantId, ['areas']);
 
         Response::json(['success' => true]);
     }
@@ -292,43 +303,48 @@ class ServiceAreaController {
             return;
         }
 
-        $where = ["tenant_id = :tid"];
-        $params = ['tid' => $tenantId];
+        $cacheNs = 'areas:' . (int)($tenantId ?: 0);
+        $cacheKey = 'subareas:u' . ($isLevel0 ? 0 : (int)$user['user_id']) . ':a' . ($serviceAreaId ?: 'all') . ':z' . md5(json_encode($allowedZoneIds));
 
-        if ($allowedZoneIds !== null) {
-            $where[] = "service_area_id IN (" . implode(',', array_map('intval', $allowedZoneIds)) . ")";
-        }
+        $subAreas = RedisClient::rememberJson($cacheNs, $cacheKey, 120, static function () use ($db, $tenantId, $allowedZoneIds, $serviceAreaId) {
+            $where = ["tenant_id = :tid"];
+            $params = ['tid' => $tenantId];
 
-        if ($serviceAreaId) {
-            $where[] = "service_area_id = :aid";
-            $params['aid'] = $serviceAreaId;
-        }
+            if ($allowedZoneIds !== null) {
+                $where[] = "service_area_id IN (" . implode(',', array_map('intval', $allowedZoneIds)) . ")";
+            }
 
-        $whereSql = implode(' AND ', $where);
+            if ($serviceAreaId) {
+                $where[] = "service_area_id = :aid";
+                $params['aid'] = $serviceAreaId;
+            }
 
-        $stmt = $db->prepare("SELECT 
-            sub_area_id as id,
-            service_area_id as serviceAreaId,
-            name,
-            description,
-            created_at as createdAt,
-            updated_at as updatedAt
-            FROM sub_areas 
-            WHERE {$whereSql} 
-            ORDER BY name ASC");
-        $stmt->execute($params);
-        $rows = $stmt->fetchAll();
+            $whereSql = implode(' AND ', $where);
 
-        $subAreas = array_map(function($r) {
-            return [
-                'id' => (string)$r['id'],
-                'serviceAreaId' => (string)$r['serviceAreaId'],
-                'name' => $r['name'],
-                'description' => $r['description'],
-                'createdAt' => $r['createdAt'],
-                'updatedAt' => $r['updatedAt'],
-            ];
-        }, $rows);
+            $stmt = $db->prepare("SELECT 
+                sub_area_id as id,
+                service_area_id as serviceAreaId,
+                name,
+                description,
+                created_at as createdAt,
+                updated_at as updatedAt
+                FROM sub_areas 
+                WHERE {$whereSql} 
+                ORDER BY name ASC");
+            $stmt->execute($params);
+            $rows = $stmt->fetchAll();
+
+            return array_map(function($r) {
+                return [
+                    'id' => (string)$r['id'],
+                    'serviceAreaId' => (string)$r['serviceAreaId'],
+                    'name' => $r['name'],
+                    'description' => $r['description'],
+                    'createdAt' => $r['createdAt'],
+                    'updatedAt' => $r['updatedAt'],
+                ];
+            }, $rows);
+        });
 
         Response::json([
             'success' => true,
@@ -365,6 +381,7 @@ class ServiceAreaController {
         ]);
 
         $id = $db->lastInsertId();
+        RedisClient::invalidateTenantScope($tenantId, ['areas']);
 
         Response::json([
             'success' => true,
@@ -390,6 +407,7 @@ class ServiceAreaController {
             'id' => $id,
             'tid' => $tenantId,
         ]);
+        RedisClient::invalidateTenantScope($tenantId, ['areas']);
 
         Response::json([
             'success' => true,
@@ -408,6 +426,7 @@ class ServiceAreaController {
 
         $stmt = $db->prepare("DELETE FROM sub_areas WHERE sub_area_id = :id AND tenant_id = :tid");
         $stmt->execute(['id' => $id, 'tid' => $tenantId]);
+        RedisClient::invalidateTenantScope($tenantId, ['areas']);
 
         Response::json(['success' => true]);
     }

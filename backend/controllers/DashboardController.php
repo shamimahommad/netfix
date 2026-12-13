@@ -7,6 +7,7 @@ require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../lib/Response.php';
 require_once __DIR__ . '/../lib/AuthMiddleware.php';
 require_once __DIR__ . '/../lib/HierarchySecurityService.php';
+require_once __DIR__ . '/../lib/RedisClient.php';
 require_once __DIR__ . '/HealthController.php';
 
 class DashboardController {
@@ -19,107 +20,110 @@ class DashboardController {
         $db = Database::getConnection();
 
         $callerId = (int)$user['user_id'];
-        $scope = HierarchySecurityService::getDownwardScopeClause($callerId, $tenantId ? (int)$tenantId : null, 'c', 'u');
-        $custWhere = !empty($scope['whereSql']) ? "WHERE {$scope['whereSql']}" : "WHERE c.tenant_id = :tid";
-        $custParams = $scope['params'];
-        if (empty($custParams['scope_tenant_id']) && $tenantId) {
-            $custParams['tid'] = $tenantId;
-        }
-
-        // 1. Customer metrics scoped downward to user and descendants
-        $stmt = $db->prepare("SELECT 
-            COUNT(c.customer_id) as total_customers,
-            SUM(CASE WHEN c.status = 'active' AND (c.billing_status != 'Expired' AND (cs.expires_at IS NULL OR cs.expires_at >= NOW())) THEN 1 ELSE 0 END) as active_customers,
-            SUM(CASE WHEN DATE(c.created_at) = CURDATE() THEN 1 ELSE 0 END) as today_join,
-            SUM(CASE WHEN c.customer_type = 'individual' THEN 1 ELSE 0 END) as home_customers,
-            SUM(CASE WHEN c.created_at >= DATE_SUB(CURDATE(), INTERVAL 1 MONTH) AND c.created_at < DATE_FORMAT(NOW(), '%Y-%m-01') THEN 1 ELSE 0 END) as last_month_join,
-            SUM(CASE WHEN c.created_at >= DATE_FORMAT(NOW(), '%Y-%m-01') THEN 1 ELSE 0 END) as this_month_join,
-            SUM(CASE WHEN (c.billing_status = 'Expired' OR (cs.expires_at IS NOT NULL AND cs.expires_at < NOW())) AND c.status != 'cancelled' AND c.status != 'terminated' THEN 1 ELSE 0 END) as expired_customers,
-            SUM(CASE WHEN c.status = 'suspended' AND (c.billing_status != 'Expired' AND (cs.expires_at IS NULL OR cs.expires_at >= NOW())) THEN 1 ELSE 0 END) as suspended_customers,
-            SUM(CASE WHEN c.status = 'cancelled' OR c.status = 'terminated' THEN 1 ELSE 0 END) as left_customers
-            FROM customers c
-            LEFT JOIN users u ON u.user_id = c.owner_id
-            LEFT JOIN customer_services cs ON cs.customer_id = c.customer_id AND cs.status != 'cancelled'
-            {$custWhere}");
-        $stmt->execute($custParams);
-        $c = $stmt->fetch() ?: [];
-
-        // 2. Collection metrics scoped downward to user's branch
-        $isLevel0 = (HierarchySecurityService::getHierarchyLevel($user['role'] ?? '') === 0 || ($user['role'] ?? '') === 'saas_admin');
-        $txParams = ['scope_tenant_id' => $tenantId];
-
-        if ($isLevel0) {
-            $txWhere = "WHERE t.tenant_id = :scope_tenant_id";
-        } else {
-            $rawPath = $user['hierarchy_path'] ?? "/{$callerId}/";
-            $userPath = '/' . trim($rawPath, '/') . '/';
-            $txParams['scope_uid'] = $callerId;
-            $txParams['scope_path_wildcard'] = $userPath . '%';
-            $txWhere = "WHERE t.tenant_id = :scope_tenant_id 
-                AND (c.owner_id = :scope_uid 
-                     OR u.hierarchy_path LIKE :scope_path_wildcard 
-                     OR c.owner_path LIKE :scope_path_wildcard 
-                     OR t.initiator_user_id = :scope_uid 
-                     OR u_init.hierarchy_path LIKE :scope_path_wildcard 
-                     OR t.collector_user_id = :scope_uid)";
-        }
-
-        // Online payment identification rule:
-        // Gateway transactions, paybill, webhooks, or online payment gateways (bKash, Nagad, etc.)
-        // Renewals or recharges from balance/wallet are Cash ('cash'), NOT online.
-        $onlineCondition = "(t.transaction_type = 'GATEWAY_PAYMENT' OR LOWER(COALESCE(t.method, '')) IN ('bkash', 'nagad', 'rocket', 'upay', 'sslcommerz', 'ssl', 'surjopay', 'shurjopay', 'aamarpay', 'online', 'webhook', 'paybill', 'pgw'))";
-
-        $stmt = $db->prepare("SELECT 
-            SUM(CASE WHEN DATE(t.created_at) = CURDATE() AND t.transaction_type != 'REFUND' THEN t.amount ELSE 0 END) as today_collection,
-            SUM(CASE WHEN t.created_at >= DATE_FORMAT(NOW(), '%Y-%m-01') AND t.transaction_type != 'REFUND' THEN t.amount ELSE 0 END) as this_month_collection,
-            SUM(CASE WHEN t.created_at >= DATE_SUB(CURDATE(), INTERVAL 1 MONTH) AND t.created_at < DATE_FORMAT(NOW(), '%Y-%m-01') AND t.transaction_type != 'REFUND' THEN t.amount ELSE 0 END) as last_month_collection,
-            SUM(CASE WHEN DATE(t.created_at) = CURDATE() AND {$onlineCondition} THEN t.amount ELSE 0 END) as online_today,
-            SUM(CASE WHEN t.created_at >= DATE_FORMAT(NOW(), '%Y-%m-01') AND {$onlineCondition} THEN t.amount ELSE 0 END) as online_this_month,
-            SUM(CASE WHEN t.created_at >= DATE_SUB(CURDATE(), INTERVAL 1 MONTH) AND {$onlineCondition} THEN t.amount ELSE 0 END) as online_last_month
-            FROM transactions t
-            LEFT JOIN customers c ON c.customer_id = t.customer_id
-            LEFT JOIN users u ON u.user_id = c.owner_id
-            LEFT JOIN users u_init ON u_init.user_id = t.initiator_user_id
-            {$txWhere}");
-        $stmt->execute($txParams);
-        $t = $stmt->fetch() ?: [];
-
-        // 3. Due metrics scoped downward to user's customers
-        $dueStmt = $db->prepare("SELECT 
-            COUNT(DISTINCT c.customer_id) as due_customers,
-            COALESCE(SUM(i.balance_due), 0) as total_due_amount
-            FROM invoices i
-            INNER JOIN customers c ON c.customer_id = i.customer_id
-            LEFT JOIN users u ON u.user_id = c.owner_id
-            {$custWhere} AND i.status = 'pending' AND i.balance_due > 0");
-        $dueStmt->execute($custParams);
-        $dueData = $dueStmt->fetch() ?: [];
-
         $hideSales = HierarchySecurityService::hasPermission($callerId, 'hide_dashboard_sales');
+        $cacheNs = "dash:" . (int)($tenantId ?: 0);
+        $cacheSubKey = "stats:u{$callerId}:hs" . ($hideSales ? '1' : '0');
 
-        Response::json([
-            'totalCustomers' => (int)($c['total_customers'] ?? 0),
-            'totalActive' => (int)($c['active_customers'] ?? 0),
-            'todayJoin' => (int)($c['today_join'] ?? 0),
-            'homeCustomers' => (int)($c['home_customers'] ?? 0),
-            'lastMonthJoin' => (int)($c['last_month_join'] ?? 0),
-            'thisMonthJoin' => (int)($c['this_month_join'] ?? 0),
-            'expiredCustomers' => (int)($c['expired_customers'] ?? 0),
-            'suspendedCustomers' => (int)($c['suspended_customers'] ?? 0),
-            'leftCustomers' => (int)($c['left_customers'] ?? 0),
-            'dueCustomers' => (int)($dueData['due_customers'] ?? 0),
-            'totalDueAmount' => (float)($dueData['total_due_amount'] ?? 0),
-            'todayCollection' => $hideSales ? 0.0 : (float)($t['today_collection'] ?? 0),
-            'thisMonthCollection' => $hideSales ? 0.0 : (float)($t['this_month_collection'] ?? 0),
-            'lastMonthCollection' => $hideSales ? 0.0 : (float)($t['last_month_collection'] ?? 0),
-            'hotspotTotal' => 0,
-            'hotspotActive' => 0,
-            'hotspotExpired' => 0,
-            'onlinePaymentToday' => $hideSales ? 0.0 : (float)($t['online_today'] ?? 0),
-            'onlinePaymentThisMonth' => $hideSales ? 0.0 : (float)($t['online_this_month'] ?? 0),
-            'onlinePaymentLastMonth' => $hideSales ? 0.0 : (float)($t['online_last_month'] ?? 0),
-            'isSalesHidden' => $hideSales,
-        ]);
+        $payload = RedisClient::rememberJson($cacheNs, $cacheSubKey, 20, static function () use ($db, $user, $tenantId, $callerId, $hideSales) {
+            $scope = HierarchySecurityService::getDownwardScopeClause($callerId, $tenantId ? (int)$tenantId : null, 'c', 'u');
+            $custWhere = !empty($scope['whereSql']) ? "WHERE {$scope['whereSql']}" : "WHERE c.tenant_id = :tid";
+            $custParams = $scope['params'];
+            if (empty($custParams['scope_tenant_id']) && $tenantId) {
+                $custParams['tid'] = $tenantId;
+            }
+
+            // 1. Customer metrics scoped downward to user and descendants (sargable date predicates)
+            $stmt = $db->prepare("SELECT 
+                COUNT(c.customer_id) as total_customers,
+                SUM(CASE WHEN c.status = 'active' AND (c.billing_status != 'Expired' AND (cs.expires_at IS NULL OR cs.expires_at >= NOW())) THEN 1 ELSE 0 END) as active_customers,
+                SUM(CASE WHEN c.created_at >= CURDATE() AND c.created_at < DATE_ADD(CURDATE(), INTERVAL 1 DAY) THEN 1 ELSE 0 END) as today_join,
+                SUM(CASE WHEN c.customer_type = 'individual' THEN 1 ELSE 0 END) as home_customers,
+                SUM(CASE WHEN c.created_at >= DATE_SUB(CURDATE(), INTERVAL 1 MONTH) AND c.created_at < DATE_FORMAT(NOW(), '%Y-%m-01') THEN 1 ELSE 0 END) as last_month_join,
+                SUM(CASE WHEN c.created_at >= DATE_FORMAT(NOW(), '%Y-%m-01') THEN 1 ELSE 0 END) as this_month_join,
+                SUM(CASE WHEN (c.billing_status = 'Expired' OR (cs.expires_at IS NOT NULL AND cs.expires_at < NOW())) AND c.status != 'cancelled' AND c.status != 'terminated' THEN 1 ELSE 0 END) as expired_customers,
+                SUM(CASE WHEN c.status = 'suspended' AND (c.billing_status != 'Expired' AND (cs.expires_at IS NULL OR cs.expires_at >= NOW())) THEN 1 ELSE 0 END) as suspended_customers,
+                SUM(CASE WHEN c.status = 'cancelled' OR c.status = 'terminated' THEN 1 ELSE 0 END) as left_customers
+                FROM customers c
+                LEFT JOIN users u ON u.user_id = c.owner_id
+                LEFT JOIN customer_services cs ON cs.customer_id = c.customer_id AND cs.status != 'cancelled'
+                {$custWhere}");
+            $stmt->execute($custParams);
+            $c = $stmt->fetch() ?: [];
+
+            // 2. Collection metrics scoped downward to user's branch
+            $isLevel0 = (HierarchySecurityService::getHierarchyLevel($user['role'] ?? '') === 0 || ($user['role'] ?? '') === 'saas_admin');
+            $txParams = ['scope_tenant_id' => $tenantId];
+
+            if ($isLevel0) {
+                $txWhere = "WHERE t.tenant_id = :scope_tenant_id";
+            } else {
+                $rawPath = $user['hierarchy_path'] ?? "/{$callerId}/";
+                $userPath = '/' . trim($rawPath, '/') . '/';
+                $txParams['scope_uid'] = $callerId;
+                $txParams['scope_path_wildcard'] = $userPath . '%';
+                $txWhere = "WHERE t.tenant_id = :scope_tenant_id 
+                    AND (c.owner_id = :scope_uid 
+                         OR u.hierarchy_path LIKE :scope_path_wildcard 
+                         OR c.owner_path LIKE :scope_path_wildcard 
+                         OR t.initiator_user_id = :scope_uid 
+                         OR u_init.hierarchy_path LIKE :scope_path_wildcard 
+                         OR t.collector_user_id = :scope_uid)";
+            }
+
+            $onlineCondition = "(t.transaction_type = 'GATEWAY_PAYMENT' OR LOWER(COALESCE(t.method, '')) IN ('bkash', 'nagad', 'rocket', 'upay', 'sslcommerz', 'ssl', 'surjopay', 'shurjopay', 'aamarpay', 'online', 'webhook', 'paybill', 'pgw'))";
+
+            $stmt = $db->prepare("SELECT 
+                SUM(CASE WHEN t.created_at >= CURDATE() AND t.created_at < DATE_ADD(CURDATE(), INTERVAL 1 DAY) AND t.transaction_type != 'REFUND' THEN t.amount ELSE 0 END) as today_collection,
+                SUM(CASE WHEN t.created_at >= DATE_FORMAT(NOW(), '%Y-%m-01') AND t.transaction_type != 'REFUND' THEN t.amount ELSE 0 END) as this_month_collection,
+                SUM(CASE WHEN t.created_at >= DATE_SUB(CURDATE(), INTERVAL 1 MONTH) AND t.created_at < DATE_FORMAT(NOW(), '%Y-%m-01') AND t.transaction_type != 'REFUND' THEN t.amount ELSE 0 END) as last_month_collection,
+                SUM(CASE WHEN t.created_at >= CURDATE() AND t.created_at < DATE_ADD(CURDATE(), INTERVAL 1 DAY) AND {$onlineCondition} THEN t.amount ELSE 0 END) as online_today,
+                SUM(CASE WHEN t.created_at >= DATE_FORMAT(NOW(), '%Y-%m-01') AND {$onlineCondition} THEN t.amount ELSE 0 END) as online_this_month,
+                SUM(CASE WHEN t.created_at >= DATE_SUB(CURDATE(), INTERVAL 1 MONTH) AND {$onlineCondition} THEN t.amount ELSE 0 END) as online_last_month
+                FROM transactions t
+                LEFT JOIN customers c ON c.customer_id = t.customer_id
+                LEFT JOIN users u ON u.user_id = c.owner_id
+                LEFT JOIN users u_init ON u_init.user_id = t.initiator_user_id
+                {$txWhere}");
+            $stmt->execute($txParams);
+            $t = $stmt->fetch() ?: [];
+
+            // 3. Due metrics scoped downward to user's customers
+            $dueStmt = $db->prepare("SELECT 
+                COUNT(DISTINCT c.customer_id) as due_customers,
+                COALESCE(SUM(i.balance_due), 0) as total_due_amount
+                FROM invoices i
+                INNER JOIN customers c ON c.customer_id = i.customer_id
+                LEFT JOIN users u ON u.user_id = c.owner_id
+                {$custWhere} AND i.status = 'pending' AND i.balance_due > 0");
+            $dueStmt->execute($custParams);
+            $dueData = $dueStmt->fetch() ?: [];
+
+            return [
+                'totalCustomers' => (int)($c['total_customers'] ?? 0),
+                'totalActive' => (int)($c['active_customers'] ?? 0),
+                'todayJoin' => (int)($c['today_join'] ?? 0),
+                'homeCustomers' => (int)($c['home_customers'] ?? 0),
+                'lastMonthJoin' => (int)($c['last_month_join'] ?? 0),
+                'thisMonthJoin' => (int)($c['this_month_join'] ?? 0),
+                'expiredCustomers' => (int)($c['expired_customers'] ?? 0),
+                'suspendedCustomers' => (int)($c['suspended_customers'] ?? 0),
+                'leftCustomers' => (int)($c['left_customers'] ?? 0),
+                'dueCustomers' => (int)($dueData['due_customers'] ?? 0),
+                'totalDueAmount' => (float)($dueData['total_due_amount'] ?? 0),
+                'todayCollection' => $hideSales ? 0.0 : (float)($t['today_collection'] ?? 0),
+                'thisMonthCollection' => $hideSales ? 0.0 : (float)($t['this_month_collection'] ?? 0),
+                'lastMonthCollection' => $hideSales ? 0.0 : (float)($t['last_month_collection'] ?? 0),
+                'hotspotTotal' => 0,
+                'hotspotActive' => 0,
+                'hotspotExpired' => 0,
+                'onlinePaymentToday' => $hideSales ? 0.0 : (float)($t['online_today'] ?? 0),
+                'onlinePaymentThisMonth' => $hideSales ? 0.0 : (float)($t['online_this_month'] ?? 0),
+                'onlinePaymentLastMonth' => $hideSales ? 0.0 : (float)($t['online_last_month'] ?? 0),
+                'isSalesHidden' => $hideSales,
+            ];
+        });
+
+        Response::json($payload);
     }
 
     public static function charts(): void {
@@ -131,92 +135,99 @@ class DashboardController {
         $role = strtolower($user['role'] ?? '');
         $isLevel0 = (HierarchySecurityService::getHierarchyLevel($role) === 0 || $role === 'saas_admin');
 
-        $params = ['tid' => $tenantId];
+        $cacheNs = "dash:" . (int)($tenantId ?: 0);
+        $cacheSubKey = "charts:u{$callerId}";
 
-        // 1. Online sessions count (downward scoped for non-admins)
-        if ($isLevel0) {
-            $stmt = $db->prepare("SELECT 
-                COUNT(*) as total_accounts,
-                SUM(CASE WHEN is_online = 1 THEN 1 ELSE 0 END) as online_accounts
-                FROM customer_network_accounts WHERE tenant_id = :tid");
-            $stmt->execute($params);
-        } else {
-            $rawPath = $user['hierarchy_path'] ?? "/{$callerId}/";
-            $userPath = '/' . trim($rawPath, '/') . '/';
-            $params['scope_uid'] = $callerId;
-            $params['scope_path_wildcard'] = $userPath . '%';
+        $payload = RedisClient::rememberJson($cacheNs, $cacheSubKey, 20, static function () use ($db, $user, $tenantId, $callerId, $isLevel0) {
+            $params = ['tid' => $tenantId];
 
-            $stmt = $db->prepare("SELECT 
-                COUNT(na.network_account_id) as total_accounts,
-                SUM(CASE WHEN na.is_online = 1 THEN 1 ELSE 0 END) as online_accounts
-                FROM customer_network_accounts na
-                JOIN customers c ON c.customer_id = na.customer_id
-                LEFT JOIN users u ON u.user_id = c.owner_id
-                WHERE na.tenant_id = :tid
-                  AND (c.owner_id = :scope_uid OR u.hierarchy_path LIKE :scope_path_wildcard OR c.owner_path LIKE :scope_path_wildcard)");
-            $stmt->execute($params);
-        }
-        $net = $stmt->fetch() ?: [];
+            // 1. Online sessions count (downward scoped for non-admins)
+            if ($isLevel0) {
+                $stmt = $db->prepare("SELECT 
+                    COUNT(*) as total_accounts,
+                    SUM(CASE WHEN is_online = 1 THEN 1 ELSE 0 END) as online_accounts
+                    FROM customer_network_accounts WHERE tenant_id = :tid");
+                $stmt->execute($params);
+            } else {
+                $rawPath = $user['hierarchy_path'] ?? "/{$callerId}/";
+                $userPath = '/' . trim($rawPath, '/') . '/';
+                $params['scope_uid'] = $callerId;
+                $params['scope_path_wildcard'] = $userPath . '%';
 
-        // 2. SMS stats (scoped for non-admins)
-        if ($isLevel0) {
-            $stmt = $db->prepare("SELECT 
-                SUM(CASE WHEN DATE(created_at) = CURDATE() THEN 1 ELSE 0 END) as sms_today,
-                SUM(CASE WHEN created_at >= DATE_FORMAT(NOW(), '%Y-%m-01') THEN 1 ELSE 0 END) as sms_this_month,
-                SUM(CASE WHEN sms_type = 'alert' THEN 1 ELSE 0 END) as sms_alert,
-                SUM(CASE WHEN sms_type = 'recharge' THEN 1 ELSE 0 END) as sms_recharge,
-                SUM(CASE WHEN sms_type = 'new_customer' THEN 1 ELSE 0 END) as sms_new_customer
-                FROM sms_log WHERE tenant_id = :tid");
-            $stmt->execute(['tid' => $tenantId]);
-        } else {
-            $stmt = $db->prepare("SELECT 
-                SUM(CASE WHEN DATE(s.created_at) = CURDATE() THEN 1 ELSE 0 END) as sms_today,
-                SUM(CASE WHEN s.created_at >= DATE_FORMAT(NOW(), '%Y-%m-01') THEN 1 ELSE 0 END) as sms_this_month,
-                SUM(CASE WHEN s.sms_type = 'alert' THEN 1 ELSE 0 END) as sms_alert,
-                SUM(CASE WHEN s.sms_type = 'recharge' THEN 1 ELSE 0 END) as sms_recharge,
-                SUM(CASE WHEN s.sms_type = 'new_customer' THEN 1 ELSE 0 END) as sms_new_customer
-                FROM sms_log s
-                JOIN customers c ON c.tenant_id = s.tenant_id AND (c.phone = s.to_number OR c.phone = SUBSTRING(s.to_number, -10))
-                LEFT JOIN users u ON u.user_id = c.owner_id
-                WHERE s.tenant_id = :tid
-                  AND (c.owner_id = :scope_uid OR u.hierarchy_path LIKE :scope_path_wildcard OR c.owner_path LIKE :scope_path_wildcard)");
-            $stmt->execute($params);
-        }
-        $sms = $stmt->fetch() ?: [];
+                $stmt = $db->prepare("SELECT 
+                    COUNT(na.network_account_id) as total_accounts,
+                    SUM(CASE WHEN na.is_online = 1 THEN 1 ELSE 0 END) as online_accounts
+                    FROM customer_network_accounts na
+                    JOIN customers c ON c.customer_id = na.customer_id
+                    LEFT JOIN users u ON u.user_id = c.owner_id
+                    WHERE na.tenant_id = :tid
+                      AND (c.owner_id = :scope_uid OR u.hierarchy_path LIKE :scope_path_wildcard OR c.owner_path LIKE :scope_path_wildcard)");
+                $stmt->execute($params);
+            }
+            $net = $stmt->fetch() ?: [];
 
-        // 3. Tickets (scoped for non-admins)
-        if ($isLevel0) {
-            $stmt = $db->prepare("SELECT 
-                SUM(CASE WHEN status IN ('open', 'in_progress') THEN 1 ELSE 0 END) as pending_tickets,
-                SUM(CASE WHEN status IN ('resolved', 'closed') THEN 1 ELSE 0 END) as solved_tickets
-                FROM customer_tickets WHERE tenant_id = :tid");
-            $stmt->execute(['tid' => $tenantId]);
-        } else {
-            $stmt = $db->prepare("SELECT 
-                SUM(CASE WHEN ct.status IN ('open', 'in_progress') THEN 1 ELSE 0 END) as pending_tickets,
-                SUM(CASE WHEN ct.status IN ('resolved', 'closed') THEN 1 ELSE 0 END) as solved_tickets
-                FROM customer_tickets ct
-                JOIN customers c ON c.customer_id = ct.customer_id
-                LEFT JOIN users u ON u.user_id = c.owner_id
-                WHERE ct.tenant_id = :tid
-                  AND (c.owner_id = :scope_uid OR u.hierarchy_path LIKE :scope_path_wildcard OR c.owner_path LIKE :scope_path_wildcard)");
-            $stmt->execute($params);
-        }
-        $tickets = $stmt->fetch() ?: [];
+            // 2. SMS stats (sargable date filters)
+            if ($isLevel0) {
+                $stmt = $db->prepare("SELECT 
+                    SUM(CASE WHEN created_at >= CURDATE() AND created_at < DATE_ADD(CURDATE(), INTERVAL 1 DAY) THEN 1 ELSE 0 END) as sms_today,
+                    SUM(CASE WHEN created_at >= DATE_FORMAT(NOW(), '%Y-%m-01') THEN 1 ELSE 0 END) as sms_this_month,
+                    SUM(CASE WHEN sms_type = 'alert' THEN 1 ELSE 0 END) as sms_alert,
+                    SUM(CASE WHEN sms_type = 'recharge' THEN 1 ELSE 0 END) as sms_recharge,
+                    SUM(CASE WHEN sms_type = 'new_customer' THEN 1 ELSE 0 END) as sms_new_customer
+                    FROM sms_log WHERE tenant_id = :tid");
+                $stmt->execute(['tid' => $tenantId]);
+            } else {
+                $stmt = $db->prepare("SELECT 
+                    SUM(CASE WHEN s.created_at >= CURDATE() AND s.created_at < DATE_ADD(CURDATE(), INTERVAL 1 DAY) THEN 1 ELSE 0 END) as sms_today,
+                    SUM(CASE WHEN s.created_at >= DATE_FORMAT(NOW(), '%Y-%m-01') THEN 1 ELSE 0 END) as sms_this_month,
+                    SUM(CASE WHEN s.sms_type = 'alert' THEN 1 ELSE 0 END) as sms_alert,
+                    SUM(CASE WHEN s.sms_type = 'recharge' THEN 1 ELSE 0 END) as sms_recharge,
+                    SUM(CASE WHEN s.sms_type = 'new_customer' THEN 1 ELSE 0 END) as sms_new_customer
+                    FROM sms_log s
+                    JOIN customers c ON c.tenant_id = s.tenant_id AND (c.phone = s.to_number OR c.phone = SUBSTRING(s.to_number, -10))
+                    LEFT JOIN users u ON u.user_id = c.owner_id
+                    WHERE s.tenant_id = :tid
+                      AND (c.owner_id = :scope_uid OR u.hierarchy_path LIKE :scope_path_wildcard OR c.owner_path LIKE :scope_path_wildcard)");
+                $stmt->execute($params);
+            }
+            $sms = $stmt->fetch() ?: [];
 
-        Response::json([
-            'activeUsers' => (int)($net['total_accounts'] ?? 0),
-            'onlineUsers' => (int)($net['online_accounts'] ?? 0),
-            'smsSentToday' => (int)($sms['sms_today'] ?? 0),
-            'smsSentThisMonth' => (int)($sms['sms_this_month'] ?? 0),
-            'smsAveragePerDay' => round(((int)($sms['sms_this_month'] ?? 0)) / max(1, (int)date('j')), 1),
-            'smsAlert' => (int)($sms['sms_alert'] ?? 0),
-            'smsRecharge' => (int)($sms['sms_recharge'] ?? 0),
-            'smsNewCustomer' => (int)($sms['sms_new_customer'] ?? 0),
-            'smsOther' => 0,
-            'ticketPending' => (int)($tickets['pending_tickets'] ?? 0),
-            'ticketSolved' => (int)($tickets['solved_tickets'] ?? 0),
-        ]);
+            // 3. Tickets (scoped for non-admins)
+            if ($isLevel0) {
+                $stmt = $db->prepare("SELECT 
+                    SUM(CASE WHEN status IN ('open', 'in_progress') THEN 1 ELSE 0 END) as pending_tickets,
+                    SUM(CASE WHEN status IN ('resolved', 'closed') THEN 1 ELSE 0 END) as solved_tickets
+                    FROM customer_tickets WHERE tenant_id = :tid");
+                $stmt->execute(['tid' => $tenantId]);
+            } else {
+                $stmt = $db->prepare("SELECT 
+                    SUM(CASE WHEN ct.status IN ('open', 'in_progress') THEN 1 ELSE 0 END) as pending_tickets,
+                    SUM(CASE WHEN ct.status IN ('resolved', 'closed') THEN 1 ELSE 0 END) as solved_tickets
+                    FROM customer_tickets ct
+                    JOIN customers c ON c.customer_id = ct.customer_id
+                    LEFT JOIN users u ON u.user_id = c.owner_id
+                    WHERE ct.tenant_id = :tid
+                      AND (c.owner_id = :scope_uid OR u.hierarchy_path LIKE :scope_path_wildcard OR c.owner_path LIKE :scope_path_wildcard)");
+                $stmt->execute($params);
+            }
+            $tickets = $stmt->fetch() ?: [];
+
+            return [
+                'activeUsers' => (int)($net['total_accounts'] ?? 0),
+                'onlineUsers' => (int)($net['online_accounts'] ?? 0),
+                'smsSentToday' => (int)($sms['sms_today'] ?? 0),
+                'smsSentThisMonth' => (int)($sms['sms_this_month'] ?? 0),
+                'smsAveragePerDay' => round(((int)($sms['sms_this_month'] ?? 0)) / max(1, (int)date('j')), 1),
+                'smsAlert' => (int)($sms['sms_alert'] ?? 0),
+                'smsRecharge' => (int)($sms['sms_recharge'] ?? 0),
+                'smsNewCustomer' => (int)($sms['sms_new_customer'] ?? 0),
+                'smsOther' => 0,
+                'ticketPending' => (int)($tickets['pending_tickets'] ?? 0),
+                'ticketSolved' => (int)($tickets['solved_tickets'] ?? 0),
+            ];
+        });
+
+        Response::json($payload);
     }
 
     public static function recentActivity(): void {
@@ -375,7 +386,7 @@ class DashboardController {
             $dueInvoicesCount = (int)($invStats['due_invoices_count'] ?? 0);
         }
 
-        // 4. Registered ISP Tenants Detailed List (SaaS Plan & Billing Focus)
+        // 4. Registered ISP Tenants Detailed List (single grouped join eliminates correlated per-row subqueries)
         $pkgSelect = ($hasSaasPackages && $hasPackageCol)
             ? "p.name as package_name, p.code as package_code, p.price as package_price, p.billing_cycle"
             : "NULL as package_name, NULL as package_code, 0 as package_price, NULL as billing_cycle";
@@ -383,10 +394,20 @@ class DashboardController {
             ? "LEFT JOIN saas_packages p ON p.id = t.saas_package_id"
             : "";
         $invSelect = $hasSaasInvoices
-            ? "(SELECT COALESCE(SUM(si.paid_amount), 0) FROM saas_invoices si WHERE si.tenant_id = t.tenant_id) as saas_paid,
-               (SELECT COALESCE(SUM(si.balance_due), 0) FROM saas_invoices si WHERE si.tenant_id = t.tenant_id AND si.status IN ('due', 'overdue')) as saas_due,
-               (SELECT MIN(si.due_date) FROM saas_invoices si WHERE si.tenant_id = t.tenant_id AND si.status IN ('due', 'overdue')) as next_due_date"
+            ? "COALESCE(si.saas_paid, 0) as saas_paid,
+               COALESCE(si.saas_due, 0) as saas_due,
+               si.next_due_date"
             : "0 as saas_paid, 0 as saas_due, NULL as next_due_date";
+        $invJoin = $hasSaasInvoices
+            ? "LEFT JOIN (
+                   SELECT tenant_id,
+                          COALESCE(SUM(paid_amount), 0) as saas_paid,
+                          COALESCE(SUM(CASE WHEN status IN ('due', 'overdue') THEN balance_due ELSE 0 END), 0) as saas_due,
+                          MIN(CASE WHEN status IN ('due', 'overdue') THEN due_date ELSE NULL END) as next_due_date
+                   FROM saas_invoices
+                   GROUP BY tenant_id
+               ) si ON si.tenant_id = t.tenant_id"
+            : "";
 
         $stmt = $db->query("SELECT 
             t.tenant_id,
@@ -402,6 +423,7 @@ class DashboardController {
             {$invSelect}
             FROM tenants t
             {$pkgJoin}
+            {$invJoin}
             ORDER BY t.tenant_id DESC");
         $tenantsList = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 

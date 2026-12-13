@@ -16,6 +16,7 @@ import {
   Router,
   MapPin,
   ChevronRight,
+  ChevronDown,
   Trash2
 } from 'lucide-react';
 import { ftthService, FtthBox, FtthCable, FtthStats, FtthNocStation } from '@/services/ftth.service';
@@ -190,12 +191,12 @@ function createBoxMarkerIcon(box: FtthBox): L.DivIcon {
   });
 }
 
-function MapResizeHandler() {
+function MapResizeHandler({ trigger }: { trigger?: boolean }) {
   const map = useMap();
   useEffect(() => {
-    const t = setTimeout(() => map.invalidateSize(), 100);
+    const t = setTimeout(() => map.invalidateSize(), 120);
     return () => clearTimeout(t);
-  }, [map]);
+  }, [map, trigger]);
   return null;
 }
 
@@ -215,6 +216,7 @@ export default function FtthMapPage() {
   const [showBoxes, setShowBoxes] = useState(true);
   const [showCables, setShowCables] = useState(true);
   const [showCustomers, setShowCustomers] = useState(false);
+  const [showMobileDetails, setShowMobileDetails] = useState(false);
 
   // Modals
   const [selectedBoxId, setSelectedBoxId] = useState<number | null>(null);
@@ -292,39 +294,70 @@ export default function FtthMapPage() {
     : DEFAULT_CENTER;
 
   return (
-    <div className="flex flex-col h-[calc(100vh-4.2rem)] min-h-[500px] bg-slate-100 dark:bg-slate-900">
+    <div className="flex flex-col h-[calc(100dvh-4.2rem)] min-h-[480px] bg-slate-100 dark:bg-slate-900 overflow-x-hidden">
       {/* Top Header & Telemetry Bar */}
-      <div className="flex-shrink-0 p-3 sm:p-4 bg-white dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800 shadow-xs space-y-3 z-10">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-          {/* Title & Mode Switcher */}
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-indigo-600/10 dark:bg-indigo-400/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
-              <Network className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-                  FTTH Optical Network Map
-                </h1>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-                  GIS Live Topology
-                </span>
+      <div className="flex-shrink-0 p-2.5 sm:p-4 bg-white dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800 shadow-xs space-y-2.5 sm:space-y-3 z-10">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 sm:gap-3">
+          {/* Title & Mobile Controls Toggle */}
+          <div className="flex items-center justify-between gap-2.5 min-w-0">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-indigo-600/10 dark:bg-indigo-400/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                <Network className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Office / OLT server room, feeder cables, PLC splitters & drop routing
-              </p>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h1 className="text-base sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white truncate">
+                    FTTH Optical Network Map
+                  </h1>
+                  <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 shrink-0">
+                    GIS Live Topology
+                  </span>
+                </div>
+                <p className="hidden sm:block text-xs text-slate-500 dark:text-slate-400 truncate">
+                  Office / OLT server room, feeder cables, PLC splitters & drop routing
+                </p>
+              </div>
+            </div>
+
+            {/* Mobile quick toggle for stats & layers + refresh */}
+            <div className="flex items-center gap-1.5 lg:hidden shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowMobileDetails((v) => !v)}
+                aria-expanded={showMobileDetails}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                  showMobileDetails
+                    ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300'
+                    : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span>Layers</span>
+                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showMobileDetails ? 'rotate-180' : ''}`} />
+              </button>
+              <button
+                type="button"
+                onClick={loadData}
+                disabled={isLoading}
+                className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors cursor-pointer flex items-center justify-center shrink-0"
+                title="Refresh Map"
+                aria-label="Refresh Map"
+              >
+                <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
+              </button>
             </div>
           </div>
 
-          {/* Action Buttons & Layer Controls */}
-          <div className="flex items-center gap-2 flex-wrap">
-            {/* View Switcher: Customer Map */}
+          {/* Action Buttons (Single horizontal scroll row on mobile, wrapping on desktop) */}
+          <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-0.5 lg:pb-0 lg:overflow-visible lg:flex-wrap">
+            {/* + Deploy Box Button (prioritized first on mobile) */}
             <button
               type="button"
-              onClick={() => navigate('/dashboard/map')}
-              className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-700/60 transition-colors"
+              onClick={() => setIsAddBoxOpen(true)}
+              className="px-3 sm:px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm hover:shadow transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 min-h-[34px]"
             >
-              Switch to Customer Status Map
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              Deploy Box
             </button>
 
             {/* + Add Office / POP Station */}
@@ -334,10 +367,10 @@ export default function FtthMapPage() {
                 setEditingNocStation(null);
                 setIsNocModalOpen(true);
               }}
-              className="px-3.5 py-1.5 rounded-xl border border-indigo-300 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 text-xs font-bold hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
+              className="px-3 sm:px-3.5 py-1.5 rounded-xl border border-indigo-300 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 text-xs font-bold hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs whitespace-nowrap shrink-0 min-h-[34px]"
             >
-              <Building2 className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-              + Add Office / POP
+              <Building2 className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+              + Office / POP
             </button>
 
             {/* + Add Device (OLT / Router) */}
@@ -347,20 +380,10 @@ export default function FtthMapPage() {
                 setDevicePreselectedNocId(nocStations[0]?.id || null);
                 setIsAddDeviceOpen(true);
               }}
-              className="px-3.5 py-1.5 rounded-xl border border-purple-300 dark:border-purple-800 bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 text-xs font-bold hover:bg-purple-100 dark:hover:bg-purple-900/60 transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
+              className="px-3 sm:px-3.5 py-1.5 rounded-xl border border-purple-300 dark:border-purple-800 bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 text-xs font-bold hover:bg-purple-100 dark:hover:bg-purple-900/60 transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs whitespace-nowrap shrink-0 min-h-[34px]"
             >
-              <Server className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
-              + Add Device
-            </button>
-
-            {/* + Deploy Box Button */}
-            <button
-              type="button"
-              onClick={() => setIsAddBoxOpen(true)}
-              className="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm hover:shadow transition-all flex items-center gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              + Deploy Box
+              <Server className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
+              + Device
             </button>
 
             {/* Run Fiber Cable Button */}
@@ -370,9 +393,9 @@ export default function FtthMapPage() {
                 setCablePreselectedNoc(nocStations[0] || null);
                 setIsAddCableOpen(true);
               }}
-              className="px-3.5 py-1.5 rounded-xl border border-blue-300 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 text-xs font-bold hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
+              className="px-3 sm:px-3.5 py-1.5 rounded-xl border border-blue-300 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 text-xs font-bold hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs whitespace-nowrap shrink-0 min-h-[34px]"
             >
-              <Cable className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+              <Cable className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
               Run Fiber Cable
             </button>
 
@@ -380,17 +403,26 @@ export default function FtthMapPage() {
             <button
               type="button"
               onClick={() => setIsFeasibilityOpen(true)}
-              className="px-3.5 py-1.5 rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-xs font-bold hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
+              className="px-3 sm:px-3.5 py-1.5 rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-xs font-bold hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs whitespace-nowrap shrink-0 min-h-[34px]"
             >
-              <Compass className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              <Compass className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
               Feasibility Check
+            </button>
+
+            {/* View Switcher: Customer Map */}
+            <button
+              type="button"
+              onClick={() => navigate('/dashboard/map')}
+              className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-700/60 transition-colors whitespace-nowrap shrink-0 min-h-[34px]"
+            >
+              Customer Status Map
             </button>
 
             <button
               type="button"
               onClick={loadData}
               disabled={isLoading}
-              className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
+              className="hidden lg:flex p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors cursor-pointer shrink-0"
               title="Refresh Map"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
@@ -398,38 +430,42 @@ export default function FtthMapPage() {
           </div>
         </div>
 
-        {/* Telemetry Metric Badges & Layer Toggles */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
+        {/* Telemetry Metric Badges & Layer Toggles (Collapsible on Mobile to preserve map viewport) */}
+        <div
+          className={`${
+            showMobileDetails ? 'flex' : 'hidden'
+          } lg:flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 sm:gap-3 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs`}
+        >
           {/* Quick Metrics */}
-          <div className="flex items-center gap-4 flex-wrap text-slate-600 dark:text-slate-300 font-medium">
-            <span className="flex items-center gap-1.5">
+          <div className="flex items-center gap-x-3.5 gap-y-1.5 flex-wrap text-slate-600 dark:text-slate-300 font-medium">
+            <span className="flex items-center gap-1.5 whitespace-nowrap">
               <span className="w-2 h-2 rounded-full bg-indigo-600"></span>
               Office / POPs: <strong className="text-slate-900 dark:text-white">{nocStations.length}</strong>
             </span>
-            <span className="flex items-center gap-1.5">
+            <span className="flex items-center gap-1.5 whitespace-nowrap">
               <span className="w-2 h-2 rounded-full bg-blue-600"></span>
               FTTH Boxes: <strong className="text-slate-900 dark:text-white">{stats?.totalBoxes ?? boxes.length}</strong>
             </span>
-            <span className="flex items-center gap-1.5">
+            <span className="flex items-center gap-1.5 whitespace-nowrap">
               <span className="w-2 h-2 rounded-full bg-teal-500"></span>
               Total Ports: <strong className="text-slate-900 dark:text-white">{stats?.totalPorts ?? 0}</strong>
             </span>
-            <span className="flex items-center gap-1.5">
+            <span className="flex items-center gap-1.5 whitespace-nowrap">
               <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
               Available: <strong className="text-emerald-600 dark:text-emerald-400">{stats?.availablePorts ?? 0} Free</strong>
             </span>
-            <span className="flex items-center gap-1.5">
+            <span className="flex items-center gap-1.5 whitespace-nowrap">
               <span className="w-2 h-2 rounded-full bg-amber-500"></span>
               Utilization: <strong className="text-slate-900 dark:text-white">{stats?.utilizationRate ?? 0}%</strong>
             </span>
           </div>
 
           {/* Layer Controls */}
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-x-3 gap-y-1.5 flex-wrap">
             <span className="text-slate-400 font-semibold uppercase text-[10px] tracking-wider flex items-center gap-1">
               <Layers className="w-3 h-3" /> Layers:
             </span>
-            <label className="flex items-center gap-1.5 cursor-pointer">
+            <label className="flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
               <input
                 type="checkbox"
                 checked={showNocs}
@@ -438,7 +474,7 @@ export default function FtthMapPage() {
               />
               <span className="font-semibold text-indigo-700 dark:text-indigo-300">Office / NOC</span>
             </label>
-            <label className="flex items-center gap-1.5 cursor-pointer">
+            <label className="flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
               <input
                 type="checkbox"
                 checked={showBoxes}
@@ -447,7 +483,7 @@ export default function FtthMapPage() {
               />
               <span>Boxes</span>
             </label>
-            <label className="flex items-center gap-1.5 cursor-pointer">
+            <label className="flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
               <input
                 type="checkbox"
                 checked={showCables}
@@ -456,7 +492,7 @@ export default function FtthMapPage() {
               />
               <span>Fiber Cables</span>
             </label>
-            <label className="flex items-center gap-1.5 cursor-pointer">
+            <label className="flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
               <input
                 type="checkbox"
                 checked={showCustomers}
@@ -470,7 +506,7 @@ export default function FtthMapPage() {
       </div>
 
       {/* Main Map Canvas */}
-      <div className="flex-1 min-h-0 relative">
+      <div className="flex-1 min-h-[360px] lg:min-h-0 relative">
         {isLoading && boxes.length === 0 && nocStations.length === 0 ? (
           <div className="absolute inset-0 flex items-center justify-center bg-slate-200/50 dark:bg-slate-800/50 z-20">
             <div className="flex flex-col items-center gap-2">
@@ -486,7 +522,7 @@ export default function FtthMapPage() {
             className="z-0"
             scrollWheelZoom={true}
           >
-            <MapResizeHandler />
+            <MapResizeHandler trigger={showMobileDetails} />
             <TileLayer
               attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
               url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"

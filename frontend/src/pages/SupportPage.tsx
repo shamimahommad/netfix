@@ -16,6 +16,8 @@ import {
   UserCheck,
   UserPlus,
   Users,
+  Pencil,
+  X,
 } from 'lucide-react';
 import { PageHeader, SortableTableHeader } from '@/components/common';
 import { useTableSort } from '@/hooks/useTableSort';
@@ -244,6 +246,12 @@ export default function SupportPage() {
   const [newEntryNumber, setNewEntryNumber] = useState('');
   const [newEntryHours, setNewEntryHours] = useState('24 Hours / 7 Days');
 
+  // Inline Edit Directory Entry State
+  const [editingEntryIdx, setEditingEntryIdx] = useState<number | null>(null);
+  const [editEntryTitle, setEditEntryTitle] = useState('');
+  const [editEntryNumber, setEditEntryNumber] = useState('');
+  const [editEntryHours, setEditEntryHours] = useState('');
+
   const loadSupportNumbers = useCallback(async () => {
     setIsNumbersLoading(true);
     try {
@@ -288,6 +296,53 @@ export default function SupportPage() {
   const handleRemoveDirectoryEntry = (index: number) => {
     const updated = directory.filter((_, i) => i !== index);
     setDirectory(updated);
+    if (editingEntryIdx === index) {
+      setEditingEntryIdx(null);
+    } else if (editingEntryIdx !== null && editingEntryIdx > index) {
+      setEditingEntryIdx(editingEntryIdx - 1);
+    }
+  };
+
+  const handleStartEditDirectoryEntry = (idx: number) => {
+    const target = directory[idx];
+    if (!target) return;
+    setEditingEntryIdx(idx);
+    setEditEntryTitle(target.title || '');
+    setEditEntryNumber(target.number || '');
+    setEditEntryHours(target.hours || '');
+  };
+
+  const handleSaveEditedDirectoryEntry = async (idx: number) => {
+    if (!editEntryTitle.trim() || !editEntryNumber.trim()) {
+      toast.warning('Please enter both title and phone number.');
+      return;
+    }
+    const updated = directory.map((item, i) =>
+      i === idx
+        ? {
+            ...item,
+            title: editEntryTitle.trim(),
+            number: editEntryNumber.trim(),
+            hours: editEntryHours.trim() || '24 Hours / 7 Days',
+          }
+        : item
+    );
+    setDirectory(updated);
+    setIsSavingNumbers(true);
+    try {
+      const res = await supportService.saveSupportNumbers({
+        supportPhone,
+        directory: updated,
+      });
+      if (res && res.success) {
+        setEditingEntryIdx(null);
+        toast.success('Support contact updated and saved!');
+      }
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || err?.message || 'Failed to save support contact');
+    } finally {
+      setIsSavingNumbers(false);
+    }
   };
 
   const handleSaveSupportDirectory = async () => {
@@ -859,33 +914,94 @@ export default function SupportPage() {
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                {directory.map((item, idx) => (
-                  <div
-                    key={idx}
-                    className="p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/40 relative group space-y-2"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveDirectoryEntry(idx)}
-                      className="absolute top-3 right-3 text-slate-400 hover:text-rose-500 transition-colors p-1"
-                      title="Remove Entry"
+                {directory.map((item, idx) => {
+                  const isEditingThis = editingEntryIdx === idx;
+                  return (
+                    <div
+                      key={idx}
+                      className="p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/40 relative group space-y-2"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                      {isEditingThis ? (
+                        <div className="space-y-2.5">
+                          <input
+                            type="text"
+                            value={editEntryTitle}
+                            onChange={(e) => setEditEntryTitle(e.target.value)}
+                            placeholder="Desk Title"
+                            className="w-full px-3 py-1.5 text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                          />
+                          <input
+                            type="text"
+                            value={editEntryNumber}
+                            onChange={(e) => setEditEntryNumber(e.target.value)}
+                            placeholder="Phone Number"
+                            className="w-full px-3 py-1.5 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                          />
+                          <input
+                            type="text"
+                            value={editEntryHours}
+                            onChange={(e) => setEditEntryHours(e.target.value)}
+                            placeholder="Support Hours"
+                            className="w-full px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                          />
+                          <div className="flex items-center justify-end gap-1.5 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => setEditingEntryIdx(null)}
+                              disabled={isSavingNumbers}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-50 cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSaveEditedDirectoryEntry(idx)}
+                              disabled={isSavingNumbers}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors disabled:opacity-50 cursor-pointer"
+                            >
+                              <Save className="w-3.5 h-3.5" />
+                              Save
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="absolute top-2.5 right-2.5 flex items-center gap-0.5">
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditDirectoryEntry(idx)}
+                              className="text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 rounded-lg transition-colors p-1.5 cursor-pointer"
+                              title="Edit Entry"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveDirectoryEntry(idx)}
+                              className="text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition-colors p-1.5 cursor-pointer"
+                              title="Remove Entry"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
 
-                    <div className="font-semibold text-sm text-slate-900 dark:text-white pr-6">
-                      {item.title}
+                          <div className="font-semibold text-sm text-slate-900 dark:text-white pr-16">
+                            {item.title}
+                          </div>
+                          <div className="font-mono text-sm font-bold text-blue-600 dark:text-blue-400 flex items-center gap-1.5">
+                            <Phone className="w-3.5 h-3.5" />
+                            <span>{item.number}</span>
+                          </div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                            <Clock className="w-3 h-3" />
+                            <span>{item.hours}</span>
+                          </div>
+                        </>
+                      )}
                     </div>
-                    <div className="font-mono text-sm font-bold text-blue-600 dark:text-blue-400 flex items-center gap-1.5">
-                      <Phone className="w-3.5 h-3.5" />
-                      <span>{item.number}</span>
-                    </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1">
-                      <Clock className="w-3 h-3" />
-                      <span>{item.hours}</span>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 

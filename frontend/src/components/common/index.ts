@@ -11,4 +11,13 @@ export type { BulkSmsRecipient } from './BulkSmsModal';
 export { BulkRenewModal } from './BulkRenewModal';
 export type { BulkRenewDurationOption, BulkRenewCustomerPreview } from './BulkRenewModal';
 export { default as BulkRenewProgressModal, BulkRenewProgressBody } from './BulkRenewProgressModal';
+export {
+  CustomerAdvancedFilterPanel,
+  CustomerActiveFilterChips,
+  EMPTY_ADVANCED_FILTERS,
+  countActiveAdvancedFilters,
+  deriveCustomerFilterOptions,
+  filterCustomerList,
+} from './CustomerAdvancedFilterPanel';
+export type { CustomerAdvancedFilters, DerivedCustomerFilterOptions } from './CustomerAdvancedFilterPanel';
 

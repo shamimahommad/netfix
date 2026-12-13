@@ -2473,6 +2473,7 @@ class MikrotikSyncService {
 
                 $logEventsByTenant = [];
                 $now = date('Y-m-d H:i:s');
+                $bulkOfflineNoReasonIds = [];
 
                 foreach ($accts as $acct) {
                     $lowerU = strtolower(trim($acct['username']));
@@ -2538,11 +2539,15 @@ class MikrotikSyncService {
                         // User is NOT active in MikroTik
                         // In reconcile mode, skip DB write for users who are already marked offline
                         if (!$isReconcile || $wasOnline || empty($acct['last_offline_at'])) {
-                            $upOffline->execute([
-                                'off' => $lastOff ?: $now,
-                                'reason' => $reason,
-                                'nid' => $acct['network_account_id'],
-                            ]);
+                            if ($reason === null && $lastOff === null) {
+                                $bulkOfflineNoReasonIds[] = (int)$acct['network_account_id'];
+                            } else {
+                                $upOffline->execute([
+                                    'off' => $lastOff ?: $now,
+                                    'reason' => $reason,
+                                    'nid' => $acct['network_account_id'],
+                                ]);
+                            }
                             $totalOfflineUpdated++;
                         }
 
@@ -2622,7 +2627,23 @@ class MikrotikSyncService {
                     }
                 }
 
+                if (!empty($bulkOfflineNoReasonIds)) {
+                    foreach (array_chunk($bulkOfflineNoReasonIds, 500) as $offChunk) {
+                        $ph = implode(',', array_fill(0, count($offChunk), '?'));
+                        $stmtBulkOff = $db->prepare("UPDATE customer_network_accounts SET is_online = 0, uptime_seconds = 0, last_offline_at = ? WHERE network_account_id IN ({$ph})");
+                        $stmtBulkOff->execute(array_merge([$now], $offChunk));
+                    }
+                    unset($bulkOfflineNoReasonIds);
+                }
+
                 $db->commit();
+
+                if ($totalOnlineUpdated > 0 || $totalOfflineUpdated > 0) {
+                    try {
+                        require_once __DIR__ . '/RedisClient.php';
+                        RedisClient::invalidateTenantScope($rTenantId, ['dash', 'network']);
+                    } catch (\Throwable $ignored) {}
+                }
 
                 // Flush session connect/disconnect transitions to Redis + VictoriaLogs
                 foreach ($logEventsByTenant as $tId => $events) {
@@ -2643,6 +2664,8 @@ class MikrotikSyncService {
                         OltSyncService::reconcileOnlineMismatchOnus($db, (int)($router['tenant_id'] ?? 0), 3);
                     } catch (\Throwable $oltEx) {}
                 }
+
+                unset($activeList, $ifaces, $secrets, $activeMap, $trafficMap, $secretMap, $secretRawMap, $accts, $logEventsByTenant);
 
             } catch (\Throwable $e) {
                 if ($db->inTransaction()) {

@@ -561,6 +561,49 @@ class Database {
                         PRIMARY KEY (`task_id`),
                         KEY `idx_task_customer` (`customer_id`)
                     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+
+                    // Performance composite indexes for high-concurrency multi-tenant lookups
+                    self::ensureIndex($pdo, 'customers', 'idx_cust_tenant_status', '`tenant_id`, `status`');
+                    self::ensureIndex($pdo, 'customers', 'idx_cust_tenant_billing', '`tenant_id`, `billing_status`');
+                    self::ensureIndex($pdo, 'customers', 'idx_cust_tenant_phone', '`tenant_id`, `phone`');
+                    self::ensureIndex($pdo, 'customers', 'idx_cust_tenant_created', '`tenant_id`, `created_at`');
+                    self::ensureIndex($pdo, 'customers', 'idx_cust_login_user', '`login_user_id`');
+
+                    self::ensureIndex($pdo, 'customer_network_accounts', 'idx_net_acct_tenant_online', '`tenant_id`, `is_online`');
+                    self::ensureIndex($pdo, 'customer_network_accounts', 'idx_net_acct_tenant_user', '`tenant_id`, `username`');
+                    self::ensureIndex($pdo, 'customer_network_accounts', 'idx_net_acct_tenant_cust', '`tenant_id`, `customer_id`');
+                    self::ensureIndex($pdo, 'customer_network_accounts', 'idx_net_acct_dev_online', '`tenant_id`, `network_device_id`, `is_online`');
+                    self::ensureIndex($pdo, 'customer_network_accounts', 'idx_net_acct_dev_user', '`network_device_id`, `username`');
+
+                    self::ensureIndex($pdo, 'customer_services', 'idx_cs_tenant_expires', '`tenant_id`, `expires_at`');
+                    self::ensureIndex($pdo, 'customer_services', 'idx_cs_tenant_status_expires', '`tenant_id`, `status`, `expires_at`');
+                    self::ensureIndex($pdo, 'customer_services', 'idx_cs_tenant_cust_status', '`tenant_id`, `customer_id`, `status`');
+                    self::ensureIndex($pdo, 'customer_services', 'idx_cs_dev_profile', '`network_device_id`, `access_profile_id`');
+
+                    self::ensureIndex($pdo, 'invoices', 'idx_inv_tenant_status_created', '`tenant_id`, `status`, `created_at`');
+                    self::ensureIndex($pdo, 'invoices', 'idx_inv_tenant_cust_id', '`tenant_id`, `customer_id`, `invoice_id`');
+                    self::ensureIndex($pdo, 'invoices', 'idx_inv_cust_status_inv', '`customer_id`, `status`, `invoice_id`');
+                    self::ensureIndex($pdo, 'invoices', 'idx_inv_tenant_paid_at', '`tenant_id`, `paid_at`');
+                    self::ensureIndex($pdo, 'invoices', 'idx_inv_tenant_due_status', '`tenant_id`, `due_date`, `status`');
+
+                    self::ensureIndex($pdo, 'transactions', 'idx_trx_tenant_created', '`tenant_id`, `created_at`');
+                    self::ensureIndex($pdo, 'transactions', 'idx_trx_tenant_cust_id', '`tenant_id`, `customer_id`, `transaction_id`');
+                    self::ensureIndex($pdo, 'transactions', 'idx_trx_cust_amt_id', '`customer_id`, `amount`, `transaction_id`');
+                    self::ensureIndex($pdo, 'transactions', 'idx_trx_ref', '`transaction_ref`');
+
+                    self::ensureIndex($pdo, 'wallet_ledger', 'idx_wl_tenant_created', '`tenant_id`, `created_at`');
+                    self::ensureIndex($pdo, 'wallet_ledger', 'idx_wl_tenant_user_created', '`tenant_id`, `user_id`, `created_at`');
+
+                    self::ensureIndex($pdo, 'reseller_ledger', 'idx_rl_tenant_user_id', '`tenant_id`, `user_id`, `ledger_id`');
+
+                    self::ensureIndex($pdo, 'olt_onus', 'idx_olt_tenant_status', '`tenant_id`, `status`');
+                    self::ensureIndex($pdo, 'olt_onus', 'idx_olt_tenant_pppoe', '`tenant_id`, `pppoe_username`');
+                    self::ensureIndex($pdo, 'olt_onus', 'idx_olt_dev_status', '`network_device_id`, `status`');
+                    self::ensureIndex($pdo, 'olt_onus', 'idx_olt_router_mac', '`router_mac`');
+
+                    self::ensureIndex($pdo, 'network_devices', 'idx_nd_tenant_type_status', '`tenant_id`, `device_type`, `status`');
+                    self::ensureIndex($pdo, 'access_profiles', 'idx_ap_tenant_proto_status', '`tenant_id`, `protocol`, `status`');
+                    self::ensureIndex($pdo, 'activity_logs', 'idx_act_tenant_user_id', '`tenant_id`, `user_id`, `id`');
                 } catch (Throwable $t) {
                     error_log('Multi-tier tables ensure notice: ' . $t->getMessage());
                 }
