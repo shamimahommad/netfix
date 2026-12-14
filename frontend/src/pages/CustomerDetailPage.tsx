@@ -361,6 +361,7 @@ export default function CustomerDetailPage() {
   });
   const [isSavingRouter, setIsSavingRouter] = useState(false);
   const [macBindingStatus, setMacBindingStatus] = useState<{ hasCallerId: boolean; callerId: string | null } | null>(null);
+  const macStatusFetchedForRef = useRef<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
   const [isRefreshingOnu, setIsRefreshingOnu] = useState(false);
   const autoOnuCheckedRef = useRef<string | null>(null);
@@ -453,10 +454,11 @@ export default function CustomerDetailPage() {
   }, [isLoading]);
 
   useEffect(() => {
-    if (id && customerData && customerData.network.protocolType === 'pppoe') {
+    if (id && customerData?.network?.protocolType === 'pppoe' && macStatusFetchedForRef.current !== id) {
+      macStatusFetchedForRef.current = id;
       loadMacStatus();
     }
-  }, [id, customerData]);
+  }, [id, customerData?.network?.protocolType]);
 
   // Open renew or recharge modal when navigated from customer list with state.openRenew / state.openRecharge
   useEffect(() => {
@@ -993,13 +995,13 @@ export default function CustomerDetailPage() {
     }
   };
 
-  const loadCustomerDetail = async () => {
+  const loadCustomerDetail = async (skipLiveCheck = false) => {
     if (!id) return;
     setIsLoading(true);
     setError(null);
 
     try {
-      const data = await customersService.getCustomerDetail(id);
+      const data = await customersService.getCustomerDetail(id, { skipLiveCheck });
       // API may return { customer, service, network, billing, onu } or { success, data: { ... } }
       const detail =
         data && typeof data === 'object' && 'customer' in data
@@ -1161,11 +1163,14 @@ export default function CustomerDetailPage() {
             message: d.message,
             secretExists: d.secretExists,
           });
+          if (d.macBindingStatus) {
+            setMacBindingStatus({
+              hasCallerId: Boolean(d.macBindingStatus.hasCallerId),
+              callerId: d.macBindingStatus.callerId || null,
+            });
+          }
         }
-        await loadCustomerDetail();
-        if (customerData.network.protocolType === 'pppoe') {
-          await loadMacStatus();
-        }
+        await loadCustomerDetail(true);
       } else {
         setSyncResult({ error: response.message || 'Sync failed.' });
       }
@@ -1228,11 +1233,14 @@ export default function CustomerDetailPage() {
             message: response.message,
             secretExists: d.secretExists,
           });
+          if (d.macBindingStatus) {
+            setMacBindingStatus({
+              hasCallerId: Boolean(d.macBindingStatus.hasCallerId),
+              callerId: d.macBindingStatus.callerId || null,
+            });
+          }
         }
-        await loadCustomerDetail();
-        if (customerData.network.protocolType === 'pppoe') {
-          await loadMacStatus();
-        }
+        await loadCustomerDetail(true);
       } else {
         toast.error(response.message || 'Failed to provision secret to router');
       }
@@ -1256,12 +1264,8 @@ export default function CustomerDetailPage() {
       if (response.success) {
         toast.success(response.message || 'Session disconnected successfully.');
         setIsDisconnectModalOpen(false);
-        // Reload customer data to show updated status
-        await loadCustomerDetail();
-        // Reload MAC status if PPPoE
-        if (customerData.network.protocolType === 'pppoe') {
-          await loadMacStatus();
-        }
+        // Reload customer data to show updated status (router already updated by disconnect)
+        await loadCustomerDetail(true);
       } else {
         toast.error(response.message || 'Failed to disconnect session.');
       }
@@ -1304,8 +1308,8 @@ export default function CustomerDetailPage() {
             },
           };
         });
-        // Reload customer data to stay in sync with server
-        await loadCustomerDetail();
+        // Reload customer data to stay in sync with server (router already updated by toggle)
+        await loadCustomerDetail(true);
       }
     } catch (err: any) {
       toast.error(err.response?.data?.message || err.message || 'Failed to suspend/restore customer.');

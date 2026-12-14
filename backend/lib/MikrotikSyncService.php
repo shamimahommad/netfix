@@ -517,7 +517,7 @@ class MikrotikSyncService {
                 ELSE NULL
             END
             WHERE c.customer_id = :cid
-            ORDER BY cs.customer_service_id DESC LIMIT 1");
+            ORDER BY (cs.status != 'cancelled') DESC, cs.customer_service_id DESC LIMIT 1");
         $stmt->execute(['cid' => $customerId]);
         $cust = $stmt->fetch();
 
@@ -583,11 +583,15 @@ class MikrotikSyncService {
             $netStatusSync = null;
 
             // Evaluate authoritative software state
+            $actualTenantId = (int)($tenantId ?: $cust['tenant_id']);
+            $custMeta = json_decode((string)($cust['metadata'] ?? '{}'), true) ?: [];
+            $custCat = strtolower(trim((string)($cust['customer_category'] ?? ($custMeta['clientCategory'] ?? 'prepaid'))));
+            $isFreeCat = ($custCat === 'free');
             $cStatus = strtolower((string)($cust['status'] ?? 'active'));
             $sStatus = strtolower((string)($cust['service_status'] ?? 'active'));
             $isLeft = in_array($cStatus, ['cancelled', 'terminated'], true) || $sStatus === 'cancelled';
             $isSuspended = ($cStatus === 'suspended' || $sStatus === 'suspended');
-            $isExpired = (
+            $isExpired = !$isFreeCat && (
                 strcasecmp((string)($cust['billing_status'] ?? ''), 'Expired') === 0 ||
                 (!empty($cust['expires_at']) && strtotime($cust['expires_at']) < time())
             );
@@ -595,42 +599,97 @@ class MikrotikSyncService {
 
             // 2. Check PPPoE Secret
             $secList = $api->comm('/ppp/secret/print', ['?name' => $username]);
+            $secretCallerId = null;
             if (!empty($secList)) {
                 $sec = $secList[0];
                 $secretExists = true;
                 $isDisabled = ($sec['disabled'] ?? 'false') === 'true';
+                $secretCallerId = trim((string)($sec['caller-id'] ?? ''));
 
-                if ($isEligibleActive) {
-                    $allProfs = $api->comm('/ppp/profile/print');
-                    $profileSet = [];
-                    if (is_array($allProfs)) {
-                        foreach ($allProfs as $p) {
-                            if (!empty($p['name'])) {
-                                $profileSet[strtolower(trim($p['name']))] = $p['name'];
-                            }
+                $allProfs = $api->comm('/ppp/profile/print');
+                $profileSet = [];
+                if (is_array($allProfs)) {
+                    foreach ($allProfs as $p) {
+                        if (!empty($p['name'])) {
+                            $profileSet[strtolower(trim($p['name']))] = $p['name'];
                         }
                     }
-                    $policy = self::resolveCutoffPolicy((int)($tenantId ?: $cust['tenant_id']), $profileSet);
-                    $curProf = trim((string)($sec['profile'] ?? ''));
-                    $inSuspendedPool = ($policy['hasPool'] && !empty($policy['suspendedProfile']) && strcasecmp($curProf, $policy['suspendedProfile']) === 0);
+                }
+                $policy = self::resolveCutoffPolicy($actualTenantId, $profileSet);
+                $curProf = trim((string)($sec['profile'] ?? ''));
+                $rawPkgProf = trim((string)($cust['profile_name'] ?: ''));
+                $paidProfile = ($rawPkgProf !== '' && isset($profileSet[strtolower($rawPkgProf)]))
+                    ? $profileSet[strtolower($rawPkgProf)]
+                    : null;
+                $inSuspendedPool = (
+                    (!empty($policy['suspendedProfile']) && strcasecmp($curProf, $policy['suspendedProfile']) === 0) ||
+                    strcasecmp($curProf, 'MUGDHO_EXPIRED') === 0
+                );
 
+                $needKick = false;
+                if ($isEligibleActive) {
                     if ($isDisabled || $inSuspendedPool) {
-                        $rawPkgProf = trim((string)($cust['profile_name'] ?: ''));
-                        $targetProfile = ($rawPkgProf !== '' && isset($profileSet[strtolower($rawPkgProf)]))
-                            ? $profileSet[strtolower($rawPkgProf)]
-                            : null;
                         $setParams = [
                             '=.id=' . $sec['.id'],
                             '=disabled=no',
                         ];
-                        if ($targetProfile !== null) {
-                            $setParams[] = '=profile=' . $targetProfile;
-                            $sec['profile'] = $targetProfile;
+                        $profileChanged = ($paidProfile !== null && strcasecmp($curProf, $paidProfile) !== 0);
+                        if ($profileChanged) {
+                            $setParams[] = '=profile=' . $paidProfile;
+                            $sec['profile'] = $paidProfile;
                         }
                         $api->comm('/ppp/secret/set', $setParams);
+                        $needKick = ($isDisabled || $inSuspendedPool || $profileChanged);
                         $isDisabled = false;
-                        $lines[] = "Auto-Restored Secret: ENABLED on MikroTik (Software account is Active & Paid)";
+                        $lines[] = "Auto-Restored Secret: ENABLED on MikroTik" . ($profileChanged ? " (Restored to '{$paidProfile}')" : '');
                     }
+                } elseif ($isLeft) {
+                    if (!$isDisabled) {
+                        $api->comm('/ppp/secret/set', [
+                            '=.id=' . $sec['.id'],
+                            '=disabled=yes',
+                        ]);
+                        $isDisabled = true;
+                        $needKick = true;
+                        $lines[] = "Auto-Disabled Secret: Customer is Cancelled/Left";
+                    }
+                } else {
+                    // Expired or Suspended customer
+                    if ($policy['hasPool'] && !empty($policy['suspendedProfile'])) {
+                        $targetSuspProf = $policy['suspendedProfile'];
+                        $profileChanged = (strcasecmp($curProf, $targetSuspProf) !== 0);
+                        if ($isDisabled || $profileChanged) {
+                            $api->comm('/ppp/secret/set', [
+                                '=.id=' . $sec['.id'],
+                                '=disabled=no',
+                                '=profile=' . $targetSuspProf,
+                            ]);
+                            $sec['profile'] = $targetSuspProf;
+                            $isDisabled = false;
+                            $needKick = true;
+                            $lines[] = "Auto-Moved Secret: Switched to Expired Pool '{$targetSuspProf}'";
+                        }
+                    } elseif (!$isDisabled) {
+                        $api->comm('/ppp/secret/set', [
+                            '=.id=' . $sec['.id'],
+                            '=disabled=yes',
+                        ]);
+                        $isDisabled = true;
+                        $needKick = true;
+                        $lines[] = "Auto-Disabled Secret: Customer is Expired/Suspended";
+                    }
+                }
+
+                if ($needKick && !empty($activeList)) {
+                    foreach ($activeList as $actRow) {
+                        if (!empty($actRow['.id'])) {
+                            $api->comm('/ppp/active/remove', ['=.id=' . $actRow['.id']]);
+                        }
+                    }
+                    $isOnline = false;
+                    $currentIp = null;
+                    $uptime = null;
+                    $lines[] = "Session Reset: Disconnected active PPPoE session to apply profile change immediately";
                 }
 
                 $netStatusSync = $isDisabled ? 'disabled' : 'active';
@@ -669,16 +728,7 @@ class MikrotikSyncService {
                 $rawPkgProf = trim((string)($cust['profile_name'] ?: 'default'));
                 $pkgProfile = $profileSet[strtolower($rawPkgProf)] ?? 'default';
 
-                $cStatus = strtolower((string)($cust['status'] ?? 'active'));
-                $sStatus = strtolower((string)($cust['service_status'] ?? 'active'));
-                $isLeft = in_array($cStatus, ['cancelled', 'terminated'], true) || $sStatus === 'cancelled';
-                $isSuspended = ($cStatus === 'suspended' || $sStatus === 'suspended');
-                $isExpired = (
-                    strcasecmp((string)($cust['billing_status'] ?? ''), 'Expired') === 0 ||
-                    (!empty($cust['expires_at']) && strtotime($cust['expires_at']) < time())
-                );
-
-                $policy = self::resolveCutoffPolicy((int)($tenantId ?: $cust['tenant_id']), $profileSet);
+                $policy = self::resolveCutoffPolicy($actualTenantId, $profileSet);
                 if ($isLeft) {
                     $disabledVal = 'yes';
                     $targetProfile = $pkgProfile;
@@ -793,6 +843,11 @@ class MikrotikSyncService {
                 'currentIp' => $currentIp,
                 'macAddress' => $callerId,
                 'uptime' => $uptime,
+                'macBindingStatus' => $secretExists ? [
+                    'hasCallerId' => !empty($secretCallerId),
+                    'callerId' => !empty($secretCallerId) ? $secretCallerId : null,
+                    'detectedMac' => $callerId ?: ($cust['mac_address'] ?: null),
+                ] : null,
                 'mikrotikDetailLines' => $lines,
             ],
         ];
@@ -1121,7 +1176,7 @@ class MikrotikSyncService {
                 ELSE NULL
             END
             WHERE c.customer_id = :cid
-            ORDER BY cs.customer_service_id DESC LIMIT 1");
+            ORDER BY (cs.status != 'cancelled') DESC, cs.customer_service_id DESC LIMIT 1");
         $stmt->execute(['pid' => $planId, 'cid' => $customerId]);
         $cust = $stmt->fetch();
 

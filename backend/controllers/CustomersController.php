@@ -399,9 +399,10 @@ class CustomersController {
         $stmtNet->execute(['cid' => $realCid]);
         $net = $stmtNet->fetch();
 
-        // Check MikroTik live connection status in real-time
+        // Check MikroTik live connection status in real-time (skipped when caller just synced)
         require_once __DIR__ . '/../lib/MikrotikSyncService.php';
-        if ($net && !empty($net['username'])) {
+        $skipLiveCheck = !empty($_GET['skip_live_check']);
+        if (!$skipLiveCheck && $net && !empty($net['username'])) {
             $net['tenant_id'] = $customerTenantId;
             MikrotikSyncService::checkCustomerLiveStatus($db, $realCid, $net);
         }

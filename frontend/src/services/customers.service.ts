@@ -112,8 +112,10 @@ export const customersService = {
     return response.data;
   },
 
-  async getCustomerDetail(customerId: string): Promise<CustomerDetailResponse> {
-    const response = await api.get<CustomerDetailResponse>(`/customers/${customerId}`);
+  async getCustomerDetail(customerId: string, options?: { skipLiveCheck?: boolean }): Promise<CustomerDetailResponse> {
+    const response = await api.get<CustomerDetailResponse>(`/customers/${customerId}`, {
+      params: options?.skipLiveCheck ? { skip_live_check: 1 } : undefined,
+    });
     return response.data;
   },
 
