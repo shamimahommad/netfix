@@ -163,7 +163,7 @@ class PublicTopupController {
             return;
         }
 
-        Response::error('Subscriber or reseller not found for this identifier', 404);
+        Response::error('Customer not found', 404);
     }
 
     /**

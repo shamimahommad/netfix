@@ -94,6 +94,9 @@ export default function PublicTopupPage() {
     location.pathname.startsWith('/expired') ||
     location.pathname.startsWith('/p/');
 
+  const [showExpiredIntro, setShowExpiredIntro] = useState<boolean>(
+    () => isExpiredLanding && !resultParam
+  );
   const [query, setQuery] = useState(qFromUrl);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -130,6 +133,10 @@ export default function PublicTopupPage() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    setShowExpiredIntro(isExpiredLanding && !resultParam);
+  }, [isExpiredLanding, resultParam]);
 
   useEffect(() => {
     const q = (qFromUrl || '').trim();
@@ -452,6 +459,86 @@ export default function PublicTopupPage() {
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
             <span>SSL encrypted checkout</span>
           </span>
+        </footer>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // VIEW: EXPIRED NOTICE SPLASH CARD (Shown first before payment options)
+  // =========================================================================
+  if (showExpiredIntro) {
+    return (
+      <div className="min-h-[100dvh] w-full bg-[#eef2f7] dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 flex flex-col justify-between relative overflow-x-hidden transition-colors duration-200 px-4 py-6">
+        {renderStudioBackdrop()}
+
+        <div className="relative z-20 w-full max-w-md mx-auto flex justify-end">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            role="switch"
+            aria-checked={isDark}
+            aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+            className="relative inline-flex items-center h-9 w-[66px] p-1 rounded-full bg-slate-200/80 dark:bg-[#161e2b] border border-slate-300/80 dark:border-white/[0.1] shadow-[inset_0_2px_4px_rgba(15,23,42,0.1)] dark:shadow-[inset_0_2px_5px_rgba(0,0,0,0.6)] transition-colors focus:outline-none cursor-pointer"
+          >
+            <span className="sr-only">Toggle theme</span>
+            <span className="flex-1 flex items-center justify-center text-amber-500 z-10">
+              <Sun className="w-3.5 h-3.5" strokeWidth={2} />
+            </span>
+            <span className="flex-1 flex items-center justify-center text-sky-400 z-10">
+              <Moon className="w-3.5 h-3.5" strokeWidth={2} />
+            </span>
+            <motion.span
+              initial={false}
+              animate={{ x: isDark ? 28 : 0 }}
+              transition={{ duration: 0.2, ease: EASE_OUT }}
+              className="absolute top-1 left-1 w-7 h-7 rounded-full bg-white dark:bg-[#243044] border border-slate-200/80 dark:border-white/[0.12] shadow-[0_2px_6px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_3px_8px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.14)]"
+            />
+          </button>
+        </div>
+
+        <main className="relative z-10 flex-1 flex items-center justify-center py-6">
+          <motion.div
+            initial={{ opacity: 0, y: 14, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ duration: 0.28, ease: EASE_OUT }}
+            className="w-full max-w-[390px] bg-white dark:bg-[#141a24] rounded-[24px] border border-slate-200/90 dark:border-white/[0.09] shadow-[0_22px_50px_-14px_rgba(15,23,42,0.16),0_6px_16px_-4px_rgba(15,23,42,0.06)] dark:shadow-[0_28px_64px_-16px_rgba(0,0,0,0.8)] px-6 py-8 sm:px-8 sm:py-9 text-center"
+          >
+            <div className="w-16 h-16 mx-auto mb-5 flex items-center justify-center">
+              <svg viewBox="0 0 64 64" className="w-16 h-16 drop-shadow-[0_6px_14px_rgba(239,68,68,0.28)]" aria-hidden="true">
+                <path
+                  d="M28.5 8.8c1.6-2.7 5.4-2.7 7 0l22.2 38.4c1.6 2.7-.4 6.1-3.5 6.1H9.8c-3.1 0-5.1-3.4-3.5-6.1L28.5 8.8z"
+                  fill="#ef4444"
+                />
+                <rect x="29.5" y="22" width="5" height="16" rx="2.5" fill="#ffffff" />
+                <circle cx="32" cy="44" r="2.8" fill="#ffffff" />
+              </svg>
+            </div>
+
+            <h1 className="text-[22px] sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              সংযোগের মেয়াদ শেষ!
+            </h1>
+
+            <div className="mt-3.5 flex items-start justify-center gap-2 text-left max-w-[300px] mx-auto">
+              <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" strokeWidth={2.2} />
+              <p className="text-[13px] sm:text-sm text-red-600 dark:text-red-400 leading-relaxed font-medium">
+                আপনার ইন্টারনেট সংযোগের মেয়াদ শেষ হয়ে গেছে। সংযোগ পুনরায় চালু করতে অনুগ্রহ করে বিল পরিশোধ করুন।
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowExpiredIntro(false)}
+              className="mt-7 w-full h-12 rounded-2xl bg-emerald-600 hover:bg-emerald-500 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 font-semibold text-[15px] shadow-[0_4px_0_#047857,0_10px_22px_-6px_rgba(5,150,105,0.45),inset_0_1px_0_rgba(255,255,255,0.3)] dark:shadow-[0_4px_0_#059669,0_12px_24px_-6px_rgba(16,185,129,0.4),inset_0_1px_0_rgba(255,255,255,0.35)] active:translate-y-[2px] active:shadow-[0_2px_0_#047857,0_4px_10px_-4px_rgba(5,150,105,0.35)] transition-[transform,background-color,box-shadow] duration-150 flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span>বিল পরিশোধ করুন</span>
+              <ArrowRight className="w-4 h-4" strokeWidth={2.2} />
+            </button>
+          </motion.div>
+        </main>
+
+        <footer className="relative z-10 text-center text-xs text-slate-500 dark:text-slate-400 pb-2">
+          Powered by: <span className="font-semibold text-slate-700 dark:text-slate-200">{result?.tenant_name || 'Mugdho'}</span>
         </footer>
       </div>
     );
