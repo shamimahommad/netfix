@@ -500,4 +500,311 @@ class PlatformSettingsController {
             Response::error('Service temporarily unavailable. Please try again later.', 500);
         }
     }
+
+    /**
+     * Default curated IP / CIDR / Domain whitelist for expired captive portal & payment gateways.
+     */
+    public static function getDefaultExpiryWhitelist(): array {
+        return [
+            ['id' => 'wl_portal_ip', 'address' => '114.130.99.97', 'label' => 'Mugdho Live Server (pay & app)', 'category' => 'Portal', 'enabled' => true],
+            ['id' => 'wl_portal_pay', 'address' => 'pay.mugdho.net', 'label' => 'Public Payment Portal Domain', 'category' => 'Portal', 'enabled' => true],
+            ['id' => 'wl_portal_app', 'address' => 'app.mugdho.net', 'label' => 'App Domain', 'category' => 'Portal', 'enabled' => true],
+
+            ['id' => 'wl_bkash_live', 'address' => '159.60.154.110', 'label' => 'bKash Tokenized & Checkout Live', 'category' => 'bKash', 'enabled' => true],
+            ['id' => 'wl_bkash_sbx', 'address' => '159.60.154.109', 'label' => 'bKash Sandbox Checkout', 'category' => 'bKash', 'enabled' => true],
+            ['id' => 'wl_bkash_cdn', 'address' => '18.66.57.0/24', 'label' => 'bKash Checkout Scripts CDN', 'category' => 'bKash', 'enabled' => true],
+            ['id' => 'wl_bkash_short1', 'address' => '104.18.10.174', 'label' => 'bKash Shortlink (bka.sh #1)', 'category' => 'bKash', 'enabled' => true],
+            ['id' => 'wl_bkash_short2', 'address' => '104.18.11.174', 'label' => 'bKash Shortlink (bka.sh #2)', 'category' => 'bKash', 'enabled' => true],
+            ['id' => 'wl_bkash_web1', 'address' => '104.18.12.30', 'label' => 'bKash Web (www.bkash.com #1)', 'category' => 'bKash', 'enabled' => true],
+            ['id' => 'wl_bkash_web2', 'address' => '104.18.13.30', 'label' => 'bKash Web (www.bkash.com #2)', 'category' => 'bKash', 'enabled' => true],
+            ['id' => 'wl_bkash_tok_dom', 'address' => 'tokenized.pay.bka.sh', 'label' => 'bKash Tokenized Hostname', 'category' => 'bKash', 'enabled' => true],
+            ['id' => 'wl_bkash_chk_dom', 'address' => 'checkout.pay.bka.sh', 'label' => 'bKash Checkout Hostname', 'category' => 'bKash', 'enabled' => true],
+            ['id' => 'wl_bkash_scr_dom', 'address' => 'scripts.pay.bka.sh', 'label' => 'bKash Scripts Hostname', 'category' => 'bKash', 'enabled' => true],
+
+            ['id' => 'wl_nagad_live', 'address' => '103.147.110.123', 'label' => 'Nagad Payment & API Live', 'category' => 'Nagad', 'enabled' => true],
+            ['id' => 'wl_nagad_sbx', 'address' => '103.147.110.152', 'label' => 'Nagad Sandbox', 'category' => 'Nagad', 'enabled' => true],
+            ['id' => 'wl_nagad_api_dom', 'address' => 'api.mynagad.com', 'label' => 'Nagad API Hostname', 'category' => 'Nagad', 'enabled' => true],
+            ['id' => 'wl_nagad_pay_dom', 'address' => 'payment.mynagad.com', 'label' => 'Nagad Payment Hostname', 'category' => 'Nagad', 'enabled' => true],
+
+            ['id' => 'wl_sslc_live', 'address' => '103.26.139.148', 'label' => 'SSLCommerz SecurePay Live', 'category' => 'SSLCommerz', 'enabled' => true],
+            ['id' => 'wl_sslc_epay', 'address' => '103.26.139.200', 'label' => 'SSLCommerz ePay', 'category' => 'SSLCommerz', 'enabled' => true],
+            ['id' => 'wl_sslc_sbx', 'address' => '103.26.139.87', 'label' => 'SSLCommerz Sandbox', 'category' => 'SSLCommerz', 'enabled' => true],
+            ['id' => 'wl_sslc_dom', 'address' => 'securepay.sslcommerz.com', 'label' => 'SSLCommerz SecurePay Hostname', 'category' => 'SSLCommerz', 'enabled' => true],
+
+            ['id' => 'wl_shurjopay', 'address' => '160.191.150.111', 'label' => 'ShurjoPay Live Engine', 'category' => 'Other', 'enabled' => true],
+            ['id' => 'wl_aamarpay', 'address' => '160.187.130.200', 'label' => 'aamarPay Live Secure', 'category' => 'Other', 'enabled' => true],
+        ];
+    }
+
+    /**
+     * Read global expiry portal whitelist entries from tenant_settings (tenant_id = 0).
+     */
+    public static function getExpiryWhitelistItems(?PDO $db = null): array {
+        $pdo = $db ?: Database::getConnection();
+        $stmt = $pdo->prepare("SELECT setting_value FROM tenant_settings WHERE tenant_id = 0 AND setting_key = 'expiry_portal_whitelist' LIMIT 1");
+        $stmt->execute();
+        $raw = $stmt->fetchColumn();
+        if ($raw === false || $raw === null || trim((string)$raw) === '') {
+            return self::getDefaultExpiryWhitelist();
+        }
+        $decoded = json_decode((string)$raw, true);
+        if (!is_array($decoded)) {
+            return self::getDefaultExpiryWhitelist();
+        }
+        $clean = [];
+        foreach ($decoded as $item) {
+            if (!is_array($item) || empty($item['address'])) continue;
+            $clean[] = [
+                'id' => (string)($item['id'] ?? ('wl_' . substr(md5((string)$item['address']), 0, 10))),
+                'address' => trim((string)$item['address']),
+                'label' => trim((string)($item['label'] ?? '')),
+                'category' => trim((string)($item['category'] ?? 'Custom')) ?: 'Custom',
+                'enabled' => array_key_exists('enabled', $item) ? (bool)$item['enabled'] : true,
+            ];
+        }
+        return $clean;
+    }
+
+    private static function saveExpiryWhitelistItems(PDO $db, array $items): void {
+        $stmt = $db->prepare(
+            "INSERT INTO tenant_settings (tenant_id, setting_key, setting_value, created_at, updated_at)
+             VALUES (0, 'expiry_portal_whitelist', :v, NOW(), NOW())
+             ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_at = NOW()"
+        );
+        $stmt->execute(['v' => json_encode(array_values($items), JSON_UNESCAPED_UNICODE)]);
+    }
+
+    private static function normalizeAndValidateWhitelistAddress(string $raw): string {
+        $addr = trim($raw);
+        $addr = preg_replace('#^https?://#i', '', $addr);
+        // Preserve CIDR /prefix if valid CIDR, otherwise strip URL path
+        if (str_contains($addr, '/')) {
+            $parts = explode('/', $addr, 2);
+            $ipPart = trim($parts[0]);
+            $maskPart = trim($parts[1]);
+            if (filter_var($ipPart, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) && ctype_digit($maskPart)) {
+                $prefix = (int)$maskPart;
+                if ($prefix >= 8 && $prefix <= 32 && !str_starts_with($ipPart, '127.') && $ipPart !== '0.0.0.0') {
+                    return "{$ipPart}/{$prefix}";
+                }
+            }
+            // Otherwise strip path from pasted URL
+            $addr = $ipPart;
+        }
+        $addr = strtolower(trim(rtrim($addr, '.')));
+        if ($addr === '') {
+            throw new \InvalidArgumentException('IP address, CIDR, or domain is required.');
+        }
+        if (filter_var($addr, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+            if (str_starts_with($addr, '127.') || $addr === '0.0.0.0') {
+                throw new \InvalidArgumentException('Loopback or 0.0.0.0 addresses cannot be whitelisted.');
+            }
+            return $addr;
+        }
+        if (preg_match('/^[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?)+$/', $addr)) {
+            return $addr;
+        }
+        throw new \InvalidArgumentException('Invalid IPv4, CIDR (e.g. 18.66.57.0/24), or hostname.');
+    }
+
+    /**
+     * GET /saas/whitelist-ips
+     */
+    public static function getWhitelistIps(): void {
+        require_once __DIR__ . '/../lib/SaasPermissionService.php';
+        SaasPermissionService::requireAny(['saas_manage_settings', 'saas_manage_vpn_hub']);
+        try {
+            $db = Database::getConnection();
+            $items = self::getExpiryWhitelistItems($db);
+            Response::json([
+                'success' => true,
+                'data' => [
+                    'items' => $items,
+                    'totalCount' => count($items),
+                ],
+            ]);
+        } catch (\Throwable $e) {
+            error_log('PlatformSettingsController::getWhitelistIps error: ' . $e->getMessage());
+            Response::error('Service temporarily unavailable. Please try again later.', 500);
+        }
+    }
+
+    /**
+     * POST /saas/whitelist-ips
+     * Add an IP, CIDR, or domain (optionally resolving domain A records to explicit IPs).
+     */
+    public static function addWhitelistIp(): void {
+        require_once __DIR__ . '/../lib/SaasPermissionService.php';
+        SaasPermissionService::requireAny(['saas_manage_settings', 'saas_manage_vpn_hub']);
+
+        $body = json_decode(file_get_contents('php://input'), true) ?: [];
+        $rawAddr = trim((string)($body['address'] ?? ''));
+        $label = trim((string)($body['label'] ?? ''));
+        $category = trim((string)($body['category'] ?? 'Custom')) ?: 'Custom';
+        $resolveDomain = !empty($body['resolveDomain']);
+
+        try {
+            $addr = self::normalizeAndValidateWhitelistAddress($rawAddr);
+            $db = Database::getConnection();
+            $items = self::getExpiryWhitelistItems($db);
+
+            $existing = [];
+            foreach ($items as $it) {
+                $existing[strtolower($it['address'])] = true;
+            }
+
+            $added = [];
+            $isDomain = !filter_var($addr, FILTER_VALIDATE_IP) && !str_contains($addr, '/');
+
+            if ($isDomain && $resolveDomain) {
+                $resolvedIps = @gethostbynamel($addr) ?: [];
+                foreach ($resolvedIps as $rip) {
+                    if (!filter_var($rip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) continue;
+                    if (str_starts_with($rip, '127.') || $rip === '0.0.0.0') continue;
+                    if (isset($existing[strtolower($rip)])) continue;
+                    $existing[strtolower($rip)] = true;
+                    $entry = [
+                        'id' => 'wl_' . bin2hex(random_bytes(5)),
+                        'address' => $rip,
+                        'label' => $label !== '' ? "{$label} ({$addr})" : "Resolved from {$addr}",
+                        'category' => $category,
+                        'enabled' => true,
+                    ];
+                    $items[] = $entry;
+                    $added[] = $entry;
+                }
+            }
+
+            if (!isset($existing[strtolower($addr)])) {
+                $entry = [
+                    'id' => 'wl_' . bin2hex(random_bytes(5)),
+                    'address' => $addr,
+                    'label' => $label !== '' ? $label : ($isDomain ? "Domain {$addr}" : "Whitelisted {$addr}"),
+                    'category' => $category,
+                    'enabled' => true,
+                ];
+                $items[] = $entry;
+                $added[] = $entry;
+            } elseif (empty($added)) {
+                Response::error("'{$addr}' is already in the whitelist.", 409);
+                return;
+            }
+
+            self::saveExpiryWhitelistItems($db, $items);
+            Response::json([
+                'success' => true,
+                'message' => count($added) > 1
+                    ? ('Added ' . count($added) . ' whitelist entries (domain + resolved IPs).')
+                    : ("Added '{$added[0]['address']}' to whitelist."),
+                'data' => [
+                    'items' => $items,
+                    'added' => $added,
+                ],
+            ]);
+        } catch (\InvalidArgumentException $iae) {
+            Response::error($iae->getMessage(), 400);
+        } catch (\Throwable $e) {
+            error_log('PlatformSettingsController::addWhitelistIp error: ' . $e->getMessage());
+            Response::error('Service temporarily unavailable. Please try again later.', 500);
+        }
+    }
+
+    /**
+     * POST /saas/whitelist-ips/toggle
+     */
+    public static function toggleWhitelistIp(): void {
+        require_once __DIR__ . '/../lib/SaasPermissionService.php';
+        SaasPermissionService::requireAny(['saas_manage_settings', 'saas_manage_vpn_hub']);
+
+        $body = json_decode(file_get_contents('php://input'), true) ?: [];
+        $id = trim((string)($body['id'] ?? ''));
+        $enabled = !empty($body['enabled']);
+        if ($id === '') {
+            Response::error('Entry ID is required.', 400);
+            return;
+        }
+
+        try {
+            $db = Database::getConnection();
+            $items = self::getExpiryWhitelistItems($db);
+            $found = false;
+            foreach ($items as &$it) {
+                if ((string)$it['id'] === $id) {
+                    $it['enabled'] = $enabled;
+                    $found = true;
+                    break;
+                }
+            }
+            unset($it);
+            if (!$found) {
+                Response::error('Whitelist entry not found.', 404);
+                return;
+            }
+            self::saveExpiryWhitelistItems($db, $items);
+            Response::json([
+                'success' => true,
+                'message' => $enabled ? 'Whitelist entry enabled.' : 'Whitelist entry paused.',
+                'data' => ['items' => $items],
+            ]);
+        } catch (\Throwable $e) {
+            error_log('PlatformSettingsController::toggleWhitelistIp error: ' . $e->getMessage());
+            Response::error('Service temporarily unavailable. Please try again later.', 500);
+        }
+    }
+
+    /**
+     * DELETE /saas/whitelist-ips/{id} or POST /saas/whitelist-ips/delete
+     */
+    public static function deleteWhitelistIp(?string $idParam = null): void {
+        require_once __DIR__ . '/../lib/SaasPermissionService.php';
+        SaasPermissionService::requireAny(['saas_manage_settings', 'saas_manage_vpn_hub']);
+
+        $body = json_decode(file_get_contents('php://input'), true) ?: [];
+        $id = trim((string)($idParam ?: ($body['id'] ?? '')));
+        if ($id === '') {
+            Response::error('Entry ID is required.', 400);
+            return;
+        }
+
+        try {
+            $db = Database::getConnection();
+            $items = self::getExpiryWhitelistItems($db);
+            $filtered = array_values(array_filter($items, static fn($it) => (string)$it['id'] !== $id));
+            if (count($filtered) === count($items)) {
+                Response::error('Whitelist entry not found.', 404);
+                return;
+            }
+            self::saveExpiryWhitelistItems($db, $filtered);
+            Response::json([
+                'success' => true,
+                'message' => 'Whitelist entry removed.',
+                'data' => ['items' => $filtered],
+            ]);
+        } catch (\Throwable $e) {
+            error_log('PlatformSettingsController::deleteWhitelistIp error: ' . $e->getMessage());
+            Response::error('Service temporarily unavailable. Please try again later.', 500);
+        }
+    }
+
+    /**
+     * POST /saas/whitelist-ips/reset
+     */
+    public static function resetWhitelistIps(): void {
+        require_once __DIR__ . '/../lib/SaasPermissionService.php';
+        SaasPermissionService::requireAny(['saas_manage_settings', 'saas_manage_vpn_hub']);
+
+        try {
+            $db = Database::getConnection();
+            $defaults = self::getDefaultExpiryWhitelist();
+            self::saveExpiryWhitelistItems($db, $defaults);
+            Response::json([
+                'success' => true,
+                'message' => 'Default payment gateway & portal IP whitelist restored.',
+                'data' => ['items' => $defaults],
+            ]);
+        } catch (\Throwable $e) {
+            error_log('PlatformSettingsController::resetWhitelistIps error: ' . $e->getMessage());
+            Response::error('Service temporarily unavailable. Please try again later.', 500);
+        }
+    }
 }

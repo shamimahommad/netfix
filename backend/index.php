@@ -503,6 +503,24 @@ if ($method === 'POST' && in_array($uri, ['/saas/vpn-hub/test', '/api/saas/vpn-h
 if ($method === 'POST' && in_array($uri, ['/saas/vpn-hub/auto-setup', '/api/saas/vpn-hub/auto-setup'], true)) {
     PlatformSettingsController::autoSetupVpnHub();
 }
+if ($method === 'GET' && in_array($uri, ['/saas/whitelist-ips', '/api/saas/whitelist-ips'], true)) {
+    PlatformSettingsController::getWhitelistIps();
+}
+if ($method === 'POST' && in_array($uri, ['/saas/whitelist-ips', '/api/saas/whitelist-ips'], true)) {
+    PlatformSettingsController::addWhitelistIp();
+}
+if ($method === 'POST' && in_array($uri, ['/saas/whitelist-ips/toggle', '/api/saas/whitelist-ips/toggle'], true)) {
+    PlatformSettingsController::toggleWhitelistIp();
+}
+if ($method === 'POST' && in_array($uri, ['/saas/whitelist-ips/delete', '/api/saas/whitelist-ips/delete'], true)) {
+    PlatformSettingsController::deleteWhitelistIp();
+}
+if ($method === 'DELETE' && preg_match('#^/(?:api/)?saas/whitelist-ips/([^/]+)$#', $uri, $m)) {
+    PlatformSettingsController::deleteWhitelistIp($m[1]);
+}
+if ($method === 'POST' && in_array($uri, ['/saas/whitelist-ips/reset', '/api/saas/whitelist-ips/reset'], true)) {
+    PlatformSettingsController::resetWhitelistIps();
+}
 
 // ---------------------------------------------------------------------
 // PAYMENTS & ONLINE TRANSACTIONS

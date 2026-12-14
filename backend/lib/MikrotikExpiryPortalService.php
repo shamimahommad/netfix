@@ -135,17 +135,34 @@ class MikrotikExpiryPortalService {
             $appHost = 'app.mugdho.net';
         }
 
-        $allowHosts = array_values(array_unique(array_filter([
-            $payHost,
-            $appHost,
-            'tokenized.pay.bka.sh',
-            'checkout.pay.bka.sh',
-            'scripts.pay.bka.sh',
-            'cwws.pay.bka.sh',
-            'securepay.sslcommerz.com',
-            'sandbox.sslcommerz.com',
-            'api.mynagad.com',
-        ])));
+        require_once __DIR__ . '/../controllers/PlatformSettingsController.php';
+        $globalWhitelist = [];
+        try {
+            foreach (PlatformSettingsController::getExpiryWhitelistItems() as $wlItem) {
+                if (empty($wlItem['enabled'])) continue;
+                $addr = trim((string)($wlItem['address'] ?? ''));
+                if ($addr !== '') {
+                    $globalWhitelist[] = $addr;
+                }
+            }
+        } catch (\Throwable $ignored) {}
+
+        $dynamicHostIps = [];
+        foreach ([$payHost, $appHost] as $dynHost) {
+            if ($dynHost === '') continue;
+            $resolvedList = @gethostbynamel($dynHost) ?: [];
+            foreach ($resolvedList as $rip) {
+                if (filter_var($rip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) && !str_starts_with($rip, '127.')) {
+                    $dynamicHostIps[] = $rip;
+                }
+            }
+        }
+
+        $allowHosts = array_values(array_unique(array_filter(array_merge(
+            [$payHost, $appHost],
+            $dynamicHostIps,
+            $globalWhitelist
+        ))));
 
         return [
             'payHost' => $payHost,
