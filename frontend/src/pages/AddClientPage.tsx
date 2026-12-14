@@ -134,7 +134,14 @@ export default function AddClientPage() {
   const [documentFile, setDocumentFile] = useState<File | null>(null);
 
   const [passwordRevealed, setPasswordRevealed] = useState(false);
+  const [credentialsUnlocked, setCredentialsUnlocked] = useState(false);
   const [isMapModalOpen, setIsMapModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (step !== 3) {
+      setCredentialsUnlocked(false);
+    }
+  }, [step]);
   const [locationInput, setLocationInput] = useState('');
 
   const userId = (user as { user_id?: string } | null)?.user_id ?? '';
@@ -1223,6 +1230,14 @@ export default function AddClientPage() {
                   <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
+                    name="pppoe_username_field"
+                    autoComplete="off"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
+                    data-form-type="other"
+                    readOnly={!credentialsUnlocked}
+                    onPointerDown={() => setCredentialsUnlocked(true)}
+                    onFocus={() => setCredentialsUnlocked(true)}
                     value={form.username}
                     onChange={(e) => setForm((p) => ({ ...p, username: e.target.value }))}
                     placeholder="Type PPPoE username"
@@ -1241,6 +1256,14 @@ export default function AddClientPage() {
                   <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type={passwordRevealed ? 'text' : 'password'}
+                    name="pppoe_password_field"
+                    autoComplete="new-password"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
+                    data-form-type="other"
+                    readOnly={!credentialsUnlocked}
+                    onPointerDown={() => setCredentialsUnlocked(true)}
+                    onFocus={() => setCredentialsUnlocked(true)}
                     value={form.password}
                     onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))}
                     placeholder="Type PPPoE password"
@@ -1264,6 +1287,14 @@ export default function AddClientPage() {
                 </label>
                 <input
                   type="text"
+                  name="pppoe_remote_ip_field"
+                  autoComplete="off"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  data-form-type="other"
+                  readOnly={!credentialsUnlocked}
+                  onPointerDown={() => setCredentialsUnlocked(true)}
+                  onFocus={() => setCredentialsUnlocked(true)}
                   value={form.remoteAddress || ''}
                   onChange={(e) => setForm((p) => ({ ...p, remoteAddress: e.target.value }))}
                   disabled={!pppoeStaticIp}
