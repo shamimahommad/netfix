@@ -1128,6 +1128,25 @@ class VpnHubService {
     }
 
     /**
+     * Generate an unpredictable MikroTik API username: mugdho_ + 6-12 random letters & digits.
+     */
+    public static function generateAutoApiUsername(): string {
+        $letters = 'abcdefghijklmnopqrstuvwxyz';
+        $digits = '0123456789';
+        $all = $letters . $digits;
+        $length = random_int(8, 10);
+        $chars = [
+            $letters[random_int(0, strlen($letters) - 1)],
+            $digits[random_int(0, strlen($digits) - 1)],
+        ];
+        for ($i = 2; $i < $length; $i++) {
+            $chars[] = $all[random_int(0, strlen($all) - 1)];
+        }
+        shuffle($chars);
+        return 'mugdho_' . implode('', $chars);
+    }
+
+    /**
      * Push or update a single ISP router's PPP secret onto an active Main Hub client connection.
      */
     private static function upsertRouterSecretOnClient(object $api, array $router, string $gatewayIp): bool {
@@ -1686,6 +1705,10 @@ ROUTEROS;
         $apiPass = (string)($router['api_password'] ?? '');
         $deviceName = (string)($router['device_name'] ?? 'ISP Router');
         $routerId = (int)($router['network_device_id'] ?? 0);
+        $routerSerial = trim((string)($router['device_code'] ?? ''));
+        if ($routerSerial === '' && $routerId > 0) {
+            $routerSerial = (string)$routerId;
+        }
         $syslogToken = trim((string)($router['syslog_token'] ?? ''));
         if ($syslogToken === '') {
             $syslogToken = 'RTR_' . ($router['tenant_id'] ?? 1) . '_' . $routerId . '_' . substr(bin2hex(random_bytes(4)), 0, 6);
@@ -1697,6 +1720,7 @@ ROUTEROS;
         $safePass = $escRosStr($vpnPass);
         $safeApiUser = $escRosStr($apiUser);
         $safeApiPass = $escRosStr($apiPass);
+        $safeApiComment = $escRosStr($routerSerial !== '' ? "Mugdho Auto API {$routerSerial}" : 'Mugdho Auto API');
 
         $sstpBaseV7 = "/interface sstp-client add name=\"mugdho-vpn-uplink\" connect-to=\"{$domain}\" port={$sstpPort} user=\"{$vpnUser}\" password=\"{$safePass}\" profile=default-encryption authentication=mschap2 add-default-route=no verify-server-address-from-certificate=no disabled=no comment=\"Mugdho Tunnel ({$vpnIp})\"";
         $sstpBaseV6Domain = "/interface sstp-client add name=\"mugdho-vpn-uplink\" connect-to=\"{$domain}:{$sstpPort}\" user=\"{$vpnUser}\" password=\"{$safePass}\" profile=default-encryption authentication=mschap2 add-default-route=no verify-server-address-from-certificate=no disabled=no comment=\"Mugdho Tunnel ({$vpnIp})\"";
@@ -1710,7 +1734,7 @@ ROUTEROS;
         }
 
         $apiUserLine = ($apiPass !== '')
-            ? ":if ([:len [/user find name=\"{$safeApiUser}\"]] > 0) do={ /user set [find name=\"{$safeApiUser}\"] password=\"{$safeApiPass}\" group=full disabled=no comment=\"Mugdho Auto-API\" } else={ /user add name=\"{$safeApiUser}\" password=\"{$safeApiPass}\" group=full disabled=no comment=\"Mugdho Auto-API\" }"
+            ? ":if ([:len [/user find name=\"{$safeApiUser}\"]] > 0) do={ /user set [find name=\"{$safeApiUser}\"] password=\"{$safeApiPass}\" group=full disabled=no comment=\"{$safeApiComment}\" } else={ /user add name=\"{$safeApiUser}\" password=\"{$safeApiPass}\" group=full disabled=no comment=\"{$safeApiComment}\" }"
             : '';
 
         $lines = [
@@ -1721,16 +1745,24 @@ ROUTEROS;
             $lines[] = $apiUserLine;
         }
         $lines[] = "/ip service set api disabled=no port={$apiPort}";
-        $lines[] = ":do { :local a [/ip service get api address]; :if ([:len \$a] > 0) do={ /ip service set api address=(\$a,{$gatewayIp}/32) } } on-error={}";
-        $lines[] = ":do { :local w [/ip service get winbox address]; :if ([:len \$w] > 0) do={ /ip service set winbox address=(\$w,{$gatewayIp}/32) } } on-error={}";
+        foreach (['api', 'winbox'] as $svc) {
+            $svcNew = ":local v [/ip service get {$svc} available-from]; :if ([:len \$v] > 0) do={ /ip service set {$svc} available-from=(\$v,{$gatewayIp}/32) }";
+            $svcOld = ":local v [/ip service get {$svc} address]; :if ([:len \$v] > 0) do={ /ip service set {$svc} address=(\$v,{$gatewayIp}/32) }";
+            $svcNewEsc = $escRosStr($svcNew);
+            $svcOldEsc = $escRosStr($svcOld);
+            $lines[] = ":if ([:pick [/system resource get version] 0 1] = \"6\") do={ :do { [[:parse \"{$svcOldEsc}\"]] } on-error={} } else={ :do { [[:parse \"{$svcNewEsc}\"]] } on-error={ :do { [[:parse \"{$svcOldEsc}\"]] } on-error={} } }";
+        }
         $lines[] = ':do { /ip firewall filter remove [find comment="Mugdho VPN API Allow"] } on-error={}';
         $lines[] = ':do { /ip firewall filter remove [find comment="Mugdho VPN Winbox Allow"] } on-error={}';
         $lines[] = ":if ([:len [/ip firewall filter find]] > 0) do={ /ip firewall filter add chain=input in-interface=\"mugdho-vpn-uplink\" src-address={$gatewayIp} protocol=tcp dst-port={$apiPort} action=accept place-before=([/ip firewall filter find]->0) comment=\"Mugdho VPN API Allow\"; /ip firewall filter add chain=input in-interface=\"mugdho-vpn-uplink\" src-address={$gatewayIp} protocol=tcp dst-port={$winboxPort} action=accept place-before=([/ip firewall filter find]->0) comment=\"Mugdho VPN Winbox Allow\" } else={ /ip firewall filter add chain=input in-interface=\"mugdho-vpn-uplink\" src-address={$gatewayIp} protocol=tcp dst-port={$apiPort} action=accept comment=\"Mugdho VPN API Allow\"; /ip firewall filter add chain=input in-interface=\"mugdho-vpn-uplink\" src-address={$gatewayIp} protocol=tcp dst-port={$winboxPort} action=accept comment=\"Mugdho VPN Winbox Allow\" }";
         $lines[] = ':do { /system scheduler remove [find name="mugdho-vpn-watchdog"] } on-error={}';
         $lines[] = "/system scheduler add name=\"mugdho-vpn-watchdog\" interval=1m on-event=\":if ([/interface sstp-client get [find name=\\\"mugdho-vpn-uplink\\\"] running] = false) do={ /ip dns cache flush; /interface sstp-client disable [find name=\\\"mugdho-vpn-uplink\\\"]; :delay 2s; /interface sstp-client enable [find name=\\\"mugdho-vpn-uplink\\\"] }\"";
+        $syslogCmdBase = "/system logging action add name=mugdhosyslog target=remote remote={$gatewayIp} remote-port={$syslogPort} src-address={$vpnIp}";
+        $syslogV6Cmd = $escRosStr("{$syslogCmdBase} bsd-syslog=yes");
+        $syslogV7Cmd = $escRosStr("{$syslogCmdBase} remote-log-format=syslog");
         $lines[] = ':do { /system logging remove [find action=mugdhosyslog] } on-error={}';
         $lines[] = ':do { /system logging action remove [find name=mugdhosyslog] } on-error={}';
-        $lines[] = "/system logging action add name=mugdhosyslog target=remote remote={$gatewayIp} remote-port={$syslogPort} src-address={$vpnIp} bsd-syslog=yes";
+        $lines[] = ":if ([:pick [/system resource get version] 0 1] = \"6\") do={ :do { [[:parse \"{$syslogV6Cmd}\"]] } on-error={ {$syslogCmdBase} } } else={ :do { [[:parse \"{$syslogV7Cmd}\"]] } on-error={ :do { [[:parse \"{$syslogV6Cmd}\"]] } on-error={ {$syslogCmdBase} } } }";
         $lines[] = "/system logging add topics=pppoe,account action=mugdhosyslog prefix=\"[{$syslogToken}]:\"";
         $lines[] = "/system logging add topics=pppoe,info action=mugdhosyslog prefix=\"[{$syslogToken}]:\"";
         $lines[] = "/system logging add topics=pppoe,error action=mugdhosyslog prefix=\"[{$syslogToken}]:\"";

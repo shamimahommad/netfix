@@ -422,7 +422,7 @@ class NetworkController {
             if (!$dnsName) {
                 $dnsName = $hubCfg['vpnPublicDomain'];
             }
-            $autoApiUsername = 'mugdho_api_' . $code;
+            $autoApiUsername = VpnHubService::generateAutoApiUsername();
             $autoApiPassword = substr(str_replace(['+', '/', '='], ['A', '9', 'x'], base64_encode(random_bytes(15))), 0, 16);
         }
         $vendor = $data['vendor'] ?? ($deviceType === 'olt' ? 'olt' : ($deviceType === 'router' ? 'mikrotik' : 'other'));
