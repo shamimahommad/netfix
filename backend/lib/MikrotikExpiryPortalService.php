@@ -676,7 +676,7 @@ class MikrotikExpiryPortalService {
         $db = Database::getConnection();
         $sql = "SELECT network_device_id, tenant_id, device_name, device_type, vendor, status,
                        connection_mode, management_ip, vpn_ip, management_port, api_type, web_port,
-                       metadata, api_username, api_password
+                       api_username, api_password
                 FROM network_devices
                 WHERE tenant_id = :tid
                   AND (device_type = 'router' OR LOWER(COALESCE(vendor, '')) = 'mikrotik')
