@@ -517,9 +517,12 @@ class PlatformSettingsController {
             ['id' => 'wl_bkash_short2', 'address' => '104.18.11.174', 'label' => 'bKash Shortlink (bka.sh #2)', 'category' => 'bKash', 'enabled' => true],
             ['id' => 'wl_bkash_web1', 'address' => '104.18.12.30', 'label' => 'bKash Web (www.bkash.com #1)', 'category' => 'bKash', 'enabled' => true],
             ['id' => 'wl_bkash_web2', 'address' => '104.18.13.30', 'label' => 'bKash Web (www.bkash.com #2)', 'category' => 'bKash', 'enabled' => true],
+            ['id' => 'wl_bkash_pay_dom', 'address' => 'payment.bkash.com', 'label' => 'bKash Live Checkout Page', 'category' => 'bKash', 'enabled' => true],
+            ['id' => 'wl_bkash_tc_val', 'address' => 'tc-customer-validation.pgw-tc.pay.bka.sh', 'label' => 'bKash Customer Validation API', 'category' => 'bKash', 'enabled' => true],
             ['id' => 'wl_bkash_tok_dom', 'address' => 'tokenized.pay.bka.sh', 'label' => 'bKash Tokenized Hostname', 'category' => 'bKash', 'enabled' => true],
             ['id' => 'wl_bkash_chk_dom', 'address' => 'checkout.pay.bka.sh', 'label' => 'bKash Checkout Hostname', 'category' => 'bKash', 'enabled' => true],
             ['id' => 'wl_bkash_scr_dom', 'address' => 'scripts.pay.bka.sh', 'label' => 'bKash Scripts Hostname', 'category' => 'bKash', 'enabled' => true],
+            ['id' => 'wl_cf_turnstile', 'address' => 'challenges.cloudflare.com', 'label' => 'bKash Turnstile Verification', 'category' => 'bKash', 'enabled' => true],
 
             ['id' => 'wl_nagad_live', 'address' => '103.147.110.123', 'label' => 'Nagad Payment & API Live', 'category' => 'Nagad', 'enabled' => true],
             ['id' => 'wl_nagad_sbx', 'address' => '103.147.110.152', 'label' => 'Nagad Sandbox', 'category' => 'Nagad', 'enabled' => true],
@@ -552,15 +555,27 @@ class PlatformSettingsController {
             return self::getDefaultExpiryWhitelist();
         }
         $clean = [];
+        $presentAddresses = [];
         foreach ($decoded as $item) {
             if (!is_array($item) || empty($item['address'])) continue;
+            $addr = trim((string)$item['address']);
+            $presentAddresses[strtolower($addr)] = true;
             $clean[] = [
-                'id' => (string)($item['id'] ?? ('wl_' . substr(md5((string)$item['address']), 0, 10))),
-                'address' => trim((string)$item['address']),
+                'id' => (string)($item['id'] ?? ('wl_' . substr(md5($addr), 0, 10))),
+                'address' => $addr,
                 'label' => trim((string)($item['label'] ?? '')),
                 'category' => trim((string)($item['category'] ?? 'Custom')) ?: 'Custom',
                 'enabled' => array_key_exists('enabled', $item) ? (bool)$item['enabled'] : true,
             ];
+        }
+
+        // Ensure critical gateway hostnames added in updates are present if not yet saved
+        $requiredDefaultIds = ['wl_bkash_pay_dom', 'wl_bkash_tc_val', 'wl_cf_turnstile'];
+        foreach (self::getDefaultExpiryWhitelist() as $def) {
+            if (in_array($def['id'], $requiredDefaultIds, true) && !isset($presentAddresses[strtolower($def['address'])])) {
+                $clean[] = $def;
+                $presentAddresses[strtolower($def['address'])] = true;
+            }
         }
         return $clean;
     }

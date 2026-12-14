@@ -148,8 +148,10 @@ class MikrotikExpiryPortalService {
         } catch (\Throwable $ignored) {}
 
         $dynamicHostIps = [];
-        foreach ([$payHost, $appHost] as $dynHost) {
-            if ($dynHost === '') continue;
+        $hostsToResolve = array_unique(array_merge([$payHost, $appHost], $globalWhitelist));
+        foreach ($hostsToResolve as $dynHost) {
+            $dynHost = trim((string)$dynHost);
+            if ($dynHost === '' || filter_var($dynHost, FILTER_VALIDATE_IP) || str_contains($dynHost, '/')) continue;
             $resolvedList = @gethostbynamel($dynHost) ?: [];
             foreach ($resolvedList as $rip) {
                 if (filter_var($rip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) && !str_starts_with($rip, '127.')) {
@@ -463,7 +465,8 @@ class MikrotikExpiryPortalService {
                 $existingAllowSet = [];
                 if (is_array($existingListRows)) {
                     foreach ($existingListRows as $al) {
-                        if (is_array($al) && (string)($al['list'] ?? '') === self::PAY_ALLOW_LIST && !empty($al['address'])) {
+                        if (!is_array($al) || ($al['dynamic'] ?? 'false') === 'true') continue;
+                        if ((string)($al['list'] ?? '') === self::PAY_ALLOW_LIST && !empty($al['address'])) {
                             $existingAllowSet[strtolower((string)$al['address'])] = true;
                         }
                     }
