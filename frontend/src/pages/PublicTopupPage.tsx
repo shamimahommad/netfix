@@ -61,12 +61,10 @@ function formatDate(iso: string | null): string {
   if (!iso) return '—';
   try {
     const d = new Date(iso);
-    return d.toLocaleString('en-GB', {
+    return d.toLocaleDateString('en-GB', {
       day: '2-digit',
       month: 'short',
       year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
     });
   } catch {
     return iso;
@@ -224,28 +222,6 @@ export default function PublicTopupPage() {
     } finally {
       setPayLoading(null);
     }
-  };
-
-  const showExpiredBanner =
-    isExpiredLanding || (result?.type === 'customer' && Boolean(result.is_expired));
-
-  const renderExpiredNoticeBanner = () => {
-    if (!showExpiredBanner) return null;
-    return (
-      <div className="mb-4 p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-500/30 flex items-start gap-3">
-        <div className="w-8 h-8 rounded-xl bg-rose-500/15 border border-rose-500/25 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0 mt-0.5">
-          <AlertCircle className="w-4 h-4" strokeWidth={2} />
-        </div>
-        <div className="min-w-0">
-          <p className="text-xs sm:text-[13px] font-bold text-rose-700 dark:text-rose-300 leading-snug">
-            আপনার অ্যাকাউন্টের মেয়াদ শেষ হয়েছে • Account Expired
-          </p>
-          <p className="text-[11px] sm:text-xs text-rose-700/90 dark:text-rose-200/90 mt-1 leading-relaxed">
-            ইন্টারনেট সংযোগ পুনরায় সচল করতে অনুগ্রহ করে নিচে পেমেন্ট সম্পন্ন করুন। পেমেন্টের পরপরই লাইন অটো চালু হয়ে যাবে।
-          </p>
-        </div>
-      </div>
-    );
   };
 
   const renderStudioBackdrop = () => (
@@ -586,8 +562,6 @@ export default function PublicTopupPage() {
                 <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-white/[0.16]" />
               </div>
 
-              {renderExpiredNoticeBanner()}
-
               {loading && qFromUrl && !error ? (
                 <div className="py-10 text-center space-y-3">
                   <Loader2 className="w-7 h-7 animate-spin text-emerald-600 dark:text-emerald-400 mx-auto" />
@@ -713,7 +687,7 @@ export default function PublicTopupPage() {
 
         {/* Step 2: Account Found & Gateway Selection */}
         {result && (
-          <div className="w-full sm:max-w-[540px] space-y-3 relative px-0 sm:px-0">
+          <div className="w-full sm:max-w-[480px] space-y-3 relative px-0 sm:px-0">
             <div className="px-4 sm:px-0">
               <button
                 type="button"
@@ -744,8 +718,6 @@ export default function PublicTopupPage() {
                   <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-white/[0.16]" />
                 </div>
 
-                {renderExpiredNoticeBanner()}
-
                 {/* Account Identity Header */}
                 <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-200/80 dark:border-white/[0.08]">
                   <div className="flex items-center gap-3 min-w-0">
@@ -757,10 +729,17 @@ export default function PublicTopupPage() {
                         <h2 className="font-semibold text-base text-slate-900 dark:text-white truncate">
                           {result.name}
                         </h2>
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/12 border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 text-[11px] font-medium shrink-0">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                          Verified
-                        </span>
+                        {result.type === 'customer' && result.is_expired ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/12 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-[11px] font-medium shrink-0">
+                            <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                            Expired
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/12 border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 text-[11px] font-medium shrink-0">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                            Verified
+                          </span>
+                        )}
                       </div>
                       <p className="text-xs text-slate-500 dark:text-slate-400 font-mono truncate mt-0.5">
                         ID: {result.user_id}
@@ -777,28 +756,36 @@ export default function PublicTopupPage() {
 
                 {/* Customer Details */}
                 {result.type === 'customer' && (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                    <div className="p-3 rounded-2xl bg-[#f4f7fb] dark:bg-[#1a2230] border border-slate-200/80 dark:border-white/[0.07]">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="p-3.5 rounded-2xl bg-[#f4f7fb] dark:bg-[#1a2230] border border-slate-200/80 dark:border-white/[0.07]">
                       <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Plan</span>
-                      <span className="font-semibold text-xs sm:text-[13px] text-slate-900 dark:text-white truncate block mt-0.5">
+                      <span className="font-semibold text-sm text-slate-900 dark:text-white truncate block mt-0.5">
                         {result.package_name}
                       </span>
                     </div>
-                    <div className="p-3 rounded-2xl bg-[#f4f7fb] dark:bg-[#1a2230] border border-slate-200/80 dark:border-white/[0.07]">
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Monthly</span>
-                      <span className="font-mono font-semibold text-xs sm:text-[13px] text-slate-900 dark:text-white tabular-nums block mt-0.5">
+                    <div className="p-3.5 rounded-2xl bg-[#f4f7fb] dark:bg-[#1a2230] border border-slate-200/80 dark:border-white/[0.07]">
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Monthly Bill</span>
+                      <span className="font-mono font-semibold text-sm text-slate-900 dark:text-white tabular-nums block mt-0.5">
                         ৳{result.bill_amount}
                       </span>
                     </div>
-                    <div className="p-3 rounded-2xl bg-[#f4f7fb] dark:bg-[#1a2230] border border-slate-200/80 dark:border-white/[0.07]">
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Current Expiry</span>
-                      <span className="font-medium text-xs text-rose-600 dark:text-rose-400 truncate block mt-0.5">
-                        {formatDate(result.current_expire_date)}
+                    <div className={`p-3.5 rounded-2xl border ${
+                      result.is_expired
+                        ? 'bg-rose-50/70 dark:bg-rose-950/25 border-rose-200/80 dark:border-rose-500/25'
+                        : 'bg-[#f4f7fb] dark:bg-[#1a2230] border-slate-200/80 dark:border-white/[0.07]'
+                    }`}>
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Current Status</span>
+                      <span className={`font-semibold text-sm block mt-0.5 ${
+                        result.is_expired
+                          ? 'text-rose-600 dark:text-rose-400'
+                          : 'text-emerald-600 dark:text-emerald-400'
+                      }`}>
+                        {result.is_expired ? 'Expired' : 'Active'}
                       </span>
                     </div>
-                    <div className="p-3 rounded-2xl bg-emerald-50/70 dark:bg-emerald-500/10 border border-emerald-500/25">
+                    <div className="p-3.5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-500/10 border border-emerald-500/25">
                       <span className="text-[11px] text-emerald-700 dark:text-emerald-400 block">New Expiry</span>
-                      <span className="font-medium text-xs text-emerald-700 dark:text-emerald-300 truncate block mt-0.5">
+                      <span className="font-semibold text-sm text-emerald-700 dark:text-emerald-300 block mt-0.5">
                         {formatDate(result.new_expire_date)}
                       </span>
                     </div>
@@ -858,7 +845,13 @@ export default function PublicTopupPage() {
                   </div>
 
                   {paymentMethods.length > 0 ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div className={`grid gap-2.5 ${
+                      paymentMethods.length === 1
+                        ? 'grid-cols-1'
+                        : paymentMethods.length === 2
+                        ? 'grid-cols-1 sm:grid-cols-2'
+                        : 'grid-cols-1 sm:grid-cols-3'
+                    }`}>
                       {paymentMethods.map((method) => {
                         const gw = method.gateway;
                         const isBkash = gw === 'bkash';
@@ -889,35 +882,71 @@ export default function PublicTopupPage() {
                           badgeLabel = 'Debit / Credit Card';
                         }
 
+                        const isSingle = paymentMethods.length === 1;
+
                         return (
                           <button
                             key={gw}
                             type="button"
                             onClick={() => handlePay(gw)}
                             disabled={payLoading !== null}
-                            className={`p-3.5 rounded-2xl bg-[#f4f7fb] dark:bg-[#1a2230] border border-slate-200/90 dark:border-white/[0.08] ${borderHover} hover:bg-white dark:hover:bg-[#20293a] text-left transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer flex flex-col justify-between min-h-[100px] shadow-sm`}
+                            className={`p-3.5 rounded-2xl bg-[#f4f7fb] dark:bg-[#1a2230] border border-slate-200/90 dark:border-white/[0.08] ${borderHover} hover:bg-white dark:hover:bg-[#20293a] text-left transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-sm ${
+                              isSingle ? 'flex items-center justify-between gap-3' : 'flex flex-col justify-between min-h-[100px]'
+                            }`}
                           >
-                            <div className="flex items-center justify-between w-full mb-2 gap-2">
-                              <span className={`font-semibold text-sm ${accentText}`}>{badgeLabel}</span>
-                              <div className="w-7 h-7 rounded-xl bg-white dark:bg-[#141a24] border border-slate-200/80 dark:border-white/[0.08] flex items-center justify-center shrink-0">
-                                {isSsl ? (
-                                  <CreditCard className={`w-3.5 h-3.5 ${accentText}`} />
-                                ) : (
-                                  <Wallet className={`w-3.5 h-3.5 ${accentText}`} />
-                                )}
-                              </div>
-                            </div>
-
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 leading-relaxed">
-                              {isPaying ? (
-                                <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-semibold">
-                                  <Loader2 className="w-3 h-3 animate-spin" />
-                                  <span>Redirecting...</span>
+                            {isSingle ? (
+                              <>
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <div className="w-10 h-10 rounded-xl bg-white dark:bg-[#141a24] border border-slate-200/80 dark:border-white/[0.08] flex items-center justify-center shrink-0">
+                                    {isSsl ? (
+                                      <CreditCard className={`w-4 h-4 ${accentText}`} />
+                                    ) : (
+                                      <Wallet className={`w-4 h-4 ${accentText}`} />
+                                    )}
+                                  </div>
+                                  <div className="min-w-0">
+                                    <span className={`font-semibold text-sm block ${accentText}`}>{badgeLabel}</span>
+                                    <span className="text-xs text-slate-500 dark:text-slate-400 truncate block">
+                                      {isPaying ? 'Redirecting to gateway...' : method.description}
+                                    </span>
+                                  </div>
+                                </div>
+                                <span className={`inline-flex items-center gap-1 text-xs font-semibold shrink-0 ${accentText}`}>
+                                  {isPaying ? (
+                                    <Loader2 className="w-4 h-4 animate-spin" />
+                                  ) : (
+                                    <>
+                                      <span>Pay Now</span>
+                                      <ArrowRight className="w-4 h-4" />
+                                    </>
+                                  )}
                                 </span>
-                              ) : (
-                                method.description
-                              )}
-                            </p>
+                              </>
+                            ) : (
+                              <>
+                                <div className="flex items-center justify-between w-full mb-2 gap-2">
+                                  <span className={`font-semibold text-sm ${accentText}`}>{badgeLabel}</span>
+                                  <div className="w-7 h-7 rounded-xl bg-white dark:bg-[#141a24] border border-slate-200/80 dark:border-white/[0.08] flex items-center justify-center shrink-0">
+                                    {isSsl ? (
+                                      <CreditCard className={`w-3.5 h-3.5 ${accentText}`} />
+                                    ) : (
+                                      <Wallet className={`w-3.5 h-3.5 ${accentText}`} />
+                                    )}
+                                  </div>
+                                </div>
+
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 leading-relaxed">
+                                  {isPaying ? (
+                                    <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-semibold">
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                      <span>Redirecting...</span>
+                                    </span>
+                                  ) : (
+                                    method.description
+                                  )}
+                                </p>
+                              </>
+                            )}
                           </button>
                         );
                       })}
