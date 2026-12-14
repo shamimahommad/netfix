@@ -1290,8 +1290,12 @@ require_once __DIR__ . '/../lib/RedisClient.php';
             $params['tax'] = $data['taxIdentifier'] ?? $data['tax_identifier'] ?? null;
         }
         if (isset($data['status'])) {
-            $fields[] = "status = :status";
-            $params['status'] = $data['status'];
+            $allowedStatuses = ['pending_activation', 'active', 'suspended', 'terminated', 'cancelled'];
+            $candStatus = strtolower(trim((string)$data['status']));
+            if (in_array($candStatus, $allowedStatuses, true)) {
+                $fields[] = "status = :status";
+                $params['status'] = $candStatus;
+            }
         }
         // Billing status is controlled exclusively via Recharge/Renew, Invoice, and Cutoff actions
         if (isset($data['installationAddress']) || isset($data['address']) || isset($data['installation_address'])) {
@@ -1315,8 +1319,9 @@ require_once __DIR__ . '/../lib/RedisClient.php';
             $params['pcode'] = trim($data['postalCode'] ?? $data['postal_code']);
         }
         if (isset($data['connectionDate']) || isset($data['connection_date'])) {
+            $cdate = trim((string)($data['connectionDate'] ?? $data['connection_date']));
             $fields[] = "connection_date = :cdate";
-            $params['cdate'] = $data['connectionDate'] ?? $data['connection_date'];
+            $params['cdate'] = $cdate !== '' ? $cdate : null;
         }
         if (array_key_exists('internalNotes', $data) || array_key_exists('internal_notes', $data)) {
             $fields[] = "internal_notes = :notes";
@@ -1424,7 +1429,7 @@ require_once __DIR__ . '/../lib/RedisClient.php';
         $netFields = [];
         $netParams = ['cid' => $realCid];
 
-        if (isset($data['password']) && strlen(trim($data['password'])) > 0) {
+        if (isset($data['password']) && strlen(trim($data['password'])) > 0 && trim($data['password']) !== '••••••••') {
             $newPassword = trim($data['password']);
             $netFields[] = "password = :pwd";
             $netParams['pwd'] = $newPassword;

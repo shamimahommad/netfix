@@ -177,7 +177,9 @@ export default function EditCustomerPage() {
         billingCycle: srv.billingCycle || 'monthly',
         clientCategory: ((cust as any).clientCategory || (cust as any).customerCategory || 'prepaid').toLowerCase(),
         billingStatus: bil.billingStatus || (cust as any).billingStatus || 'Paid',
-        status: cust.status || 'active',
+        status: ['active', 'suspended', 'cancelled', 'terminated', 'pending_activation'].includes((cust.status || '').toLowerCase())
+          ? cust.status
+          : 'active',
         connectionDate: cust.connectionDate ? cust.connectionDate.split('T')[0] : '',
       });
     } catch (err: any) {
@@ -273,7 +275,10 @@ export default function EditCustomerPage() {
         payload.billingAddress = formData.billingAddress.trim() || undefined;
         payload.internalNotes = formData.internalNotes.trim() || undefined;
         payload.postalCode = formData.postalCode.trim() || undefined;
-        payload.password = formData.password ? formData.password.trim() : undefined;
+        payload.password =
+          !hideCustomerPassword && formData.password && formData.password.trim() !== '••••••••'
+            ? formData.password.trim()
+            : undefined;
         payload.status = formData.status;
         payload.clientCategory = formData.clientCategory;
         payload.connectionDate = formData.connectionDate || undefined;
