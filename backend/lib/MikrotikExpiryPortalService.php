@@ -106,6 +106,35 @@ class MikrotikExpiryPortalService {
     }
 
     /**
+     * Check if an IPv4 address belongs to a MikroTik IP pool ranges string (comma-separated IPs or start-end).
+     */
+    private static function isIpInPoolRanges(string $ip, string $ranges): bool {
+        if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+            return false;
+        }
+        $ipFloat = (float)sprintf('%u', ip2long($ip));
+        foreach (explode(',', $ranges) as $seg) {
+            $seg = trim($seg);
+            if ($seg === '') continue;
+            if (str_contains($seg, '-')) {
+                [$s, $e] = explode('-', $seg, 2);
+                $s = trim($s);
+                $e = trim($e);
+                if (filter_var($s, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) && filter_var($e, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+                    $sFloat = (float)sprintf('%u', ip2long($s));
+                    $eFloat = (float)sprintf('%u', ip2long($e));
+                    if ($ipFloat >= $sFloat && $ipFloat <= $eFloat) {
+                        return true;
+                    }
+                }
+            } elseif (filter_var($seg, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) && $seg === $ip) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Resolve payment portal & API hostnames for MikroTik Walled Garden / Proxy redirect.
      */
     private static function resolvePortalHosts(int $tenantId): array {
@@ -740,26 +769,33 @@ class MikrotikExpiryPortalService {
                 }
             }
 
-            // 6. Reconnect currently active sessions on this suspended profile so new rate-limit/address-list applies immediately
+            // 6. Reconnect currently active sessions on this suspended pool/profile so new rate-limit/address-list/on-up applies immediately
             $refreshedSessions = 0;
             try {
-                $suspSecrets = $api->comm('/ppp/secret/print', ['?profile' => $profileName]);
-                if (is_array($suspSecrets) && !empty($suspSecrets)) {
-                    $suspNames = [];
-                    foreach ($suspSecrets as $sec) {
-                        if (is_array($sec) && !empty($sec['name'])) {
-                            $suspNames[(string)$sec['name']] = true;
+                $suspNames = [];
+                try {
+                    $suspSecrets = $api->comm('/ppp/secret/print', ['?profile' => $profileName]);
+                    if (is_array($suspSecrets)) {
+                        foreach ($suspSecrets as $sec) {
+                            if (is_array($sec) && !empty($sec['name'])) {
+                                $suspNames[strtolower(trim((string)$sec['name']))] = true;
+                            }
                         }
                     }
-                    if (!empty($suspNames)) {
-                        $activeSessions = $api->comm('/ppp/active/print');
-                        if (is_array($activeSessions)) {
-                            foreach ($activeSessions as $act) {
-                                if (is_array($act) && !empty($act['.id']) && !empty($act['name']) && isset($suspNames[(string)$act['name']])) {
-                                    $api->comm('/ppp/active/remove', ['=.id=' . $act['.id']]);
-                                    $refreshedSessions++;
-                                }
-                            }
+                } catch (\Throwable $ignored) {}
+
+                $activeSessions = $api->comm('/ppp/active/print');
+                if (is_array($activeSessions)) {
+                    $poolRangesStr = (string)($effectivePoolSpec['ranges'] ?? '');
+                    foreach ($activeSessions as $act) {
+                        if (!is_array($act) || empty($act['.id'])) continue;
+                        $actName = strtolower(trim((string)($act['name'] ?? '')));
+                        $actAddr = trim((string)($act['address'] ?? ''));
+                        $inPool = ($poolRangesStr !== '' && $actAddr !== '' && self::isIpInPoolRanges($actAddr, $poolRangesStr));
+                        $inSecretList = ($actName !== '' && isset($suspNames[$actName]));
+                        if ($inPool || $inSecretList) {
+                            $api->comm('/ppp/active/remove', ['=.id=' . $act['.id']]);
+                            $refreshedSessions++;
                         }
                     }
                 }
