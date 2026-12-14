@@ -190,7 +190,7 @@ export default function LandingPage() {
               </h1>
 
               <p className="text-[15px] sm:text-base text-slate-600 dark:text-slate-400 leading-relaxed max-w-lg">
-                Automate PPPoE cutoffs, reseller margins, 6-brand OLT monitoring, 1-click area outage broadcasts, and instant bKash/Nagad WhatsApp &amp; SMS renewals from one workspace.
+                Automate PPPoE cutoffs with auto-opening Expiry Captive Portal notices, zero-ID bKash/Nagad/Card self-pay, 6-brand OLT monitoring, reseller margins, and 1-click area outage alerts from one workspace.
               </p>
 
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">
@@ -214,6 +214,10 @@ export default function LandingPage() {
                 <span className="inline-flex items-center gap-1.5">
                   <Check className="w-4 h-4 text-emerald-500" strokeWidth={2} />
                   <span>৳0 setup fee</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <Check className="w-4 h-4 text-emerald-500" strokeWidth={2} />
+                  <span>Expiry Captive Auto-Pay</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <Check className="w-4 h-4 text-emerald-500" strokeWidth={2} />

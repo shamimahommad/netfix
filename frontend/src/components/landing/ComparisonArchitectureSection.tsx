@@ -29,6 +29,11 @@ const COMPARISON_ROWS = [
     mugdho: 'Native 6-vendor OLT sync + fast single-PON live checks',
   },
   {
+    feature: 'Expired Customer Self-Pay',
+    legacy: 'Internet completely cut off; subscribers call support to ask bill & ID',
+    mugdho: 'Auto captive-portal expiry notice + zero-ID bKash/Nagad/Card reconnect',
+  },
+  {
     feature: 'Bill Reminders & Pay',
     legacy: 'Manual calls or plain SMS text notices',
     mugdho: 'Auto 3d/1d SMS + 1-click pay.mugdho.net link',
