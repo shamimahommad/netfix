@@ -468,18 +468,20 @@ class MikrotikExpiryPortalService {
                     }
                 }
 
-                // 5b. Enable Web Proxy cleanly (preserve custom port if already enabled)
+                // 5b. Enable Web Proxy cleanly with cache disabled (0 RAM/disk waste for 5k-7k user routers)
                 $proxyRows = $api->comm('/ip/proxy/print');
                 $curProxy = (is_array($proxyRows) && isset($proxyRows[0]) && is_array($proxyRows[0])) ? $proxyRows[0] : [];
                 $alreadyEnabled = (($curProxy['enabled'] ?? 'false') === 'true');
                 $curPort = (int)($curProxy['port'] ?? 0);
-                if ($alreadyEnabled && $curPort > 0) {
-                    $proxyPort = $curPort;
-                } else {
-                    $proxyPort = ($curPort > 0) ? $curPort : 8080;
+                $proxyPort = ($alreadyEnabled && $curPort > 0) ? $curPort : ($curPort > 0 ? $curPort : 8080);
+                $cacheSize = strtolower(trim((string)($curProxy['max-cache-size'] ?? '')));
+                $cacheDisk = strtolower(trim((string)($curProxy['cache-on-disk'] ?? '')));
+                if (!$alreadyEnabled || $cacheSize !== 'none' || !in_array($cacheDisk, ['false', 'no', '0'], true)) {
                     self::execCmd($api, '/ip/proxy/set', [
                         '=enabled=yes',
                         '=port=' . $proxyPort,
+                        '=max-cache-size=none',
+                        '=cache-on-disk=no',
                     ]);
                 }
 
@@ -542,7 +544,7 @@ class MikrotikExpiryPortalService {
                     }
                 }
 
-                // 5d. NAT dstnat HTTP redirect + local router DNS redirect (skip MUGDHO_PAY_ALLOW to avoid loops)
+                // 5d. Minimal NAT dstnat rules (only runs on connection-state=new, max 2 rules)
                 $firstNatId = self::getFirstStaticRowId($api, '/ip/firewall/nat');
                 $natComment = self::COMMENT_PREFIX . ' - HTTP Redirect';
                 self::addRuleBefore(
@@ -562,8 +564,7 @@ class MikrotikExpiryPortalService {
                     $natComment
                 );
 
-                // Redirect expired DNS to local MikroTik cache if router DNS remote requests enabled
-                // so phone and MUGDHO_PAY_ALLOW always resolve identical CDN/Cloudflare IPs cleanly.
+                // Redirect expired UDP DNS to local MikroTik cache when allow-remote-requests=yes
                 $routerDnsEnabled = false;
                 try {
                     $dnsRows = $api->comm('/ip/dns/print');
@@ -572,94 +573,137 @@ class MikrotikExpiryPortalService {
                     }
                 } catch (\Throwable $ignored) {}
                 if ($routerDnsEnabled) {
-                    foreach (['udp', 'tcp'] as $dnsProto) {
-                        $dnsNatComment = self::COMMENT_PREFIX . ' - DNS Cache ' . strtoupper($dnsProto);
-                        self::addRuleBefore(
-                            $api,
-                            '/ip/firewall/nat',
-                            [
-                                '=chain=dstnat',
-                                '=protocol=' . $dnsProto,
-                                '=dst-port=53',
-                                '=src-address-list=' . self::EXPIRED_ADDR_LIST,
-                                '=action=redirect',
-                                '=to-ports=53',
-                                '=comment=' . $dnsNatComment,
-                            ],
-                            $firstNatId,
-                            $dnsNatComment
-                        );
+                    $dnsNatComment = self::COMMENT_PREFIX . ' - DNS Cache';
+                    self::addRuleBefore(
+                        $api,
+                        '/ip/firewall/nat',
+                        [
+                            '=chain=dstnat',
+                            '=protocol=udp',
+                            '=dst-port=53',
+                            '=src-address-list=' . self::EXPIRED_ADDR_LIST,
+                            '=action=redirect',
+                            '=to-ports=53',
+                            '=comment=' . $dnsNatComment,
+                        ],
+                        $firstNatId,
+                        $dnsNatComment
+                    );
+                }
+
+                // 5e. Lean Filter rules (3-4 forward rules total; skips input rules if no input drop exists;
+                // places forward rules AFTER established/fasttrack rule when present so 5k-7k active users pay 0% extra CPU)
+                $existingFilters = $api->comm('/ip/firewall/filter/print');
+                if (!is_array($existingFilters)) $existingFilters = [];
+                $firstFilterId = null;
+                $firstInputDropId = null;
+                $forwardInsertBeforeId = null;
+                $hasForwardEstablished = false;
+                $afterEstablished = false;
+
+                foreach ($existingFilters as $fRow) {
+                    if (!is_array($fRow) || empty($fRow['.id'])) continue;
+                    if (($fRow['dynamic'] ?? 'false') === 'true') continue;
+                    $fid = (string)$fRow['.id'];
+                    if ($firstFilterId === null) {
+                        $firstFilterId = $fid;
+                    }
+                    if (($fRow['disabled'] ?? 'false') === 'true') continue;
+                    $fChain = strtolower(trim((string)($fRow['chain'] ?? '')));
+                    $fAction = strtolower(trim((string)($fRow['action'] ?? '')));
+                    $fConnState = strtolower(trim((string)($fRow['connection-state'] ?? '')));
+
+                    if ($fChain === 'input' && $firstInputDropId === null && in_array($fAction, ['drop', 'reject'], true)) {
+                        $firstInputDropId = $fid;
+                    }
+                    if ($fChain === 'forward') {
+                        $isFastPathRule = str_contains($fConnState, 'established')
+                            && in_array($fAction, ['accept', 'fasttrack-connection'], true)
+                            && empty($fRow['src-address'])
+                            && empty($fRow['src-address-list']);
+                        if ($isFastPathRule) {
+                            $hasForwardEstablished = true;
+                            $afterEstablished = true;
+                            $forwardInsertBeforeId = null; // keep advancing past consecutive established rules
+                        } elseif ($afterEstablished && $forwardInsertBeforeId === null) {
+                            $forwardInsertBeforeId = $fid;
+                        }
+                    }
+                }
+                if (!$hasForwardEstablished) {
+                    $forwardInsertBeforeId = $firstFilterId;
+                }
+
+                // Only add input accept rules if router actually has an input drop/reject rule
+                if ($firstInputDropId !== null) {
+                    $inputRules = [
+                        [
+                            '=chain=input',
+                            '=src-address-list=' . self::EXPIRED_ADDR_LIST,
+                            '=protocol=tcp',
+                            '=dst-port=53,' . $proxyPort,
+                            '=action=accept',
+                            '=comment=' . self::COMMENT_PREFIX . ' - Proxy & DNS Input',
+                        ],
+                    ];
+                    if ($routerDnsEnabled) {
+                        $inputRules[] = [
+                            '=chain=input',
+                            '=src-address-list=' . self::EXPIRED_ADDR_LIST,
+                            '=protocol=udp',
+                            '=dst-port=53',
+                            '=action=accept',
+                            '=comment=' . self::COMMENT_PREFIX . ' - Router DNS Input',
+                        ];
+                    }
+                    foreach ($inputRules as $ruleParams) {
+                        $c = '';
+                        foreach ($ruleParams as $rp) {
+                            if (str_starts_with($rp, '=comment=')) {
+                                $c = substr($rp, 9);
+                                break;
+                            }
+                        }
+                        self::addRuleBefore($api, '/ip/firewall/filter', $ruleParams, $firstInputDropId, $c);
                     }
                 }
 
-                // 5e. Firewall Filter rules (at top in exact order; reject instead of drop for instant browser fallback)
-                $firstFilterId = self::getFirstStaticRowId($api, '/ip/firewall/filter');
-                $filterRules = [
-                    [
-                        '=chain=input',
-                        '=src-address-list=' . self::EXPIRED_ADDR_LIST,
-                        '=protocol=tcp',
-                        '=dst-port=' . $proxyPort,
-                        '=action=accept',
-                        '=comment=' . self::COMMENT_PREFIX . ' - Proxy Input',
-                    ],
-                    [
-                        '=chain=input',
-                        '=src-address-list=' . self::EXPIRED_ADDR_LIST,
-                        '=protocol=udp',
-                        '=dst-port=53',
-                        '=action=accept',
-                        '=comment=' . self::COMMENT_PREFIX . ' - Router DNS UDP',
-                    ],
-                    [
-                        '=chain=input',
-                        '=src-address-list=' . self::EXPIRED_ADDR_LIST,
-                        '=protocol=tcp',
-                        '=dst-port=53',
-                        '=action=accept',
-                        '=comment=' . self::COMMENT_PREFIX . ' - Router DNS TCP',
-                    ],
-                    [
+                // Lean forward rules (only 3 rules when router DNS is active; 4 otherwise)
+                $forwardRules = [];
+                if (!$routerDnsEnabled) {
+                    $forwardRules[] = [
                         '=chain=forward',
                         '=src-address-list=' . self::EXPIRED_ADDR_LIST,
                         '=protocol=udp',
                         '=dst-port=53',
                         '=action=accept',
-                        '=comment=' . self::COMMENT_PREFIX . ' - Allow DNS UDP',
-                    ],
-                    [
-                        '=chain=forward',
-                        '=src-address-list=' . self::EXPIRED_ADDR_LIST,
-                        '=protocol=tcp',
-                        '=dst-port=53',
-                        '=action=accept',
-                        '=comment=' . self::COMMENT_PREFIX . ' - Allow DNS TCP',
-                    ],
-                    [
-                        '=chain=forward',
-                        '=src-address-list=' . self::EXPIRED_ADDR_LIST,
-                        '=protocol=tcp',
-                        '=dst-address-list=' . self::PAY_ALLOW_LIST,
-                        '=action=accept',
-                        '=comment=' . self::COMMENT_PREFIX . ' - Allow Payment TCP',
-                    ],
-                    [
-                        '=chain=forward',
-                        '=src-address-list=' . self::EXPIRED_ADDR_LIST,
-                        '=protocol=tcp',
-                        '=action=reject',
-                        '=reject-with=tcp-reset',
-                        '=comment=' . self::COMMENT_PREFIX . ' - Reject Other TCP',
-                    ],
-                    [
-                        '=chain=forward',
-                        '=src-address-list=' . self::EXPIRED_ADDR_LIST,
-                        '=action=reject',
-                        '=reject-with=icmp-net-prohibited',
-                        '=comment=' . self::COMMENT_PREFIX . ' - Reject Other Traffic',
-                    ],
+                        '=comment=' . self::COMMENT_PREFIX . ' - Allow DNS',
+                    ];
+                }
+                $forwardRules[] = [
+                    '=chain=forward',
+                    '=src-address-list=' . self::EXPIRED_ADDR_LIST,
+                    '=protocol=tcp',
+                    '=dst-address-list=' . self::PAY_ALLOW_LIST,
+                    '=action=accept',
+                    '=comment=' . self::COMMENT_PREFIX . ' - Allow Payment',
                 ];
-                foreach ($filterRules as $ruleParams) {
+                $forwardRules[] = [
+                    '=chain=forward',
+                    '=connection-state=new',
+                    '=src-address-list=' . self::EXPIRED_ADDR_LIST,
+                    '=protocol=tcp',
+                    '=action=reject',
+                    '=reject-with=tcp-reset',
+                    '=comment=' . self::COMMENT_PREFIX . ' - Fast Reject TCP',
+                ];
+                $forwardRules[] = [
+                    '=chain=forward',
+                    '=src-address-list=' . self::EXPIRED_ADDR_LIST,
+                    '=action=drop',
+                    '=comment=' . self::COMMENT_PREFIX . ' - Drop Other',
+                ];
+                foreach ($forwardRules as $ruleParams) {
                     $c = '';
                     foreach ($ruleParams as $rp) {
                         if (str_starts_with($rp, '=comment=')) {
@@ -667,7 +711,7 @@ class MikrotikExpiryPortalService {
                             break;
                         }
                     }
-                    self::addRuleBefore($api, '/ip/firewall/filter', $ruleParams, $firstFilterId, $c);
+                    self::addRuleBefore($api, '/ip/firewall/filter', $ruleParams, $forwardInsertBeforeId, $c);
                 }
             }
 
