@@ -443,7 +443,6 @@ class BillingCronService {
                         nd.management_port,
                         nd.api_type,
                         nd.web_port,
-                        nd.metadata,
                         nd.api_username,
                         nd.api_password
                     FROM customer_services cs
@@ -501,7 +500,6 @@ class BillingCronService {
                             'management_port' => $sample['management_port'] ?: 8728,
                             'api_type'        => $sample['api_type'] ?? null,
                             'web_port'        => $sample['web_port'] ?? null,
-                            'metadata'        => $sample['metadata'] ?? null,
                             'api_username'    => $sample['api_username'],
                             'api_password'    => $sample['api_password'],
                         ];
