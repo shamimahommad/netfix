@@ -106,7 +106,9 @@ class BillingCronService {
             'gracePeriodDays'      => (int)($rows['grace_period_days'] ?? 0),
             'cutoffTime'           => self::normalizeCutoffTime($rows['cutoff_time'] ?? '10:00'),
             'cutoffAction'         => in_array(($rows['cutoff_action'] ?? ''), ['disable_secret', 'suspended_profile'], true) ? $rows['cutoff_action'] : 'disable_secret',
-            'suspendedProfileName' => $rows['suspended_profile_name'] ?? 'SUSPENDED',
+            'suspendedProfileName' => trim((string)($rows['suspended_profile_name'] ?? '')) ?: 'MUGDHO_EXPIRED',
+            'suspendedIpPool'      => trim((string)($rows['suspended_ip_pool'] ?? '')),
+            'expiryPageEnabled'    => ($rows['expiry_page_enabled'] ?? '0') === '1',
             'sendCutoffSms'        => ($rows['send_cutoff_sms'] ?? '0') === '1',
             'autoInvoiceEnabled'   => ($rows['auto_invoice_enabled'] ?? '1') === '1',
             'invoiceDueDays'       => (int)($rows['invoice_due_days'] ?? 5),
@@ -135,6 +137,8 @@ class BillingCronService {
             'cutoff_time'            => !empty($settings['cutoffTime']) ? self::normalizeCutoffTime((string)$settings['cutoffTime']) : null,
             'cutoff_action'          => $cutoffAction,
             'suspended_profile_name' => !empty($settings['suspendedProfileName']) ? trim($settings['suspendedProfileName']) : null,
+            'suspended_ip_pool'      => array_key_exists('suspendedIpPool', $settings) ? trim((string)$settings['suspendedIpPool']) : null,
+            'expiry_page_enabled'    => isset($settings['expiryPageEnabled']) ? ($settings['expiryPageEnabled'] ? '1' : '0') : null,
             'send_cutoff_sms'        => isset($settings['sendCutoffSms']) ? ($settings['sendCutoffSms'] ? '1' : '0') : null,
             'auto_invoice_enabled'   => isset($settings['autoInvoiceEnabled']) ? ($settings['autoInvoiceEnabled'] ? '1' : '0') : null,
             'invoice_due_days'       => isset($settings['invoiceDueDays']) ? (string)max(1, (int)$settings['invoiceDueDays']) : null,
@@ -786,10 +790,24 @@ class BillingCronService {
         $historyStmt->execute(['tid' => $tenantId]);
         $history = $historyStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
+        $routers = [];
+        try {
+            $rStmt = $db->prepare("SELECT network_device_id, device_name, management_ip, connection_mode, status
+                FROM network_devices
+                WHERE (:tid IS NULL OR tenant_id = :tid)
+                  AND (device_type = 'router' OR LOWER(COALESCE(vendor, '')) = 'mikrotik')
+                  AND status != 'inactive'
+                  AND COALESCE(management_ip, '') != ''
+                ORDER BY device_name ASC");
+            $rStmt->execute(['tid' => $tidVal]);
+            $routers = $rStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        } catch (\Throwable $ignored) {}
+
         return [
             'engineStatus' => 'ready',
             'serverTime' => date('c'),
             'settings' => $settings,
+            'routers' => $routers,
             'metrics' => [
                 'totalActive' => $activeCount,
                 'expiringIn3Days' => $expiringIn3Days,

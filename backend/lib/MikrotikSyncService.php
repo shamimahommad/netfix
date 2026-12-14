@@ -902,7 +902,7 @@ class MikrotikSyncService {
         require_once __DIR__ . '/BillingCronService.php';
         $tenantSettings = BillingCronService::getSettings($actualTenantId);
         $cutoffAction = $tenantSettings['cutoffAction'] ?? 'disable_secret';
-        $suspendedProfile = !empty($tenantSettings['suspendedProfileName']) ? trim($tenantSettings['suspendedProfileName']) : 'SUSPENDED';
+        $suspendedProfile = !empty($tenantSettings['suspendedProfileName']) ? trim($tenantSettings['suspendedProfileName']) : 'MUGDHO_EXPIRED';
         $originalProfile = !empty($cust['original_profile_name']) ? trim($cust['original_profile_name']) : 'default';
 
         $newStatus = ($cust['status'] === 'suspended') ? 'active' : 'suspended';
@@ -1791,7 +1791,7 @@ class MikrotikSyncService {
         $cutoffAction = $tenantSettings['cutoffAction'] ?? 'disable_secret';
         $suspendedProfileRaw = !empty($tenantSettings['suspendedProfileName'])
             ? trim((string)$tenantSettings['suspendedProfileName'])
-            : 'SUSPENDED';
+            : 'MUGDHO_EXPIRED';
 
         $stmt = $db->prepare("SELECT 
                 c.customer_id, 

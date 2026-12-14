@@ -94,12 +94,115 @@ class BillingCronController {
         $body = json_decode(file_get_contents('php://input'), true) ?: [];
         $tid = $tenantId ? (int)$tenantId : 1;
 
+        $prevSettings = BillingCronService::getSettings($tid);
+        if (($body['cutoffAction'] ?? '') === 'suspended_profile' && empty($body['suspendedProfileName'])) {
+            $body['suspendedProfileName'] = 'MUGDHO_EXPIRED';
+        }
         BillingCronService::saveSettings($tid, $body);
+        $saved = BillingCronService::getSettings($tid);
+
+        $provision = null;
+        $forceProvision = !empty($body['provisionRouters']);
+        $suspendedConfigChanged = (
+            ($prevSettings['cutoffAction'] ?? '') !== ($saved['cutoffAction'] ?? '')
+            || ($prevSettings['suspendedProfileName'] ?? '') !== ($saved['suspendedProfileName'] ?? '')
+            || ($prevSettings['suspendedIpPool'] ?? '') !== ($saved['suspendedIpPool'] ?? '')
+            || (bool)($prevSettings['expiryPageEnabled'] ?? false) !== (bool)($saved['expiryPageEnabled'] ?? false)
+        );
+        if (
+            ($saved['cutoffAction'] ?? '') === 'suspended_profile'
+            && ($forceProvision || $suspendedConfigChanged)
+            && !empty($saved['suspendedIpPool'])
+        ) {
+            try {
+                require_once __DIR__ . '/../lib/MikrotikExpiryPortalService.php';
+                $targetRouterId = !empty($body['targetRouterId']) ? (int)$body['targetRouterId'] : null;
+                $provision = MikrotikExpiryPortalService::provisionTenantRouters(
+                    $tid,
+                    (string)($saved['suspendedProfileName'] ?: MikrotikExpiryPortalService::EXPIRED_PROFILE_NAME),
+                    (string)$saved['suspendedIpPool'],
+                    !empty($saved['expiryPageEnabled']),
+                    $targetRouterId
+                );
+            } catch (\Throwable $pErr) {
+                $provision = [
+                    'success' => false,
+                    'totalRouters' => 0,
+                    'succeeded' => 0,
+                    'failed' => 1,
+                    'results' => [],
+                    'message' => $pErr->getMessage(),
+                ];
+            }
+        }
 
         Response::json([
             'success' => true,
-            'message' => 'Auto-cutoff & billing engine settings saved successfully',
-            'data' => BillingCronService::getSettings($tid),
+            'message' => $provision
+                ? ("Settings saved. " . ($provision['message'] ?? 'Router sync completed.'))
+                : 'Auto-cutoff & billing engine settings saved successfully',
+            'data' => $saved,
+            'provision' => $provision,
         ]);
+    }
+
+    /**
+     * POST /billing/cutoff/provision-expiry-portal
+     * Save Suspended Pool / Expiry Page settings and auto-configure active MikroTik router(s).
+     */
+    public static function provisionExpiryPortal(): void {
+        $user = AuthMiddleware::requireAuth();
+        $tenantId = AuthMiddleware::getTenantId();
+        $role = strtolower($user['role'] ?? '');
+        $isLevel0 = (HierarchySecurityService::getHierarchyLevel($role) === 0 || $role === 'saas_admin');
+
+        if (!$isLevel0) {
+            Response::error('Access restricted to ISP Administrator', 403);
+            return;
+        }
+
+        $body = json_decode(file_get_contents('php://input'), true) ?: [];
+        $tid = $tenantId ? (int)$tenantId : 1;
+
+        require_once __DIR__ . '/../lib/MikrotikExpiryPortalService.php';
+        $profileName = MikrotikExpiryPortalService::EXPIRED_PROFILE_NAME;
+        $ipPool = trim((string)($body['suspendedIpPool'] ?? ''));
+        $expiryPageEnabled = !empty($body['expiryPageEnabled']);
+        $targetRouterId = !empty($body['targetRouterId']) ? (int)$body['targetRouterId'] : null;
+
+        try {
+            if ($ipPool === '') {
+                Response::error('MikroTik Suspended IP Pool is required (e.g. 172.30.0.2-172.30.0.254 or 172.30.0.0/24).', 400);
+                return;
+            }
+            MikrotikExpiryPortalService::parsePoolSpec($ipPool);
+
+            BillingCronService::saveSettings($tid, [
+                'cutoffAction' => 'suspended_profile',
+                'suspendedProfileName' => $profileName,
+                'suspendedIpPool' => $ipPool,
+                'expiryPageEnabled' => $expiryPageEnabled,
+            ]);
+
+            $provision = MikrotikExpiryPortalService::provisionTenantRouters(
+                $tid,
+                $profileName,
+                $ipPool,
+                $expiryPageEnabled,
+                $targetRouterId
+            );
+
+            Response::json([
+                'success' => !empty($provision['success']),
+                'message' => $provision['message'] ?? 'MikroTik router setup finished.',
+                'data' => BillingCronService::getSettings($tid),
+                'provision' => $provision,
+            ]);
+        } catch (\InvalidArgumentException $iae) {
+            Response::error($iae->getMessage(), 400);
+        } catch (\Throwable $e) {
+            error_log('provisionExpiryPortal error: ' . $e->getMessage());
+            Response::error('Failed to setup suspended pool & expiry portal on router.', 500);
+        }
     }
 }

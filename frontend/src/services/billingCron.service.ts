@@ -6,6 +6,8 @@ export interface AutoCutoffSettings {
   cutoffTime: string; // e.g. '10:00'
   cutoffAction: 'disable_secret' | 'suspended_profile';
   suspendedProfileName?: string;
+  suspendedIpPool?: string;
+  expiryPageEnabled?: boolean;
   sendCutoffSms: boolean;
   autoInvoiceEnabled: boolean;
   invoiceDueDays: number;
@@ -14,6 +16,36 @@ export interface AutoCutoffSettings {
   autoReminderEnabled: boolean;
   reminderDaysBefore: string; // comma-separated e.g. '3,1'
   reminderTemplate: string;
+}
+
+export interface BillingCutoffRouterOption {
+  network_device_id: number | string;
+  device_name: string;
+  management_ip: string;
+  connection_mode?: string;
+  status?: string;
+}
+
+export interface RouterProvisionResult {
+  routerId: number;
+  routerName: string;
+  success: boolean;
+  rosVersion: string | null;
+  poolName: string | null;
+  poolRange?: string;
+  profileName: string;
+  rateLimit: string;
+  expiryRedirect: boolean;
+  message: string;
+}
+
+export interface ExpiryPortalProvisionResponse {
+  success: boolean;
+  totalRouters: number;
+  succeeded: number;
+  failed: number;
+  results: RouterProvisionResult[];
+  message: string;
 }
 
 export interface BillingCronMetrics {
@@ -69,6 +101,7 @@ export interface BillingCronStatusResponse {
   engineStatus: string;
   serverTime: string;
   settings: AutoCutoffSettings;
+  routers?: BillingCutoffRouterOption[];
   metrics: BillingCronMetrics;
   lastRun: BillingCronLastRun | null;
   history: BillingCronHistoryItem[];
@@ -126,8 +159,35 @@ export const billingCronService = {
     return res.data;
   },
 
-  async saveSettings(settings: Partial<AutoCutoffSettings>): Promise<{ success: boolean; message: string; data: AutoCutoffSettings }> {
-    const res = await api.post<{ success: boolean; message: string; data: AutoCutoffSettings }>('/billing/cutoff/settings', settings);
+  async saveSettings(
+    settings: Partial<AutoCutoffSettings> & { provisionRouters?: boolean; targetRouterId?: number | null }
+  ): Promise<{ success: boolean; message: string; data: AutoCutoffSettings; provision?: ExpiryPortalProvisionResponse | null }> {
+    const res = await api.post<{
+      success: boolean;
+      message: string;
+      data: AutoCutoffSettings;
+      provision?: ExpiryPortalProvisionResponse | null;
+    }>('/billing/cutoff/settings', settings);
+    return res.data;
+  },
+
+  async provisionExpiryPortal(payload: {
+    suspendedProfileName?: string;
+    suspendedIpPool: string;
+    expiryPageEnabled: boolean;
+    targetRouterId?: number | null;
+  }): Promise<{
+    success: boolean;
+    message: string;
+    data: AutoCutoffSettings;
+    provision: ExpiryPortalProvisionResponse;
+  }> {
+    const res = await api.post<{
+      success: boolean;
+      message: string;
+      data: AutoCutoffSettings;
+      provision: ExpiryPortalProvisionResponse;
+    }>('/billing/cutoff/provision-expiry-portal', payload);
     return res.data;
   },
 };

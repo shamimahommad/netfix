@@ -13,21 +13,23 @@ import {
   Cpu, 
   History, 
   Bell, 
-  Radio,
   Send,
   Star,
   Gift,
-  ExternalLink
+  ExternalLink,
+  Globe,
+  Router
 } from 'lucide-react';
 import { 
   billingCronService, 
   BillingCronStatusResponse, 
   AutoCutoffSettings,
-  RunCutoffResponse
+  RunCutoffResponse,
+  ExpiryPortalProvisionResponse
 } from '@/services/billingCron.service';
 import AutoCutoffSettingsModal from '@/components/billing/AutoCutoffSettingsModal';
 import { useToastContext } from '@/contexts/ToastContext';
-import { SortableTableHeader } from '@/components/common';
+import { SortableTableHeader, ModernCheckbox } from '@/components/common';
 import { useTableSort } from '@/hooks/useTableSort';
 
 export const AutoCutoffEnginePage: React.FC = () => {
@@ -38,6 +40,11 @@ export const AutoCutoffEnginePage: React.FC = () => {
   const [isSendingReminders, setIsSendingReminders] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [lastManualResult, setLastManualResult] = useState<RunCutoffResponse['data'] | null>(null);
+  const [portalPool, setPortalPool] = useState('');
+  const [portalRedirect, setPortalRedirect] = useState(false);
+  const [targetRouterId, setTargetRouterId] = useState<string>('all');
+  const [isProvisioning, setIsProvisioning] = useState(false);
+  const [provisionResult, setProvisionResult] = useState<ExpiryPortalProvisionResponse | null>(null);
 
   const {
     sortConfig: affectedSort,
@@ -50,11 +57,18 @@ export const AutoCutoffEnginePage: React.FC = () => {
     sortedRows: sortedHistory,
   } = useTableSort(data?.history || []);
 
+  const syncPortalFields = (settings?: AutoCutoffSettings) => {
+    if (!settings) return;
+    setPortalPool(settings.suspendedIpPool || '');
+    setPortalRedirect(Boolean(settings.expiryPageEnabled));
+  };
+
   const fetchStatus = async () => {
     try {
       setIsLoading(true);
       const res = await billingCronService.getStatus();
       setData(res);
+      syncPortalFields(res?.settings);
     } catch (err: any) {
       toast.error('Failed to load expiry control status');
     } finally {
@@ -104,11 +118,46 @@ export const AutoCutoffEnginePage: React.FC = () => {
     }
   };
 
-  const handleSettingsSaved = (updated: AutoCutoffSettings) => {
+  const handleSettingsSaved = (updated: AutoCutoffSettings, provision?: ExpiryPortalProvisionResponse | null) => {
     if (data) {
       setData({ ...data, settings: updated });
     }
+    syncPortalFields(updated);
+    if (provision) {
+      setProvisionResult(provision);
+    }
     fetchStatus();
+  };
+
+  const handleProvisionPortal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isProvisioning) return;
+    if (!portalPool.trim()) {
+      toast.error('MikroTik Suspended IP Pool is required (e.g. 172.30.0.2-172.30.0.254)');
+      return;
+    }
+    setIsProvisioning(true);
+    try {
+      const res = await billingCronService.provisionExpiryPortal({
+        suspendedIpPool: portalPool.trim(),
+        expiryPageEnabled: portalRedirect,
+        targetRouterId: targetRouterId === 'all' ? null : Number(targetRouterId),
+      });
+      setProvisionResult(res.provision);
+      if (data && res.data) {
+        setData({ ...data, settings: res.data });
+      }
+      if (res.success) {
+        toast.success(res.message || 'MikroTik suspended pool & expiry portal configured');
+      } else {
+        toast.error(res.message || 'Some routers failed to configure');
+      }
+      fetchStatus();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || err?.message || 'Failed to setup router suspended pool');
+    } finally {
+      setIsProvisioning(false);
+    }
   };
 
   const formatDate = (iso: string | null) => {
@@ -410,7 +459,7 @@ export const AutoCutoffEnginePage: React.FC = () => {
               <p className="text-slate-400 dark:text-slate-500 font-medium">MikroTik Action</p>
               <p className="text-sm font-bold text-slate-800 dark:text-slate-200 mt-1">
                 {data?.settings?.cutoffAction === 'suspended_profile' 
-                  ? `Pool (${data?.settings?.suspendedProfileName || 'SUSPENDED'})` 
+                  ? `Pool (${data?.settings?.suspendedIpPool || 'MUGDHO_EXPIRED'})` 
                   : 'Disable Secret + Drop Session'}
               </p>
             </div>
@@ -519,6 +568,141 @@ export const AutoCutoffEnginePage: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* MikroTik Suspended Pool & Expiry Page Auto-Setup Card */}
+      <form
+        onSubmit={handleProvisionPortal}
+        className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-sm space-y-5"
+      >
+        <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <Globe className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+              MikroTik Suspended Pool &amp; Expiry Page Auto-Setup
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Auto-creates IP Pool, managed expired profile, and optional payment portal redirect across RouterOS v6, v7 &amp; v7.18+.
+            </p>
+          </div>
+          <span
+            className={`self-start sm:self-auto px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+              portalRedirect
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800'
+                : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-800'
+            }`}
+          >
+            {portalRedirect ? 'Expiry Page Redirect ON • 1k/1k Lifted' : 'Safe Block Mode • Rate Limit 1k/1k'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+              MikroTik Suspended IP Pool
+            </label>
+            <input
+              type="text"
+              value={portalPool}
+              onChange={(e) => setPortalPool(e.target.value)}
+              placeholder="172.30.0.2-172.30.0.254 or 172.30.0.0/24"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+              Target Router(s)
+            </label>
+            <div className="relative">
+              <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                <Router className="w-4 h-4" />
+              </span>
+              <select
+                value={targetRouterId}
+                onChange={(e) => setTargetRouterId(e.target.value)}
+                className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+              >
+                <option value="all">
+                  All Active MikroTik Routers ({data?.routers?.length ?? 0})
+                </option>
+                {(data?.routers || []).map((r) => (
+                  <option key={r.network_device_id} value={String(r.network_device_id)}>
+                    {r.device_name} ({r.management_ip})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+          <div className="space-y-1">
+            <label className="inline-flex items-center gap-2.5 cursor-pointer">
+              <ModernCheckbox
+                checked={portalRedirect}
+                onChange={(checked) => setPortalRedirect(checked)}
+                ariaLabel="Auto-Open Expiry Payment Page on Expired Customer Device"
+              />
+              <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Auto-Open Expiry Payment Page on Expired Customer Device
+              </span>
+            </label>
+            <p className="text-xs text-slate-500 dark:text-slate-400 pl-7">
+              {portalRedirect
+                ? '1k/1k limit is lifted automatically. MikroTik allows only DNS + payment portal & gateways, drops all other traffic, and redirects HTTP/captive portal probes to pay portal.'
+                : 'When unchecked, profile rate-limit is automatically set to 1k/1k so expired pool clients cannot browse the internet.'}
+            </p>
+          </div>
+
+          <button
+            type="submit"
+            disabled={isProvisioning}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-sm transition-all active:scale-95 disabled:opacity-50 shrink-0"
+          >
+            {isProvisioning ? (
+              <div className="w-4 h-4 rounded-full border-2 border-white/30 border-t-white animate-spin" />
+            ) : (
+              <Settings className="w-4 h-4" />
+            )}
+            <span>{isProvisioning ? 'Configuring Routers...' : 'Save & Auto-Setup Routers'}</span>
+          </button>
+        </div>
+
+        {provisionResult && provisionResult.results && provisionResult.results.length > 0 && (
+          <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider">
+                <tr>
+                  <th className="py-2.5 px-3">Router</th>
+                  <th className="py-2.5 px-3">ROS</th>
+                  <th className="py-2.5 px-3">Pool / Profile</th>
+                  <th className="py-2.5 px-3">Rate Limit</th>
+                  <th className="py-2.5 px-3">Expiry Page</th>
+                  <th className="py-2.5 px-3">Result</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 text-slate-700 dark:text-slate-300">
+                {provisionResult.results.map((r) => (
+                  <tr key={r.routerId}>
+                    <td className="py-2.5 px-3 font-semibold text-slate-900 dark:text-white">{r.routerName}</td>
+                    <td className="py-2.5 px-3 font-mono">{r.rosVersion || '—'}</td>
+                    <td className="py-2.5 px-3 font-mono">
+                      {r.profileName} {r.poolRange ? `(${r.poolRange})` : ''}
+                    </td>
+                    <td className="py-2.5 px-3 font-semibold">{r.rateLimit}</td>
+                    <td className="py-2.5 px-3">{r.expiryRedirect ? 'Enabled' : 'Disabled'}</td>
+                    <td className="py-2.5 px-3">
+                      <span className={r.success ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-rose-600 dark:text-rose-400 font-medium'}>
+                        {r.message}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </form>
 
       {/* Execution History Table */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden">

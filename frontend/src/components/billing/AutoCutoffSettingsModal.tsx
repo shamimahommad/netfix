@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { X, Sliders, ShieldAlert, Clock, Bell, Network, FileText, CheckCircle2, Star, MessageSquare } from 'lucide-react';
-import { AutoCutoffSettings, billingCronService } from '@/services/billingCron.service';
+import { X, Sliders, ShieldAlert, Clock, Bell, FileText, Network, CheckCircle2, Star, MessageSquare, Globe } from 'lucide-react';
+import { AutoCutoffSettings, billingCronService, ExpiryPortalProvisionResponse } from '@/services/billingCron.service';
 import { useToastContext } from '@/contexts/ToastContext';
+import ModernCheckbox from '@/components/common/ModernCheckbox';
 
 const formatTimeDisplay = (timeStr: string) => {
   if (!timeStr) return '10:00 AM';
@@ -18,7 +19,7 @@ interface AutoCutoffSettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
   currentSettings: AutoCutoffSettings;
-  onSaved: (updated: AutoCutoffSettings) => void;
+  onSaved: (updated: AutoCutoffSettings, provision?: ExpiryPortalProvisionResponse | null) => void;
 }
 
 export const AutoCutoffSettingsModal: React.FC<AutoCutoffSettingsModalProps> = ({
@@ -43,10 +44,20 @@ export const AutoCutoffSettingsModal: React.FC<AutoCutoffSettingsModalProps> = (
     e.preventDefault();
     setIsSaving(true);
     try {
-      const res = await billingCronService.saveSettings(formData);
+      const shouldProvision =
+        formData.cutoffAction === 'suspended_profile' &&
+        Boolean(formData.suspendedIpPool?.trim());
+      const res = await billingCronService.saveSettings({
+        ...formData,
+        suspendedProfileName:
+          formData.cutoffAction === 'suspended_profile'
+            ? 'MUGDHO_EXPIRED'
+            : formData.suspendedProfileName,
+        provisionRouters: shouldProvision,
+      });
       if (res.success) {
         toast.success(res.message || 'Expiry control settings saved successfully');
-        onSaved(res.data);
+        onSaved(res.data, res.provision);
         onClose();
       } else {
         toast.error(res.message || 'Failed to save settings');
@@ -232,17 +243,46 @@ export const AutoCutoffSettingsModal: React.FC<AutoCutoffSettingsModalProps> = (
             </div>
 
             {formData.cutoffAction === 'suspended_profile' && (
-              <div className="p-3 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl space-y-1.5 animate-in fade-in duration-150">
-                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  MikroTik Suspended Profile Name:
-                </label>
-                <input
-                  type="text"
-                  value={formData.suspendedProfileName || ''}
-                  onChange={(e) => setFormData({ ...formData, suspendedProfileName: e.target.value })}
-                  placeholder="e.g. SUSPENDED or EXPIRED"
-                  className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs sm:text-sm text-slate-900 dark:text-white outline-none focus:border-blue-500"
-                />
+              <div className="p-4 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl space-y-3.5 animate-in fade-in duration-150">
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    MikroTik Suspended IP Pool
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.suspendedIpPool || ''}
+                    onChange={(e) => setFormData({ ...formData, suspendedIpPool: e.target.value })}
+                    placeholder="e.g. 172.30.0.2-172.30.0.254 or 172.30.0.0/24"
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs sm:text-sm font-mono text-slate-900 dark:text-white outline-none focus:border-blue-500"
+                  />
+                </div>
+
+                <div className="pt-2 border-t border-slate-200/80 dark:border-slate-700/80 flex items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <label className="inline-flex items-center gap-2.5 cursor-pointer">
+                      <ModernCheckbox
+                        checked={Boolean(formData.expiryPageEnabled)}
+                        onChange={(checked) => setFormData({ ...formData, expiryPageEnabled: checked })}
+                        ariaLabel="Auto-Open Expiry Payment Page on Client Device"
+                      />
+                      <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                        Auto-Open Expiry Payment Page on Client Device
+                      </span>
+                    </label>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                      <Globe className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                      {formData.expiryPageEnabled ? (
+                        <span>
+                          <strong className="text-emerald-600 dark:text-emerald-400">1k/1k limit lifted automatically</strong> — Firewall drops normal internet and redirects HTTP/captive portal to pay portal (ROS v6/v7/v7.18+).
+                        </span>
+                      ) : (
+                        <span>
+                          <strong className="text-amber-600 dark:text-amber-400">1k/1k rate-limit active</strong> — Profile speed is restricted to 1k/1k so expired clients cannot browse internet without redirect rules.
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                </div>
               </div>
             )}
           </div>

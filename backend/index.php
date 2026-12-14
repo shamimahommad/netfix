@@ -467,6 +467,9 @@ if ($method === 'POST' && $uri === '/billing/reminders/run') {
 if ($method === 'POST' && $uri === '/billing/cutoff/settings') {
     BillingCronController::saveSettings();
 }
+if ($method === 'POST' && $uri === '/billing/cutoff/provision-expiry-portal') {
+    BillingCronController::provisionExpiryPortal();
+}
 if ($method === 'GET' && in_array($uri, ['/saas/cron/olt/status', '/cron/olt/status', '/network/olt/cron/status'], true)) {
     OltCronController::status();
 }
