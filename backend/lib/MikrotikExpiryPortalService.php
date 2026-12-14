@@ -525,7 +525,7 @@ class MikrotikExpiryPortalService {
                     }
                 }
 
-                // 5d. NAT dstnat HTTP redirect (skip MUGDHO_PAY_ALLOW to avoid loops)
+                // 5d. NAT dstnat HTTP redirect + local router DNS redirect (skip MUGDHO_PAY_ALLOW to avoid loops)
                 $firstNatId = self::getFirstStaticRowId($api, '/ip/firewall/nat');
                 $natComment = self::COMMENT_PREFIX . ' - HTTP Redirect';
                 self::addRuleBefore(
@@ -545,7 +545,37 @@ class MikrotikExpiryPortalService {
                     $natComment
                 );
 
-                // 5e. Firewall Filter rules (at top in exact order 1..5)
+                // Redirect expired DNS to local MikroTik cache if router DNS remote requests enabled
+                // so phone and MUGDHO_PAY_ALLOW always resolve identical CDN/Cloudflare IPs cleanly.
+                $routerDnsEnabled = false;
+                try {
+                    $dnsRows = $api->comm('/ip/dns/print');
+                    if (is_array($dnsRows) && isset($dnsRows[0]['allow-remote-requests'])) {
+                        $routerDnsEnabled = in_array(strtolower((string)$dnsRows[0]['allow-remote-requests']), ['true', 'yes', '1'], true);
+                    }
+                } catch (\Throwable $ignored) {}
+                if ($routerDnsEnabled) {
+                    foreach (['udp', 'tcp'] as $dnsProto) {
+                        $dnsNatComment = self::COMMENT_PREFIX . ' - DNS Cache ' . strtoupper($dnsProto);
+                        self::addRuleBefore(
+                            $api,
+                            '/ip/firewall/nat',
+                            [
+                                '=chain=dstnat',
+                                '=protocol=' . $dnsProto,
+                                '=dst-port=53',
+                                '=src-address-list=' . self::EXPIRED_ADDR_LIST,
+                                '=action=redirect',
+                                '=to-ports=53',
+                                '=comment=' . $dnsNatComment,
+                            ],
+                            $firstNatId,
+                            $dnsNatComment
+                        );
+                    }
+                }
+
+                // 5e. Firewall Filter rules (at top in exact order; reject instead of drop for instant browser fallback)
                 $firstFilterId = self::getFirstStaticRowId($api, '/ip/firewall/filter');
                 $filterRules = [
                     [
@@ -555,6 +585,22 @@ class MikrotikExpiryPortalService {
                         '=dst-port=' . $proxyPort,
                         '=action=accept',
                         '=comment=' . self::COMMENT_PREFIX . ' - Proxy Input',
+                    ],
+                    [
+                        '=chain=input',
+                        '=src-address-list=' . self::EXPIRED_ADDR_LIST,
+                        '=protocol=udp',
+                        '=dst-port=53',
+                        '=action=accept',
+                        '=comment=' . self::COMMENT_PREFIX . ' - Router DNS UDP',
+                    ],
+                    [
+                        '=chain=input',
+                        '=src-address-list=' . self::EXPIRED_ADDR_LIST,
+                        '=protocol=tcp',
+                        '=dst-port=53',
+                        '=action=accept',
+                        '=comment=' . self::COMMENT_PREFIX . ' - Router DNS TCP',
                     ],
                     [
                         '=chain=forward',
@@ -575,15 +621,25 @@ class MikrotikExpiryPortalService {
                     [
                         '=chain=forward',
                         '=src-address-list=' . self::EXPIRED_ADDR_LIST,
+                        '=protocol=tcp',
                         '=dst-address-list=' . self::PAY_ALLOW_LIST,
                         '=action=accept',
-                        '=comment=' . self::COMMENT_PREFIX . ' - Allow Payment',
+                        '=comment=' . self::COMMENT_PREFIX . ' - Allow Payment TCP',
                     ],
                     [
                         '=chain=forward',
                         '=src-address-list=' . self::EXPIRED_ADDR_LIST,
-                        '=action=drop',
-                        '=comment=' . self::COMMENT_PREFIX . ' - Drop Internet',
+                        '=protocol=tcp',
+                        '=action=reject',
+                        '=reject-with=tcp-reset',
+                        '=comment=' . self::COMMENT_PREFIX . ' - Reject Other TCP',
+                    ],
+                    [
+                        '=chain=forward',
+                        '=src-address-list=' . self::EXPIRED_ADDR_LIST,
+                        '=action=reject',
+                        '=reject-with=icmp-net-prohibited',
+                        '=comment=' . self::COMMENT_PREFIX . ' - Reject Other Traffic',
                     ],
                 ];
                 foreach ($filterRules as $ruleParams) {
