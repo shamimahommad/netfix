@@ -289,6 +289,8 @@ function AppContent() {
           ) : surface === 'pay' ? (
             <Routes>
               <Route path="/" element={<PublicTopupPage />} />
+              <Route path="/public/topup" element={<PublicTopupPage />} />
+              <Route path="/topup" element={<PublicTopupPage />} />
               <Route path="/p/:tenantId/:q" element={<PublicTopupPage />} />
               <Route path="/expired" element={<PublicTopupPage />} />
               <Route path="/expired/:tenantId" element={<PublicTopupPage />} />

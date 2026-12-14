@@ -1269,6 +1269,9 @@ if ($method === 'GET' && ($uri === '/public/topup/payment-methods' || $uri === '
 if ($method === 'POST' && ($uri === '/public/topup/initiate' || $uri === '/topup/initiate')) {
     PublicTopupController::initiate();
 }
+if ($method === 'POST' && ($uri === '/public/topup/confirm' || $uri === '/topup/confirm')) {
+    PublicTopupController::confirm();
+}
 if ($method === 'GET' && ($uri === '/public/topup' || $uri === '/topup' || $uri === '/customer/payment-callback')) {
     PaymentGatewayController::handlePublicTopupGetCallback();
 }

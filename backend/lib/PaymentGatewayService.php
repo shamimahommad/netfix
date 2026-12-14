@@ -857,7 +857,8 @@ class PaymentGatewayService {
         float $amount,
         ?int $customerId = null,
         ?int $invoiceId = null,
-        array $rawResponse = []
+        array $rawResponse = [],
+        bool $runMikrotikSync = true
     ): array {
         $db->beginTransaction();
 
@@ -1190,10 +1191,12 @@ class PaymentGatewayService {
                 $stmtCust->execute(['cid' => $customerId]);
 
                 // Instant MikroTik unblock & profile restoration
-                try {
-                    $mikrotikResult = MikrotikSyncService::renewCustomer($db, $customerId);
-                } catch (\Throwable $mke) {
-                    $mikrotikResult = ['success' => false, 'message' => $mke->getMessage()];
+                if ($runMikrotikSync) {
+                    try {
+                        $mikrotikResult = MikrotikSyncService::renewCustomer($db, $customerId);
+                    } catch (\Throwable $mke) {
+                        $mikrotikResult = ['success' => false, 'message' => $mke->getMessage()];
+                    }
                 }
 
                 // 4. Double-Entry Multi-Tier Margin Split Disbursement

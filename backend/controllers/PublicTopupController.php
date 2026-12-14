@@ -239,7 +239,7 @@ class PublicTopupController {
             Response::error('Target customer or reseller ID is required', 400);
         }
 
-        $callbackUrl = PaymentGatewayController::getFrontendBaseUrl() . "/public/topup";
+        $callbackUrl = PaymentGatewayController::getFrontendBaseUrl() . "/api/v1/public/topup";
 
         $res = PaymentGatewayService::initiatePayment(
             $db,
@@ -260,6 +260,89 @@ class PublicTopupController {
             'success' => true,
             'payment_url' => $res['payment_url'],
             'transaction_ref' => $res['transaction_ref'],
+        ]);
+    }
+
+    /**
+     * Confirm public topup payment after gateway redirect fallback
+     * POST /public/topup/confirm
+     */
+    public static function confirm(): void {
+        RateLimiter::enforce('public_topup_confirm', RateLimiter::getClientIp(), 15, 60);
+        $body = json_decode(file_get_contents('php://input'), true) ?: [];
+        $paymentId = trim((string)($body['paymentID'] ?? ($body['payment_id'] ?? ($body['order_id'] ?? ($body['tran_id'] ?? '')))));
+        if ($paymentId === '') {
+            Response::error('Payment ID is required', 400);
+        }
+
+        $db = Database::getConnection();
+        $stmtIntent = $db->prepare("SELECT * FROM payment_intents 
+            WHERE (gateway_payment_id = :gpid OR transaction_ref = :ref OR id = :iid) 
+            ORDER BY id DESC LIMIT 1");
+        $stmtIntent->execute([
+            'gpid' => $paymentId,
+            'ref' => $paymentId,
+            'iid' => is_numeric($paymentId) ? (int)$paymentId : 0,
+        ]);
+        $intent = $stmtIntent->fetch();
+        if (!$intent) {
+            Response::error('Payment record not found', 404);
+        }
+
+        $intentMeta = json_decode((string)($intent['metadata'] ?? '{}'), true) ?: [];
+        if (($intentMeta['flow'] ?? '') !== 'public_topup') {
+            Response::error('Invalid payment confirmation flow', 403);
+        }
+
+        $tenantId = (int)$intent['tenant_id'];
+        $customerId = $intent['customer_id'] ? (int)$intent['customer_id'] : null;
+        $amount = (float)$intent['amount'];
+        $gateway = (string)$intent['gateway'];
+        $trxId = (string)($intent['transaction_ref'] ?: $paymentId);
+
+        if ($intent['status'] === 'completed' || !empty($intentMeta['settled'])) {
+            Response::json([
+                'success' => true,
+                'result' => 'success',
+                'txn_id' => $trxId,
+                'amount' => $amount,
+                'gateway' => $gateway,
+                'message' => 'Payment confirmed and account renewed.',
+            ]);
+            return;
+        }
+
+        $verifyParams = array_merge($body, ['_force_global' => !empty($intentMeta['used_global_gateway'])]);
+        $verifyRes = PaymentGatewayController::verifyGatewayTransaction($db, $tenantId, $gateway, $paymentId, $amount, $verifyParams);
+        if (empty($verifyRes['success'])) {
+            Response::error($verifyRes['message'] ?? 'Payment verification failed', 402);
+        }
+
+        $trxId = (string)$verifyRes['trxID'];
+        $amount = (float)$verifyRes['amount'];
+        $settleRes = PaymentGatewayService::processPaymentSuccess(
+            $db,
+            $tenantId,
+            $gateway,
+            $paymentId,
+            $trxId,
+            $amount,
+            $customerId,
+            $intent['invoice_id'] ? (int)$intent['invoice_id'] : null,
+            $verifyRes['data'] ?? $body
+        );
+
+        if (empty($settleRes['success'])) {
+            Response::error($settleRes['message'] ?? 'Unable to complete payment', 500);
+        }
+
+        Response::json([
+            'success' => true,
+            'result' => 'success',
+            'txn_id' => $trxId,
+            'amount' => $amount,
+            'gateway' => $gateway,
+            'message' => 'Payment confirmed! Internet connection reactivated immediately.',
         ]);
     }
 }

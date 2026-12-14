@@ -138,7 +138,7 @@ class PaymentGatewayController {
     /**
      * Server-to-server payment gateway verification. Fails closed unless verified.
      */
-    private static function verifyGatewayTransaction(
+    public static function verifyGatewayTransaction(
         PDO $db,
         int $tenantId,
         string $gateway,
@@ -791,8 +791,10 @@ class PaymentGatewayController {
         $verified = false;
         $trxId = (string)($intent['transaction_ref'] ?: $paymentId);
 
+        $deferMikrotik = ($customerId !== null && function_exists('fastcgi_finish_request'));
         if ($intent['status'] === 'completed' || !empty($intentMeta['settled'])) {
             $verified = true;
+            $deferMikrotik = false;
         } elseif ($isSuccessStatus) {
             $verifyParams = array_merge($params, ['_force_global' => !empty($intentMeta['used_global_gateway'])]);
             $verifyRes = self::verifyGatewayTransaction($db, $tenantId, $gateway, $paymentId, $amount, $verifyParams);
@@ -810,30 +812,43 @@ class PaymentGatewayController {
                     $amount,
                     $customerId,
                     $intent['invoice_id'] ? (int)$intent['invoice_id'] : null,
-                    $verifyRes['data'] ?? $params
+                    $verifyRes['data'] ?? $params,
+                    !$deferMikrotik
                 );
             }
         }
 
+        $baseUrl = self::getFrontendBaseUrl();
+        $baseHost = strtolower((string)(parse_url($baseUrl, PHP_URL_HOST) ?: ''));
+        $topupPath = str_starts_with($baseHost, 'pay.') ? '/' : '/public/topup';
+
         if ($verified) {
             if (($intentMeta['flow'] ?? '') === 'balance_topup') {
-                $redirectUrl = self::getFrontendBaseUrl() . "/dashboard/topup-balance?status=success&paymentID=" . urlencode($paymentId) . "&trx_id=" . urlencode($trxId);
+                $redirectUrl = $baseUrl . "/dashboard/topup-balance?status=success&paymentID=" . urlencode($paymentId) . "&trx_id=" . urlencode($trxId);
                 header("Location: {$redirectUrl}");
+                if ($deferMikrotik && $customerId) {
+                    fastcgi_finish_request();
+                    try { MikrotikSyncService::renewCustomer($db, $customerId); } catch (\Throwable $ignored) {}
+                }
                 exit;
             }
 
-            $redirectUrl = self::getFrontendBaseUrl() . "/public/topup?result=success&txn_id=" . urlencode($trxId) . "&gateway=" . urlencode($gateway) . "&amount=" . urlencode((string)$amount) . "&paymentID=" . urlencode($paymentId);
+            $redirectUrl = $baseUrl . $topupPath . "?result=success&txn_id=" . urlencode($trxId) . "&gateway=" . urlencode($gateway) . "&amount=" . urlencode((string)$amount) . "&paymentID=" . urlencode($paymentId);
             header("Location: {$redirectUrl}");
+            if ($deferMikrotik && $customerId) {
+                fastcgi_finish_request();
+                try { MikrotikSyncService::renewCustomer($db, $customerId); } catch (\Throwable $ignored) {}
+            }
             exit;
         }
 
         if (($intentMeta['flow'] ?? '') === 'balance_topup') {
-            $redirectUrl = self::getFrontendBaseUrl() . "/dashboard/topup-balance?status=cancel&paymentID=" . urlencode($paymentId) . "&gateway=" . urlencode($gateway);
+            $redirectUrl = $baseUrl . "/dashboard/topup-balance?status=cancel&paymentID=" . urlencode($paymentId) . "&gateway=" . urlencode($gateway);
             header("Location: {$redirectUrl}");
             exit;
         }
 
-        $redirectUrl = self::getFrontendBaseUrl() . "/public/topup?result=cancel&paymentID=" . urlencode($paymentId) . "&gateway=" . urlencode($gateway);
+        $redirectUrl = $baseUrl . $topupPath . "?result=cancel&paymentID=" . urlencode($paymentId) . "&gateway=" . urlencode($gateway);
         header("Location: {$redirectUrl}");
         exit;
     }

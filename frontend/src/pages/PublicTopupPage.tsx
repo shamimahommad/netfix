@@ -80,6 +80,14 @@ export default function PublicTopupPage() {
   const pathParams = useParams<{ tenantId?: string; q?: string }>();
   const location = useLocation();
   const resultParam = searchParams.get('result');
+  const paymentIdParam =
+    searchParams.get('paymentID') ||
+    searchParams.get('payment_id') ||
+    searchParams.get('order_id') ||
+    searchParams.get('tran_id') ||
+    '';
+  const gatewayStatusParam = (searchParams.get('status') || '').toLowerCase();
+  const valIdParam = searchParams.get('val_id') || '';
   const txnIdParam = searchParams.get('txn_id') || searchParams.get('transaction_ref') || '';
   const amountParam = searchParams.get('amount') || '';
   const gatewayParam = searchParams.get('gateway') || '';
@@ -93,8 +101,11 @@ export default function PublicTopupPage() {
     location.pathname.startsWith('/p/');
 
   const [showExpiredIntro, setShowExpiredIntro] = useState<boolean>(
-    () => isExpiredLanding && !resultParam
+    () => isExpiredLanding && !resultParam && !paymentIdParam
   );
+  const [confirmingGateway, setConfirmingGateway] = useState<boolean>(false);
+  const [confirmGatewayError, setConfirmGatewayError] = useState<string | null>(null);
+  const confirmAttemptedRef = useRef<string>('');
   const [query, setQuery] = useState(qFromUrl);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -133,8 +144,65 @@ export default function PublicTopupPage() {
   };
 
   useEffect(() => {
-    setShowExpiredIntro(isExpiredLanding && !resultParam);
-  }, [isExpiredLanding, resultParam]);
+    setShowExpiredIntro(isExpiredLanding && !resultParam && !paymentIdParam);
+  }, [isExpiredLanding, resultParam, paymentIdParam]);
+
+  useEffect(() => {
+    if (resultParam || !paymentIdParam) return;
+    const isGwSuccess = ['success', 'completed', 'valid', 'validated'].includes(gatewayStatusParam);
+    if (!isGwSuccess) {
+      if (['cancel', 'cancelled', 'failure', 'failed'].includes(gatewayStatusParam)) {
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.set('result', 'cancel');
+            return next;
+          },
+          { replace: true }
+        );
+      }
+      return;
+    }
+
+    if (confirmAttemptedRef.current === paymentIdParam) return;
+    confirmAttemptedRef.current = paymentIdParam;
+    setConfirmingGateway(true);
+    setConfirmGatewayError(null);
+
+    api
+      .post<{
+        success: boolean;
+        result?: string;
+        txn_id?: string;
+        amount?: number | string;
+        gateway?: string;
+        message?: string;
+      }>('/public/topup/confirm', {
+        paymentID: paymentIdParam,
+        status: gatewayStatusParam,
+        val_id: valIdParam || undefined,
+      })
+      .then(({ data }) => {
+        setSearchParams(
+          () => {
+            const next = new URLSearchParams();
+            next.set('result', 'success');
+            if (data?.txn_id) next.set('txn_id', String(data.txn_id));
+            if (data?.amount !== undefined && data?.amount !== null) next.set('amount', String(data.amount));
+            if (data?.gateway) next.set('gateway', String(data.gateway));
+            return next;
+          },
+          { replace: true }
+        );
+      })
+      .catch((err: any) => {
+        const msg = err?.response?.data?.message || err?.message || 'Could not confirm payment. Please contact support.';
+        setConfirmGatewayError(typeof msg === 'string' ? msg : 'Payment confirmation failed.');
+      })
+      .finally(() => {
+        setConfirmingGateway(false);
+      });
+  }, [resultParam, paymentIdParam, gatewayStatusParam, valIdParam, setSearchParams]);
 
   useEffect(() => {
     const q = (qFromUrl || '').trim();
@@ -298,6 +366,52 @@ export default function PublicTopupPage() {
       </div>
     </header>
   );
+
+  // =========================================================================
+  // VIEW: GATEWAY CALLBACK CONFIRMATION (Fallback when redirected to SPA)
+  // =========================================================================
+  if (!resultParam && (confirmingGateway || confirmGatewayError)) {
+    return (
+      <div className="min-h-[100dvh] w-full bg-[#eef2f7] dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 flex flex-col justify-between relative overflow-x-hidden transition-colors duration-200">
+        {renderStudioBackdrop()}
+        {renderTopBar()}
+        <main className="relative z-10 flex-1 flex flex-col justify-center items-center px-4 py-6">
+          <div className="w-full sm:max-w-[440px] bg-white dark:bg-[#141a24] rounded-[26px] border border-slate-200/90 dark:border-white/[0.09] shadow-xl p-7 text-center space-y-4">
+            {confirmingGateway ? (
+              <>
+                <Loader2 className="w-10 h-10 animate-spin text-emerald-600 dark:text-emerald-400 mx-auto" />
+                <h1 className="text-xl font-semibold text-slate-900 dark:text-white">
+                  Confirming payment...
+                </h1>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Please wait while we verify your payment and reactivate your connection.
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-500/15 border border-rose-500/25 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+                  <XCircle className="w-7 h-7" strokeWidth={2} />
+                </div>
+                <h1 className="text-xl font-semibold text-slate-900 dark:text-white">
+                  Payment Not Completed
+                </h1>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {confirmGatewayError}
+                </p>
+                <Link
+                  to={topupBasePath}
+                  className="inline-flex items-center justify-center gap-2 w-full h-11 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  <span>Try Again</span>
+                </Link>
+              </>
+            )}
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   // =========================================================================
   // VIEW: PAYMENT RESULT (Success / Failure Return)
