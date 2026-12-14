@@ -262,7 +262,7 @@ class MikrotikExpiryPortalService {
             if (($row['dynamic'] ?? 'false') === 'true') continue;
             if ($requiredListName !== null && (string)($row['list'] ?? '') !== $requiredListName) continue;
             $comment = (string)($row['comment'] ?? '');
-            if (str_starts_with($comment, self::COMMENT_PREFIX)) {
+            if (str_starts_with($comment, self::COMMENT_PREFIX) || str_starts_with($comment, 'mugdho-u-')) {
                 try {
                     self::execCmd($api, "{$tablePath}/remove", ['=.id=' . $row['.id']]);
                     $removed++;
@@ -396,7 +396,16 @@ class MikrotikExpiryPortalService {
                 ];
             }
 
-            // 3. Create or update PPP profile (auto toggle rate-limit: 1k/1k when Expiry Page OFF, lifted when ON)
+            $hosts = self::resolvePortalHosts($tenantId);
+            $payHost = $hosts['payHost'];
+            $onDownScript = ':do { /ip proxy access remove [find comment=("mugdho-u-" . $user)] } on-error={}; :do { /ip proxy access remove [find src-address=$"remote-address" comment~"^mugdho-u-"] } on-error={}';
+            if ($isRos6) {
+                $onUpScript = ':do { /ip proxy access remove [find comment=("mugdho-u-" . $user)] } on-error={}; :do { /ip proxy access remove [find src-address=$"remote-address" comment~"^mugdho-u-"] } on-error={}; :local u ("' . $payHost . '/p/' . $tenantId . '/" . $user); :local f [/ip proxy access find]; :if ([:len $f] > 0) do={ /ip proxy access add src-address=$"remote-address" action=deny redirect-to=$u place-before=($f->0) comment=("mugdho-u-" . $user) } else={ /ip proxy access add src-address=$"remote-address" action=deny redirect-to=$u comment=("mugdho-u-" . $user) }';
+            } else {
+                $onUpScript = ':do { /ip proxy access remove [find comment=("mugdho-u-" . $user)] } on-error={}; :do { /ip proxy access remove [find src-address=$"remote-address" comment~"^mugdho-u-"] } on-error={}; :local u ("http://' . $payHost . '/p/' . $tenantId . '/" . $user); :local f [/ip proxy access find]; :if ([:len $f] > 0) do={ :do { /ip proxy access add src-address=$"remote-address" action=redirect action-data=$u place-before=($f->0) comment=("mugdho-u-" . $user) } on-error={ /ip proxy access add src-address=$"remote-address" action=deny redirect-to=("' . $payHost . '/p/' . $tenantId . '/" . $user) place-before=($f->0) comment=("mugdho-u-" . $user) } } else={ :do { /ip proxy access add src-address=$"remote-address" action=redirect action-data=$u comment=("mugdho-u-" . $user) } on-error={ /ip proxy access add src-address=$"remote-address" action=deny redirect-to=("' . $payHost . '/p/' . $tenantId . '/" . $user) comment=("mugdho-u-" . $user) } }';
+            }
+
+            // 3. Create or update PPP profile (auto toggle rate-limit & on-up/on-down dynamic ID redirect)
             if ($existingProfile === null) {
                 $profAddParams = [
                     '=name=' . $profileName,
@@ -408,6 +417,9 @@ class MikrotikExpiryPortalService {
                 ];
                 if (!$expiryPageEnabled) {
                     $profAddParams[] = '=rate-limit=1k/1k';
+                } else {
+                    $profAddParams[] = '=on-up=' . $onUpScript;
+                    $profAddParams[] = '=on-down=' . $onDownScript;
                 }
                 self::execCmd($api, '/ppp/profile/add', $profAddParams);
             } else {
@@ -421,8 +433,18 @@ class MikrotikExpiryPortalService {
                 }
                 if (!$expiryPageEnabled) {
                     $profSetParams[] = '=rate-limit=1k/1k';
-                } elseif (!empty($existingProfile['rate-limit'])) {
-                    $profSetParams[] = '=rate-limit=';
+                    if (!empty($existingProfile['on-up'])) {
+                        $profSetParams[] = '=on-up=';
+                    }
+                    if (!empty($existingProfile['on-down'])) {
+                        $profSetParams[] = '=on-down=';
+                    }
+                } else {
+                    if (!empty($existingProfile['rate-limit'])) {
+                        $profSetParams[] = '=rate-limit=';
+                    }
+                    $profSetParams[] = '=on-up=' . $onUpScript;
+                    $profSetParams[] = '=on-down=' . $onDownScript;
                 }
                 self::execCmd($api, '/ppp/profile/set', $profSetParams);
             }
@@ -433,9 +455,8 @@ class MikrotikExpiryPortalService {
             self::removeManagedRows($api, '/ip/proxy/access');
             self::removeManagedRows($api, '/ip/firewall/address-list', self::PAY_ALLOW_LIST);
 
-            // 5. If Expiry Page Open is enabled, configure Walled Garden + Firewall Drop + Web Proxy Redirect
+            // 5. If Expiry Page Open is enabled, configure Walled Garden + Firewall + Web Proxy Redirect
             $proxyPort = 8080;
-            $hosts = self::resolvePortalHosts($tenantId);
             if ($expiryPageEnabled) {
                 // 5a. Address list MUGDHO_PAY_ALLOW
                 $existingListRows = $api->comm('/ip/firewall/address-list/print');
@@ -500,7 +521,8 @@ class MikrotikExpiryPortalService {
                 );
 
                 $redirectComment = self::COMMENT_PREFIX . ' - Redirect Expired';
-                $redirectUrlV7 = 'http://' . $hosts['payHost'];
+                $redirectUrlV7 = 'http://' . $hosts['payHost'] . '/expired/' . $tenantId;
+                $redirectUrlV6 = $hosts['payHost'] . '/expired/' . $tenantId;
                 if ($isRos6) {
                     self::addRuleBefore(
                         $api,
@@ -508,7 +530,7 @@ class MikrotikExpiryPortalService {
                         [
                             '=src-address=' . $effectivePoolSpec['proxySrcSpec'],
                             '=action=deny',
-                            '=redirect-to=' . $hosts['payHost'],
+                            '=redirect-to=' . $redirectUrlV6,
                             '=comment=' . $redirectComment,
                         ],
                         $firstProxyId,
@@ -535,7 +557,7 @@ class MikrotikExpiryPortalService {
                             [
                                 '=src-address=' . $effectivePoolSpec['proxySrcSpec'],
                                 '=action=deny',
-                                '=redirect-to=' . $hosts['payHost'],
+                                '=redirect-to=' . $redirectUrlV6,
                                 '=comment=' . $redirectComment,
                             ],
                             $firstProxyId,

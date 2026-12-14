@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { useSearchParams, Link } from 'react-router-dom';
+import { useSearchParams, useParams, useLocation, Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   CreditCard,
@@ -43,6 +43,7 @@ type LookupResultCustomer = {
   payable_amount: number;
   current_expire_date: string | null;
   new_expire_date: string | null;
+  is_expired?: boolean;
 };
 
 type LookupResultReseller = {
@@ -78,13 +79,21 @@ export default function PublicTopupPage() {
   const topupBasePath = getPortalSurface() === 'pay' ? '/' : '/topup';
 
   const [searchParams, setSearchParams] = useSearchParams();
+  const pathParams = useParams<{ tenantId?: string; q?: string }>();
+  const location = useLocation();
   const resultParam = searchParams.get('result');
   const txnIdParam = searchParams.get('txn_id') || searchParams.get('transaction_ref') || '';
   const amountParam = searchParams.get('amount') || '';
   const gatewayParam = searchParams.get('gateway') || '';
 
-  const qFromUrl = searchParams.get('q') || '';
-  const tenantIdFromUrl = searchParams.get('tenant_id') || searchParams.get('tenant') || '';
+  const qFromPath = pathParams.q ? decodeURIComponent(pathParams.q) : '';
+  const qFromUrl = (searchParams.get('q') || qFromPath || '').trim();
+  const tenantIdFromUrl = (searchParams.get('tenant_id') || searchParams.get('tenant') || pathParams.tenantId || '').trim();
+  const isExpiredLanding =
+    searchParams.get('expired') === '1' ||
+    location.pathname.startsWith('/expired') ||
+    location.pathname.startsWith('/p/');
+
   const [query, setQuery] = useState(qFromUrl);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -147,7 +156,7 @@ export default function PublicTopupPage() {
     });
 
     lastAutoSearchKey.current = `${tenantIdFromUrl}|${q}`;
-    await runLookup(q);
+    await runLookup(q, tenantIdFromUrl);
   };
 
   useEffect(() => {
@@ -208,6 +217,28 @@ export default function PublicTopupPage() {
     } finally {
       setPayLoading(null);
     }
+  };
+
+  const showExpiredBanner =
+    isExpiredLanding || (result?.type === 'customer' && Boolean(result.is_expired));
+
+  const renderExpiredNoticeBanner = () => {
+    if (!showExpiredBanner) return null;
+    return (
+      <div className="mb-4 p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-500/30 flex items-start gap-3">
+        <div className="w-8 h-8 rounded-xl bg-rose-500/15 border border-rose-500/25 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0 mt-0.5">
+          <AlertCircle className="w-4 h-4" strokeWidth={2} />
+        </div>
+        <div className="min-w-0">
+          <p className="text-xs sm:text-[13px] font-bold text-rose-700 dark:text-rose-300 leading-snug">
+            আপনার অ্যাকাউন্টের মেয়াদ শেষ হয়েছে • Account Expired
+          </p>
+          <p className="text-[11px] sm:text-xs text-rose-700/90 dark:text-rose-200/90 mt-1 leading-relaxed">
+            ইন্টারনেট সংযোগ পুনরায় সচল করতে অনুগ্রহ করে নিচে পেমেন্ট সম্পন্ন করুন। পেমেন্টের পরপরই লাইন অটো চালু হয়ে যাবে।
+          </p>
+        </div>
+      </div>
+    );
   };
 
   const renderStudioBackdrop = () => (
@@ -468,6 +499,22 @@ export default function PublicTopupPage() {
                 <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-white/[0.16]" />
               </div>
 
+              {renderExpiredNoticeBanner()}
+
+              {loading && qFromUrl && !error ? (
+                <div className="py-10 text-center space-y-3">
+                  <Loader2 className="w-7 h-7 animate-spin text-emerald-600 dark:text-emerald-400 mx-auto" />
+                  <div>
+                    <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                      আপনার অ্যাকাউন্ট তথ্য লোড হচ্ছে...
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-mono">
+                      {qFromUrl}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <>
               <div className="hidden sm:flex items-center gap-3.5 mb-6">
                 <div className="w-12 h-12 rounded-2xl bg-slate-50 dark:bg-[#1a2230] p-1.5 border border-slate-200/90 dark:border-white/[0.1] shadow-[0_8px_18px_-6px_rgba(15,23,42,0.16),inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-[0_10px_22px_-6px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.12)] shrink-0">
                   <img src="/logo-icon.svg" alt="Mugdho" className="w-full h-full rounded-xl" />
@@ -571,6 +618,8 @@ export default function PublicTopupPage() {
                 </span>
                 <span>Zero extra fee</span>
               </div>
+                </>
+              )}
             </motion.div>
           </div>
         )}
@@ -607,6 +656,8 @@ export default function PublicTopupPage() {
                 <div className="sm:hidden flex justify-center">
                   <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-white/[0.16]" />
                 </div>
+
+                {renderExpiredNoticeBanner()}
 
                 {/* Account Identity Header */}
                 <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-200/80 dark:border-white/[0.08]">

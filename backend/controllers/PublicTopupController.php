@@ -100,6 +100,18 @@ class PublicTopupController {
             $rawName = (string)($cust['full_name'] ?? 'Subscriber');
             $maskedName = mb_substr($rawName, 0, 2) . str_repeat('*', max(3, mb_strlen($rawName) - 2));
 
+            $billingStatus = (string)($cust['billing_status'] ?? '');
+            $custStatus = strtolower(trim((string)($cust['status'] ?? '')));
+            $svcStatus = strtolower(trim((string)($cust['service_status'] ?? '')));
+            $expTs = $currentExpires ? strtotime((string)$currentExpires) : false;
+            $isExpired = (
+                strcasecmp($billingStatus, 'Expired') === 0
+                || $custStatus === 'suspended'
+                || $svcStatus === 'inactive'
+                || $svcStatus === 'suspended'
+                || ($expTs !== false && $expTs < time())
+            );
+
             Response::json([
                 'type' => 'customer',
                 'tenant_id' => $tid,
@@ -113,6 +125,7 @@ class PublicTopupController {
                 'payable_amount' => $payable,
                 'current_expire_date' => $currentExpires,
                 'new_expire_date' => $newExpires,
+                'is_expired' => $isExpired,
             ]);
             return;
         }

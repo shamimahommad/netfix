@@ -250,6 +250,9 @@ function AppContent() {
       <Route path="/payments/simulator" element={<MockGatewayCheckoutPage />} />
       <Route path="/topup" element={<PublicTopupPage />} />
       <Route path="/public/topup" element={<PublicTopupPage />} />
+      <Route path="/p/:tenantId/:q" element={<PublicTopupPage />} />
+      <Route path="/expired" element={<PublicTopupPage />} />
+      <Route path="/expired/:tenantId" element={<PublicTopupPage />} />
 
       {/* Customer portal: layout with sidebar + nested pages */}
       <Route
@@ -286,6 +289,9 @@ function AppContent() {
           ) : surface === 'pay' ? (
             <Routes>
               <Route path="/" element={<PublicTopupPage />} />
+              <Route path="/p/:tenantId/:q" element={<PublicTopupPage />} />
+              <Route path="/expired" element={<PublicTopupPage />} />
+              <Route path="/expired/:tenantId" element={<PublicTopupPage />} />
               {customerRoutes}
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
