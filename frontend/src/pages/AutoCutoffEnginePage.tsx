@@ -25,7 +25,8 @@ import {
   BillingCronStatusResponse, 
   AutoCutoffSettings,
   RunCutoffResponse,
-  ExpiryPortalProvisionResponse
+  ExpiryPortalProvisionResponse,
+  RouterCutoffMode
 } from '@/services/billingCron.service';
 import AutoCutoffSettingsModal from '@/components/billing/AutoCutoffSettingsModal';
 import { useToastContext } from '@/contexts/ToastContext';
@@ -45,6 +46,8 @@ export const AutoCutoffEnginePage: React.FC = () => {
   const [targetRouterId, setTargetRouterId] = useState<string>('all');
   const [isProvisioning, setIsProvisioning] = useState(false);
   const [provisionResult, setProvisionResult] = useState<ExpiryPortalProvisionResponse | null>(null);
+  const [routerDrafts, setRouterDrafts] = useState<Record<string, { mode: RouterCutoffMode; pool: string }>>({});
+  const [savingRouterId, setSavingRouterId] = useState<string | null>(null);
 
   const {
     sortConfig: affectedSort,
@@ -57,10 +60,22 @@ export const AutoCutoffEnginePage: React.FC = () => {
     sortedRows: sortedHistory,
   } = useTableSort(data?.history || []);
 
-  const syncPortalFields = (settings?: AutoCutoffSettings) => {
-    if (!settings) return;
-    setPortalPool(settings.suspendedIpPool || '');
-    setPortalRedirect(Boolean(settings.expiryPageEnabled));
+  const syncPortalFields = (settings?: AutoCutoffSettings, routersList?: BillingCronStatusResponse['routers']) => {
+    if (settings) {
+      setPortalPool(settings.suspendedIpPool || '');
+      setPortalRedirect(Boolean(settings.expiryPageEnabled));
+    }
+    if (routersList) {
+      const nextDrafts: Record<string, { mode: RouterCutoffMode; pool: string }> = {};
+      for (const r of routersList) {
+        const rid = String(r.network_device_id);
+        nextDrafts[rid] = {
+          mode: r.policy?.rawMode || 'inherit',
+          pool: r.policy?.suspendedIpPool || settings?.suspendedIpPool || '',
+        };
+      }
+      setRouterDrafts(nextDrafts);
+    }
   };
 
   const fetchStatus = async () => {
@@ -68,7 +83,7 @@ export const AutoCutoffEnginePage: React.FC = () => {
       setIsLoading(true);
       const res = await billingCronService.getStatus();
       setData(res);
-      syncPortalFields(res?.settings);
+      syncPortalFields(res?.settings, res?.routers);
     } catch (err: any) {
       toast.error('Failed to load expiry control status');
     } finally {
@@ -157,6 +172,44 @@ export const AutoCutoffEnginePage: React.FC = () => {
       toast.error(err?.response?.data?.message || err?.message || 'Failed to setup router suspended pool');
     } finally {
       setIsProvisioning(false);
+    }
+  };
+
+  const handleSaveRouterPolicy = async (routerId: number) => {
+    const ridKey = String(routerId);
+    const draft = routerDrafts[ridKey] || { mode: 'inherit' as RouterCutoffMode, pool: portalPool };
+    const effectiveMode =
+      draft.mode === 'inherit'
+        ? (data?.settings?.cutoffAction === 'suspended_profile'
+            ? (data?.settings?.expiryPageEnabled ? 'expiry_page' : 'suspended_pool_1k')
+            : 'disable_secret')
+        : draft.mode;
+
+    if ((effectiveMode === 'suspended_pool_1k' || effectiveMode === 'expiry_page') && !draft.pool.trim()) {
+      toast.error('Please enter a Suspended IP Pool for this router (e.g. 172.30.0.2-172.30.0.254)');
+      return;
+    }
+
+    setSavingRouterId(ridKey);
+    try {
+      const res = await billingCronService.saveRouterPolicy({
+        routerId,
+        mode: draft.mode,
+        suspendedIpPool: draft.pool.trim(),
+        applyToRouter: true,
+      });
+      if (res.data) {
+        setData(res.data);
+        syncPortalFields(res.data.settings, res.data.routers);
+      }
+      if (res.provision) {
+        setProvisionResult(res.provision);
+      }
+      toast.success(res.message || 'Router policy saved and applied');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || err?.message || 'Failed to update router policy');
+    } finally {
+      setSavingRouterId(null);
     }
   };
 
@@ -703,6 +756,214 @@ export const AutoCutoffEnginePage: React.FC = () => {
           </div>
         )}
       </form>
+
+      {/* Per-Router Expiry Mode Matrix */}
+      {(data?.routers?.length ?? 0) > 0 && (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-sm space-y-5">
+          <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <Router className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                Per-Router Expiry Mode
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Assign a different expiry rule per MikroTik router (e.g., Disable Secret on some routers, 1k/1k Pool on one, and Expired Page on another).
+              </p>
+            </div>
+            <span className="self-start sm:self-auto px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+              {data?.routers?.length ?? 0} Active Routers
+            </span>
+          </div>
+
+          {/* Mobile Cards */}
+          <div className="md:hidden space-y-3">
+            {(data?.routers || []).map((r) => {
+              const ridKey = String(r.network_device_id);
+              const draft = routerDrafts[ridKey] || {
+                mode: r.policy?.rawMode || 'inherit',
+                pool: r.policy?.suspendedIpPool || data?.settings?.suspendedIpPool || '',
+              };
+              const isPoolMode =
+                draft.mode === 'suspended_pool_1k' ||
+                draft.mode === 'expiry_page' ||
+                (draft.mode === 'inherit' && data?.settings?.cutoffAction === 'suspended_profile');
+
+              return (
+                <div
+                  key={ridKey}
+                  className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4 space-y-3 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-bold text-slate-900 dark:text-white truncate">{r.device_name}</p>
+                      <p className="text-[11px] font-mono text-slate-500">{r.management_ip}</p>
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border shrink-0 ${
+                        r.policy?.isOverride
+                          ? 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800'
+                          : 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'
+                      }`}
+                    >
+                      {r.policy?.isOverride ? 'Custom' : 'Default'}
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                      Expiry Action
+                    </label>
+                    <select
+                      value={draft.mode}
+                      onChange={(e) =>
+                        setRouterDrafts((prev) => ({
+                          ...prev,
+                          [ridKey]: { ...draft, mode: e.target.value as RouterCutoffMode },
+                        }))
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-medium text-slate-900 dark:text-slate-100"
+                    >
+                      <option value="inherit">Use Global Default</option>
+                      <option value="disable_secret">Disable PPPoE Secret</option>
+                      <option value="suspended_pool_1k">Expired Pool (1k/1k Limit)</option>
+                      <option value="expiry_page">PPPoE Expired Page</option>
+                    </select>
+                  </div>
+
+                  {isPoolMode && (
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                        Suspended IP Pool
+                      </label>
+                      <input
+                        type="text"
+                        value={draft.pool}
+                        onChange={(e) =>
+                          setRouterDrafts((prev) => ({
+                            ...prev,
+                            [ridKey]: { ...draft, pool: e.target.value },
+                          }))
+                        }
+                        placeholder="172.30.0.2-172.30.0.254"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-mono text-slate-900 dark:text-slate-100"
+                      />
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={savingRouterId === ridKey}
+                    onClick={() => handleSaveRouterPolicy(Number(r.network_device_id))}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold disabled:opacity-50"
+                  >
+                    {savingRouterId === ridKey ? 'Applying...' : 'Save & Sync Router'}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop Table */}
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider">
+                  <th className="py-3 pr-4">Router</th>
+                  <th className="py-3 pr-4">Expiry Mode</th>
+                  <th className="py-3 pr-4">Suspended IP Pool</th>
+                  <th className="py-3 pr-4">Active Rule</th>
+                  <th className="py-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+                {(data?.routers || []).map((r) => {
+                  const ridKey = String(r.network_device_id);
+                  const draft = routerDrafts[ridKey] || {
+                    mode: r.policy?.rawMode || 'inherit',
+                    pool: r.policy?.suspendedIpPool || data?.settings?.suspendedIpPool || '',
+                  };
+                  const isPoolMode =
+                    draft.mode === 'suspended_pool_1k' ||
+                    draft.mode === 'expiry_page' ||
+                    (draft.mode === 'inherit' && data?.settings?.cutoffAction === 'suspended_profile');
+
+                  return (
+                    <tr key={ridKey}>
+                      <td className="py-3 pr-4">
+                        <p className="font-semibold text-slate-900 dark:text-white">{r.device_name}</p>
+                        <p className="text-[11px] font-mono text-slate-500">{r.management_ip}</p>
+                      </td>
+                      <td className="py-3 pr-4">
+                        <select
+                          value={draft.mode}
+                          onChange={(e) =>
+                            setRouterDrafts((prev) => ({
+                              ...prev,
+                              [ridKey]: { ...draft, mode: e.target.value as RouterCutoffMode },
+                            }))
+                          }
+                          className="w-full min-w-[200px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                        >
+                          <option value="inherit">Use Global Default</option>
+                          <option value="disable_secret">Disable PPPoE Secret</option>
+                          <option value="suspended_pool_1k">Expired Pool (1k/1k Limit)</option>
+                          <option value="expiry_page">PPPoE Expired Page</option>
+                        </select>
+                      </td>
+                      <td className="py-3 pr-4">
+                        {isPoolMode ? (
+                          <input
+                            type="text"
+                            value={draft.pool}
+                            onChange={(e) =>
+                              setRouterDrafts((prev) => ({
+                                ...prev,
+                                [ridKey]: { ...draft, pool: e.target.value },
+                              }))
+                            }
+                            placeholder="172.30.0.2-172.30.0.254"
+                            className="w-full min-w-[200px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                          />
+                        ) : (
+                          <span className="text-slate-400 dark:text-slate-500">Not needed (secret disabled)</span>
+                        )}
+                      </td>
+                      <td className="py-3 pr-4">
+                        <span
+                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                            r.policy?.mode === 'expiry_page'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
+                              : r.policy?.mode === 'suspended_pool_1k'
+                              ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800'
+                              : 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'
+                          }`}
+                        >
+                          {r.policy?.mode === 'expiry_page'
+                            ? 'PPPoE Expired Page'
+                            : r.policy?.mode === 'suspended_pool_1k'
+                            ? '1k/1k Expired Pool'
+                            : 'Disable Secret'}
+                          {r.policy?.isOverride ? ' · Custom' : ''}
+                        </span>
+                      </td>
+                      <td className="py-3 text-right">
+                        <button
+                          type="button"
+                          disabled={savingRouterId === ridKey}
+                          onClick={() => handleSaveRouterPolicy(Number(r.network_device_id))}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm transition-all active:scale-95 disabled:opacity-50"
+                        >
+                          {savingRouterId === ridKey ? 'Applying...' : 'Save & Sync'}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Execution History Table */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden">

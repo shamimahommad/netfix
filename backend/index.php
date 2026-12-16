@@ -470,6 +470,9 @@ if ($method === 'POST' && $uri === '/billing/cutoff/settings') {
 if ($method === 'POST' && $uri === '/billing/cutoff/provision-expiry-portal') {
     BillingCronController::provisionExpiryPortal();
 }
+if ($method === 'POST' && $uri === '/billing/cutoff/router-policy') {
+    BillingCronController::saveRouterPolicy();
+}
 if ($method === 'GET' && in_array($uri, ['/saas/cron/olt/status', '/cron/olt/status', '/network/olt/cron/status'], true)) {
     OltCronController::status();
 }

@@ -875,14 +875,79 @@ class MikrotikExpiryPortalService {
     }
 
     /**
+     * Clean managed Mugdho Expiry Setup firewall/proxy rules from a router switched to Disable Secret mode.
+     */
+    public static function cleanupSingleRouter(array $router): array {
+        $routerId = (int)($router['network_device_id'] ?? 0);
+        $routerName = (string)($router['device_name'] ?? "Router #{$routerId}");
+        $api = null;
+        try {
+            $api = MikrotikSyncService::connect($router, 5, true);
+            if (!$api) {
+                return [
+                    'routerId' => $routerId,
+                    'routerName' => $routerName,
+                    'success' => false,
+                    'rosVersion' => null,
+                    'poolName' => null,
+                    'profileName' => 'Disable Secret',
+                    'rateLimit' => 'Secret Disabled',
+                    'expiryRedirect' => false,
+                    'message' => 'Router offline or API unreachable',
+                ];
+            }
+
+            $resRows = $api->comm('/system/resource/print');
+            $rosVersion = is_array($resRows) && isset($resRows[0]['version']) ? (string)$resRows[0]['version'] : '7.0';
+
+            self::removeManagedRows($api, '/ip/firewall/filter');
+            self::removeManagedRows($api, '/ip/firewall/nat');
+            self::removeManagedRows($api, '/ip/proxy/access');
+            self::removeManagedRows($api, '/ip/firewall/address-list', self::PAY_ALLOW_LIST);
+
+            return [
+                'routerId' => $routerId,
+                'routerName' => $routerName,
+                'success' => true,
+                'rosVersion' => $rosVersion,
+                'poolName' => null,
+                'profileName' => 'Disable Secret',
+                'rateLimit' => 'Secret Disabled',
+                'expiryRedirect' => false,
+                'message' => 'Disable Secret mode active (expiry portal redirect rules cleaned)',
+            ];
+        } catch (\Throwable $e) {
+            return [
+                'routerId' => $routerId,
+                'routerName' => $routerName,
+                'success' => false,
+                'rosVersion' => $rosVersion ?? null,
+                'poolName' => null,
+                'profileName' => 'Disable Secret',
+                'rateLimit' => 'Secret Disabled',
+                'expiryRedirect' => false,
+                'message' => $e->getMessage(),
+            ];
+        } finally {
+            if ($api) {
+                try {
+                    $api->disconnect();
+                } catch (\Throwable $ignored) {}
+            }
+        }
+    }
+
+    /**
      * Provision all (or one target) MikroTik routers for a tenant.
+     * When $targetRouterId is null, respects each router's resolved policy override when present.
      */
     public static function provisionTenantRouters(
         int $tenantId,
         string $profileName,
         string $ipPoolInput,
         bool $expiryPageEnabled,
-        ?int $targetRouterId = null
+        ?int $targetRouterId = null,
+        bool $useRouterPolicies = false
     ): array {
         $db = Database::getConnection();
         $sql = "SELECT network_device_id, tenant_id, device_name, device_type, vendor, status,
@@ -925,7 +990,20 @@ class MikrotikExpiryPortalService {
         $succeeded = 0;
         $failed = 0;
         foreach ($routers as $r) {
-            $res = self::provisionSingleRouter($r, $tenantId, $profileName, $ipPoolInput, $expiryPageEnabled);
+            $rid = (int)$r['network_device_id'];
+            if ($useRouterPolicies) {
+                $rp = BillingCronService::resolveEffectivePolicy($tenantId, $rid);
+                if (($rp['cutoffAction'] ?? 'disable_secret') === 'disable_secret') {
+                    $res = self::cleanupSingleRouter($r);
+                } else {
+                    $rPool = trim((string)($rp['suspendedIpPool'] ?? '')) ?: $ipPoolInput;
+                    $rProf = trim((string)($rp['suspendedProfileName'] ?? '')) ?: $profileName;
+                    $rExpPage = !empty($rp['expiryPageEnabled']);
+                    $res = self::provisionSingleRouter($r, $tenantId, $rProf, $rPool, $rExpPage);
+                }
+            } else {
+                $res = self::provisionSingleRouter($r, $tenantId, $profileName, $ipPoolInput, $expiryPageEnabled);
+            }
             $results[] = $res;
             if (!empty($res['success'])) {
                 $succeeded++;

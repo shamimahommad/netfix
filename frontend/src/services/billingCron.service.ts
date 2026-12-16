@@ -18,12 +18,25 @@ export interface AutoCutoffSettings {
   reminderTemplate: string;
 }
 
+export type RouterCutoffMode = 'inherit' | 'disable_secret' | 'suspended_pool_1k' | 'expiry_page';
+
+export interface RouterEffectivePolicy {
+  mode: Exclude<RouterCutoffMode, 'inherit'>;
+  rawMode: RouterCutoffMode;
+  isOverride: boolean;
+  cutoffAction: 'disable_secret' | 'suspended_profile';
+  suspendedProfileName: string;
+  suspendedIpPool: string;
+  expiryPageEnabled: boolean;
+}
+
 export interface BillingCutoffRouterOption {
   network_device_id: number | string;
   device_name: string;
   management_ip: string;
   connection_mode?: string;
   status?: string;
+  policy?: RouterEffectivePolicy;
 }
 
 export interface RouterProvisionResult {
@@ -180,14 +193,36 @@ export const billingCronService = {
     success: boolean;
     message: string;
     data: AutoCutoffSettings;
+    statusData?: BillingCronStatusResponse;
     provision: ExpiryPortalProvisionResponse;
   }> {
     const res = await api.post<{
       success: boolean;
       message: string;
       data: AutoCutoffSettings;
+      statusData?: BillingCronStatusResponse;
       provision: ExpiryPortalProvisionResponse;
     }>('/billing/cutoff/provision-expiry-portal', payload);
+    return res.data;
+  },
+
+  async saveRouterPolicy(payload: {
+    routerId: number;
+    mode: RouterCutoffMode;
+    suspendedIpPool?: string;
+    applyToRouter?: boolean;
+  }): Promise<{
+    success: boolean;
+    message: string;
+    data: BillingCronStatusResponse;
+    provision?: ExpiryPortalProvisionResponse | null;
+  }> {
+    const res = await api.post<{
+      success: boolean;
+      message: string;
+      data: BillingCronStatusResponse;
+      provision?: ExpiryPortalProvisionResponse | null;
+    }>('/billing/cutoff/router-policy', payload);
     return res.data;
   },
 };

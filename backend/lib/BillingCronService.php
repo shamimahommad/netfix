@@ -162,6 +162,107 @@ class BillingCronService {
     }
 
     /**
+     * Load raw per-router cutoff policy overrides keyed by router (network_device_id) string.
+     */
+    public static function getRouterPolicies(int $tenantId): array {
+        if ($tenantId <= 0) return [];
+        $db = Database::getConnection();
+        $stmt = $db->prepare("SELECT setting_value FROM tenant_settings WHERE tenant_id = :tid AND setting_key = 'router_cutoff_policies' LIMIT 1");
+        $stmt->execute(['tid' => $tenantId]);
+        $raw = $stmt->fetchColumn();
+        if (!$raw) return [];
+        $decoded = json_decode((string)$raw, true);
+        return is_array($decoded) ? $decoded : [];
+    }
+
+    /**
+     * Save (or clear if mode === 'inherit') per-router cutoff policy override for a single router.
+     */
+    public static function saveRouterPolicy(int $tenantId, int $routerId, array $policy): array {
+        if ($tenantId <= 0 || $routerId <= 0) {
+            throw new \InvalidArgumentException('Valid tenantId and routerId are required.');
+        }
+
+        $mode = strtolower(trim((string)($policy['mode'] ?? 'inherit')));
+        if (!in_array($mode, ['inherit', 'disable_secret', 'suspended_pool_1k', 'expiry_page'], true)) {
+            $mode = 'inherit';
+        }
+
+        $all = self::getRouterPolicies($tenantId);
+        $key = (string)$routerId;
+
+        if ($mode === 'inherit') {
+            unset($all[$key]);
+        } else {
+            $profileName = trim((string)($policy['suspendedProfileName'] ?? ''));
+            if ($profileName === '') {
+                $profileName = 'MUGDHO_EXPIRED';
+            }
+            $all[$key] = [
+                'mode' => $mode,
+                'suspendedProfileName' => $profileName,
+                'suspendedIpPool' => trim((string)($policy['suspendedIpPool'] ?? '')),
+                'expiryPageEnabled' => ($mode === 'expiry_page'),
+                'updatedAt' => date('c'),
+            ];
+        }
+
+        $db = Database::getConnection();
+        $db->prepare("INSERT INTO tenant_settings (tenant_id, setting_key, setting_value)
+            VALUES (:tid, 'router_cutoff_policies', :v)
+            ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_at = NOW()")
+           ->execute(['tid' => $tenantId, 'v' => json_encode($all)]);
+
+        return self::resolveEffectivePolicy($tenantId, $routerId);
+    }
+
+    /**
+     * Resolve effective cutoff policy for a tenant or a specific router (falls back to tenant default).
+     */
+    public static function resolveEffectivePolicy(int $tenantId, ?int $routerId = null): array {
+        $global = self::getSettings($tenantId);
+        $globalMode = (($global['cutoffAction'] ?? 'disable_secret') === 'suspended_profile')
+            ? (!empty($global['expiryPageEnabled']) ? 'expiry_page' : 'suspended_pool_1k')
+            : 'disable_secret';
+
+        if ($routerId !== null && $routerId > 0) {
+            $overrides = self::getRouterPolicies($tenantId);
+            $ov = $overrides[(string)$routerId] ?? null;
+            if (is_array($ov) && !empty($ov['mode']) && $ov['mode'] !== 'inherit') {
+                $mode = (string)$ov['mode'];
+                $isPoolMode = in_array($mode, ['suspended_pool_1k', 'expiry_page'], true);
+                $poolInput = trim((string)($ov['suspendedIpPool'] ?? ''));
+                if ($poolInput === '' && $isPoolMode) {
+                    $poolInput = trim((string)($global['suspendedIpPool'] ?? ''));
+                }
+                $profName = trim((string)($ov['suspendedProfileName'] ?? ''));
+                if ($profName === '') {
+                    $profName = trim((string)($global['suspendedProfileName'] ?? '')) ?: 'MUGDHO_EXPIRED';
+                }
+                return [
+                    'mode' => $mode,
+                    'rawMode' => $mode,
+                    'isOverride' => true,
+                    'cutoffAction' => $isPoolMode ? 'suspended_profile' : 'disable_secret',
+                    'suspendedProfileName' => $profName,
+                    'suspendedIpPool' => $poolInput,
+                    'expiryPageEnabled' => ($mode === 'expiry_page'),
+                ];
+            }
+        }
+
+        return [
+            'mode' => $globalMode,
+            'rawMode' => 'inherit',
+            'isOverride' => false,
+            'cutoffAction' => $global['cutoffAction'] ?? 'disable_secret',
+            'suspendedProfileName' => $global['suspendedProfileName'] ?? 'MUGDHO_EXPIRED',
+            'suspendedIpPool' => $global['suspendedIpPool'] ?? '',
+            'expiryPageEnabled' => !empty($global['expiryPageEnabled']),
+        ];
+    }
+
+    /**
      * Dispatch Pre-Expiry SMS Reminders (e.g. 3 days & 1 day before expiry) with direct Topup link.
      * Idempotent per tenant/customer/milestone/expiry_date via billing_reminder_logs.
      */
@@ -491,6 +592,9 @@ class BillingCronService {
                 foreach ($routerGroups as $rId => $users) {
                     $apiClient = null;
                     $routerConfig = null;
+                    $rPolicy = self::resolveEffectivePolicy($tid, $rId > 0 ? (int)$rId : null);
+                    $rCutoffAction = $rPolicy['cutoffAction'] ?? $cutoffAction;
+                    $rSuspProfile = $rPolicy['suspendedProfileName'] ?: $suspProfile;
 
                     if ($rId > 0 && !empty($users[0]['management_ip'])) {
                         $sample = $users[0];
@@ -523,8 +627,9 @@ class BillingCronService {
                                 $secrets = $apiClient->comm('/ppp/secret/print', ['?name' => $uname]);
                                 if (!empty($secrets[0]['.id'])) {
                                     $setParams = ['.id' => $secrets[0]['.id']];
-                                    if ($cutoffAction === 'suspended_profile') {
-                                        $setParams['profile'] = $suspProfile;
+                                    if ($rCutoffAction === 'suspended_profile') {
+                                        $setParams['profile'] = $rSuspProfile;
+                                        $setParams['disabled'] = 'no';
                                         $routerActionStatus = 'profile_suspended';
                                     } else {
                                         $setParams['disabled'] = 'yes';
@@ -798,7 +903,13 @@ class BillingCronService {
                   AND COALESCE(management_ip, '') != ''
                 ORDER BY device_name ASC");
             $rStmt->execute(['tid' => $tidVal]);
-            $routers = $rStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            $rawRouters = $rStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            $policyTid = $tidVal ?: 1;
+            foreach ($rawRouters as $rr) {
+                $rPolicy = self::resolveEffectivePolicy($policyTid, (int)$rr['network_device_id']);
+                $rr['policy'] = $rPolicy;
+                $routers[] = $rr;
+            }
         } catch (\Throwable $ignored) {}
 
         return [

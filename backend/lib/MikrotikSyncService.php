@@ -455,14 +455,14 @@ class MikrotikSyncService {
     }
 
     /**
-     * Resolve tenant's Expired / Suspended Pool cutoff policy and exact MikroTik profile name.
+     * Resolve Expired / Suspended Pool cutoff policy for a tenant or specific router.
      * Returns ['hasPool' => bool, 'cutoffAction' => string, 'suspendedProfile' => ?string]
      */
-    public static function resolveCutoffPolicy(int $tenantId, ?array $profileSet = null): array {
+    public static function resolveCutoffPolicy(int $tenantId, ?array $profileSet = null, ?int $routerId = null): array {
         require_once __DIR__ . '/BillingCronService.php';
-        $tenantSettings = BillingCronService::getSettings($tenantId);
-        $cutoffAction = strtolower(trim((string)($tenantSettings['cutoffAction'] ?? 'disable_secret')));
-        $suspendedProfileRaw = trim((string)($tenantSettings['suspendedProfileName'] ?? ''));
+        $policy = BillingCronService::resolveEffectivePolicy($tenantId, $routerId);
+        $cutoffAction = strtolower(trim((string)($policy['cutoffAction'] ?? 'disable_secret')));
+        $suspendedProfileRaw = trim((string)($policy['suspendedProfileName'] ?? ''));
 
         if ($cutoffAction !== 'suspended_profile' || $suspendedProfileRaw === '') {
             return [
@@ -615,7 +615,8 @@ class MikrotikSyncService {
                         }
                     }
                 }
-                $policy = self::resolveCutoffPolicy($actualTenantId, $profileSet);
+                $routerId = (int)($router['network_device_id'] ?? 0);
+                $policy = self::resolveCutoffPolicy($actualTenantId, $profileSet, $routerId > 0 ? $routerId : null);
                 $curProf = trim((string)($sec['profile'] ?? ''));
                 $rawPkgProf = trim((string)($cust['profile_name'] ?: ''));
                 $paidProfile = ($rawPkgProf !== '' && isset($profileSet[strtolower($rawPkgProf)]))
@@ -728,7 +729,8 @@ class MikrotikSyncService {
                 $rawPkgProf = trim((string)($cust['profile_name'] ?: 'default'));
                 $pkgProfile = $profileSet[strtolower($rawPkgProf)] ?? 'default';
 
-                $policy = self::resolveCutoffPolicy($actualTenantId, $profileSet);
+                $routerId = (int)($router['network_device_id'] ?? 0);
+                $policy = self::resolveCutoffPolicy($actualTenantId, $profileSet, $routerId > 0 ? $routerId : null);
                 if ($isLeft) {
                     $disabledVal = 'yes';
                     $targetProfile = $pkgProfile;
@@ -955,9 +957,6 @@ class MikrotikSyncService {
 
         $actualTenantId = (int)($tenantId ?: $cust['tenant_id']);
         require_once __DIR__ . '/BillingCronService.php';
-        $tenantSettings = BillingCronService::getSettings($actualTenantId);
-        $cutoffAction = $tenantSettings['cutoffAction'] ?? 'disable_secret';
-        $suspendedProfile = !empty($tenantSettings['suspendedProfileName']) ? trim($tenantSettings['suspendedProfileName']) : 'MUGDHO_EXPIRED';
         $originalProfile = !empty($cust['original_profile_name']) ? trim($cust['original_profile_name']) : 'default';
 
         $newStatus = ($cust['status'] === 'suspended') ? 'active' : 'suspended';
@@ -965,10 +964,28 @@ class MikrotikSyncService {
 
         // Update MikroTik Secret if router is accessible
         $router = self::getRouter($db, $customerId, $actualTenantId);
+        $routerId = (int)($router['network_device_id'] ?? 0);
+        $policy = self::resolveCutoffPolicy($actualTenantId, null, $routerId > 0 ? $routerId : null);
+        $cutoffAction = $policy['cutoffAction'];
+        $suspendedProfile = !empty($policy['suspendedProfile']) ? $policy['suspendedProfile'] : 'MUGDHO_EXPIRED';
+
         if ($router && !empty($username)) {
             $api = self::connect($router, 4);
             if ($api) {
                 try {
+                    $routerProfiles = $api->comm('/ppp/profile/print');
+                    $profileSet = [];
+                    if (is_array($routerProfiles)) {
+                        foreach ($routerProfiles as $rp) {
+                            if (!empty($rp['name'])) {
+                                $profileSet[strtolower(trim($rp['name']))] = $rp['name'];
+                            }
+                        }
+                    }
+                    $policy = self::resolveCutoffPolicy($actualTenantId, $profileSet, $routerId > 0 ? $routerId : null);
+                    $cutoffAction = $policy['cutoffAction'];
+                    $suspendedProfile = !empty($policy['suspendedProfile']) ? $policy['suspendedProfile'] : 'MUGDHO_EXPIRED';
+
                     $secList = $api->comm('/ppp/secret/print', ['?name' => $username]);
                     if (!empty($secList)) {
                         $secId = $secList[0]['.id'];
@@ -1842,10 +1859,10 @@ class MikrotikSyncService {
         $deviceId = (int)$router['network_device_id'];
 
         require_once __DIR__ . '/BillingCronService.php';
-        $tenantSettings = BillingCronService::getSettings($tenantId);
-        $cutoffAction = $tenantSettings['cutoffAction'] ?? 'disable_secret';
-        $suspendedProfileRaw = !empty($tenantSettings['suspendedProfileName'])
-            ? trim((string)$tenantSettings['suspendedProfileName'])
+        $devicePolicy = BillingCronService::resolveEffectivePolicy($tenantId, $deviceId > 0 ? $deviceId : null);
+        $cutoffAction = $devicePolicy['cutoffAction'] ?? 'disable_secret';
+        $suspendedProfileRaw = !empty($devicePolicy['suspendedProfileName'])
+            ? trim((string)$devicePolicy['suspendedProfileName'])
             : 'MUGDHO_EXPIRED';
 
         $stmt = $db->prepare("SELECT 
@@ -2126,7 +2143,8 @@ class MikrotikSyncService {
             );
 
             $actualTenantId = (int)($tenantId ?: $c['tenant_id']);
-            $policy = self::resolveCutoffPolicy($actualTenantId, $profileSet);
+            $routerId = (int)($router['network_device_id'] ?? 0);
+            $policy = self::resolveCutoffPolicy($actualTenantId, $profileSet, $routerId > 0 ? $routerId : null);
 
             if ($isLeft) {
                 $disabledVal = 'yes';
@@ -2203,6 +2221,7 @@ class MikrotikSyncService {
         $actualTenantId = (int)($tenantId ?: $cust['tenant_id']);
         $username = trim((string)$cust['username']);
         $router = self::getRouter($db, $customerId, $actualTenantId);
+        $routerId = (int)($router['network_device_id'] ?? 0);
         if (!$router) {
             $policy = self::resolveCutoffPolicy($actualTenantId);
             $db->prepare("UPDATE customer_network_accounts SET status = :nst, is_online = 0, uptime_seconds = 0, updated_at = NOW() WHERE customer_id = :cid")
@@ -2212,7 +2231,7 @@ class MikrotikSyncService {
 
         $api = self::connect($router, 4, true);
         if (!$api) {
-            $policy = self::resolveCutoffPolicy($actualTenantId);
+            $policy = self::resolveCutoffPolicy($actualTenantId, null, $routerId > 0 ? $routerId : null);
             $db->prepare("UPDATE customer_network_accounts SET status = :nst, is_online = 0, uptime_seconds = 0, updated_at = NOW() WHERE customer_id = :cid")
                ->execute(['nst' => ($policy['hasPool'] ? 'active' : 'disabled'), 'cid' => $customerId]);
             return ['success' => false, 'message' => "Could not connect to router {$router['device_name']}"];
@@ -2228,7 +2247,7 @@ class MikrotikSyncService {
                     }
                 }
             }
-            $policy = self::resolveCutoffPolicy($actualTenantId, $profileSet);
+            $policy = self::resolveCutoffPolicy($actualTenantId, $profileSet, $routerId > 0 ? $routerId : null);
 
             $secList = $api->comm('/ppp/secret/print', ['?name' => $username]);
             if (!empty($secList[0])) {
@@ -2639,10 +2658,11 @@ class MikrotikSyncService {
                         $isSusp = ($acct['customer_status'] === 'suspended');
 
                         $acctTid = (int)($acct['tenant_id'] ?: $rTenantId);
-                        if (!isset($tenantPolicyCache[$acctTid])) {
-                            $tenantPolicyCache[$acctTid] = self::resolveCutoffPolicy($acctTid);
+                        $policyCacheKey = "{$acctTid}:{$rId}";
+                        if (!isset($tenantPolicyCache[$policyCacheKey])) {
+                            $tenantPolicyCache[$policyCacheKey] = self::resolveCutoffPolicy($acctTid, null, $rId > 0 ? (int)$rId : null);
                         }
-                        $acctPolicy = $tenantPolicyCache[$acctTid];
+                        $acctPolicy = $tenantPolicyCache[$policyCacheKey];
 
                         if (($isExp || $isSusp) && $secId) {
                             if ($acctPolicy['hasPool'] && !empty($acctPolicy['suspendedProfile'])) {

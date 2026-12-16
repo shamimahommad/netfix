@@ -1210,7 +1210,7 @@ require_once __DIR__ . '/../lib/RedisClient.php';
             // 3. Insert Network Account (PPPoE Secret):
             // Free stays active; Paid awaits Recharge/Renew (or Suspended Pool if configured).
             require_once __DIR__ . '/../lib/MikrotikSyncService.php';
-            $cutoffPolicy = MikrotikSyncService::resolveCutoffPolicy((int)$tenantId);
+            $cutoffPolicy = MikrotikSyncService::resolveCutoffPolicy((int)$tenantId, null, $deviceId ? (int)$deviceId : null);
             $initialNetStatus = ($isFreeCategory || $cutoffPolicy['hasPool']) ? 'active' : 'disabled';
 
             $stmtNet = $db->prepare("INSERT INTO customer_network_accounts 
