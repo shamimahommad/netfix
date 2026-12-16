@@ -276,6 +276,34 @@ class RedisClient {
         return is_string($res) ? $res : null;
     }
 
+    /**
+     * Atomically get and delete a key (Redis 6.2+ GETDEL with Lua fallback).
+     */
+    public function getDel(string $key): ?string {
+        if ($this->nativeRedis) {
+            try {
+                if (method_exists($this->nativeRedis, 'getDel')) {
+                    $val = $this->nativeRedis->getDel($key);
+                } else {
+                    $val = $this->nativeRedis->eval("local v=redis.call('GET',KEYS[1]); if v then redis.call('DEL',KEYS[1]); end; return v", [$key], 1);
+                }
+                return ($val !== false && $val !== null) ? (string)$val : null;
+            } catch (\Throwable $e) {
+                return null;
+            }
+        }
+        $res = $this->sendCommand(['GETDEL', $key]);
+        if (is_string($res)) {
+            return $res;
+        }
+        if ($res === null) {
+            return null;
+        }
+        $lua = "local v=redis.call('GET',KEYS[1]); if v then redis.call('DEL',KEYS[1]); end; return v";
+        $evalRes = $this->sendCommand(['EVAL', $lua, '1', $key]);
+        return is_string($evalRes) ? $evalRes : null;
+    }
+
     public function set(string $key, string $value, ?int $ttlSeconds = null): bool {
         if ($this->nativeRedis) {
             try {
@@ -385,7 +413,7 @@ class RedisClient {
         if ($fallbackFile !== null) {
             $dir = dirname($fallbackFile);
             if (!is_dir($dir)) {
-                @mkdir($dir, 0777, true);
+                @mkdir($dir, 0750, true);
             }
             return @file_put_contents($fallbackFile, $value) !== false;
         }

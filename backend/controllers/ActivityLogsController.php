@@ -113,7 +113,7 @@ class ActivityLogsController {
      * Return counts for dashboard cards & tab badges
      */
     public static function stats(): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = AuthMiddleware::requireStaffAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
@@ -187,7 +187,7 @@ class ActivityLogsController {
      * Distinct options for dropdowns
      */
     public static function filters(): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = AuthMiddleware::requireStaffAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
@@ -250,7 +250,7 @@ class ActivityLogsController {
      * Paginated audit logs with search, tab, and filters
      */
     public static function list(): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = AuthMiddleware::requireStaffAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 

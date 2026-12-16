@@ -258,7 +258,10 @@ class TicketController {
     }
 
     public static function saveSupportNumbers(): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = AuthMiddleware::requireStaffAuth();
+        if (!HierarchySecurityService::isIspAdmin($user)) {
+            Response::error('Forbidden: Administrator permission required', 403);
+        }
         $tenantId = AuthMiddleware::getTenantId();
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
 

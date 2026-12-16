@@ -551,7 +551,7 @@ fun CustomerDetailScreen(
                                     }
                                 )
                             }
-                            if (me != null && me.featureFlags?.supportTicketsEnabled != false) {
+                            if (me != null && me.featureFlags?.supportTicketsEnabled == true) {
                                 CompactOutlinedButton(
                                     text = "Ticket",
                                     icon = Icons.Rounded.ConfirmationNumber,
@@ -919,6 +919,7 @@ fun CustomerDetailScreen(
 
                         Spacer(modifier = Modifier.height(12.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (me?.isLevel0 == true || me.perm("pppoe_manage")) {
                             CompactOutlinedButton(
                                 text = "Ping",
                                 icon = Icons.Rounded.NetworkPing,
@@ -940,6 +941,7 @@ fun CustomerDetailScreen(
                                     }
                                 }
                             )
+                            }
                             if (me.perm("pppoe_disconnect")) {
                                 CompactOutlinedButton(
                                     text = "Kick PPPoE",
@@ -991,7 +993,7 @@ fun CustomerDetailScreen(
                                     }
                                 )
                             }
-                            if (me != null && me.featureFlags?.oltEnabled != false) {
+                            if (me != null && me.featureFlags?.oltEnabled == true && (me.isLevel0 || me.perm("pppoe_manage"))) {
                                 CompactOutlinedButton(
                                     text = "ONU Refresh",
                                     icon = Icons.Rounded.Sensors,

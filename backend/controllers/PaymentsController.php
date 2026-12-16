@@ -596,7 +596,7 @@ class PaymentsController {
     }
 
     public static function customerPayments(): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = AuthMiddleware::requireStaffAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
@@ -831,7 +831,7 @@ class PaymentsController {
     }
 
     public static function rechargeHistory(): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = AuthMiddleware::requireStaffAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 

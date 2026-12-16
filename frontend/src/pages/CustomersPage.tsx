@@ -9,6 +9,7 @@ import { useToastContext } from '@/contexts/ToastContext';
 import AddClientPage from '@/pages/AddClientPage';
 import { formatCustomerIdDisplay } from '@/lib/formatCustomerId';
 import { formatExpiryDisplay, isLifetimeExpiry } from '@/lib/formatExpiry';
+import { sanitizeCsvCell, sanitizeCsvQuotedCell } from '@/lib/urlSafety';
 import { openSuspendRestoreModal } from '@/lib/suspendRestoreModal';
 import { openTransferToResellerModal } from '@/lib/transferToResellerModal';
 import { openChangeAreaModal } from '@/lib/changeAreaModal';
@@ -1553,15 +1554,8 @@ export default function CustomersPage() {
     const toExport = customers.filter(
       (c) => (c.customer_id || c.customerId) && ids.includes(c.customer_id || c.customerId || '')
     );
-    const quoteForText = (v: string | number | null | undefined) =>
-      '"' + (v == null ? '' : String(v)).replace(/"/g, '""') + '"';
-    const escapeCsv = (v: string | number | null | undefined): string => {
-      const s = v == null ? '' : String(v);
-      if (s.includes(',') || s.includes('"') || s.includes('\n') || s.includes('\r')) {
-        return '"' + s.replace(/"/g, '""') + '"';
-      }
-      return s;
-    };
+    const quoteForText = sanitizeCsvQuotedCell;
+    const escapeCsv = sanitizeCsvCell;
     const formatDateCsv = (d: string | null | undefined) =>
       !d ? '' : new Date(d).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
     const formatCurrencyCsv = (n: number | null | undefined) =>
@@ -3426,11 +3420,12 @@ export default function CustomersPage() {
                   if (currentCustomer) {
                     const cust: any = currentCustomer;
                     const user = cust.username || cust.customerCode || cust.customer_code || cust.customerId || '';
-                    const pwd = cust.password || cust.network?.password || 'pass123';
+                    const pwd = permissions.hideCustomerPassword ? '••••••••' : (cust.password || cust.network?.password || '');
                     const pkg = cust.packageName || cust.package_name || cust.package?.name || '';
                     const exp = cust.expiryDate || cust.expiry_date || '';
                     const name = cust.fullName || cust.full_name || cust.name || 'Customer';
-                    const msg = `Dear ${name},\nYour Internet Info:\nUser: ${user}\nPassword: ${pwd}${pkg ? `\nPackage: ${pkg}` : ''}${exp ? `\nExpire: ${exp}` : ''}\nThank you!`;
+                    const pwdLine = permissions.hideCustomerPassword || !pwd ? '' : `\nPassword: ${pwd}`;
+                    const msg = `Dear ${name},\nYour Internet Info:\nUser: ${user}${pwdLine}${pkg ? `\nPackage: ${pkg}` : ''}${exp ? `\nExpire: ${exp}` : ''}\nThank you!`;
                     setSendInfoCustomer(cust);
                     setSendInfoMessage(msg);
                   }
@@ -3523,11 +3518,12 @@ export default function CustomersPage() {
                   <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Password</label>
                   <div className="flex items-center gap-2">
                     <div className="flex-1 px-3 py-2 bg-slate-50 dark:bg-slate-900 rounded-lg text-sm font-mono font-semibold text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700">
-                      {passwordModalCustomer.password || passwordModalCustomer.network?.password || 'pass123'}
+                      {permissions.hideCustomerPassword ? '••••••••' : (passwordModalCustomer.password || passwordModalCustomer.network?.password || 'Not available')}
                     </div>
+                    {!permissions.hideCustomerPassword && (passwordModalCustomer.password || passwordModalCustomer.network?.password) && (
                     <button
                       onClick={() => {
-                        navigator.clipboard.writeText(passwordModalCustomer.password || passwordModalCustomer.network?.password || 'pass123');
+                        navigator.clipboard.writeText(passwordModalCustomer.password || passwordModalCustomer.network?.password || '');
                         toast.success('Password copied to clipboard!');
                       }}
                       className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
@@ -3538,6 +3534,7 @@ export default function CustomersPage() {
                       </svg>
                       Copy
                     </button>
+                    )}
                   </div>
                 </div>
               </div>

@@ -89,10 +89,15 @@ function resolveServerHost(?string $customHost = null, ?string $saasFixedIp = nu
 
     // 1. Explicit override passed by user in modal
     if (!empty($customHost)) {
-        $cleanCustom = preg_replace('/:[0-9]+$/', '', trim($customHost));
+        $cleanCustom = preg_replace('/:[0-9]+$/', '', trim((string)$customHost));
+        $isValidHostname = (bool)preg_match('/^[a-zA-Z0-9.-]{1,253}$/', $cleanCustom) && !str_starts_with($cleanCustom, '-');
+        if (!filter_var($cleanCustom, FILTER_VALIDATE_IP) && !$isValidHostname) {
+            Response::error('Invalid server_host parameter.', 400);
+        }
         $ip = $resolveToIp($cleanCustom);
+        $finalHost = $ip ?: $cleanCustom;
         return [
-            'host' => $ip ?: $cleanCustom,
+            'host' => $finalHost,
             'original_host' => $cleanCustom,
             'is_valid_ip' => (bool)$ip,
             'source' => $ip && $ip !== $cleanCustom ? 'custom_dns_resolved' : 'custom',
@@ -124,7 +129,11 @@ function resolveServerHost(?string $customHost = null, ?string $saasFixedIp = nu
     }
 
     // 3. Browser Host Header (domain -> resolved IPv4 or public IP for RouterOS remote= compatibility)
-    $httpHost = $_SERVER['HTTP_X_FORWARDED_HOST'] ?? $_SERVER['HTTP_HOST'] ?? '';
+    $remoteAddr = $_SERVER['REMOTE_ADDR'] ?? '';
+    $isTrustedProxy = $remoteAddr !== '' && filter_var($remoteAddr, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false;
+    $httpHost = ($isTrustedProxy && !empty($_SERVER['HTTP_X_FORWARDED_HOST']))
+        ? $_SERVER['HTTP_X_FORWARDED_HOST']
+        : ($_SERVER['HTTP_HOST'] ?? '');
     if (!empty($httpHost)) {
         $cleanHost = preg_replace('/:[0-9]+$/', '', trim($httpHost));
         $isLocal = ($cleanHost === 'localhost' || $cleanHost === '127.0.0.1' || $cleanHost === '::1');
@@ -154,7 +163,7 @@ function resolveServerHost(?string $customHost = null, ?string $saasFixedIp = nu
 
     $ctx = stream_context_create([
         'http' => ['timeout' => 1.5, 'ignore_errors' => true],
-        'ssl' => ['verify_peer' => false, 'verify_peer_name' => false],
+        'ssl' => ['verify_peer' => true, 'verify_peer_name' => true],
     ]);
     $wanIp = @file_get_contents('https://api.ipify.org', false, $ctx);
     if (!$wanIp || !filter_var(trim($wanIp), FILTER_VALIDATE_IP)) {
@@ -193,8 +202,14 @@ if (empty($userHostInput) && $isVpnTunnel) {
     $hostResolution = resolveServerHost($userHostInput, $platformSyslog['syslogServerIp'] ?? null);
 }
 $serverHost = $hostResolution['host'];
+if (!filter_var($serverHost, FILTER_VALIDATE_IP) && !preg_match('/^[a-zA-Z0-9.-]{1,253}$/', (string)$serverHost)) {
+    Response::error('Invalid syslog server host.', 400);
+}
 $syslogSrcAddress = $isVpnTunnel ? trim((string)$router['vpn_ip']) : '0.0.0.0';
 $syslogPort = (int)($body['server_port'] ?? $_GET['server_port'] ?? ($platformSyslog['syslogServerPort'] ?? (getenv('SYSLOG_PORT') ?: 514)));
+if ($syslogPort < 1 || $syslogPort > 65535) {
+    Response::error('Invalid syslog server_port (must be 1-65535).', 400);
+}
 
 // Generate RouterOS CLI Script
 $cliScript = <<<ROUTEROS

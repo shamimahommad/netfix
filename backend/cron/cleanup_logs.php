@@ -1,4 +1,8 @@
 <?php
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    exit('CLI only');
+}
 /**
  * Mugdho ISP SaaS - High-Throughput Per-ISP Log Retention Housekeeping Script
  * Purges old PPPoE connection and auth logs based on each ISP tenant's configured
@@ -56,7 +60,7 @@ try {
     $redis = RedisClient::getInstance();
     $victoria = VictoriaLogsClient::getInstance();
 
-    echo "[INFO] VictoriaLogs Status: " . ($victoria->ping() ? "ONLINE (" . $victoria->getBaseUrl() . ")" : "UNREACHABLE") . "\n";
+    echo "[INFO] VictoriaLogs Status: " . ($victoria->ping() ? "ONLINE" : "UNREACHABLE") . "\n";
     echo "[INFO] Redis Status:        " . ($redis && $redis->isConnected() ? "ONLINE" : "UNREACHABLE") . "\n\n";
 
     // Fetch tenants to enforce live buffer trims & verify per-ISP retention policies

@@ -103,20 +103,24 @@ class PaybillController {
         }
 
         $db = Database::getConnection();
-        $tenant = self::resolveTenant($db, $data, $accountNo);
+        $tenant = self::resolveTenant($db, $data, '');
+        if (!$tenant) {
+            http_response_code(400);
+            echo json_encode([
+                'status' => '1002',
+                'message' => 'Biller / ISP identifier (?isp=...) is required for bill inquiry.',
+            ]);
+            return;
+        }
 
         $params = [
             'q1' => $accountNo,
             'q2' => is_numeric($accountNo) ? (int)$accountNo : 0,
             'q3' => $accountNo,
             'q4' => $accountNo,
+            'tid' => (int)$tenant['tenant_id'],
         ];
-
-        $tenantClause = "";
-        if ($tenant) {
-            $tenantClause = "AND c.tenant_id = :tid";
-            $params['tid'] = (int)$tenant['tenant_id'];
-        }
+        $tenantClause = "AND c.tenant_id = :tid";
 
         $sql = "SELECT c.*, t.tenant_name, t.tenant_code,
                        cs.customer_service_id, cs.expires_at, cs.status AS service_status,
@@ -165,6 +169,24 @@ class PaybillController {
         }
         $newExpires = date('Y-m-d H:i:s', strtotime('+30 days', $baseTime));
 
+        // Mask PII on unauthenticated public inquiry unless authenticated or signed with PAYBILL_WEBHOOK_SECRET
+        $expectedSecret = trim((string)(getenv('PAYBILL_WEBHOOK_SECRET') ?: ''));
+        $providedSecret = trim((string)($_SERVER['HTTP_X_PAYBILL_SECRET'] ?? $_SERVER['HTTP_X_WEBHOOK_SECRET'] ?? ''));
+        $isSignedInquiry = ($expectedSecret !== '' && $providedSecret !== '' && hash_equals($expectedSecret, $providedSecret));
+        if (!$isSignedInquiry) {
+            require_once __DIR__ . '/../lib/AuthMiddleware.php';
+            $isSignedInquiry = AuthMiddleware::getUser() !== null;
+        }
+        $displayName = (string)$cust['full_name'];
+        $displayPhone = (string)$cust['phone'];
+        if (!$isSignedInquiry) {
+            $words = preg_split('/\s+/', trim($displayName)) ?: [];
+            $displayName = implode(' ', array_map(fn($w) => mb_substr($w, 0, 1) . str_repeat('*', max(1, min(4, mb_strlen($w) - 1))), $words));
+            $displayPhone = strlen($displayPhone) >= 6
+                ? substr($displayPhone, 0, 3) . str_repeat('*', max(2, strlen($displayPhone) - 5)) . substr($displayPhone, -2)
+                : '***';
+        }
+
         http_response_code(200);
         echo json_encode([
             'status' => '0000',
@@ -174,9 +196,9 @@ class PaybillController {
             'bill_account_number' => $cust['customer_code'] ?: (string)$cust['customer_id'],
             'customer_id' => (string)$cust['customer_id'],
             'customer_code' => (string)$cust['customer_code'],
-            'customer_name' => $cust['full_name'],
+            'customer_name' => $displayName,
             'username' => $cust['pppoe_username'] ?: $cust['customer_code'],
-            'phone' => $cust['phone'],
+            'phone' => $displayPhone,
             'package_name' => $cust['profile_name'] ?: 'Broadband Internet',
             'bill_amount' => $monthlyBill,
             'due_amount' => $dueAmount,

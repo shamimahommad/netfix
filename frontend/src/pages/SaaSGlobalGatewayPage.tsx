@@ -17,6 +17,7 @@ import {
   Calendar,
 } from 'lucide-react';
 import PageHeader from '@/components/common/PageHeader';
+import { toSafeHref } from '@/lib/urlSafety';
 import ModernCheckbox from '@/components/common/ModernCheckbox';
 import { useToastContext } from '@/contexts/ToastContext';
 import {
@@ -123,8 +124,9 @@ export default function SaaSGlobalGatewayPage() {
     setTestingGw(gw);
     try {
       const res = await saasFinanceService.testPlatformGateway(gw, 10);
-      if (res?.payment_url) {
-        window.open(res.payment_url, '_blank', 'noopener');
+      const safeUrl = toSafeHref(res?.payment_url, false);
+      if (safeUrl) {
+        window.open(safeUrl, '_blank', 'noopener,noreferrer');
         toast.success('Test checkout opened in a new tab');
       }
     } catch (err: any) {

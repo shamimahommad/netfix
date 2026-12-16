@@ -110,6 +110,17 @@ try {
         $stmtIntent->closeCursor();
     }
 
+    if ($intent && strtolower((string)($intent['status'] ?? '')) === 'completed') {
+        http_response_code(200);
+        echo json_encode([
+            'success' => true,
+            'already_processed' => true,
+            'message' => 'Payment intent has already been completed.',
+            'invoice_id' => $intent['invoice_id'] ?? null,
+        ]);
+        exit;
+    }
+
     // 4. Resolve ISP / Tenant by Unique ISP ID Number (tenant_code, tenant_id, or URL parameter)
     $ispIdentifier = trim(
         $payload['isp_id'] 
@@ -144,6 +155,14 @@ try {
         }
     }
 
+    if ($intent && $tenantId && (int)$intent['tenant_id'] !== (int)$tenantId) {
+        http_response_code(403);
+        echo json_encode([
+            'success' => false,
+            'message' => 'Tenant mismatch for payment intent.',
+        ]);
+        exit;
+    }
     if (!$tenantId && $intent) {
         $tenantId = (int)$intent['tenant_id'];
     }
@@ -184,30 +203,30 @@ try {
                 $vRes = PaymentGatewayService::bkashExecutePayment($settings, $paymentId);
                 if (!empty($vRes['success']) && !empty($vRes['trxID'])) {
                     $vAmt = (float)($vRes['amount'] ?? 0);
-                    if ($expectedAmt <= 0 || $vAmt <= 0 || abs($vAmt - $expectedAmt) <= 0.01) {
+                    if ($vAmt > 0 && ($expectedAmt <= 0 || abs($vAmt - $expectedAmt) <= 0.01)) {
                         $gatewayVerified = true;
                         $trxId = (string)$vRes['trxID'];
-                        if ($vAmt > 0) $amount = $vAmt;
+                        $amount = $vAmt;
                     }
                 }
             } elseif ($gateway === 'surjopay' && !empty($paymentId)) {
                 $vRes = PaymentGatewayService::surjopayVerifyOrder($settings, $paymentId);
                 if (!empty($vRes['success']) && !empty($vRes['trxID'])) {
                     $vAmt = (float)($vRes['amount'] ?? 0);
-                    if ($expectedAmt <= 0 || $vAmt <= 0 || abs($vAmt - $expectedAmt) <= 0.01) {
+                    if ($vAmt > 0 && ($expectedAmt <= 0 || abs($vAmt - $expectedAmt) <= 0.01)) {
                         $gatewayVerified = true;
                         $trxId = (string)$vRes['trxID'];
-                        if ($vAmt > 0) $amount = $vAmt;
+                        $amount = $vAmt;
                     }
                 }
             } elseif ($gateway === 'ssl' && $valId !== '') {
                 $vRes = PaymentGatewayService::sslValidatePayment($settings, $valId, $paymentId, $expectedAmt);
                 if (!empty($vRes['success']) && !empty($vRes['trxID'])) {
                     $vAmt = (float)($vRes['amount'] ?? 0);
-                    if ($expectedAmt <= 0 || $vAmt <= 0 || abs($vAmt - $expectedAmt) <= 0.01) {
+                    if ($vAmt > 0 && ($expectedAmt <= 0 || abs($vAmt - $expectedAmt) <= 0.01)) {
                         $gatewayVerified = true;
                         $trxId = (string)$vRes['trxID'];
-                        if ($vAmt > 0) $amount = $vAmt;
+                        $amount = $vAmt;
                     }
                 }
             }
@@ -346,6 +365,42 @@ try {
 
     $finalTrxId = $trxId ?: ('TRX-' . strtoupper($gateway ?: 'GW') . '-' . strtoupper(bin2hex(random_bytes(4))));
 
+    // 4b. Replay Protection: Reject if this gateway transaction reference has already been settled
+    $stmtReplay = $db->prepare("SELECT transaction_id FROM transactions WHERE transaction_ref = :ref AND tenant_id = :tid LIMIT 1");
+    $stmtReplay->execute(['ref' => $finalTrxId, 'tid' => $tenantId]);
+    if ($stmtReplay->fetch()) {
+        http_response_code(200);
+        echo json_encode([
+            'success' => true,
+            'already_processed' => true,
+            'message' => 'Transaction reference has already been processed.',
+            'trx_id' => $finalTrxId,
+            'invoice_id' => $resolvedInvoiceId,
+        ]);
+        exit;
+    }
+
+    // 4c. Validate paid amount against invoice due before settling
+    $stmtInvAmt = $db->prepare("SELECT total_amount, balance_due, status FROM invoices WHERE invoice_id = :id AND tenant_id = :tid LIMIT 1");
+    $stmtInvAmt->execute(['id' => $resolvedInvoiceId, 'tid' => $tenantId]);
+    $invDueRow = $stmtInvAmt->fetch(PDO::FETCH_ASSOC);
+    $stmtInvAmt->closeCursor();
+    if (!$invDueRow) {
+        http_response_code(404);
+        echo json_encode(['success' => false, 'message' => 'Invoice not found for tenant.']);
+        exit;
+    }
+    $expectedDue = (float)($invDueRow['balance_due'] > 0 ? $invDueRow['balance_due'] : $invDueRow['total_amount']);
+    if ($expectedDue > 0 && ($amount + 0.01) < $expectedDue) {
+        http_response_code(422);
+        echo json_encode([
+            'success' => false,
+            'message' => 'Payment amount is less than the invoice balance due.',
+            'invoice_id' => $resolvedInvoiceId,
+        ]);
+        exit;
+    }
+
     // 5. Invoke Multi-Tier Payment Split Engine
     $splitService = new PaymentSplitService($db);
     $splitResult = $splitService->processCustomerPayment(
@@ -355,15 +410,14 @@ try {
         [
             'payment_id' => $paymentId,
             'trx_id' => $finalTrxId,
+            'tenant_id' => $tenantId,
             'raw_webhook' => $payload,
         ]
     );
 
-    // 5b. Record in transactions table as online payment
-    try {
-        $stmtCheckTx = $db->prepare("SELECT transaction_id FROM transactions WHERE transaction_ref = :ref LIMIT 1");
-        $stmtCheckTx->execute(['ref' => $finalTrxId]);
-        if (!$stmtCheckTx->fetch()) {
+    // 5b. Record in transactions table as online payment (atomic with first settlement)
+    if (empty($splitResult['already_processed'])) {
+        try {
             $stmtTrx = $db->prepare("INSERT INTO transactions 
                 (tenant_id, customer_id, transaction_ref, transaction_type, amount, method, initiator_user_id, initiator_role, description, metadata)
                 VALUES (:tid, :cid, :ref, 'GATEWAY_PAYMENT', :amt, :method, 0, 'webhook', :desc, :meta)");
@@ -376,9 +430,9 @@ try {
                 'desc' => strtoupper($gateway ?: 'ONLINE') . " Webhook / Paybill Payment (Ref: {$finalTrxId})",
                 'meta' => json_encode($payload),
             ]);
+        } catch (Throwable $txe) {
+            error_log("Webhook transaction insert note: " . $txe->getMessage());
         }
-    } catch (Throwable $txe) {
-        error_log("Webhook transaction insert note: " . $txe->getMessage());
     }
 
     // 6. Extend Customer Subscription & Reactivate on MikroTik ONLY on first settlement (idempotent)
@@ -401,7 +455,8 @@ try {
         try {
             $mikrotikResult = MikrotikSyncService::renewCustomer($db, $customerId);
         } catch (Throwable $mke) {
-            $mikrotikResult = ['success' => false, 'message' => $mke->getMessage()];
+            error_log('Webhook MikroTik renew error: ' . $mke->getMessage());
+            $mikrotikResult = ['success' => false, 'message' => 'Router synchronization queued.'];
         }
     }
 

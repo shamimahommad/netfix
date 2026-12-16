@@ -16,7 +16,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
     Response::error('Method Not Allowed', 405);
 }
 
-$currentUser = AuthMiddleware::requireAuth();
+$currentUser = AuthMiddleware::requireStaffAuth();
 $callerId = (int)$currentUser['user_id'];
 $tenantId = AuthMiddleware::getTenantId();
 

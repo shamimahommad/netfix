@@ -113,17 +113,6 @@ const PingStatusIndicator = memo(({
 });
 PingStatusIndicator.displayName = 'PingStatusIndicator';
 
-const getCachedOltDevices = (): NetworkDevice[] => {
-  try {
-    const raw = localStorage.getItem('mugdho_olt_devices_cache');
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-    }
-  } catch {}
-  return [];
-};
-
 export default function OltPage() {
   const navigate = useNavigate();
   const toast = useToastContext();
@@ -134,9 +123,8 @@ export default function OltPage() {
   const [selectedTenantFilter, setSelectedTenantFilter] = useState<string>(() => {
     return selectedTenant?.tenantId || 'all';
   });
-  const initialCached = getCachedOltDevices();
-  const [devices, setDevices] = useState<NetworkDevice[]>(initialCached);
-  const [isLoading, setIsLoading] = useState(initialCached.length === 0);
+  const [devices, setDevices] = useState<NetworkDevice[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -414,9 +402,6 @@ export default function OltPage() {
       const response = await networkService.getNetworkDevices('olt', activeFilter);
       const list = response.data || [];
       setDevices(list);
-      try {
-        localStorage.setItem('mugdho_olt_devices_cache', JSON.stringify(list));
-      } catch {}
     } catch (err: any) {
       const errorMessage = err.message || 'Failed to load OLT devices';
       setError(errorMessage);

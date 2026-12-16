@@ -17,8 +17,14 @@ export function RouteGuard({ allow, children }: RouteGuardProps) {
     return <Navigate to={redirectPath} replace state={{ from: location }} />;
   }
 
-  // SaaS Super Admin has master access across portals (including tenant ISP dashboard when inspecting/impersonating)
-  if (userType === 'saas') {
+  const role = (user.role_code ?? (user as any).role ?? '').toLowerCase().trim();
+  const perms = (user as any).permissions || {};
+  const isSaasOwner = role === 'saas_admin' || role === 'super_admin';
+  const canCrossPortalSaas =
+    userType === 'saas' && (isSaasOwner || (role === 'saas_staff' && Boolean(perms.saas_impersonate_tenant)));
+
+  // SaaS Super Admin / authorized impersonation support has cross-portal access
+  if (canCrossPortalSaas) {
     return children;
   }
 

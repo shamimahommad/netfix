@@ -20,27 +20,50 @@ class WhatsappService {
     public const DEFAULT_TPL_EXPIRY = "Dear {{name}}, your internet connection ({{customer_id}}) has expired and is temporarily paused. Pay {{amount}} BDT to reconnect instantly: {{payment_link}}";
 
     private static function getCipherKey(): string {
-        $raw = (string)(getenv('JWT_SECRET') ?: ($_ENV['JWT_SECRET'] ?? 'mugdho-wa-fallback-secret-key'));
+        $raw = trim((string)(getenv('JWT_SECRET') ?: ($_ENV['JWT_SECRET'] ?? '')));
+        if ($raw === '') {
+            throw new RuntimeException('JWT_SECRET must be configured for WhatsApp encryption.');
+        }
         return hash('sha256', $raw . '|mugdho-whatsapp-v1', true);
     }
 
     public static function encryptSecret(string $plain): string {
         $plain = trim($plain);
         if ($plain === '') return '';
-        if (str_starts_with($plain, 'enc:') || !function_exists('openssl_encrypt')) {
+        if (str_starts_with($plain, 'enc:v2:') || str_starts_with($plain, 'enc:')) {
             return $plain;
         }
-        $iv = random_bytes(16);
-        $cipher = openssl_encrypt($plain, 'aes-256-cbc', self::getCipherKey(), OPENSSL_RAW_DATA, $iv);
+        if (!function_exists('openssl_encrypt')) {
+            throw new RuntimeException('OpenSSL extension is required for WhatsApp secret encryption.');
+        }
+        $ivLen = openssl_cipher_iv_length('aes-256-gcm') ?: 12;
+        $iv = random_bytes($ivLen);
+        $tag = '';
+        $cipher = openssl_encrypt($plain, 'aes-256-gcm', self::getCipherKey(), OPENSSL_RAW_DATA, $iv, $tag, '', 16);
         if ($cipher === false) {
-            return $plain;
+            throw new RuntimeException('Failed to encrypt WhatsApp secret.');
         }
-        return 'enc:' . base64_encode($iv . $cipher);
+        return 'enc:v2:' . base64_encode($iv . $tag . $cipher);
     }
 
     public static function decryptSecret(?string $stored): string {
         $val = (string)($stored ?? '');
-        if ($val === '' || !str_starts_with($val, 'enc:') || !function_exists('openssl_decrypt')) {
+        if ($val === '' || !function_exists('openssl_decrypt')) {
+            return $val;
+        }
+        if (str_starts_with($val, 'enc:v2:')) {
+            $raw = base64_decode(substr($val, 7), true);
+            $ivLen = openssl_cipher_iv_length('aes-256-gcm') ?: 12;
+            if ($raw === false || strlen($raw) <= ($ivLen + 16)) {
+                return '';
+            }
+            $iv = substr($raw, 0, $ivLen);
+            $tag = substr($raw, $ivLen, 16);
+            $cipher = substr($raw, $ivLen + 16);
+            $plain = openssl_decrypt($cipher, 'aes-256-gcm', self::getCipherKey(), OPENSSL_RAW_DATA, $iv, $tag);
+            return $plain === false ? '' : $plain;
+        }
+        if (!str_starts_with($val, 'enc:')) {
             return $val;
         }
         $raw = base64_decode(substr($val, 4), true);
@@ -97,6 +120,19 @@ class WhatsappService {
         }
         if (!empty($parts['user']) || !empty($parts['pass'])) {
             return null;
+        }
+        $host = strtolower(trim((string)$parts['host'], '[]'));
+        if ($host === '' || in_array($host, ['localhost', 'localhost.localdomain', 'metadata.google.internal', 'redis', 'db', 'victorialogs'], true)) {
+            return null;
+        }
+        $ips = filter_var($host, FILTER_VALIDATE_IP) ? [$host] : (gethostbynamel($host) ?: []);
+        if (empty($ips)) {
+            return null;
+        }
+        foreach ($ips as $ip) {
+            if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+                return null;
+            }
         }
         return $url;
     }
@@ -221,7 +257,10 @@ class WhatsappService {
     }
 
     private static function getInternalDaemonSecret(): string {
-        $raw = (string)(getenv('JWT_SECRET') ?: ($_ENV['JWT_SECRET'] ?? 'mugdho-wa-fallback-secret-key'));
+        $raw = trim((string)(getenv('JWT_SECRET') ?: ($_ENV['JWT_SECRET'] ?? '')));
+        if ($raw === '') {
+            throw new RuntimeException('JWT_SECRET must be configured for WhatsApp daemon authentication.');
+        }
         return hash('sha256', $raw . '|mugdho-wa-daemon-v1');
     }
 
@@ -907,7 +946,12 @@ class WhatsappService {
 
         $sent = 0;
         $failed = 0;
+        $claimStmt = $db->prepare("UPDATE `whatsapp_message_queue` SET `status` = 'processing', `attempts` = `attempts` + 1 WHERE `id` = :id AND `status` = 'queued'");
         foreach ($nocRows as $idx => $row) {
+            $claimStmt->execute(['id' => (int)$row['id']]);
+            if ($claimStmt->rowCount() !== 1) {
+                continue;
+            }
             if ($idx > 0) usleep(1200000); // 1.2s safe spacing
             $r = self::dispatchRow($db, $row);
             if (!empty($r['success'])) $sent++; else $failed++;
@@ -925,6 +969,10 @@ class WhatsappService {
         $maxD = max($minD, (int)$saas['antiBanMaxDelaySec']);
 
         foreach ($custRows as $idx => $row) {
+            $claimStmt->execute(['id' => (int)$row['id']]);
+            if ($claimStmt->rowCount() !== 1) {
+                continue;
+            }
             if ($idx > 0) {
                 sleep(random_int($minD, $maxD));
             }

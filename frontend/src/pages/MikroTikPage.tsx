@@ -4,7 +4,7 @@ import { useToastContext } from '@/contexts/ToastContext';
 import { networkService, WinboxAccessResponse } from '@/services/network.service';
 import RemoteWinboxModal from '@/components/network/RemoteWinboxModal';
 import { NetworkDevice, CreateNetworkDevicePayload, UpdateNetworkDevicePayload, MikroTikAction } from '@/types/network.types';
-import { showDeleteConfirm, showSuccess, showError, showConfirm, showLoading, showProgressBar, closeAlert, Swal } from '@/lib/swal';
+import { showDeleteConfirm, showSuccess, showError, showConfirm, showLoading, showProgressBar, closeAlert, escapeHtml, Swal } from '@/lib/swal';
 import { ActionDropdown } from '@/components/ui/ActionDropdown';
 import { usePingStatus } from '@/hooks/usePingStatus';
 import { usePingStatusStore } from '@/stores/pingStatusStore';
@@ -985,7 +985,7 @@ export default function MikroTikPage() {
       title: 'Set Ping Interval',
       html: `
         <div class="text-left">
-          <p class="mb-4 text-slate-600 dark:text-slate-400">Enter custom ping interval in seconds for <strong>${device.deviceName}</strong></p>
+          <p class="mb-4 text-slate-600 dark:text-slate-400">Enter custom ping interval in seconds for <strong>${escapeHtml(device.deviceName)}</strong></p>
           <p class="text-xs text-slate-500 dark:text-slate-500 mb-2">Range: 5-300 seconds (Default: 10 seconds)</p>
         </div>
       `,

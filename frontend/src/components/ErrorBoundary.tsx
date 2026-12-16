@@ -1,4 +1,5 @@
 import { Component, ReactNode, ErrorInfo } from 'react';
+import { sanitizeErrorMessage } from '@/lib/api';
 
 interface Props {
   children: ReactNode;
@@ -48,7 +49,7 @@ function ErrorFallback({ error }: { error: Error | null }) {
         </div>
         <h1 className="text-2xl font-bold text-text-primary mb-2">Something went wrong</h1>
         <p className="text-text-secondary mb-6">
-          {error?.message || 'An unexpected error occurred. Please try refreshing the page.'}
+          {error?.message ? sanitizeErrorMessage(error.message) : 'An unexpected error occurred. Please try refreshing the page.'}
         </p>
         <div className="flex gap-3 justify-center">
           <button

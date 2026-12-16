@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { escapeHtml } from '@/lib/swal';
+import { sanitizeCsvQuotedCell } from '@/lib/urlSafety';
 import {
   History,
   ShieldCheck,
@@ -342,17 +343,17 @@ export default function ActivityLogsPage() {
     const csvRows = [
       headers.join(','),
       ...logs.map((l) => [
-        l.id,
-        `"${l.createdAt}"`,
-        `"${formatActivityUserName(l.user)}"`,
-        `"${l.logType}"`,
-        `"${l.action}"`,
-        `"${l.module || ''}"`,
-        `"${l.targetId || ''}"`,
-        `"${(l.description || '').replace(/"/g, '""')}"`,
-        `"${l.ipAddress || ''}"`,
-        `"${l.browser || ''}"`,
-        `"${l.platform || ''}"`,
+        sanitizeCsvQuotedCell(l.id),
+        sanitizeCsvQuotedCell(l.createdAt),
+        sanitizeCsvQuotedCell(formatActivityUserName(l.user)),
+        sanitizeCsvQuotedCell(l.logType),
+        sanitizeCsvQuotedCell(l.action),
+        sanitizeCsvQuotedCell(l.module || ''),
+        sanitizeCsvQuotedCell(l.targetId || ''),
+        sanitizeCsvQuotedCell(l.description || ''),
+        sanitizeCsvQuotedCell(l.ipAddress || ''),
+        sanitizeCsvQuotedCell(l.browser || ''),
+        sanitizeCsvQuotedCell(l.platform || ''),
       ].join(',')),
     ];
 

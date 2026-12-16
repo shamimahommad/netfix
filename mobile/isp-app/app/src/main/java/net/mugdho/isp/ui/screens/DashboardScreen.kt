@@ -194,7 +194,7 @@ fun DashboardScreen(
                     KpiMiniCard(
                         title = "Due / Unpaid",
                         value = stats.dueCustomers.toString(),
-                        subtitle = if (stats.isSalesHidden || me.perm("hide_dashboard_sales")) "Tap to view" else formatBdt(stats.totalDueAmount),
+                        subtitle = if (me == null || stats.isSalesHidden || me.perm("hide_dashboard_sales")) "Tap to view" else formatBdt(stats.totalDueAmount),
                         accent = palette.amberText,
                         palette = palette,
                         modifier = Modifier.weight(1f),
@@ -214,7 +214,7 @@ fun DashboardScreen(
         }
 
         // 3. Collections Summary
-        if (!stats.isSalesHidden && !me.perm("hide_dashboard_sales")) {
+        if (me != null && !stats.isSalesHidden && !me.perm("hide_dashboard_sales")) {
             item {
                 StudioCard(palette = palette) {
                     Text("Collections Overview", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = palette.primaryText)
@@ -315,7 +315,7 @@ fun DashboardScreen(
                     }
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (me != null && me.featureFlags?.supportTicketsEnabled != false) {
+                        if (me != null && me.featureFlags?.supportTicketsEnabled == true) {
                             QuickOpButton(
                                 label = "Tickets (${charts.ticketPending})",
                                 icon = Icons.Rounded.ConfirmationNumber,

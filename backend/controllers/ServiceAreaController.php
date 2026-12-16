@@ -11,7 +11,7 @@ require_once __DIR__ . '/../lib/RedisClient.php';
 
 class ServiceAreaController {
     public static function listAreas(): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = AuthMiddleware::requireStaffAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
@@ -184,7 +184,7 @@ class ServiceAreaController {
     }
 
     public static function createArea(): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = AuthMiddleware::requireStaffAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
 
@@ -223,7 +223,7 @@ class ServiceAreaController {
     }
 
     public static function updateArea(string $id): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = AuthMiddleware::requireStaffAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
 
@@ -262,7 +262,7 @@ class ServiceAreaController {
     }
 
     public static function deleteArea(string $id): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = AuthMiddleware::requireStaffAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
@@ -287,7 +287,7 @@ class ServiceAreaController {
     }
 
     public static function listSubAreas(): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = AuthMiddleware::requireStaffAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $serviceAreaId = $_GET['serviceAreaId'] ?? null;
         $db = Database::getConnection();
@@ -353,7 +353,7 @@ class ServiceAreaController {
     }
 
     public static function createSubArea(): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = AuthMiddleware::requireStaffAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
 
@@ -395,11 +395,23 @@ class ServiceAreaController {
     }
 
     public static function updateSubArea(string $id): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = AuthMiddleware::requireStaffAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
 
         $db = Database::getConnection();
+        $role = strtolower($user['role'] ?? '');
+        $isLevel0 = (HierarchySecurityService::getHierarchyLevel($role) === 0 || $role === 'saas_admin');
+        $saStmt = $db->prepare("SELECT service_area_id FROM sub_areas WHERE sub_area_id = :id AND tenant_id = :tid LIMIT 1");
+        $saStmt->execute(['id' => $id, 'tid' => $tenantId]);
+        $parentAreaId = $saStmt->fetchColumn();
+        if ($parentAreaId === false) {
+            Response::error('Sub-area not found', 404);
+        }
+        if (!$isLevel0 && !HierarchySecurityService::canUseServiceArea((int)$user['user_id'], $tenantId ? (int)$tenantId : null, $parentAreaId)) {
+            Response::error('Permission denied: Selected service area is outside your permitted zones.', 403);
+        }
+
         $stmt = $db->prepare("UPDATE sub_areas SET name = :name, description = :desc WHERE sub_area_id = :id AND tenant_id = :tid");
         $stmt->execute([
             'name' => $data['name'] ?? '',
@@ -420,9 +432,15 @@ class ServiceAreaController {
     }
 
     public static function deleteSubArea(string $id): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = AuthMiddleware::requireStaffAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
+
+        $role = strtolower($user['role'] ?? '');
+        $isLevel0 = (HierarchySecurityService::getHierarchyLevel($role) === 0 || $role === 'saas_admin');
+        if (!$isLevel0) {
+            Response::error('Permission denied: Administrator permission required to delete sub-areas.', 403);
+        }
 
         $stmt = $db->prepare("DELETE FROM sub_areas WHERE sub_area_id = :id AND tenant_id = :tid");
         $stmt->execute(['id' => $id, 'tid' => $tenantId]);

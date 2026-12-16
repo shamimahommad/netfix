@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { toSafeHref } from '@/lib/urlSafety';
 import { 
   Play, 
   Settings, 
@@ -1088,11 +1089,11 @@ export const AutoCutoffEnginePage: React.FC = () => {
                     </td>
                     <td className="py-3 px-4 font-mono">{rem.recipient || '—'}</td>
                     <td className="py-3 px-4">
-                      {rem.payment_url ? (
+                      {toSafeHref(rem.payment_url) ? (
                         <a
-                          href={rem.payment_url}
+                          href={toSafeHref(rem.payment_url)}
                           target="_blank"
-                          rel="noreferrer"
+                          rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 hover:underline font-mono max-w-[220px] truncate"
                         >
                           <span className="truncate">{rem.payment_url}</span>

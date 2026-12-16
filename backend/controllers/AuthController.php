@@ -34,6 +34,7 @@ class AuthController {
         TokenRevocationService::storeRefreshToken($refreshToken, [
             'payload' => $payload,
             'is_customer' => $isCustomer,
+            'issued_at' => time(),
         ], self::REFRESH_TOKEN_TTL);
 
         $secure = self::isHttpsRequest();
@@ -118,12 +119,17 @@ class AuthController {
                 }
             }
         } else {
-            $stmt = $db->prepare("SELECT user_id, tenant_id, role FROM users WHERE user_id = :id AND status = 'active' LIMIT 1");
+            $refreshIssuedAt = (int)($record['issued_at'] ?? ($payload['iat'] ?? 0));
+            $stmt = $db->prepare("SELECT user_id, tenant_id, role, email, username, first_name, last_name, role_level, hierarchy_path, UNIX_TIMESTAMP(password_changed_at) AS password_changed_epoch FROM users WHERE user_id = :id AND status = 'active' LIMIT 1");
             $stmt->execute(['id' => $payload['user_id']]);
             $uRow = $stmt->fetch(PDO::FETCH_ASSOC);
             if (!$uRow) {
                 self::clearSessionCookies();
                 Response::error('Account inactive', 401);
+            }
+            if (!empty($uRow['password_changed_epoch']) && $refreshIssuedAt < (int)$uRow['password_changed_epoch']) {
+                self::clearSessionCookies();
+                Response::error('Session expired due to password change. Please log in again.', 401);
             }
             $uRole = strtolower(trim((string)($uRow['role'] ?? '')));
             if (!empty($uRow['tenant_id']) && !in_array($uRole, ['saas_admin', 'super_admin', 'saas_staff'], true)) {
@@ -133,6 +139,14 @@ class AuthController {
                     self::clearSessionCookies();
                     Response::error("Your ISP organization's subscription has expired. Please contact your ISP Administrator.", 403);
                 }
+            }
+            if (empty($payload['impersonated'])) {
+                $payload['tenant_id'] = $uRow['tenant_id'] !== null ? (string)$uRow['tenant_id'] : null;
+                $payload['role'] = $uRow['role'];
+                $payload['role_code'] = $uRow['role'];
+                $payload['email'] = $uRow['email'];
+                $payload['username'] = $uRow['username'];
+                $payload['user_type'] = (in_array($uRole, ['saas_admin', 'super_admin'], true) || ($uRole === 'saas_staff' && empty($uRow['tenant_id']))) ? 'saas' : 'isp';
             }
         }
 
@@ -420,7 +434,7 @@ class AuthController {
                     'metadata' => ['portal' => 'customer', 'login' => $login],
                 ]);
             } catch (Throwable $ignored) {}
-            Response::error('Customer not found with provided credentials', 401);
+            Response::error('Invalid mobile number or password', 401);
         }
 
         // Credentials check:

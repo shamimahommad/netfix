@@ -571,7 +571,10 @@ class SaaSAppsController {
     }
 
     private static function makeDownloadGrant(string $appKey, int $exp): string {
-        $secret = getenv('JWT_SECRET') ?: (defined('JWT_SECRET_FALLBACK') ? JWT_SECRET_FALLBACK : 'mugdho_app_dl_key');
+        $secret = trim((string)(getenv('JWT_SECRET') ?: (defined('JWT_SECRET_FALLBACK') ? JWT_SECRET_FALLBACK : '')));
+        if ($secret === '') {
+            throw new RuntimeException('JWT_SECRET must be configured for app download grants.');
+        }
         return hash_hmac('sha256', $appKey . '|' . $exp, $secret);
     }
 

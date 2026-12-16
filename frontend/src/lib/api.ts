@@ -130,10 +130,8 @@ api.interceptors.response.use(
         if (!isHandling401) {
           isHandling401 = true;
           useAuthStore.getState().logout();
-          localStorage.removeItem('access_token');
-          localStorage.removeItem('auth_user');
-          localStorage.removeItem('auth-storage');
-          sessionStorage.clear();
+          const { clearAllClientCaches } = await import('@/lib/urlSafety');
+          clearAllClientCaches();
           const path = window.location.pathname;
           if (path !== '/login' && path !== '/' && !path.startsWith('/customer/login')) {
             window.location.replace(path.startsWith('/customer') ? '/customer/login' : '/login');

@@ -1042,12 +1042,12 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
         HierarchySecurityService::canViewCustomer((int)$user['user_id'], (int)$customer['customer_id'], $tenantId !== null ? (int)$tenantId : (int)$customer['tenant_id']);
         $resolvedCid = (int)$customer['customer_id'];
 
-        // 2. Query invoices
-        $where = ["(i.customer_id = :cid" . ($customer ? " OR c.customer_code = :ccode" : "") . ")"];
-        $params = ['cid' => $resolvedCid];
-        if ($customer) {
-            $params['ccode'] = $customer['customer_code'];
-        }
+        // 2. Query invoices (strictly tenant-scoped to resolved customer)
+        $where = ["i.customer_id = :cid", "i.tenant_id = :tid"];
+        $params = [
+            'cid' => $resolvedCid,
+            'tid' => $tenantId !== null ? (int)$tenantId : (int)$customer['tenant_id'],
+        ];
 
         if (!empty($_GET['status']) && $_GET['status'] !== 'all') {
             $where[] = "i.status = :status";

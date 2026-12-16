@@ -12,6 +12,7 @@ import { smsService } from '@/services/sms.service';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useFeatureAvailability } from '@/hooks/useTenantSettings';
 import axios, { CancelTokenSource } from 'axios';
+import { clearAllClientCaches, toSafeRedirectPath } from '@/lib/urlSafety';
 
 interface TopbarProps {
   onMenuClick: () => void;
@@ -335,10 +336,7 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
     }
     logout();
     clearSelectedTenant();
-    localStorage.removeItem('access_token');
-    localStorage.removeItem('auth_user');
-    localStorage.removeItem('auth-storage');
-    sessionStorage.clear();
+    clearAllClientCaches();
     window.location.replace('/login');
   };
 
@@ -433,7 +431,7 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
       } else {
         await store.refreshMe();
       }
-      window.location.href = data.redirect_url || '/dashboard';
+      window.location.href = toSafeRedirectPath(data.redirect_url, '/dashboard');
     } catch {
       setExitingImpersonation(false);
     }

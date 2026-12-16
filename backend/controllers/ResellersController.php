@@ -116,7 +116,7 @@ class ResellersController {
     }
 
     public static function pops(): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = AuthMiddleware::requireStaffAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
@@ -1160,7 +1160,7 @@ class ResellersController {
      * Lower role cannot exceed upper role commission %!
      */
     public static function getPlanPermissions(string $userId): void {
-        $currentUser = AuthMiddleware::requireAuth();
+        $currentUser = AuthMiddleware::requireStaffAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
         self::requireResellerModule($tenantId ? (string)$tenantId : null, $db);
@@ -1169,6 +1169,21 @@ class ResellersController {
         $callerRole = strtolower($currentUser['role'] ?? '');
         $callerLevel = HierarchySecurityService::getHierarchyLevel($callerRole);
         $callerId = (int)$currentUser['user_id'];
+
+        $targetId = (int)$userId;
+        if ($targetId <= 0) {
+            Response::error('Invalid user ID', 400);
+        }
+        if ($callerLevel > 0 && $callerRole !== 'saas_admin') {
+            $canAssign = HierarchySecurityService::hasPermission($callerId, 'can_assign_package');
+            $canManage = HierarchySecurityService::hasPermission($callerId, 'can_manage_permissions');
+            if (!$canAssign && !$canManage) {
+                Response::error('Forbidden: Insufficient permissions to view package permissions.', 403);
+            }
+        }
+        if (!HierarchySecurityService::canAccessUser($callerId, $targetId)) {
+            Response::error('Forbidden: Target user is outside your hierarchy scope.', 403);
+        }
 
         $where = ["ap.tenant_id = :tid_ap"];
         $params = [
@@ -1674,7 +1689,7 @@ class ResellersController {
     }
 
     public static function myPackages(): void {
-        $currentUser = AuthMiddleware::requireAuth();
+        $currentUser = AuthMiddleware::requireStaffAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 

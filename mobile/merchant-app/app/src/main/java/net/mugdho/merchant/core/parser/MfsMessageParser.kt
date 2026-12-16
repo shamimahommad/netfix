@@ -60,27 +60,20 @@ object MfsMessageParser {
     fun isAllowedSmsSender(sender: String?): Boolean {
         val clean = sender?.trim()?.lowercase()?.replace(Regex("[^a-z0-9]"), "") ?: return false
         if (clean.isEmpty()) return false
-        return allowedSmsSenders.any { clean == it || clean.contains(it) }
+        // Reject standard MSISDNs (e.g. 017xxxxxxxx / 88017xxxxxxxx) to prevent forged MFS SMS from personal numbers
+        if (Regex("^(88)?0?1[3-9]\\d{8}$").matches(clean)) return false
+        return allowedSmsSenders.any { clean == it }
     }
 
     fun isSmsAppPackage(pkg: String?): Boolean {
         if (pkg.isNullOrBlank()) return false
-        return smsNotificationPackages.any { pkg.equals(it, ignoreCase = true) } ||
-            pkg.contains("messaging", ignoreCase = true) ||
-            pkg.contains(".mms", ignoreCase = true)
+        return smsNotificationPackages.any { pkg.equals(it, ignoreCase = true) }
     }
 
     fun detectGatewayFromPackage(pkg: String?): String? {
         if (pkg.isNullOrBlank()) return null
         return allowedNotificationPackages[pkg]
-            ?: allowedNotificationPackages.entries.firstOrNull { pkg.contains(it.key, ignoreCase = true) }?.value
-            ?: when {
-                pkg.contains("bkash", ignoreCase = true) -> "bkash"
-                pkg.contains("nagad", ignoreCase = true) -> "nagad"
-                pkg.contains("rocket", ignoreCase = true) || pkg.contains("dbbl", ignoreCase = true) -> "rocket"
-                pkg.contains("upay", ignoreCase = true) -> "upay"
-                else -> null
-            }
+            ?: allowedNotificationPackages.entries.firstOrNull { pkg.equals(it.key, ignoreCase = true) }?.value
     }
 
     fun parse(body: String, gatewayHint: String? = null): ParsedMfsPayment? {

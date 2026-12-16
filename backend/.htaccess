@@ -4,9 +4,26 @@
   SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1
   RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
+  # Block direct access to internal directories and non-router PHP scripts
+  RewriteRule ^(tests|database|cron|scripts|lib|config|services|uploads|storage|cache|bin|controllers|logs|whatsapp-daemon)(/|$) - [F,L]
+  RewriteRule ^(test_.*|register_and_sync_btpon)\.php$ - [F,L]
+
+  RewriteCond %{REQUEST_URI} !/index\.php$ [NC]
+  RewriteRule \.php$ - [F,L]
+
   RewriteCond %{REQUEST_FILENAME} !-f
   RewriteCond %{REQUEST_FILENAME} !-d
   RewriteRule ^ index.php [QSA,L]
 </IfModule>
 
 Options -Indexes
+
+<FilesMatch "(^\.|\.(sql|log|sh|ps1|ini|env|bak|swp)$)">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>

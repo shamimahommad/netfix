@@ -871,6 +871,7 @@ require_once __DIR__ . '/../lib/RedisClient.php';
     }
 
     public static function releaseId(): void {
+        AuthMiddleware::requireStaffAuth();
         $raw = file_get_contents('php://input');
         $data = json_decode($raw, true);
         if (!$data && !empty($_POST)) {
@@ -1350,7 +1351,9 @@ require_once __DIR__ . '/../lib/RedisClient.php';
             || array_key_exists('internalNotes', $data) || array_key_exists('internal_notes', $data)
             || (isset($data['password']) && strlen(trim((string)$data['password'])) > 0)
             || !empty($data['billingCycle']) || !empty($data['billing_cycle'])
-            || isset($data['dob']);
+            || isset($data['dob'])
+            || isset($data['clientCategory']) || isset($data['customerCategory']) || isset($data['customer_category'])
+            || isset($data['metadata']['clientCategory']);
         if ($hasGeneralEdit) {
             HierarchySecurityService::requirePermission($callerUid, 'can_edit_customer');
         }
@@ -1989,7 +1992,7 @@ require_once __DIR__ . '/../lib/RedisClient.php';
     }
 
     public static function networkAccounts(string $id): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = AuthMiddleware::requireStaffAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
@@ -2001,11 +2004,21 @@ require_once __DIR__ . '/../lib/RedisClient.php';
             LEFT JOIN network_devices nd ON nd.network_device_id = na.network_device_id
             WHERE na.customer_id = :cid AND na.tenant_id = :tid");
         $stmt->execute(['cid' => $cid, 'tid' => $tenantId]);
-        $rows = $stmt->fetchAll();
+        $rows = $stmt->fetchAll() ?: [];
+
+        $hidePassword = HierarchySecurityService::hasPermission((int)$user['user_id'], 'hide_customer_password');
+        if ($hidePassword) {
+            foreach ($rows as &$r) {
+                if (isset($r['password']) && $r['password'] !== '') {
+                    $r['password'] = '••••••••';
+                }
+            }
+            unset($r);
+        }
 
         Response::json([
             'success' => true,
-            'data' => $rows ?: [],
+            'data' => $rows,
         ]);
     }
 

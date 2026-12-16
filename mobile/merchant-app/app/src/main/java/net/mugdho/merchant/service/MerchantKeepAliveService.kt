@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
 import net.mugdho.merchant.MainActivity
 import net.mugdho.merchant.MerchantApplication
 import net.mugdho.merchant.R
-import net.mugdho.merchant.receiver.BootAndKeepAliveReceiver
+import net.mugdho.merchant.receiver.InternalKeepAliveReceiver
 
 class MerchantKeepAliveService : Service() {
     private var monitorJob: Job? = null
@@ -215,8 +215,8 @@ class MerchantKeepAliveService : Service() {
         private fun scheduleRestartWithDelay(context: Context, delayMs: Long, reqCode: Int) {
             runCatching {
                 val alarm = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-                val intent = Intent(context, BootAndKeepAliveReceiver::class.java).apply {
-                    action = BootAndKeepAliveReceiver.ACTION_RESTART_SERVICE
+                val intent = Intent(context, InternalKeepAliveReceiver::class.java).apply {
+                    action = InternalKeepAliveReceiver.ACTION_RESTART_SERVICE
                 }
                 val pi = PendingIntent.getBroadcast(
                     context,

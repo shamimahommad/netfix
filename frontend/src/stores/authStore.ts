@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { LoginResponse, authService, MeResponse } from '@/services/auth.service';
 import { useTenantStore } from '@/stores/tenantStore';
+import { clearAllClientCaches } from '@/lib/urlSafety';
 
 export interface ImpersonationInfo {
   user_id: string;
@@ -108,6 +109,7 @@ export const useAuthStore = create<AuthState>()(
             role_code: me.role_code,
             assigned_server_id: me.assigned_server_id ?? existing?.assigned_server_id ?? null,
             assigned_server_name: me.assigned_server_name ?? existing?.assigned_server_name ?? null,
+            permissions: (me as any).permissions ?? (existing as any)?.permissions ?? {},
             hotspot_enabled: me.hotspot_enabled ?? existing?.hotspot_enabled ?? false,
             feature_flags: me.feature_flags ?? existing?.feature_flags ?? null,
             tenant_suspended: me.tenant_suspended ?? false,
@@ -137,18 +139,13 @@ export const useAuthStore = create<AuthState>()(
           }
         } catch {
           set({ user: null, balance: null, isAuthenticated: false, impersonated: false, impersonatedBy: null });
-          localStorage.removeItem('auth_user');
-          localStorage.removeItem('access_token');
-          localStorage.removeItem('auth-storage');
+          clearAllClientCaches();
         }
       },
       logout: () => {
         set({ user: null, balance: null, isAuthenticated: false, impersonated: false, impersonatedBy: null });
-        localStorage.removeItem('auth_user');
-        localStorage.removeItem('access_token');
-        localStorage.removeItem('auth-storage');
-        sessionStorage.clear();
         useTenantStore.getState().clearSelectedTenant();
+        clearAllClientCaches();
       },
     }),
     {

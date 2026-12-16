@@ -20,6 +20,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import PageHeader from '@/components/common/PageHeader';
+import { toSafeHref } from '@/lib/urlSafety';
 import { useToastContext } from '@/contexts/ToastContext';
 import { useAuthStore } from '@/stores/authStore';
 import { saasFinanceService, TenantSaasBillingSummary } from '@/services/saas-finance.service';
@@ -557,15 +558,17 @@ export default function TenantSaasBillingPage() {
               <p className="text-xl font-bold text-slate-900 dark:text-white mt-1">
                 {gg?.gatewayMode === 'global' ? 'Managed Gateway' : 'Own Merchant API'}
               </p>
-              <a
-                href={sub.publicPayLink}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 text-xs text-blue-600 dark:text-blue-400 mt-1 hover:underline"
-              >
-                <span>Open Public Pay Page</span>
-                <ExternalLink className="w-3 h-3" />
-              </a>
+              {toSafeHref(sub.publicPayLink) ? (
+                <a
+                  href={toSafeHref(sub.publicPayLink)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-xs text-blue-600 dark:text-blue-400 mt-1 hover:underline"
+                >
+                  <span>Open Public Pay Page</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              ) : null}
             </div>
           </div>
 

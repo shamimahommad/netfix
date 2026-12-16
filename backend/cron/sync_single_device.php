@@ -1,4 +1,8 @@
 <?php
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    exit('CLI only');
+}
 /**
  * Mugdho ISP SaaS - Non-blocking Background OLT Device Sync Worker
  * Executed as an isolated background CLI process so the main HTTP web server

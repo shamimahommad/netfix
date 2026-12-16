@@ -197,7 +197,7 @@ try {
         }
 
         $page = max(1, (int)($_GET['page'] ?? 1));
-        $perPage = max(1, min(100000, (int)($_GET['per_page'] ?? 50)));
+        $perPage = max(1, min(500, (int)($_GET['per_page'] ?? 50)));
         $total = count($filtered);
         $paginated = array_slice(array_values($filtered), ($page - 1) * $perPage, $perPage);
 

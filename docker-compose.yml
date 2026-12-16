@@ -10,10 +10,10 @@ services:
     expose:
       - "80"
     ports:
-      - "${SYSLOG_PORT:-514}:${SYSLOG_PORT:-514}/udp"
+      - "514:${SYSLOG_PORT:-5514}/udp"
     environment:
       - TZ=${TZ:-Asia/Dhaka}
-      - SYSLOG_PORT=${SYSLOG_PORT:-514}
+      - SYSLOG_PORT=${SYSLOG_PORT:-5514}
       - SYSLOG_PUBLIC_IP=${SYSLOG_PUBLIC_IP:-}
       - DB_HOST=${DB_HOST:-db}
       - DB_PORT=${DB_PORT:-3306}

@@ -584,7 +584,7 @@ fun CustomerOnboardScreen(
                             onClick = {
                                 val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
                                 password = (1..8).map { chars.random() }.joinToString("")
-                                onShowMessage("Generated PPPoE password: $password")
+                                onShowMessage("Generated strong PPPoE password.")
                             }
                         )
                     }
@@ -656,6 +656,8 @@ fun CustomerOnboardScreen(
                             onShowMessage("Name, phone, router, package and PPPoE username are required.")
                             return@Emerald3DPushButton
                         }
+                        val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+                        val effectivePassword = password.trim().ifBlank { (1..8).map { chars.random() }.joinToString("") }
                         submitting = true
                         scope.launch {
                             val req = OnboardCustomerRequest(
@@ -664,7 +666,7 @@ fun CustomerOnboardScreen(
                                 mobileNo = phone.trim(),
                                 address = address.trim().ifBlank { "Dhaka" },
                                 username = username.trim(),
-                                password = password.ifBlank { "123456" },
+                                password = effectivePassword,
                                 packageId = selectedPkgId,
                                 serverId = selectedRouterId,
                                 areaId = selectedAreaId.ifBlank { null },
@@ -779,7 +781,7 @@ fun CustomerEditScreen(
                 WebPortalInputBox(address, { address = it }, "Installation Address", Icons.Rounded.Home, palette)
                 Spacer(modifier = Modifier.height(8.dp))
                 WebPortalInputBox(notes, { notes = it }, "Internal Notes", Icons.AutoMirrored.Rounded.Notes, palette)
-                if (!me.perm("hide_customer_password")) {
+                if (me != null && !me.perm("hide_customer_password")) {
                     Spacer(modifier = Modifier.height(8.dp))
                     WebPortalInputBox(newPppoePass, { newPppoePass = it }, "New PPPoE Password (leave blank to keep)", Icons.Rounded.Lock, palette, isPassword = true, imeAction = ImeAction.Done)
                 }

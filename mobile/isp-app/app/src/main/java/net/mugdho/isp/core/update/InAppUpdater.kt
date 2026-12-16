@@ -8,6 +8,7 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import net.mugdho.isp.BuildConfig
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -28,6 +29,18 @@ object InAppUpdater {
         onProgress: (Int) -> Unit,
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
+            val parsedUrl = Uri.parse(url)
+            if (!parsedUrl.scheme.equals("https", ignoreCase = true)) {
+                error("Only HTTPS update downloads are permitted.")
+            }
+            val apiHost = Uri.parse(BuildConfig.API_BASE_URL).host.orEmpty()
+            val isSameApiOrigin = apiHost.isNotBlank() && parsedUrl.host.equals(apiHost, ignoreCase = true)
+            val safeClient = if (isSameApiOrigin) {
+                client.newBuilder().followRedirects(false).build()
+            } else {
+                OkHttpClient.Builder().followRedirects(false).build()
+            }
+
             val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
             val tempFile = File(updatesDir, "mugdho-isp-update.tmp")
             val finalFile = File(updatesDir, "mugdho-isp-update.apk")
@@ -38,7 +51,7 @@ object InAppUpdater {
                 .get()
                 .build()
 
-            client.newCall(request).execute().use { resp ->
+            safeClient.newCall(request).execute().use { resp ->
                 if (!resp.isSuccessful) {
                     val errMsg = when (resp.code) {
                         401, 403 -> "Sign in again or contact your ISP Admin to download updates."
@@ -81,6 +94,13 @@ object InAppUpdater {
                 if (tempFile.length() < 100_000L) {
                     tempFile.delete()
                     error("Downloaded update file is incomplete. Please try again.")
+                }
+
+                @Suppress("DEPRECATION")
+                val pkgInfo = context.packageManager.getPackageArchiveInfo(tempFile.absolutePath, 0)
+                if (pkgInfo == null || pkgInfo.packageName != context.packageName) {
+                    tempFile.delete()
+                    error("Downloaded update package signature/ID mismatch.")
                 }
 
                 if (finalFile.exists()) finalFile.delete()

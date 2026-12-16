@@ -6,10 +6,11 @@
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../lib/Response.php';
 require_once __DIR__ . '/../lib/AuthMiddleware.php';
+require_once __DIR__ . '/../lib/HierarchySecurityService.php';
 
 class SearchController {
     public static function customers(): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = AuthMiddleware::requireStaffAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $q = trim($_GET['q'] ?? $_GET['query'] ?? '');
 
@@ -20,7 +21,7 @@ class SearchController {
         $db = Database::getConnection();
 
         // SaaS Admin / Super Admin can search globally across all tenants
-        $isGlobalAdmin = in_array($user['role'] ?? '', ['saas_admin', 'super_admin']) || ($user['role_level'] ?? 0) >= 1000;
+        $isGlobalAdmin = in_array($user['role'] ?? '', ['saas_admin', 'super_admin'], true) || ($user['role_level'] ?? 0) >= 1000;
 
         $where = [];
         $params = [];
@@ -28,6 +29,10 @@ class SearchController {
         if (!$isGlobalAdmin) {
             $where[] = "c.tenant_id = :tid";
             $params['tid'] = $tenantId;
+
+            $scope = HierarchySecurityService::getDownwardScopeClause((int)$user['user_id'], 'c', 'u_scope');
+            $where[] = $scope['sql'];
+            $params = array_merge($params, $scope['params']);
         }
 
         // Fast B-tree index path: if query is exact numeric ID (e.g. 100001) or phone
@@ -54,6 +59,7 @@ class SearchController {
             c.tenant_id as tenantId,
             na.username
             FROM customers c
+            LEFT JOIN users u_scope ON u_scope.user_id = c.owner_id
             LEFT JOIN customer_network_accounts na ON na.customer_id = c.customer_id
             {$whereClause}
             ORDER BY c.customer_id DESC

@@ -14,10 +14,32 @@ const {
   Browsers,
 } = require('@whiskeysockets/baileys');
 
+function loadJwtSecret() {
+  if (process.env.JWT_SECRET && process.env.JWT_SECRET.trim()) {
+    return process.env.JWT_SECRET.trim();
+  }
+  const envPath = path.resolve(__dirname, '../../.env');
+  if (fs.existsSync(envPath)) {
+    const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
+    for (const line of lines) {
+      const m = line.match(/^\s*JWT_SECRET\s*=\s*(.+?)\s*$/);
+      if (m && m[1]) {
+        const val = m[1].replace(/^['"]|['"]$/g, '').trim();
+        if (val) return val;
+      }
+    }
+  }
+  return '';
+}
+
 const HOST = '127.0.0.1';
 const PORT = parseInt(process.env.WA_DAEMON_PORT || '3100', 10);
 const SESSIONS_DIR = process.env.WA_SESSIONS_DIR || path.resolve(__dirname, '../storage/wa-sessions');
-const JWT_SECRET = process.env.JWT_SECRET || 'mugdho-wa-fallback-secret-key';
+const JWT_SECRET = loadJwtSecret();
+if (!JWT_SECRET) {
+  console.error('FATAL: JWT_SECRET environment variable is required.');
+  process.exit(1);
+}
 const INTERNAL_SECRET = crypto
   .createHash('sha256')
   .update(JWT_SECRET + '|mugdho-wa-daemon-v1')

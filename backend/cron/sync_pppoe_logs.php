@@ -1,4 +1,8 @@
 <?php
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    exit('CLI only');
+}
 /**
  * Mugdho ISP SaaS - Background PPPoE Router Logs Ingestion Worker
  * Periodically pulls active logs from MikroTik routers and stores them in Redis.

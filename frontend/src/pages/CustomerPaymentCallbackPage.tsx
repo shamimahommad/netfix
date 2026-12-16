@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { customerPortalService } from '@/services/customer-portal.service';
+import { sanitizeErrorMessage } from '@/lib/api';
 import { Loader2 } from 'lucide-react';
 
 export default function CustomerPaymentCallbackPage() {
@@ -41,8 +42,7 @@ export default function CustomerPaymentCallbackPage() {
           confirmPayment();
         }, 4000);
       } else {
-        setConfirmError(displayMsg);
-        console.error('[confirm-payment]', data?.statusCode, displayMsg, data);
+        setConfirmError(sanitizeErrorMessage(String(displayMsg)));
       }
     } finally {
       setConfirming(false);

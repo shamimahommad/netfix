@@ -55,7 +55,7 @@ if (-not $phpConn) {
     Write-Host "[*] Booting PHP REST API on http://127.0.0.1:4000..." -ForegroundColor Yellow
     $scoopPhp = "$env:USERPROFILE\scoop\apps\php\current\php.exe"
     $phpExe = if (Test-Path "C:\xampp\php\php.exe") { "C:\xampp\php\php.exe" } elseif (Test-Path $scoopPhp) { $scoopPhp } else { "php.exe" }
-    Start-DetachedProcess -CommandLine "$phpExe -S 0.0.0.0:4000 index.php" -CurrentDirectory "$projectRoot\backend"
+    Start-DetachedProcess -CommandLine "$phpExe -S 127.0.0.1:4000 index.php" -CurrentDirectory "$projectRoot\backend"
     Start-Sleep -Milliseconds 800
 } else {
     Write-Host "[OK] PHP REST API is active on port 4000." -ForegroundColor Green

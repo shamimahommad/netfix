@@ -358,7 +358,7 @@ function NotificationDropdown({
 export default function CustomerPortalLayout() {
   const { theme, toggleTheme } = useTheme();
   const isDark = theme === 'dark';
-  const { user, logout } = useAuthStore();
+  const { user, isAuthenticated, refreshMe, logout } = useAuthStore();
   const { profile, setProfile } = useCustomerPortalProfile();
   const [copied, setCopied] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
@@ -377,6 +377,12 @@ export default function CustomerPortalLayout() {
       })
       .catch(() => {});
   };
+
+  useEffect(() => {
+    if (isAuthenticated && user?.user_type === 'customer') {
+      refreshMe();
+    }
+  }, [isAuthenticated, user?.user_type]);
 
   useEffect(() => {
     loadNotifications();

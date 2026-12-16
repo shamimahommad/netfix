@@ -1,8 +1,14 @@
 package net.mugdho.customer
 
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.PersistableBundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -543,7 +549,20 @@ private fun MugdhoCustomerApp(
             protocol = dashboard?.router?.protocol ?: "PPPOE",
             palette = palette,
             onCopy = { value, label ->
-                clipboard.setText(AnnotatedString(value))
+                val isSensitive = label.contains("password", ignoreCase = true)
+                if (isSensitive) {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    val clip = ClipData.newPlainText("secret", value).apply {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            description.extras = PersistableBundle().apply {
+                                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                            }
+                        }
+                    }
+                    cm?.setPrimaryClip(clip)
+                } else {
+                    clipboard.setText(AnnotatedString(value))
+                }
                 showMessage(label)
             },
             onOpenEditProfile = {
@@ -734,7 +753,9 @@ private fun MugdhoCustomerApp(
                 Button(
                     onClick = {
                         runCatching {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
+                            val parsed = Uri.parse(targetUrl)
+                            require(parsed.scheme.equals("https", ignoreCase = true)) { "Invalid update URL scheme" }
+                            val intent = Intent(Intent.ACTION_VIEW, parsed).apply {
                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             }
                             context.startActivity(intent)

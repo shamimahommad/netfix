@@ -183,7 +183,8 @@ export async function exportAoaToXlsx(
 
 export function exportAoaToCsv(headers: string[], rows: any[][], fileName: string): void {
   const escapeCsv = (val: any) => {
-    const str = String(val ?? '');
+    const raw = String(val ?? '');
+    const str = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
     if (/[",\r\n]/.test(str)) {
       return `"${str.replace(/"/g, '""')}"`;
     }

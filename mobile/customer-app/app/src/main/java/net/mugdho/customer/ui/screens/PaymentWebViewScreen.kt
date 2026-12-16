@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.launch
+import net.mugdho.customer.BuildConfig
 import net.mugdho.customer.core.repository.ApiResult
 import net.mugdho.customer.core.repository.MugdhoRepository
 
@@ -109,12 +110,14 @@ fun PaymentWebViewScreen(
     }
 
     fun isCallbackUrl(target: Uri): Boolean {
-        val raw = target.toString().lowercase()
-        return raw.contains("/customer/payment-callback") ||
-            raw.contains("/public/topup?") ||
-            raw.contains("result=success") ||
-            raw.contains("result=failed") ||
-            (raw.contains("paymentid=") && raw.contains("status="))
+        val scheme = target.scheme?.lowercase().orEmpty()
+        if (scheme != "https" && scheme != "http") return false
+        val apiHost = Uri.parse(BuildConfig.API_BASE_URL).host?.lowercase().orEmpty()
+        val targetHost = target.host?.lowercase().orEmpty()
+        if (apiHost.isNotBlank() && targetHost != apiHost) return false
+        val path = target.path?.lowercase().orEmpty()
+        return path.contains("/customer/payment-callback") ||
+            (path.contains("/public/topup") && (target.getQueryParameter("result") != null || target.getQueryParameter("paymentID") != null))
     }
 
     Scaffold(
@@ -156,6 +159,8 @@ fun PaymentWebViewScreen(
                         WebView(context).apply {
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
+                            settings.allowFileAccess = false
+                            settings.allowContentAccess = false
                             settings.loadWithOverviewMode = true
                             settings.useWideViewPort = true
                             webViewClient = object : WebViewClient() {
@@ -177,7 +182,11 @@ fun PaymentWebViewScreen(
                                     view: WebView?,
                                     request: WebResourceRequest?
                                 ): Boolean {
-                                    val target = request?.url ?: return false
+                                    val target = request?.url ?: return true
+                                    val scheme = target.scheme?.lowercase().orEmpty()
+                                    if (scheme != "https" && scheme != "http") {
+                                        return true
+                                    }
                                     if (isCallbackUrl(target)) {
                                         handleCallbackUri(target)
                                         return true
@@ -185,7 +194,13 @@ fun PaymentWebViewScreen(
                                     return false
                                 }
                             }
-                            loadUrl(url)
+                            val initialUri = Uri.parse(url)
+                            val initialScheme = initialUri.scheme?.lowercase().orEmpty()
+                            if (initialScheme == "https" || initialScheme == "http") {
+                                loadUrl(url)
+                            } else {
+                                onCompleted("Unsupported checkout URL scheme.", false, initialPaymentId, null, null)
+                            }
                         }
                     }
                 )

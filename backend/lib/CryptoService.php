@@ -10,12 +10,14 @@ class CryptoService {
     private const CIPHER = 'aes-256-gcm';
 
     private static function getKey(): string {
-        $raw = getenv('APP_ENCRYPTION_KEY')
+        $raw = trim((string)(getenv('APP_ENCRYPTION_KEY')
             ?: ($_ENV['APP_ENCRYPTION_KEY'] ?? '')
             ?: getenv('JWT_SECRET')
-            ?: ($_ENV['JWT_SECRET'] ?? '')
-            ?: 'mugdho-isp-saas-credential-key';
-        return hash('sha256', (string)$raw, true);
+            ?: ($_ENV['JWT_SECRET'] ?? '')));
+        if ($raw === '') {
+            throw new RuntimeException('Encryption key is not configured (APP_ENCRYPTION_KEY or JWT_SECRET required).');
+        }
+        return hash('sha256', $raw, true);
     }
 
     public static function isEncrypted(?string $value): bool {
@@ -34,7 +36,7 @@ class CryptoService {
             return $trimmed;
         }
         if (!function_exists('openssl_encrypt')) {
-            return $trimmed;
+            throw new RuntimeException('OpenSSL extension is required for credential encryption.');
         }
 
         $ivLen = openssl_cipher_iv_length(self::CIPHER) ?: 12;
@@ -51,7 +53,7 @@ class CryptoService {
             16
         );
         if ($ciphertext === false) {
-            return $trimmed;
+            throw new RuntimeException('Credential encryption failed.');
         }
         return self::PREFIX . base64_encode($iv . $tag . $ciphertext);
     }

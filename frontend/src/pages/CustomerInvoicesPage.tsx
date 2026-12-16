@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { navigateBack } from '@/lib/navigation';
 import Swal from 'sweetalert2';
+import { escapeHtml } from '@/lib/swal';
 import { 
   FileText, 
   ArrowLeft, 
@@ -246,7 +247,7 @@ export default function CustomerInvoicesPage() {
       title: 'Transfer Invoice',
       html: `
         <div style="text-align: left; font-size: 13px; line-height: 1.5; color: #475569;">
-          Transfer invoice <b>#${formatInvoiceIdDisplay(inv.invoiceNumber || inv.invoiceId)}</b> 
+          Transfer invoice <b>#${escapeHtml(formatInvoiceIdDisplay(inv.invoiceNumber || inv.invoiceId))}</b> 
           (৳${Number(inv.totalAmount || (inv as any).total_amount || 0).toFixed(2)}) to another customer.
           <br/><br/>
           <div style="background: #f1f5f9; padding: 8px 12px; border-radius: 6px; font-size: 12px; border-left: 3px solid #6366f1;">

@@ -111,7 +111,10 @@ class PackageAssignmentService {
     ): array {
         $db = Database::getConnection();
 
-        // 1. Authorization: Verify downward relationship
+        // 1. Authorization: Verify strict downward relationship (no self or peer-admin override)
+        if ($parentUserId === $childUserId) {
+            throw new DomainException("Access Denied: Cannot assign package floor to your own account.");
+        }
         if (!HierarchySecurityService::canAccessUser($parentUserId, $childUserId)) {
             throw new DomainException("Access Denied: Child user #{$childUserId} is not in your downline hierarchy.");
         }
@@ -121,6 +124,9 @@ class PackageAssignmentService {
 
         if (!$parentUser || !$childUser) {
             throw new InvalidArgumentException("Invalid parent or child user identifier.");
+        }
+        if (HierarchySecurityService::getHierarchyLevel($childUser['role'] ?? '') === 0) {
+            throw new DomainException("Access Denied: Cannot override package pricing for Level-0 administrator accounts.");
         }
 
         $effectiveTenantId = $tenantId ?: (int)($childUser['tenant_id'] ?: 1);

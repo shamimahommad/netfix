@@ -1041,13 +1041,22 @@ export default function CustomerDetailPage() {
   };
 
   const handleRouterLogin = () => {
-    if (!routerData.routerIp) {
+    const rawHost = routerData.routerIp.trim();
+    if (!rawHost) {
       toast.error('Please enter Router IP first.');
       return;
     }
-    const port = (routerData.routerPort || '80').trim();
-    const url = port === '80' ? `http://${routerData.routerIp}` : `http://${routerData.routerIp}:${port}`;
-    window.open(url, '_blank');
+    if (!/^[a-zA-Z0-9.-]+$/.test(rawHost)) {
+      toast.error('Invalid Router host or IP address.');
+      return;
+    }
+    const portNum = Number((routerData.routerPort || '80').trim());
+    if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
+      toast.error('Invalid Router port.');
+      return;
+    }
+    const url = portNum === 80 ? `http://${rawHost}` : `http://${rawHost}:${portNum}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
   };
 
   const handleSendQuickSms = async () => {

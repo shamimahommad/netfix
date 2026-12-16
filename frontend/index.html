@@ -1,20 +1,9 @@
 <!doctype html>
 <html lang="en" class="dark">
   <head>
-    <script>
-      try {
-        var isExplicitLight = localStorage.getItem('theme_manual') === '1' && localStorage.getItem('theme') === 'light';
-        if (isExplicitLight) {
-          document.documentElement.classList.remove('dark');
-          document.documentElement.style.colorScheme = 'light';
-        } else {
-          document.documentElement.classList.add('dark');
-          document.documentElement.style.colorScheme = 'dark';
-        }
-      } catch (e) {}
-    </script>
+    <script src="/theme-init.js"></script>
     <meta charset="UTF-8" />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap" rel="stylesheet" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2" />
     <link rel="icon" type="image/png" sizes="32x32" href="/logos/favicon-32x32.png?v=2" />
     <link rel="shortcut icon" href="/favicon.ico?v=2" />

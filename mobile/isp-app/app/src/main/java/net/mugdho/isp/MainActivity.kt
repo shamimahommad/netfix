@@ -520,7 +520,7 @@ private fun MugdhoIspRoot(app: IspApplication) {
                     palette = palette,
                     isDark = isDark,
                     isRefreshing = loadingAll,
-                    showTicketButton = (currentMe != null && currentMe.featureFlags?.supportTicketsEnabled != false),
+                    showTicketButton = (currentMe != null && currentMe.featureFlags?.supportTicketsEnabled == true),
                     ticketBadgeCount = openTicketCount,
                     onToggleTheme = ::toggleTheme,
                     onRefresh = ::refreshAll,

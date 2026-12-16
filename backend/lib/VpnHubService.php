@@ -70,26 +70,52 @@ class VpnHubService {
     }
 
     private static function getCipherKey(): string {
-        $raw = (string)(getenv('JWT_SECRET') ?: ($_ENV['JWT_SECRET'] ?? 'mugdho-vpn-hub-fallback-key'));
+        $raw = trim((string)(getenv('APP_ENCRYPTION_KEY')
+            ?: ($_ENV['APP_ENCRYPTION_KEY'] ?? '')
+            ?: getenv('JWT_SECRET')
+            ?: ($_ENV['JWT_SECRET'] ?? '')));
+        if ($raw === '') {
+            throw new RuntimeException('VPN encryption key is not configured.');
+        }
         return hash('sha256', $raw . '|mugdho-vpn-v1', true);
     }
 
     public static function encryptSecret(string $plain): string {
         if ($plain === '') return '';
-        if (str_starts_with($plain, 'enc:') || !function_exists('openssl_encrypt')) {
+        if (str_starts_with($plain, 'enc:v2:') || str_starts_with($plain, 'enc:')) {
             return $plain;
         }
-        $iv = random_bytes(16);
-        $cipher = openssl_encrypt($plain, 'aes-256-cbc', self::getCipherKey(), OPENSSL_RAW_DATA, $iv);
+        if (!function_exists('openssl_encrypt')) {
+            throw new RuntimeException('OpenSSL extension is required for VPN secret encryption.');
+        }
+        $ivLen = openssl_cipher_iv_length('aes-256-gcm') ?: 12;
+        $iv = random_bytes($ivLen);
+        $tag = '';
+        $cipher = openssl_encrypt($plain, 'aes-256-gcm', self::getCipherKey(), OPENSSL_RAW_DATA, $iv, $tag, '', 16);
         if ($cipher === false) {
-            return $plain;
+            throw new RuntimeException('Failed to encrypt VPN secret.');
         }
-        return 'enc:' . base64_encode($iv . $cipher);
+        return 'enc:v2:' . base64_encode($iv . $tag . $cipher);
     }
 
     public static function decryptSecret(?string $stored): string {
         $val = (string)($stored ?? '');
-        if ($val === '' || !str_starts_with($val, 'enc:') || !function_exists('openssl_decrypt')) {
+        if ($val === '' || !function_exists('openssl_decrypt')) {
+            return $val;
+        }
+        if (str_starts_with($val, 'enc:v2:')) {
+            $raw = base64_decode(substr($val, 7), true);
+            $ivLen = openssl_cipher_iv_length('aes-256-gcm') ?: 12;
+            if ($raw === false || strlen($raw) <= ($ivLen + 16)) {
+                return '';
+            }
+            $iv = substr($raw, 0, $ivLen);
+            $tag = substr($raw, $ivLen, 16);
+            $cipher = substr($raw, $ivLen + 16);
+            $plain = openssl_decrypt($cipher, 'aes-256-gcm', self::getCipherKey(), OPENSSL_RAW_DATA, $iv, $tag);
+            return $plain === false ? '' : $plain;
+        }
+        if (!str_starts_with($val, 'enc:')) {
             return $val;
         }
         $raw = base64_decode(substr($val, 4), true);

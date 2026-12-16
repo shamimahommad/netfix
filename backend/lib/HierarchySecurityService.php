@@ -555,6 +555,11 @@ class HierarchySecurityService {
      * Returns int[] (possibly empty) when explicit zone restrictions apply.
      */
     public static function getAllowedZoneIds(int $userId, ?int $tenantId = null): ?array {
+        $cached = AuthMiddleware::getCachedUser();
+        if ($cached && (($cached['user_type'] ?? '') === 'customer' || ($cached['role'] ?? '') === 'customer')) {
+            return [];
+        }
+
         $user = self::getUser($userId);
         if (!$user) {
             return [];
@@ -590,7 +595,7 @@ class HierarchySecurityService {
             $stmt->execute($params);
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
         } catch (Throwable $e) {
-            return null;
+            return [];
         }
 
         if (empty($rows)) {
@@ -658,6 +663,11 @@ class HierarchySecurityService {
      * Get all direct and indirect downline users for a user
      */
     public static function getDownlineUsers(int $currentUserId, ?int $tenantId = null): array {
+        $cached = AuthMiddleware::getCachedUser();
+        if ($cached && (($cached['user_type'] ?? '') === 'customer' || ($cached['role'] ?? '') === 'customer')) {
+            return [];
+        }
+
         $currentUser = self::getUser($currentUserId);
         if (!$currentUser) {
             return [];
@@ -715,16 +725,26 @@ class HierarchySecurityService {
      * Build nested recursive tree structure for downline visualization
      */
     public static function getDownlineTree(int $rootUserId, ?int $tenantId = null): array {
+        $cached = AuthMiddleware::getCachedUser();
+        if ($cached && (($cached['user_type'] ?? '') === 'customer' || ($cached['role'] ?? '') === 'customer')) {
+            return [];
+        }
+
         $downlines = self::getDownlineUsers($rootUserId, $tenantId);
         $rootUser = self::getUser($rootUserId);
         if (!$rootUser) {
             return [];
         }
 
-        // Add wallet balance to root user
+        // Add wallet balance to root user (tenant-scoped when available)
         $db = Database::getConnection();
-        $balStmt = $db->prepare("SELECT balance FROM wallets WHERE user_id = :uid LIMIT 1");
-        $balStmt->execute(['uid' => $rootUserId]);
+        if ($tenantId !== null) {
+            $balStmt = $db->prepare("SELECT balance FROM wallets WHERE user_id = :uid AND tenant_id = :tid LIMIT 1");
+            $balStmt->execute(['uid' => $rootUserId, 'tid' => $tenantId]);
+        } else {
+            $balStmt = $db->prepare("SELECT balance FROM wallets WHERE user_id = :uid LIMIT 1");
+            $balStmt->execute(['uid' => $rootUserId]);
+        }
         $rootUser['wallet_balance'] = (float)($balStmt->fetchColumn() ?: 0.00);
         $balStmt->closeCursor();
 

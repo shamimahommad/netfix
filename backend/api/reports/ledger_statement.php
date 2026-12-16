@@ -92,24 +92,32 @@ try {
     } else {
         $requestedUserId = (is_numeric($requestedUserIdRaw) && (int)$requestedUserIdRaw > 0) ? (int)$requestedUserIdRaw : $currentUserId;
 
-        // 1. Security Check: Downward scope verification
-        if ($requestedUserId !== $currentUserId && !$isIspAdmin) {
+        // 1. Security Check: Tenant boundary & Downward scope verification
+        if ($requestedUserId !== $currentUserId) {
             if (!HierarchySecurityService::canAccessUser($currentUserId, $requestedUserId)) {
                 http_response_code(403);
                 echo json_encode([
                     'success' => false,
-                    'message' => 'Forbidden: You do not have permission to view ledger statements outside your hierarchy branch.'
+                    'message' => 'Forbidden: You do not have permission to view ledger statements outside your hierarchy or tenant scope.'
                 ]);
                 exit;
             }
         }
 
-        // Target user info
-        $stmtTarget = $db->prepare("SELECT user_id, username, first_name, last_name, 
-            TRIM(CONCAT(COALESCE(first_name, ''), ' ', COALESCE(last_name, ''))) AS full_name, 
-            role, hierarchy_path 
-            FROM users WHERE user_id = :uid LIMIT 1");
-        $stmtTarget->execute(['uid' => $requestedUserId]);
+        // Target user info (tenant-scoped)
+        if ($tenantId !== null) {
+            $stmtTarget = $db->prepare("SELECT user_id, username, first_name, last_name, 
+                TRIM(CONCAT(COALESCE(first_name, ''), ' ', COALESCE(last_name, ''))) AS full_name, 
+                role, hierarchy_path 
+                FROM users WHERE user_id = :uid AND tenant_id = :tid LIMIT 1");
+            $stmtTarget->execute(['uid' => $requestedUserId, 'tid' => $tenantId]);
+        } else {
+            $stmtTarget = $db->prepare("SELECT user_id, username, first_name, last_name, 
+                TRIM(CONCAT(COALESCE(first_name, ''), ' ', COALESCE(last_name, ''))) AS full_name, 
+                role, hierarchy_path 
+                FROM users WHERE user_id = :uid LIMIT 1");
+            $stmtTarget->execute(['uid' => $requestedUserId]);
+        }
         $targetUser = $stmtTarget->fetch(PDO::FETCH_ASSOC);
         $stmtTarget->closeCursor();
 
@@ -119,9 +127,14 @@ try {
             exit;
         }
 
-        // 2. Fetch current wallet balance
-        $stmtBal = $db->prepare("SELECT balance, status, currency FROM wallets WHERE user_id = :uid LIMIT 1");
-        $stmtBal->execute(['uid' => $requestedUserId]);
+        // 2. Fetch current wallet balance (tenant-scoped)
+        if ($tenantId !== null) {
+            $stmtBal = $db->prepare("SELECT balance, status, currency FROM wallets WHERE user_id = :uid AND tenant_id = :tid LIMIT 1");
+            $stmtBal->execute(['uid' => $requestedUserId, 'tid' => $tenantId]);
+        } else {
+            $stmtBal = $db->prepare("SELECT balance, status, currency FROM wallets WHERE user_id = :uid LIMIT 1");
+            $stmtBal->execute(['uid' => $requestedUserId]);
+        }
         $wallet = $stmtBal->fetch(PDO::FETCH_ASSOC);
         $stmtBal->closeCursor();
         $currentBalance = $wallet ? (float)$wallet['balance'] : 0.00;

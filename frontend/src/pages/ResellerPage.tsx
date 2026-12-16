@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
+import { toSafeRedirectPath } from '@/lib/urlSafety';
 import {
   ArrowLeft,
   Users,
@@ -619,7 +620,7 @@ export default function ResellerPage() {
         await store.refreshMe();
       }
       toast.success('Switching account…');
-      window.location.href = data.redirect_url || '/dashboard';
+      window.location.href = toSafeRedirectPath(data.redirect_url, '/dashboard');
     } catch (e: any) {
       toast.error(e?.response?.data?.message ?? e?.message ?? 'Impersonation failed');
       setImpersonating(false);

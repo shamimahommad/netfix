@@ -79,22 +79,36 @@ class PaymentSplitService {
 
             $resolvedInvoiceId = (int)$invoice['invoice_id'];
             $tenantId = (int)$invoice['tenant_id'];
+            if (!empty($metadata['tenant_id']) && (int)$metadata['tenant_id'] !== $tenantId) {
+                throw new DomainException("Tenant mismatch for invoice #{$resolvedInvoiceId}.");
+            }
             $customerId = (int)$invoice['customer_id'];
             $invoiceAmount = (float)$invoice['total_amount'];
+            $invoiceBalanceDue = (float)($invoice['balance_due'] ?? 0);
 
             if ($totalAmount <= 0) {
-                $totalAmount = $invoiceAmount > 0 ? $invoiceAmount : (float)$invoice['subtotal'];
+                $totalAmount = $invoiceBalanceDue > 0 ? $invoiceBalanceDue : ($invoiceAmount > 0 ? $invoiceAmount : (float)$invoice['subtotal']);
             }
             if ($totalAmount <= 0) {
                 throw new DomainException("Payment amount must be greater than zero.");
             }
+            if ($invoiceBalanceDue > 0 && ($totalAmount + 0.01) < $invoiceBalanceDue) {
+                throw new DomainException("Partial payment below balance due cannot settle invoice #{$resolvedInvoiceId} in full.");
+            }
 
-            // 2. Idempotency Check: Avoid double-splitting the same invoice
+            // 2. Idempotency Check: Avoid double-splitting by invoice_id OR gateway trx_id
             $stmtCheck = $db->prepare("SELECT txn_group_id, COUNT(*) as cnt, SUM(amount) as total_split 
                 FROM wallet_ledger 
-                WHERE invoice_id = :inv AND purpose IN ('customer_payment', 'commission_margin')
+                WHERE (invoice_id = :inv AND purpose IN ('customer_payment', 'commission_margin'))
+                   OR (:tgid != '' AND txn_group_id = :tgid2 AND tenant_id = :tid_chk)
                 GROUP BY txn_group_id LIMIT 1");
-            $stmtCheck->execute(['inv' => $resolvedInvoiceId]);
+            $tgidCheck = trim((string)($metadata['trx_id'] ?? ''));
+            $stmtCheck->execute([
+                'inv' => $resolvedInvoiceId,
+                'tgid' => $tgidCheck,
+                'tgid2' => $tgidCheck,
+                'tid_chk' => $tenantId,
+            ]);
             $existingSplit = $stmtCheck->fetch(PDO::FETCH_ASSOC);
             $stmtCheck->closeCursor();
 
@@ -114,8 +128,8 @@ class PaymentSplitService {
             // 3. Locate Customer & Service Profile
             $stmtCust = $db->prepare("SELECT customer_id, tenant_id, full_name, customer_code, 
                 owner_id, owner_role_level, owner_path 
-                FROM customers WHERE customer_id = :cid LIMIT 1");
-            $stmtCust->execute(['cid' => $customerId]);
+                FROM customers WHERE customer_id = :cid AND tenant_id = :tid LIMIT 1");
+            $stmtCust->execute(['cid' => $customerId, 'tid' => $tenantId]);
             $customer = $stmtCust->fetch(PDO::FETCH_ASSOC);
             $stmtCust->closeCursor();
 
@@ -181,8 +195,8 @@ class PaymentSplitService {
             $lockedWallets = [];
             foreach ($beneficiaryUserIds as $bUid) {
                 $stmtLock = $db->prepare("SELECT wallet_id, user_id, balance, status 
-                    FROM wallets WHERE user_id = :uid FOR UPDATE");
-                $stmtLock->execute(['uid' => $bUid]);
+                    FROM wallets WHERE user_id = :uid AND tenant_id = :tid FOR UPDATE");
+                $stmtLock->execute(['uid' => $bUid, 'tid' => $tenantId]);
                 $wRow = $stmtLock->fetch(PDO::FETCH_ASSOC);
                 $stmtLock->closeCursor();
 
@@ -318,11 +332,12 @@ class PaymentSplitService {
                 payment_method = :pm,
                 paid_at = NOW(),
                 updated_at = NOW()
-                WHERE invoice_id = :id");
+                WHERE invoice_id = :id AND tenant_id = :tid");
             $stmtUpdateInv->execute([
                 'amt' => $totalAmount,
                 'pm' => $paymentMethod,
                 'id' => $resolvedInvoiceId,
+                'tid' => $tenantId,
             ]);
             $stmtUpdateInv->closeCursor();
 
@@ -412,8 +427,8 @@ class PaymentSplitService {
         $placeholders = implode(',', array_fill(0, count($pathIds), '?'));
         $stmtUsers = $this->db->prepare("SELECT user_id, username, role, hierarchy_path, parent_id 
             FROM users 
-            WHERE user_id IN ({$placeholders})");
-        $stmtUsers->execute($pathIds);
+            WHERE tenant_id = ? AND user_id IN ({$placeholders})");
+        $stmtUsers->execute(array_merge([$tenantId], $pathIds));
         $usersMap = [];
         while ($u = $stmtUsers->fetch(PDO::FETCH_ASSOC)) {
             $usersMap[(int)$u['user_id']] = $u;
@@ -557,8 +572,11 @@ class PaymentSplitService {
         // If there is any fractional rounding discrepancy between retail price and total paid:
         $diff = round($totalPaid - $sumDisbursed, 2);
         if (abs($diff) > 0.0001) {
-            // Attribute variance to ISP base net to preserve mathematical conservation
-            $splits[$ispUid]['amount'] = round($splits[$ispUid]['amount'] + $diff, 2);
+            $adjustedIsp = round($splits[$ispUid]['amount'] + $diff, 2);
+            if ($adjustedIsp < 0) {
+                throw new DomainException("Payment amount ({$totalPaid}) is insufficient to cover downline margin splits ({$sumDisbursed}).");
+            }
+            $splits[$ispUid]['amount'] = $adjustedIsp;
         }
 
         return $splits;

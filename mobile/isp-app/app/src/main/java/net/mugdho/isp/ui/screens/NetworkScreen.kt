@@ -117,7 +117,7 @@ fun NetworkScreen(
             if (me?.isLevel0 == true) {
                 add(NetworkSubTab.DEVICES)
                 add(NetworkSubTab.SESSIONS)
-                if (me.featureFlags?.oltEnabled != false) add(NetworkSubTab.OLT)
+                if (me.featureFlags?.oltEnabled == true) add(NetworkSubTab.OLT)
                 add(NetworkSubTab.LOGS)
                 add(NetworkSubTab.FTTH)
             } else if (me.perm("pppoe_manage")) {

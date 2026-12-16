@@ -1,4 +1,8 @@
 <?php
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    exit('CLI only');
+}
 /**
  * Mugdho ISP SaaS - OLT Periodic Cron Sync Engine
  * Scheduled to run every 15-30 minutes via Crontab or Windows Task Scheduler.

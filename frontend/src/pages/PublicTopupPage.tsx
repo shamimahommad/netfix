@@ -17,7 +17,7 @@ import {
   Moon,
   Loader2,
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, sanitizeErrorMessage } from '@/lib/api';
 import { useTheme } from '@/contexts/ThemeContext';
 import { getPortalSurface } from '@/lib/domainRouting';
 
@@ -137,7 +137,7 @@ export default function PublicTopupPage() {
       }
     } catch (err: any) {
       const msg = err?.response?.data?.message || err?.message || 'Customer account not found';
-      setError(typeof msg === 'string' ? msg : 'Account not found. Please verify the ID or phone number.');
+      setError(typeof msg === 'string' ? sanitizeErrorMessage(msg) : 'Account not found. Please verify the ID or phone number.');
     } finally {
       setLoading(false);
     }
@@ -197,7 +197,7 @@ export default function PublicTopupPage() {
       })
       .catch((err: any) => {
         const msg = err?.response?.data?.message || err?.message || 'Could not confirm payment. Please contact support.';
-        setConfirmGatewayError(typeof msg === 'string' ? msg : 'Payment confirmation failed.');
+        setConfirmGatewayError(typeof msg === 'string' ? sanitizeErrorMessage(msg) : 'Payment confirmation failed.');
       })
       .finally(() => {
         setConfirmingGateway(false);
@@ -286,7 +286,7 @@ export default function PublicTopupPage() {
       setError('Could not generate secure payment link. Please retry.');
     } catch (err: any) {
       const msg = err?.response?.data?.message || err?.message || 'Payment initiation failed';
-      setError(typeof msg === 'string' ? msg : 'Unable to proceed to payment gateway. Try again later.');
+      setError(typeof msg === 'string' ? sanitizeErrorMessage(msg) : 'Unable to proceed to payment gateway. Try again later.');
     } finally {
       setPayLoading(null);
     }

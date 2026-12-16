@@ -9,7 +9,7 @@ require_once __DIR__ . '/../lib/AuthMiddleware.php';
 
 class UsersController {
     public static function index(): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = AuthMiddleware::requireStaffAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
@@ -73,7 +73,7 @@ class UsersController {
     }
 
     public static function receivedByOptions(): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = AuthMiddleware::requireStaffAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 

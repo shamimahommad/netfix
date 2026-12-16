@@ -127,7 +127,7 @@ class DashboardController {
     }
 
     public static function charts(): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = AuthMiddleware::requireStaffAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
@@ -334,7 +334,7 @@ class DashboardController {
     }
 
     public static function recentActivity(): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = AuthMiddleware::requireStaffAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : 15;
         $db = Database::getConnection();

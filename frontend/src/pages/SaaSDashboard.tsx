@@ -317,7 +317,7 @@ export default function SaaSDashboard() {
                   Platform Health
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Real-time server telemetry across database, disk, RAM, CPU, Redis, and VictoriaLogs
+                  Real-time server telemetry across data store, disk, RAM, CPU, live cache, and log archive
                 </p>
               </div>
               <div className="flex items-center gap-2.5">
@@ -447,7 +447,7 @@ export default function SaaSDashboard() {
               {/* 5. Redis */}
               <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500 dark:text-slate-400 font-semibold text-[11px] uppercase">Redis</span>
+                  <span className="text-slate-500 dark:text-slate-400 font-semibold text-[11px] uppercase">Live Cache</span>
                   <Gauge className="w-3.5 h-3.5 text-rose-500" />
                 </div>
                 <p className={`text-sm font-bold capitalize ${getTone(redisCheck?.status)}`}>
@@ -467,7 +467,7 @@ export default function SaaSDashboard() {
               {/* 6. VictoriaLogs */}
               <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500 dark:text-slate-400 font-semibold text-[11px] uppercase">VictoriaLogs</span>
+                  <span className="text-slate-500 dark:text-slate-400 font-semibold text-[11px] uppercase">Log Archive</span>
                   <Activity className="w-3.5 h-3.5 text-purple-500" />
                 </div>
                 <p className={`text-sm font-bold capitalize ${getTone(vlogsCheck?.status)}`}>

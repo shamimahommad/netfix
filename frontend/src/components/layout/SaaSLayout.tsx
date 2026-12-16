@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useEffect } from 'react';
 import AppLayout, { SidebarItem } from './AppLayout';
 import { Globe, MessageSquare, MessageCircle, Package, Smartphone, TrendingUp, Network, Shield } from 'lucide-react';
 import {
@@ -8,6 +8,7 @@ import {
   SettingsIcon,
 } from '../icons/Icons';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useAuthStore } from '@/stores/authStore';
 
 interface GuardedSaasItem extends SidebarItem {
   permissions?: string[];
@@ -90,6 +91,13 @@ const allSidebarItems: GuardedSaasItem[] = [
 
 export default function SaaSLayout() {
   const { hasAnyPermission } = usePermissions();
+  const { isAuthenticated, user, refreshMe } = useAuthStore();
+
+  useEffect(() => {
+    if (isAuthenticated && user?.user_type === 'saas') {
+      refreshMe();
+    }
+  }, [isAuthenticated, user?.user_type]);
 
   const visibleItems = useMemo(
     () =>

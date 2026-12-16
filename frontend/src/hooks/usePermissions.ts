@@ -95,36 +95,11 @@ export function usePermissions(): PermissionsState {
         return true;
       }
 
-      // Check explicit assignment stored in user permissions
+      // Check explicit assignment stored in user permissions (fail-closed)
       if (typeof userPerms[code] === 'boolean') {
         return userPerms[code];
       }
 
-      // Default permissions based on role if no explicit row
-      if (isReseller || isSubReseller || isDealer) {
-        return [
-          'can_create_customer',
-          'can_edit_customer',
-          'can_view_invoice',
-          'can_recharge',
-          'can_manage_sub_tier',
-          'can_assign_package',
-          'can_transfer_balance',
-          'can_export_data',
-          'can_send_sms',
-          'pppoe_manage',
-          'pppoe_disconnect',
-          'pppoe_bind_mac',
-        ].includes(code);
-      }
-      if (isAgent) {
-        return [
-          'can_create_customer',
-          'can_view_invoice',
-          'can_recharge',
-          'can_send_sms',
-        ].includes(code);
-      }
       return false;
     };
 

@@ -212,11 +212,11 @@ fun CustomersScreen(
                 currentDevices = dRes.data
             }
         }
-        if (resellers.isEmpty() && me?.featureFlags?.resellerEnabled != false && me?.isLevel0 == true) {
+        if (resellers.isEmpty() && me?.featureFlags?.resellerEnabled == true && me.isLevel0) {
             val rRes = repository.getResellers()
             if (rRes is ApiResult.Success) store.setResellers(rRes.data)
         }
-        if (!onuHydrated && me?.featureFlags?.oltEnabled != false) {
+        if (!onuHydrated && me?.featureFlags?.oltEnabled == true) {
             val olts = currentDevices.filter {
                 it.resolvedType.equals("olt", ignoreCase = true) ||
                     it.vendor.lowercase() in setOf("olt", "vsol", "bdcom", "huawei", "zte", "cdata", "btpon", "syrotech")
@@ -284,7 +284,7 @@ fun CustomersScreen(
     }
 
     val showRouterFilter = me?.isLevel0 == true || routers.isNotEmpty()
-    val showResellerFilter = me?.featureFlags?.resellerEnabled != false && (me?.isLevel0 == true || resellers.isNotEmpty())
+    val showResellerFilter = me?.featureFlags?.resellerEnabled == true && (me.isLevel0 || resellers.isNotEmpty())
 
     val resellerOptions = remember(resellers) {
         listOf(SelectOption("all", "All Resellers", "ISP admin & all reseller accounts")) +

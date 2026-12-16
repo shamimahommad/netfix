@@ -69,11 +69,10 @@ class TokenRevocationService {
         try {
             $redis = RedisClient::getInstance();
             if ($redis->isConnected()) {
-                $raw = $redis->get($key);
+                $raw = $redis->getDel($key);
                 if ($raw === null) {
                     return null;
                 }
-                $redis->del($key);
                 $decoded = json_decode($raw, true);
                 return is_array($decoded) ? $decoded : null;
             }
@@ -81,9 +80,27 @@ class TokenRevocationService {
             // Fall through to file store
         }
 
-        $entry = self::readFileEntry($key);
-        if ($entry !== null) {
-            self::deleteFileEntry($key);
+        $path = self::filePath($key);
+        if (!is_file($path)) {
+            return null;
+        }
+        $fp = @fopen($path, 'c+');
+        if (!$fp) {
+            return null;
+        }
+        $entry = null;
+        if (@flock($fp, LOCK_EX)) {
+            $raw = stream_get_contents($fp);
+            $decoded = $raw ? json_decode($raw, true) : null;
+            if (is_array($decoded) && (int)($decoded['expires_at'] ?? 0) > time() && is_array($decoded['data'] ?? null)) {
+                $entry = $decoded['data'];
+            }
+            @ftruncate($fp, 0);
+            @flock($fp, LOCK_UN);
+            @fclose($fp);
+            @unlink($path);
+        } else {
+            @fclose($fp);
         }
         return $entry;
     }

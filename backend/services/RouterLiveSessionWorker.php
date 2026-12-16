@@ -20,7 +20,7 @@ require_once __DIR__ . '/../lib/routeros_api.class.php';
 
 $cacheDir = __DIR__ . '/../cache';
 if (!is_dir($cacheDir)) {
-    @mkdir($cacheDir, 0777, true);
+    @mkdir($cacheDir, 0750, true);
 }
 
 $touchFile = $cacheDir . '/router_' . $routerId . '_touch.json';
@@ -74,7 +74,6 @@ if (!$api) {
         'success' => false,
         'status'  => 'offline',
         'message' => 'Router unreachable or API disabled',
-        'target'  => "{$ip}:{$port}",
         'updated_at' => microtime(true)
     ];
     file_put_contents($cacheFile, json_encode($offlinePayload));

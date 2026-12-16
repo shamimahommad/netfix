@@ -8,8 +8,16 @@ require_once __DIR__ . '/../lib/Response.php';
 require_once __DIR__ . '/../lib/AuthMiddleware.php';
 require_once __DIR__ . '/../lib/MikrotikSyncService.php';
 require_once __DIR__ . '/../lib/RedisClient.php';
+require_once __DIR__ . '/../lib/HierarchySecurityService.php';
 
 class AccessProfilesController {
+    private static function requireAdminAccess(): array {
+        $user = AuthMiddleware::requireStaffAuth();
+        if (!HierarchySecurityService::isIspAdmin($user)) {
+            Response::error('Forbidden: Administrator permission required', 403);
+        }
+        return $user;
+    }
     public static function dropdown(): void {
         $user = AuthMiddleware::requireAuth();
         if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
@@ -295,7 +303,7 @@ class AccessProfilesController {
     }
 
     public static function create(): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = self::requireAdminAccess();
         $tenantId = AuthMiddleware::getTenantId();
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
 
@@ -367,7 +375,7 @@ class AccessProfilesController {
     }
 
     public static function update(string $id): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = self::requireAdminAccess();
         $tenantId = AuthMiddleware::getTenantId();
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
         $db = Database::getConnection();
@@ -458,7 +466,7 @@ class AccessProfilesController {
     }
 
     public static function delete(string $id): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = self::requireAdminAccess();
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
@@ -484,7 +492,7 @@ class AccessProfilesController {
      * Preview profiles directly from live MikroTik router
      */
     public static function mikrotikPreview(): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = self::requireAdminAccess();
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
@@ -593,7 +601,7 @@ class AccessProfilesController {
      * Import selected profiles from MikroTik into access_profiles
      */
     public static function mikrotikImport(): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = self::requireAdminAccess();
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 

@@ -1,5 +1,11 @@
 package net.mugdho.customer.ui.screens
 
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Build
+import android.os.PersistableBundle
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -56,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -99,6 +106,7 @@ fun DashboardScreen(
     onShowMessage: (String) -> Unit,
 ) {
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     val themePref by tokenStore.themeMode.collectAsState()
     val systemDark = isSystemInDarkTheme()
     val isDark = when (themePref) {
@@ -472,7 +480,15 @@ fun DashboardScreen(
                                                 modifier = Modifier
                                                     .size(14.dp)
                                                     .clickable {
-                                                        clipboard.setText(AnnotatedString(pppoePassword))
+                                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                        val clip = ClipData.newPlainText("pppoe_password", pppoePassword).apply {
+                                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                                                description.extras = PersistableBundle().apply {
+                                                                    putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                                                                }
+                                                            }
+                                                        }
+                                                        cm?.setPrimaryClip(clip)
                                                         onShowMessage("PPPoE password copied.")
                                                     }
                                             )

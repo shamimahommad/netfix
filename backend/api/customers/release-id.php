@@ -19,10 +19,7 @@ require_once __DIR__ . '/../../lib/AuthMiddleware.php';
 require_once __DIR__ . '/../../lib/CustomerIdReservationService.php';
 require_once __DIR__ . '/../../lib/Response.php';
 
-$user = AuthMiddleware::requireAuth();
-if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
-    Response::error('Forbidden', 403);
-}
+$user = AuthMiddleware::requireStaffAuth();
 $tenantId = (int)(AuthMiddleware::getTenantId() ?: 0);
 
 $raw = file_get_contents('php://input');
@@ -40,19 +37,24 @@ if (empty($code) || empty($token)) {
     exit;
 }
 
-$db = Database::getConnection();
-if (($user['role'] ?? '') !== 'saas_admin' && $tenantId > 0) {
-    $stmtOwn = $db->prepare("SELECT tenant_id FROM customer_id_reservations WHERE customer_code = :code AND lease_token = :tok LIMIT 1");
-    $stmtOwn->execute(['code' => $code, 'tok' => $token]);
-    $resTid = $stmtOwn->fetchColumn();
-    if ($resTid !== false && (int)$resTid !== $tenantId) {
-        Response::error('Forbidden', 403);
+try {
+    $db = Database::getConnection();
+    if (($user['role'] ?? '') !== 'saas_admin' && $tenantId > 0) {
+        $stmtOwn = $db->prepare("SELECT tenant_id FROM customer_id_reservations WHERE reserved_code = :code AND session_token = :tok LIMIT 1");
+        $stmtOwn->execute(['code' => $code, 'tok' => $token]);
+        $resTid = $stmtOwn->fetchColumn();
+        if ($resTid !== false && (int)$resTid !== $tenantId) {
+            Response::error('Forbidden', 403);
+        }
     }
-}
-$released = CustomerIdReservationService::release($db, $code, $token);
+    $released = CustomerIdReservationService::release($db, $code, $token);
 
-echo json_encode([
-    'success' => true,
-    'message' => $released ? 'Reservation released successfully' : 'No active reservation found or already released',
-]);
+    echo json_encode([
+        'success' => true,
+        'message' => $released ? 'Reservation released successfully' : 'No active reservation found or already released',
+    ]);
+} catch (Throwable $e) {
+    error_log('release-id.php error: ' . $e->getMessage());
+    Response::error('Service temporarily unavailable. Please try again later.', 500);
+}
 

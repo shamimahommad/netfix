@@ -11,6 +11,11 @@
   SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1
   RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
+  # 0. Block direct HTTP access to internal backend directories, tests, SQL dumps, logs, and scripts
+  RewriteRule ^backend/(tests|database|cron|scripts|lib|config|services|uploads|storage|cache|bin|controllers|logs|whatsapp-daemon)(/|$) - [F,L]
+  RewriteRule ^backend/(test_.*|register_and_sync_btpon)\.php$ - [F,L]
+  RewriteRule ^backend/.*\.php$ - [F,L]
+
   # 1. Forward all API calls & payment callbacks to Core PHP REST API router
   RewriteCond %{REQUEST_URI} ^/(api|public/topup|payments/callback|payments/simulator) [NC]
   RewriteRule ^(.*)$ backend/index.php [QSA,L]
@@ -27,9 +32,21 @@
 # Security: prevent directory browsing
 Options -Indexes
 
-# Security: block hidden files
-<FilesMatch "^\.">
-  Order allow,deny
-  Deny from all
+# Security: block hidden files, SQL/log/env/config/script files
+<FilesMatch "(^\.|\.(sql|log|sh|ps1|ini|env|bak|swp)$)">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
 </FilesMatch>
+
+<IfModule mod_headers.c>
+  Header always set X-Frame-Options "DENY"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https: blob:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https:; frame-ancestors 'none';"
+</IfModule>
 

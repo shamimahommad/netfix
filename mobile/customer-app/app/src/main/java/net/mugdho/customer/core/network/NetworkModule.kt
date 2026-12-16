@@ -42,7 +42,7 @@ class NetworkModule(private val tokenStore: TokenStore) {
                     existing.add(newCookie)
                 }
             }
-            val persisted = existing.map { "${it.name}=${it.value}" }.toSet()
+            val persisted = existing.map { "${it.domain}|${it.name}=${it.value}" }.toSet()
             tokenStore.saveCookies(persisted)
         }
 
@@ -52,13 +52,20 @@ class NetworkModule(private val tokenStore: TokenStore) {
             if (!cached.isNullOrEmpty()) return cached
             val saved = tokenStore.getRawCookies().orEmpty()
             return saved.mapNotNull { entry ->
-                val idx = entry.indexOf('=')
+                val pipeIdx = entry.indexOf('|')
+                val cookieHost = if (pipeIdx > 0) entry.substring(0, pipeIdx) else ""
+                val kv = if (pipeIdx > 0) entry.substring(pipeIdx + 1) else entry
+                if (cookieHost.isNotBlank() && !host.equals(cookieHost, ignoreCase = true) && !host.endsWith(".$cookieHost", ignoreCase = true)) {
+                    return@mapNotNull null
+                }
+                val idx = kv.indexOf('=')
                 if (idx <= 0) null
                 else Cookie.Builder()
                     .domain(host)
                     .path("/")
-                    .name(entry.substring(0, idx))
-                    .value(entry.substring(idx + 1))
+                    .apply { if (url.isHttps) secure() }
+                    .name(kv.substring(0, idx))
+                    .value(kv.substring(idx + 1))
                     .build()
             }
         }

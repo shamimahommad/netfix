@@ -2,11 +2,68 @@ package net.mugdho.customer.core.storage
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.nio.charset.StandardCharsets
+import java.security.KeyStore
 import java.util.UUID
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import net.mugdho.customer.BuildConfig
+
+private object CustomerKeystoreCipher {
+    private const val ALIAS = "mugdho_customer_token_aes_v1"
+    private const val TRANSFORMATION = "AES/GCM/NoPadding"
+
+    private fun getOrCreateKey(): SecretKey? = runCatching {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(ALIAS, null) as? SecretKey)?.let { return@runCatching it }
+        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        gen.init(
+            KeyGenParameterSpec.Builder(
+                ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build()
+        )
+        gen.generateKey()
+    }.getOrNull()
+
+    fun encrypt(plain: String): String {
+        if (plain.isEmpty()) return ""
+        val key = getOrCreateKey() ?: throw IllegalStateException("Keystore key unavailable")
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        val iv = cipher.iv
+        val encrypted = cipher.doFinal(plain.toByteArray(StandardCharsets.UTF_8))
+        val ivB64 = Base64.encodeToString(iv, Base64.NO_WRAP)
+        val dataB64 = Base64.encodeToString(encrypted, Base64.NO_WRAP)
+        return "enc:$ivB64:$dataB64"
+    }
+
+    fun decrypt(stored: String?): String? {
+        if (stored.isNullOrBlank() || !stored.startsWith("enc:")) return null
+        return runCatching {
+            val parts = stored.removePrefix("enc:").split(":", limit = 2)
+            if (parts.size != 2) return@runCatching null
+            val key = getOrCreateKey() ?: return@runCatching null
+            val iv = Base64.decode(parts[0], Base64.NO_WRAP)
+            val data = Base64.decode(parts[1], Base64.NO_WRAP)
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
+            String(cipher.doFinal(data), StandardCharsets.UTF_8)
+        }.getOrNull()
+    }
+}
 
 class TokenStore(context: Context) {
     private val prefs: SharedPreferences =
@@ -18,14 +75,14 @@ class TokenStore(context: Context) {
     private val _isLoggedIn = MutableStateFlow(hasActiveSession())
     val isLoggedIn: StateFlow<Boolean> = _isLoggedIn.asStateFlow()
 
-    fun getAccessToken(): String? = prefs.getString(KEY_ACCESS_TOKEN, null)?.takeIf { it.isNotBlank() }
+    fun getAccessToken(): String? = CustomerKeystoreCipher.decrypt(prefs.getString(KEY_ACCESS_TOKEN, null))?.takeIf { it.isNotBlank() }
 
-    fun getRefreshToken(): String? = prefs.getString(KEY_REFRESH_TOKEN, null)?.takeIf { it.isNotBlank() }
+    fun getRefreshToken(): String? = CustomerKeystoreCipher.decrypt(prefs.getString(KEY_REFRESH_TOKEN, null))?.takeIf { it.isNotBlank() }
 
     fun saveTokens(accessToken: String?, refreshToken: String?) {
         prefs.edit().apply {
-            if (!accessToken.isNullOrBlank()) putString(KEY_ACCESS_TOKEN, accessToken)
-            if (!refreshToken.isNullOrBlank()) putString(KEY_REFRESH_TOKEN, refreshToken)
+            if (!accessToken.isNullOrBlank()) putString(KEY_ACCESS_TOKEN, CustomerKeystoreCipher.encrypt(accessToken))
+            if (!refreshToken.isNullOrBlank()) putString(KEY_REFRESH_TOKEN, CustomerKeystoreCipher.encrypt(refreshToken))
         }.apply()
         _isLoggedIn.value = hasActiveSession()
     }
@@ -72,7 +129,7 @@ class TokenStore(context: Context) {
             putBoolean(KEY_REMEMBER_ME, remember)
             if (remember) {
                 putString(KEY_SAVED_LOGIN, login)
-                putString(KEY_SAVED_SECRET, secret)
+                putString(KEY_SAVED_SECRET, CustomerKeystoreCipher.encrypt(secret))
             } else {
                 remove(KEY_SAVED_LOGIN)
                 remove(KEY_SAVED_SECRET)
@@ -82,7 +139,7 @@ class TokenStore(context: Context) {
 
     fun isRememberMe(): Boolean = prefs.getBoolean(KEY_REMEMBER_ME, false)
     fun getSavedLogin(): String = prefs.getString(KEY_SAVED_LOGIN, "") ?: ""
-    fun getSavedSecret(): String = prefs.getString(KEY_SAVED_SECRET, "") ?: ""
+    fun getSavedSecret(): String = CustomerKeystoreCipher.decrypt(prefs.getString(KEY_SAVED_SECRET, null)) ?: ""
 
     fun setThemeMode(mode: String) {
         prefs.edit().putString(KEY_THEME_MODE, mode).apply()
@@ -98,10 +155,16 @@ class TokenStore(context: Context) {
     }
 
     fun saveCookies(entries: Set<String>) {
-        prefs.edit().putStringSet(KEY_COOKIES, entries).apply()
+        val encrypted = entries.mapNotNull { entry ->
+            runCatching { CustomerKeystoreCipher.encrypt(entry) }.getOrNull()
+        }.toSet()
+        prefs.edit().putStringSet(KEY_COOKIES, encrypted).apply()
     }
 
-    fun getRawCookies(): Set<String>? = prefs.getStringSet(KEY_COOKIES, emptySet())
+    fun getRawCookies(): Set<String>? {
+        val raw = prefs.getStringSet(KEY_COOKIES, emptySet()).orEmpty()
+        return raw.mapNotNull { CustomerKeystoreCipher.decrypt(it) }.toSet()
+    }
 
     fun clearSession() {
         prefs.edit()

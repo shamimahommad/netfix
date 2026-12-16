@@ -58,7 +58,7 @@ class AuthMiddleware {
                 'role' => 'customer',
                 'role_code' => 'customer',
                 'user_type' => 'customer',
-                'role_level' => 0,
+                'role_level' => 999,
                 'parent_id' => null,
             ];
             self::$currentUser = $user;
@@ -174,6 +174,17 @@ class AuthMiddleware {
             }
         }
 
+        return $user;
+    }
+
+    /**
+     * Require an authenticated staff/admin/reseller/SaaS session (rejects customer portal tokens).
+     */
+    public static function requireStaffAuth(): array {
+        $user = self::requireAuth();
+        if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
+            Response::error('Forbidden: Staff access required', 403);
+        }
         return $user;
     }
 

@@ -84,9 +84,13 @@ RUN echo "*/5 * * * * php /var/www/html/backend/cron/sync_pppoe_sessions.php --m
     && echo "0 0 * * * php /var/www/html/backend/cron/cleanup_logs.php >> /var/log/cron.log 2>&1" >> /etc/crontabs/root \
     && echo "*/2 * * * * php /var/www/html/backend/cron/whatsapp_worker.php >> /var/log/cron.log 2>&1" >> /etc/crontabs/root
 
-# Set permissions
-RUN chown -R www-data:www-data /var/www/html \
-    && chmod -R 755 /var/www/html
+# Set least-privilege permissions (app source read-only to www-data; write access only on runtime dirs)
+RUN mkdir -p /var/www/html/backend/storage /var/www/html/backend/uploads /var/www/html/backend/cache \
+    && chown -R root:www-data /var/www/html \
+    && chmod -R 750 /var/www/html \
+    && chmod -R 755 /var/www/html/public \
+    && chown -R www-data:www-data /var/www/html/backend/storage /var/www/html/backend/uploads /var/www/html/backend/cache \
+    && chmod -R 770 /var/www/html/backend/storage /var/www/html/backend/uploads /var/www/html/backend/cache
 
 EXPOSE 80 514/udp 5514/udp
 

@@ -268,7 +268,10 @@ class BtrcReportController {
     }
 
     public static function updateBtrcSettings(): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = AuthMiddleware::requireStaffAuth();
+        if (!HierarchySecurityService::isIspAdmin($user)) {
+            Response::error('Forbidden: Administrator permission required', 403);
+        }
         $tenantId = (int)AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
@@ -305,7 +308,10 @@ class BtrcReportController {
     }
 
     public static function bulkUpdateCustomerCategory(): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = AuthMiddleware::requireStaffAuth();
+        if (!HierarchySecurityService::isIspAdmin($user)) {
+            Response::error('Forbidden: Administrator permission required', 403);
+        }
         $tenantId = (int)AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 

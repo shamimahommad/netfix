@@ -1,4 +1,8 @@
 <?php
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    exit('CLI only');
+}
 /**
  * Mugdho ISP SaaS - Automated Subscription Billing, Reminders & Suspension Cron
  * Run daily via cron: php backend/cron/saas_billing_cron.php

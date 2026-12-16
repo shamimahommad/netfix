@@ -75,7 +75,7 @@ if (empty($ip)) {
 // -----------------------------------------------------------------
 $cacheDir = __DIR__ . '/../../cache';
 if (!is_dir($cacheDir)) {
-    @mkdir($cacheDir, 0777, true);
+    @mkdir($cacheDir, 0750, true);
 }
 
 $touchFile = $cacheDir . '/router_' . $routerId . '_touch.json';
@@ -145,7 +145,6 @@ if (!$api) {
         'success' => false,
         'status'  => 'offline',
         'message' => 'Router unreachable or API disabled',
-        'target'  => "{$ip}:{$port}"
     ]);
     @file_put_contents($errFile, $offlinePayload);
     echo $offlinePayload;

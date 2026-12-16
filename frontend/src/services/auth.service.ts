@@ -31,6 +31,7 @@ export interface LoginResponse {
     role_code: string;
     assigned_server_id?: string | null;
     assigned_server_name?: string | null;
+    permissions?: Record<string, boolean>;
     hotspot_enabled?: boolean;
     feature_flags?: TenantFeatureFlags | null;
     tenant_suspended?: boolean;
@@ -181,10 +182,8 @@ export const authService = {
     } catch {
       // Proceed with local cleanup even if cookie is already invalid
     }
-    localStorage.removeItem('access_token');
-    localStorage.removeItem('auth_user');
-    localStorage.removeItem('auth-storage');
-    sessionStorage.clear();
+    const { clearAllClientCaches } = await import('@/lib/urlSafety');
+    clearAllClientCaches();
   },
 
   /** Change password for current user (dashboard). Requires current_password and new_password. */

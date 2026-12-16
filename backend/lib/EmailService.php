@@ -48,10 +48,15 @@ class EmailService {
             return ['success' => false, 'message' => 'Platform SMTP email is disabled or not configured'];
         }
 
-        $fromEmail = filter_var($cfg['fromEmail'], FILTER_VALIDATE_EMAIL)
+        $fromEmail = str_replace(["\r", "\n", "\0"], '', filter_var($cfg['fromEmail'], FILTER_VALIDATE_EMAIL)
             ? $cfg['fromEmail']
-            : ($cfg['username'] ?: 'no-reply@mugdho.net');
-        $fromName = $cfg['fromName'] !== '' ? $cfg['fromName'] : 'Mugdho ISP SaaS';
+            : ($cfg['username'] ?: 'no-reply@mugdho.net'));
+        $fromName = str_replace(["\r", "\n", "\0", '"'], '', $cfg['fromName'] !== '' ? $cfg['fromName'] : 'Mugdho ISP SaaS');
+        $to = str_replace(["\r", "\n", "\0"], '', $to);
+        $subject = str_replace(["\r", "\n", "\0"], '', $subject);
+        if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
+            return ['success' => false, 'message' => 'Invalid recipient email address'];
+        }
 
         try {
             $host = $cfg['host'];
@@ -61,9 +66,9 @@ class EmailService {
 
             $ctx = stream_context_create([
                 'ssl' => [
-                    'verify_peer' => false,
-                    'verify_peer_name' => false,
-                    'allow_self_signed' => true,
+                    'verify_peer' => true,
+                    'verify_peer_name' => true,
+                    'allow_self_signed' => false,
                 ],
             ]);
 

@@ -12,16 +12,13 @@ class BootAndKeepAliveReceiver : BroadcastReceiver() {
         if (
             action == Intent.ACTION_BOOT_COMPLETED ||
             action == Intent.ACTION_MY_PACKAGE_REPLACED ||
-            action == ACTION_RESTART_SERVICE
+            action == "android.intent.action.QUICKBOOT_POWERON" ||
+            action == "com.htc.intent.action.QUICKBOOT_POWERON"
         ) {
             val app = context.applicationContext as? MerchantApplication ?: return
             if (app.tokenStore.hasActiveSession() && app.tokenStore.isKeepAliveEnabled()) {
                 MerchantKeepAliveService.start(context)
             }
         }
-    }
-
-    companion object {
-        const val ACTION_RESTART_SERVICE = "net.mugdho.merchant.RESTART_SERVICE"
     }
 }

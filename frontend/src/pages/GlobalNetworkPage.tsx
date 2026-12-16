@@ -224,16 +224,16 @@ export default function GlobalNetworkPage() {
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs pt-3 border-t border-slate-700/60">
           <div className="bg-slate-800/70 p-2.5 rounded-xl border border-slate-700/40">
             <span className="text-slate-400 block mb-0.5 flex items-center gap-1.5">
-              <Database className="w-3.5 h-3.5 text-blue-400" /> Database Pool
+              <Database className="w-3.5 h-3.5 text-blue-400" /> Data Store Pool
             </span>
-            <span className="font-semibold text-emerald-400">MySQL 8.0 Connected</span>
+            <span className="font-semibold text-emerald-400">Primary Store Connected</span>
           </div>
 
           <div className="bg-slate-800/70 p-2.5 rounded-xl border border-slate-700/40">
             <span className="text-slate-400 block mb-0.5 flex items-center gap-1.5">
               <Cpu className="w-3.5 h-3.5 text-purple-400" /> Runtime Engine
             </span>
-            <span className="font-semibold text-slate-200">PHP 8.2 FastCGI</span>
+            <span className="font-semibold text-slate-200">Core Engine Online</span>
           </div>
 
           <div className="bg-slate-800/70 p-2.5 rounded-xl border border-slate-700/40">

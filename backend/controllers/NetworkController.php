@@ -50,7 +50,7 @@ class NetworkController {
         ?string $tenantId = null,
         bool $allowLanIps = false
     ): void {
-        $host = trim(preg_replace('/:[0-9]+$/', '', $hostOrIp));
+        $host = trim(preg_replace('/:[0-9]+$/', '', $hostOrIp), " \t\n\r\0\x0B[]");
         $lower = strtolower($host);
         if ($host === '' || in_array($lower, ['localhost', 'localhost.localdomain', 'redis', 'db', 'victorialogs', 'metadata.google.internal'], true)) {
             Response::error('Target host is not permitted.', 400);
@@ -69,9 +69,6 @@ class NetworkController {
         }
         $ips = filter_var($host, FILTER_VALIDATE_IP) ? [$host] : (gethostbynamel($host) ?: []);
         if (empty($ips)) {
-            if ($allowLanIps) {
-                return;
-            }
             Response::error('Unable to resolve target host.', 400);
             exit;
         }
@@ -80,23 +77,37 @@ class NetworkController {
                 Response::error('Target host is not permitted.', 400);
                 exit;
             }
-            if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
-                if ($db !== null && VpnHubService::isVpnTargetIp($db, $ip, $scopeTenantId)) {
+            // Normalize IPv4-mapped IPv6 addresses (e.g. ::ffff:127.0.0.1) to IPv4 before range checks
+            $normIp = $ip;
+            $packed = @inet_pton($ip);
+            if ($packed !== false && strlen($packed) === 16 && substr($packed, 0, 12) === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff") {
+                $v4 = @inet_ntop(substr($packed, 12, 4));
+                if ($v4 !== false) {
+                    $normIp = $v4;
+                }
+            }
+            if (filter_var($normIp, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+                if ($db !== null && VpnHubService::isVpnTargetIp($db, $normIp, $scopeTenantId)) {
                     continue;
                 }
-                if ($allowLanIps) {
-                    $isLoopbackOrMetadata = (strpos($ip, '127.') === 0 || strpos($ip, '169.254.') === 0 || $ip === '0.0.0.0' || $ip === '::1');
-                    if (!$isLoopbackOrMetadata) {
-                        if ($db !== null && !$isSaasAdmin && filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
-                            $hubCfg = VpnHubService::getHubConfig($db, false);
-                            $vpnSubnet = trim((string)($hubCfg['vpnSubnetCidr'] ?? ''));
-                            if ($vpnSubnet !== '' && VpnHubService::ipInCidr($ip, $vpnSubnet) && !VpnHubService::isVpnTargetIp($db, $ip, $scopeTenantId)) {
-                                Response::error('Cross-tenant VPN subnet IP addresses are not permitted.', 400);
-                                exit;
-                            }
+                $isLoopbackOrMetadata = (
+                    $normIp === '0.0.0.0'
+                    || $normIp === '::'
+                    || $normIp === '::1'
+                    || strpos($normIp, '127.') === 0
+                    || strpos($normIp, '169.254.') === 0
+                    || stripos($normIp, 'fe80:') === 0
+                );
+                if ($allowLanIps && !$isLoopbackOrMetadata) {
+                    if ($db !== null && !$isSaasAdmin && filter_var($normIp, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+                        $hubCfg = VpnHubService::getHubConfig($db, false);
+                        $vpnSubnet = trim((string)($hubCfg['vpnSubnetCidr'] ?? ''));
+                        if ($vpnSubnet !== '' && VpnHubService::ipInCidr($normIp, $vpnSubnet) && !VpnHubService::isVpnTargetIp($db, $normIp, $scopeTenantId)) {
+                            Response::error('Cross-tenant VPN subnet IP addresses are not permitted.', 400);
+                            exit;
                         }
-                        continue;
                     }
+                    continue;
                 }
                 Response::error('Private, loopback, or reserved IP addresses are not permitted.', 400);
                 exit;
@@ -1919,7 +1930,8 @@ class NetworkController {
     }
 
     public static function liveTraffic(): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = AuthMiddleware::requireStaffAuth();
+        require_once __DIR__ . '/../lib/HierarchySecurityService.php';
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
@@ -1928,6 +1940,21 @@ class NetworkController {
         $username = trim((string)($_GET['username'] ?? ''));
         $interfaceName = trim((string)($_GET['interfaceName'] ?? ''));
         $effectiveTenantId = ($user['role'] !== 'saas_admin' || $tenantId !== null) ? $tenantId : null;
+
+        $isLevel0 = HierarchySecurityService::isIspAdmin($user);
+        if (!$isLevel0) {
+            HierarchySecurityService::requirePermission((int)$user['user_id'], 'pppoe_manage');
+            if ($username === '') {
+                Response::error('Forbidden: Subscriber username is required for non-admin traffic checks.', 403);
+            }
+            $cStmt = $db->prepare("SELECT c.customer_id FROM customer_network_accounts na JOIN customers c ON c.customer_id = na.customer_id WHERE LOWER(TRIM(na.username)) = LOWER(:u) AND c.tenant_id = :tid LIMIT 1");
+            $cStmt->execute(['u' => $username, 'tid' => (int)$effectiveTenantId]);
+            $targetCid = $cStmt->fetchColumn();
+            if (!$targetCid) {
+                Response::error('Subscriber not found', 404);
+            }
+            HierarchySecurityService::canViewCustomer((int)$user['user_id'], (int)$targetCid, $effectiveTenantId !== null ? (int)$effectiveTenantId : null);
+        }
 
         $res = self::measureLiveTraffic($db, $effectiveTenantId, $username, $serverId, $serverName, $interfaceName);
         if (!$res['ok']) {
@@ -3890,7 +3917,7 @@ class NetworkController {
                 } elseif (!empty($fileCacheKey)) {
                     $fileCacheDir = dirname($fileCacheKey);
                     if (!is_dir($fileCacheDir)) {
-                        @mkdir($fileCacheDir, 0777, true);
+                        @mkdir($fileCacheDir, 0750, true);
                     }
                     @file_put_contents($fileCacheKey, $encodedPayload);
                 }
@@ -4002,7 +4029,7 @@ class NetworkController {
                 $suggestedName = !empty($parsed['name']) ? $parsed['name'] : $username;
 
                 // Default 11-digit phone number: '012' prefix + 8 random digits
-                $random8 = str_pad((string)mt_rand(10000000, 99999999), 8, '0', STR_PAD_LEFT);
+                $random8 = str_pad((string)random_int(10000000, 99999999), 8, '0', STR_PAD_LEFT);
                 $suggestedPhone = !empty($parsed['phone']) ? $parsed['phone'] : ('012' . $random8);
                 $suggestedArea = $parsed['area'] ?? null;
                 $suggestedExpiry = $parsed['expiry_date'] ?? null;
@@ -4187,7 +4214,7 @@ class NetworkController {
                     $name = $username;
                 }
                 $name = mb_substr($name, 0, 250);
-                $defaultPhone = '012' . str_pad((string)mt_rand(10000000, 99999999), 8, '0', STR_PAD_LEFT);
+                $defaultPhone = '012' . str_pad((string)random_int(10000000, 99999999), 8, '0', STR_PAD_LEFT);
                 $phone = trim($u['phone'] ?? $u['suggested_phone'] ?? '');
                 if (empty($phone) || !preg_match('/^01\d{9}$/', $phone)) {
                     $phone = $defaultPhone;
@@ -4203,9 +4230,9 @@ class NetworkController {
                     $address = 'Dhaka, Bangladesh';
                 }
 
-                $password = $savePasswords ? trim((string)($u['password'] ?? 'pass123')) : 'pass123';
+                $password = $savePasswords ? trim((string)($u['password'] ?? '')) : '';
                 if ($password === '') {
-                    $password = 'pass123';
+                    $password = bin2hex(random_bytes(6));
                 }
                 $password = mb_substr($password, 0, 250);
                 $disabled = !empty($u['disabled']);

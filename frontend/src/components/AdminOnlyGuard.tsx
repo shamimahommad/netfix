@@ -28,7 +28,13 @@ export function AdminOnlyGuard({ children }: AdminOnlyGuardProps) {
     return children; // Let RouteGuard handle unauthenticated
   }
 
-  if (user.user_type === 'saas' || isAdminRole(roleCode)) {
+  const roleLower = (roleCode ?? '').toLowerCase().trim();
+  const perms = (user as any).permissions || {};
+  const isAuthorizedSaas =
+    user.user_type === 'saas' &&
+    (roleLower === 'saas_admin' || roleLower === 'super_admin' || (roleLower === 'saas_staff' && Boolean(perms.saas_impersonate_tenant)));
+
+  if (isAuthorizedSaas || isAdminRole(roleCode)) {
     return children;
   }
 

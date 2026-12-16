@@ -209,7 +209,7 @@ export const SystemHealthModal: React.FC<SystemHealthModalProps> = ({ isOpen, on
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-xs text-slate-900 dark:text-slate-100">MySQL Database</span>
+                      <span className="font-bold text-xs text-slate-900 dark:text-slate-100">Primary Data Store</span>
                       <span className={`inline-flex items-center gap-1 text-[10px] font-bold uppercase ${
                         data.checks.database?.status === 'healthy' ? 'text-emerald-600' : 'text-rose-600'
                       }`}>
@@ -288,17 +288,17 @@ export const SystemHealthModal: React.FC<SystemHealthModalProps> = ({ isOpen, on
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-xs text-slate-900 dark:text-slate-100">PHP Runtime</span>
+                      <span className="font-bold text-xs text-slate-900 dark:text-slate-100">Application Runtime</span>
                       <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 uppercase">
                         <CheckCircle2 className="w-3 h-3 text-emerald-500" />
-                        v{data.checks.php?.version}
+                        Online
                       </span>
                     </div>
                     <p className="text-xs text-slate-600 dark:text-slate-300 font-medium mt-1">
-                      SAPI: {data.checks.php?.sapi?.toUpperCase()} • All Extensions Loaded
+                      Core Services Active • Modules Ready
                     </p>
-                    <p className="text-[11px] text-slate-400 mt-0.5 font-mono">
-                      pdo_mysql, bcmath, sockets, curl, json
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Platform health telemetry active
                     </p>
                   </div>
                 </div>
@@ -309,7 +309,7 @@ export const SystemHealthModal: React.FC<SystemHealthModalProps> = ({ isOpen, on
 
         {/* Footer */}
         <div className="shrink-0 px-6 py-3.5 bg-slate-50 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-          <span>Public endpoint: <code className="text-indigo-600 dark:text-indigo-400">/health</code></span>
+          <span>Service Status: <span className="font-semibold text-indigo-600 dark:text-indigo-400">Live Telemetry</span></span>
           <button
             type="button"
             onClick={onClose}

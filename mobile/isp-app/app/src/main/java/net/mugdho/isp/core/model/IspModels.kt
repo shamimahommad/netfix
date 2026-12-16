@@ -106,7 +106,7 @@ data class MeResponse(
     @SerialName("user_type") val userType: String = "isp",
     @SerialName("role_code") val roleCode: String = "",
     val role: String = "",
-    @SerialName("hierarchy_level") val hierarchyLevel: Int = 0,
+    @SerialName("hierarchy_level") val hierarchyLevel: Int? = null,
     val balance: Double = 0.0,
     @SerialName("first_name") val firstName: String = "",
     @SerialName("last_name") val lastName: String = "",
