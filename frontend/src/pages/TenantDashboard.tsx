@@ -1456,24 +1456,26 @@ export default function TenantDashboard() {
                 <Activity className="w-4 h-4 text-blue-500" />
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">Active vs Online Trend</h3>
               </div>
-              <span className="text-[11px] text-slate-400">12 Month Projection</span>
+              <span className="text-[11px] text-slate-400">Last 12 Months</span>
             </div>
 
             <div className="flex-1 min-h-[220px]">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart
                   data={(() => {
+                    if (charts?.trend && charts.trend.length > 0) {
+                      return charts.trend;
+                    }
                     const active = charts?.activeUsers ?? stats.totalActive;
-                    const online = charts?.onlineUsers ?? stats.totalActive;
+                    const online = charts?.onlineUsers ?? 0;
                     const months: { date: string; Active: number; Online: number }[] = [];
                     const now = new Date();
                     for (let i = 11; i >= 0; i--) {
                       const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-                      const progress = 1 - (11 - i) / 12;
                       months.push({
                         date: d.toLocaleDateString([], { month: 'short' }),
-                        Active: Math.round(active * (0.35 + 0.65 * progress)),
-                        Online: Math.round(online * (0.3 + 0.7 * progress)),
+                        Active: i === 0 ? active : 0,
+                        Online: i === 0 ? online : 0,
                       });
                     }
                     return months;

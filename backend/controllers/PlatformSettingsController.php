@@ -310,8 +310,10 @@ class PlatformSettingsController {
                     'id' => 'olt_sync_2h',
                     'name' => 'OLT Hardware Telemetry Auto-Sync',
                     'category' => 'cron',
-                    'schedule' => '0 */2 * * *',
-                    'scheduleLabel' => "Every 2 hours (config: {$oltIntervalMinutes}m)",
+                    'schedule' => '*/5 * * * *',
+                    'scheduleLabel' => $oltIntervalMinutes >= 60 && $oltIntervalMinutes % 60 === 0
+                        ? 'Every ' . ($oltIntervalMinutes / 60) . 'h (5m check)'
+                        : "Every {$oltIntervalMinutes}m (5m check)",
                     'command' => 'php backend/cron/sync_olt.php',
                     'description' => 'Polls optical power, PON ports, and ONU status from OLT hardware based on platform interval settings.',
                     'status' => $resolveCronStatus('sync_olt.php', $oltAutoSyncEnabled),

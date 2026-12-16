@@ -27,8 +27,8 @@ class OltSyncService {
         $deviceId = (int)$oltDev['network_device_id'];
         $tenantId = (int)$oltDev['tenant_id'];
 
+        $settings = self::getSettings($tenantId);
         if ($intervalSeconds === null) {
-            $settings = self::getSettings($tenantId);
             $intervalSeconds = $settings['syncIntervalMinutes'] * 60;
         }
 
@@ -134,8 +134,9 @@ class OltSyncService {
 
         RedisClient::cacheDel($oltOfflineKey, $oltOfflineFile);
 
-        // Dynamic timeout: 45s for 8+ port OLTs with hundreds of ONUs, 20s for 4-port
-        $timeout = ($totalPonPorts > 4) ? 45 : 20;
+        $cfgTimeout = max(10, (int)($settings['syncTimeoutSeconds'] ?? 30));
+        // Honor SaaS Admin socket timeout while giving dense 8+ port OLTs at least 45s
+        $timeout = ($totalPonPorts > 4) ? max($cfgTimeout, 45) : $cfgTimeout;
 
         if ($isBdcom) {
             if ($proto === 'http' || $proto === 'https' || $port === 2321 || $port === 80 || $port === 8080) {
@@ -632,159 +633,254 @@ class OltSyncService {
 
         $settings = self::getSettings($tenantId);
         $intervalSeconds = $settings['syncIntervalMinutes'] * 60;
+        // Account for up to 10% (min 60s, max 10m) sync duration drift so OLTs synced last in a batch remain due on the next cycle
+        $graceSeconds = min(600, max(60, (int)round($intervalSeconds * 0.1)));
+        $dueThresholdSeconds = ($intervalSeconds > $graceSeconds) ? ($intervalSeconds - $graceSeconds) : $intervalSeconds;
 
         // If auto-sync is disabled and this is a scheduled cron run, skip execution
         if (!$settings['autoSyncEnabled'] && !$force && $triggerType === 'scheduled') {
             return [
                 'success' => false,
+                'runId' => 0,
                 'status' => 'disabled',
                 'message' => 'OLT Auto-Sync Cron is currently disabled in SaaS Admin settings.',
                 'totalOlts' => 0,
                 'syncedOlts' => 0,
                 'failedOlts' => 0,
                 'skippedOlts' => 0,
+                'totalOnus' => 0,
+                'onlineOnus' => 0,
+                'offlineOnus' => 0,
                 'durationMs' => 0,
             ];
         }
 
-        // 1. Initialize run record in olt_cron_runs
-        $runStmt = $db->prepare("INSERT INTO olt_cron_runs (tenant_id, trigger_type, status, started_at) 
-            VALUES (:tid, :trigger, 'running', NOW())");
-        $runStmt->execute([
-            'tid' => $tenantId,
-            'trigger' => $triggerType,
-        ]);
-        $runId = (int)$db->lastInsertId();
-
-        // 2. Query active OLT devices
-        if ($tenantId !== null && $tenantId > 0) {
-            $stmt = $db->prepare("SELECT * FROM network_devices WHERE device_type = 'olt' AND status = 'active' AND tenant_id = :tid");
-            $stmt->execute(['tid' => $tenantId]);
-        } else {
-            $stmt = $db->query("SELECT * FROM network_devices WHERE device_type = 'olt' AND status = 'active'");
-        }
-        $olts = $stmt->fetchAll(PDO::FETCH_ASSOC);
-
-        $totalOlts = count($olts);
-        $syncedCount = 0;
-        $failedCount = 0;
-        $skippedCount = 0;
-        $totalOnus = 0;
-        $onlineOnus = 0;
-        $offlineOnus = 0;
-        $errors = [];
-        $syncedDetails = [];
-
-        $now = time();
-
-        foreach ($olts as $olt) {
-            $oltId = (int)$olt['network_device_id'];
-            $oltName = $olt['device_name'];
-            $lastSync = !empty($olt['last_sync_at']) ? strtotime($olt['last_sync_at']) : 0;
-            $age = $now - $lastSync;
-
-            $isDue = $force || ($lastSync === 0) || ($age >= $intervalSeconds);
-
-            if (!$isDue) {
-                $skippedCount++;
-                $syncedDetails[] = [
-                    'oltId' => $oltId,
-                    'name' => $oltName,
-                    'ip' => $olt['management_ip'],
-                    'status' => 'skipped',
-                    'reason' => 'Synced ' . round($age / 60) . ' mins ago (Interval: ' . $settings['syncIntervalMinutes'] . 'm)',
+        // Prevent overlapping background cron workers when a slow OLT batch is still syncing
+        $lockFp = null;
+        if ($triggerType === 'scheduled' && !$force) {
+            $lockFile = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'mugdho_olt_sync_' . (int)($tenantId ?? 0) . '.lock';
+            $lockFp = @fopen($lockFile, 'c+');
+            if ($lockFp && !@flock($lockFp, LOCK_EX | LOCK_NB)) {
+                @fclose($lockFp);
+                return [
+                    'success' => true,
+                    'runId' => 0,
+                    'status' => 'already_running',
+                    'message' => 'Another OLT sync cycle is currently in progress.',
+                    'totalOlts' => 0,
+                    'syncedOlts' => 0,
+                    'failedOlts' => 0,
+                    'skippedOlts' => 0,
+                    'totalOnus' => 0,
+                    'onlineOnus' => 0,
+                    'offlineOnus' => 0,
+                    'durationMs' => 0,
                 ];
-                continue;
+            }
+        }
+
+        try {
+            require_once __DIR__ . '/RedisClient.php';
+
+            // 1. Query active OLT devices using DB NOW() so PHP vs MariaDB timezone differences never skew age
+            if ($tenantId !== null && $tenantId > 0) {
+                $stmt = $db->prepare("SELECT *, TIMESTAMPDIFF(SECOND, last_sync_at, NOW()) AS last_sync_age_seconds FROM network_devices WHERE device_type = 'olt' AND status = 'active' AND tenant_id = :tid");
+                $stmt->execute(['tid' => $tenantId]);
+            } else {
+                $stmt = $db->query("SELECT *, TIMESTAMPDIFF(SECOND, last_sync_at, NOW()) AS last_sync_age_seconds FROM network_devices WHERE device_type = 'olt' AND status = 'active'");
+            }
+            $olts = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+            $totalOlts = count($olts);
+            $syncedCount = 0;
+            $failedCount = 0;
+            $skippedCount = 0;
+            $totalOnus = 0;
+            $onlineOnus = 0;
+            $offlineOnus = 0;
+            $errors = [];
+            $syncedDetails = [];
+            $dueOlts = [];
+
+            foreach ($olts as $olt) {
+                $oltId = (int)$olt['network_device_id'];
+                $oltName = $olt['device_name'];
+                $hasLastSync = !empty($olt['last_sync_at']);
+                $age = ($hasLastSync && isset($olt['last_sync_age_seconds']))
+                    ? (int)$olt['last_sync_age_seconds']
+                    : PHP_INT_MAX;
+
+                $isDue = $force || !$hasLastSync || ($age >= $dueThresholdSeconds);
+
+                if (!$isDue) {
+                    $skippedCount++;
+                    $syncedDetails[] = [
+                        'oltId' => $oltId,
+                        'name' => $oltName,
+                        'ip' => $olt['management_ip'],
+                        'status' => 'skipped',
+                        'reason' => 'Synced ' . max(0, round($age / 60)) . ' mins ago (Interval: ' . $settings['syncIntervalMinutes'] . 'm)',
+                    ];
+                    continue;
+                }
+
+                // Backoff unreachable OLTs for the current cycle during 5m cron checks so logs are not flooded
+                if (!$force && $triggerType === 'scheduled') {
+                    $failKey = "olt:sched_fail:{$oltId}";
+                    $failFile = __DIR__ . '/../cache/olt_' . $oltId . '_sched_fail.txt';
+                    if (RedisClient::cacheGet($failKey, $failFile, $dueThresholdSeconds) !== null) {
+                        $skippedCount++;
+                        $syncedDetails[] = [
+                            'oltId' => $oltId,
+                            'name' => $oltName,
+                            'ip' => $olt['management_ip'],
+                            'status' => 'skipped',
+                            'reason' => 'Cooling down until next ' . $settings['syncIntervalMinutes'] . 'm cycle after recent connection failure',
+                        ];
+                        continue;
+                    }
+                }
+
+                $dueOlts[] = $olt;
             }
 
-            try {
-                $res = self::sync($db, $olt, true, $intervalSeconds);
-                if (!empty($res['syncError'])) {
+            // On scheduled cron ticks where zero OLTs are due yet, return quietly without spamming olt_cron_runs
+            if (!$force && $triggerType === 'scheduled' && empty($dueOlts)) {
+                return [
+                    'success' => true,
+                    'runId' => 0,
+                    'status' => 'up_to_date',
+                    'triggerType' => $triggerType,
+                    'totalOlts' => $totalOlts,
+                    'syncedOlts' => 0,
+                    'failedOlts' => 0,
+                    'skippedOlts' => $skippedCount,
+                    'totalOnus' => 0,
+                    'onlineOnus' => 0,
+                    'offlineOnus' => 0,
+                    'durationMs' => (int)round((microtime(true) - $startTime) * 1000),
+                    'errors' => [],
+                    'details' => $syncedDetails,
+                    'timestamp' => date('Y-m-d H:i:s'),
+                ];
+            }
+
+            // 2. Initialize run record in olt_cron_runs
+            $runStmt = $db->prepare("INSERT INTO olt_cron_runs (tenant_id, trigger_type, status, started_at) 
+                VALUES (:tid, :trigger, 'running', NOW())");
+            $runStmt->execute([
+                'tid' => $tenantId,
+                'trigger' => $triggerType,
+            ]);
+            $runId = (int)$db->lastInsertId();
+
+            foreach ($dueOlts as $olt) {
+                $oltId = (int)$olt['network_device_id'];
+                $oltName = $olt['device_name'];
+                $failKey = "olt:sched_fail:{$oltId}";
+                $failFile = __DIR__ . '/../cache/olt_' . $oltId . '_sched_fail.txt';
+
+                try {
+                    $res = self::sync($db, $olt, true, $intervalSeconds);
+                    if (!empty($res['syncError'])) {
+                        $failedCount++;
+                        $errors[] = "{$oltName}: {$res['syncError']}";
+                        $syncedDetails[] = [
+                            'oltId' => $oltId,
+                            'name' => $oltName,
+                            'ip' => $olt['management_ip'],
+                            'status' => 'failed',
+                            'error' => $res['syncError'],
+                        ];
+                        if ($triggerType === 'scheduled') {
+                            RedisClient::cacheSet($failKey, (string)time(), $dueThresholdSeconds, $failFile);
+                        }
+                    } else {
+                        $syncedCount++;
+                        $totalOnus += (int)($res['totalOnus'] ?? 0);
+                        $onlineOnus += (int)($res['totalOnusOnline'] ?? 0);
+                        $offlineOnus += (int)($res['totalOnusOffline'] ?? 0);
+                        $syncedDetails[] = [
+                            'oltId' => $oltId,
+                            'name' => $oltName,
+                            'ip' => $olt['management_ip'],
+                            'status' => 'synced',
+                            'totalOnus' => (int)($res['totalOnus'] ?? 0),
+                            'onlineOnus' => (int)($res['totalOnusOnline'] ?? 0),
+                        ];
+                        RedisClient::cacheDel($failKey, $failFile);
+                    }
+                } catch (\Throwable $e) {
                     $failedCount++;
-                    $errors[] = "{$oltName}: {$res['syncError']}";
+                    $errors[] = "{$oltName}: " . $e->getMessage();
                     $syncedDetails[] = [
                         'oltId' => $oltId,
                         'name' => $oltName,
                         'ip' => $olt['management_ip'],
                         'status' => 'failed',
-                        'error' => $res['syncError'],
+                        'error' => $e->getMessage(),
                     ];
-                } else {
-                    $syncedCount++;
-                    $totalOnus += (int)($res['totalOnus'] ?? 0);
-                    $onlineOnus += (int)($res['totalOnusOnline'] ?? 0);
-                    $offlineOnus += (int)($res['totalOnusOffline'] ?? 0);
-                    $syncedDetails[] = [
-                        'oltId' => $oltId,
-                        'name' => $oltName,
-                        'ip' => $olt['management_ip'],
-                        'status' => 'synced',
-                        'totalOnus' => (int)($res['totalOnus'] ?? 0),
-                        'onlineOnus' => (int)($res['totalOnusOnline'] ?? 0),
-                    ];
+                    if ($triggerType === 'scheduled') {
+                        RedisClient::cacheSet($failKey, (string)time(), $dueThresholdSeconds, $failFile);
+                    }
                 }
-            } catch (\Throwable $e) {
-                $failedCount++;
-                $errors[] = "{$oltName}: " . $e->getMessage();
-                $syncedDetails[] = [
-                    'oltId' => $oltId,
-                    'name' => $oltName,
-                    'ip' => $olt['management_ip'],
-                    'status' => 'failed',
-                    'error' => $e->getMessage(),
-                ];
+            }
+
+            $durationMs = (int)round((microtime(true) - $startTime) * 1000);
+            $finalStatus = ($failedCount > 0 && $syncedCount === 0 && $totalOlts > 0) ? 'failed' : 'completed';
+
+            // 3. Update olt_cron_runs table
+            $upStmt = $db->prepare("UPDATE olt_cron_runs SET 
+                status = :status,
+                total_olts = :tot,
+                synced_olts = :synced,
+                failed_olts = :failed,
+                skipped_olts = :skipped,
+                total_onus = :onus,
+                online_onus = :on_onus,
+                offline_onus = :off_onus,
+                duration_ms = :dur,
+                error_summary = :err,
+                completed_at = NOW()
+                WHERE id = :rid");
+
+            $upStmt->execute([
+                'status' => $finalStatus,
+                'tot' => $totalOlts,
+                'synced' => $syncedCount,
+                'failed' => $failedCount,
+                'skipped' => $skippedCount,
+                'onus' => $totalOnus,
+                'on_onus' => $onlineOnus,
+                'off_onus' => $offlineOnus,
+                'dur' => $durationMs,
+                'err' => !empty($errors) ? implode('; ', array_slice($errors, 0, 5)) : null,
+                'rid' => $runId,
+            ]);
+
+            return [
+                'success' => ($finalStatus === 'completed'),
+                'runId' => $runId,
+                'status' => $finalStatus,
+                'triggerType' => $triggerType,
+                'totalOlts' => $totalOlts,
+                'syncedOlts' => $syncedCount,
+                'failedOlts' => $failedCount,
+                'skippedOlts' => $skippedCount,
+                'totalOnus' => $totalOnus,
+                'onlineOnus' => $onlineOnus,
+                'offlineOnus' => $offlineOnus,
+                'durationMs' => $durationMs,
+                'errors' => $errors,
+                'details' => $syncedDetails,
+                'timestamp' => date('Y-m-d H:i:s'),
+            ];
+        } finally {
+            if ($lockFp) {
+                @flock($lockFp, LOCK_UN);
+                @fclose($lockFp);
             }
         }
-
-        $durationMs = (int)round((microtime(true) - $startTime) * 1000);
-        $finalStatus = ($failedCount > 0 && $syncedCount === 0 && $totalOlts > 0) ? 'failed' : 'completed';
-
-        // 3. Update olt_cron_runs table
-        $upStmt = $db->prepare("UPDATE olt_cron_runs SET 
-            status = :status,
-            total_olts = :tot,
-            synced_olts = :synced,
-            failed_olts = :failed,
-            skipped_olts = :skipped,
-            total_onus = :onus,
-            online_onus = :on_onus,
-            offline_onus = :off_onus,
-            duration_ms = :dur,
-            error_summary = :err,
-            completed_at = NOW()
-            WHERE id = :rid");
-
-        $upStmt->execute([
-            'status' => $finalStatus,
-            'tot' => $totalOlts,
-            'synced' => $syncedCount,
-            'failed' => $failedCount,
-            'skipped' => $skippedCount,
-            'onus' => $totalOnus,
-            'on_onus' => $onlineOnus,
-            'off_onus' => $offlineOnus,
-            'dur' => $durationMs,
-            'err' => !empty($errors) ? implode('; ', array_slice($errors, 0, 5)) : null,
-            'rid' => $runId,
-        ]);
-
-        return [
-            'success' => ($finalStatus === 'completed'),
-            'runId' => $runId,
-            'status' => $finalStatus,
-            'triggerType' => $triggerType,
-            'totalOlts' => $totalOlts,
-            'syncedOlts' => $syncedCount,
-            'failedOlts' => $failedCount,
-            'skippedOlts' => $skippedCount,
-            'totalOnus' => $totalOnus,
-            'onlineOnus' => $onlineOnus,
-            'offlineOnus' => $offlineOnus,
-            'durationMs' => $durationMs,
-            'errors' => $errors,
-            'details' => $syncedDetails,
-            'timestamp' => date('Y-m-d H:i:s'),
-        ];
     }
 
     /**
@@ -841,7 +937,7 @@ class OltSyncService {
             'lastRun' => $lastRun,
             'history' => $history,
             'cronCommands' => [
-                'linux' => "*/15 * * * * php " . $cronScriptPath . " >> /var/log/mugdho_olt_sync.log 2>&1",
+                'linux' => "*/5 * * * * php " . $cronScriptPath . " >> /var/log/mugdho_olt_sync.log 2>&1",
                 'windows' => 'php "' . $cronScriptPath . '"',
                 'webUrl' => '/cron/sync-olt',
             ],

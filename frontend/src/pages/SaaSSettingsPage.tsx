@@ -256,7 +256,7 @@ export const SaaSSettingsPage: React.FC = () => {
       setIntervalMinutes(res.settings.syncIntervalMinutes);
       setTimeoutSeconds(res.settings.syncTimeoutSeconds);
 
-      const standardIntervals = [15, 30, 60, 120, 240, 360, 720, 1440];
+      const standardIntervals = [5, 10, 15, 30, 60, 120, 240, 360, 720, 1440];
       if (!standardIntervals.includes(res.settings.syncIntervalMinutes)) {
         setIsCustom(true);
         setCustomInterval(String(res.settings.syncIntervalMinutes));
@@ -995,6 +995,8 @@ export const SaaSSettingsPage: React.FC = () => {
                         }}
                         className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
                       >
+                        <option value={5}>Every 5 minutes</option>
+                        <option value={10}>Every 10 minutes</option>
                         <option value={15}>Every 15 minutes</option>
                         <option value={30}>Every 30 minutes</option>
                         <option value={60}>Every 1 hour (60 mins)</option>
@@ -2194,15 +2196,25 @@ export const SaaSSettingsPage: React.FC = () => {
                         </span>
                       </td>
                       <td className="px-5 py-3.5 text-xs tabular-nums">
-                        <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                          {run.synced_olts}
-                        </span>{' '}
-                        / {run.total_olts} OLTs
-                        {run.skipped_olts > 0 && (
-                          <span className="text-slate-400 ml-1.5">({run.skipped_olts} skipped)</span>
-                        )}
-                        {run.failed_olts > 0 && (
-                          <span className="text-red-500 font-semibold ml-1.5">({run.failed_olts} failed)</span>
+                        <div>
+                          <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                            {run.synced_olts}
+                          </span>{' '}
+                          / {run.total_olts} OLTs
+                          {run.skipped_olts > 0 && (
+                            <span className="text-slate-400 ml-1.5">({run.skipped_olts} skipped)</span>
+                          )}
+                          {run.failed_olts > 0 && (
+                            <span className="text-red-500 font-semibold ml-1.5">({run.failed_olts} failed)</span>
+                          )}
+                        </div>
+                        {run.error_summary && (
+                          <p
+                            className="text-[11px] text-rose-600 dark:text-rose-400 mt-1 max-w-md truncate"
+                            title={run.error_summary}
+                          >
+                            {run.error_summary}
+                          </p>
                         )}
                       </td>
                       <td className="px-5 py-3.5 text-xs tabular-nums">
@@ -2264,6 +2276,11 @@ export const SaaSSettingsPage: React.FC = () => {
                   <div className="text-[11px] text-slate-400 font-mono">
                     {formatRunTimestamp(run.started_at)}
                   </div>
+                  {run.error_summary && (
+                    <p className="text-[11px] text-rose-600 dark:text-rose-400 leading-snug">
+                      {run.error_summary}
+                    </p>
+                  )}
                 </div>
               ))
             ) : (

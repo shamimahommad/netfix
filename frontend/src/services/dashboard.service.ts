@@ -32,9 +32,17 @@ export interface RecentActivityItem {
   createdAt: string;
 }
 
+export interface DashboardTrendPoint {
+  month?: string;
+  date: string;
+  Active: number;
+  Online: number;
+}
+
 export interface DashboardCharts {
   activeUsers: number;
   onlineUsers: number;
+  trend?: DashboardTrendPoint[];
   smsSentToday: number;
   smsSentThisMonth: number;
   smsAveragePerDay: number;

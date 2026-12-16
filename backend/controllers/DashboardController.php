@@ -212,9 +212,112 @@ class DashboardController {
             }
             $tickets = $stmt->fetch() ?: [];
 
+            // 4. Real 12-Month Active vs Online Trend (strictly scoped to caller's user/customer hierarchy)
+            $nowTs = time();
+            $currentYm = date('Y-m', $nowTs);
+            $firstOfCurrentMonthTs = strtotime(date('Y-m-01 00:00:00', $nowTs));
+            $winStartTs = strtotime('-11 months', $firstOfCurrentMonthTs);
+            $winStart = date('Y-m-01 00:00:00', $winStartTs);
+
+            $monthMeta = [];
+            for ($i = 0; $i < 12; $i++) {
+                $mTs = strtotime("+{$i} months", $winStartTs);
+                $monthMeta[] = [
+                    'ym' => date('Y-m', $mTs),
+                    'label' => date('M', $mTs),
+                ];
+            }
+
+            $buildScope = static function (string $suffix) use ($isLevel0, $tenantId, $callerId, $user): array {
+                if ($isLevel0) {
+                    return [
+                        'join' => '',
+                        'where' => "c.tenant_id = :tid{$suffix}",
+                        'params' => ["tid{$suffix}" => $tenantId],
+                    ];
+                }
+                $rawPath = $user['hierarchy_path'] ?? "/{$callerId}/";
+                $userPath = '/' . trim($rawPath, '/') . '/';
+                return [
+                    'join' => 'LEFT JOIN users u ON u.user_id = c.owner_id',
+                    'where' => "c.tenant_id = :tid{$suffix} AND (c.owner_id = :uid{$suffix} OR u.hierarchy_path LIKE :wild1{$suffix} OR c.owner_path LIKE :wild2{$suffix})",
+                    'params' => [
+                        "tid{$suffix}" => $tenantId,
+                        "uid{$suffix}" => $callerId,
+                        "wild1{$suffix}" => $userPath . '%',
+                        "wild2{$suffix}" => $userPath . '%',
+                    ],
+                ];
+            };
+
+            $sc = $buildScope('');
+
+            // Baseline active customer count prior to the 12-month window
+            $stmtBase = $db->prepare("SELECT COUNT(*) FROM customers c {$sc['join']} WHERE {$sc['where']} AND c.created_at < :ws1 AND (c.status NOT IN ('cancelled', 'terminated') OR c.updated_at >= :ws2)");
+            $stmtBase->execute(array_merge($sc['params'], ['ws1' => $winStart, 'ws2' => $winStart]));
+            $runningActive = (int)($stmtBase->fetchColumn() ?: 0);
+
+            // Monthly new customer joins within window
+            $stmtJoins = $db->prepare("SELECT DATE_FORMAT(c.created_at, '%Y-%m') AS ym, COUNT(*) AS cnt FROM customers c {$sc['join']} WHERE {$sc['where']} AND c.created_at >= :ws GROUP BY DATE_FORMAT(c.created_at, '%Y-%m')");
+            $stmtJoins->execute(array_merge($sc['params'], ['ws' => $winStart]));
+            $joinsByMonth = [];
+            foreach ($stmtJoins->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
+                $joinsByMonth[(string)$row['ym']] = (int)$row['cnt'];
+            }
+
+            // Monthly cancelled/terminated customers within window
+            $stmtLeft = $db->prepare("SELECT DATE_FORMAT(c.updated_at, '%Y-%m') AS ym, COUNT(*) AS cnt FROM customers c {$sc['join']} WHERE {$sc['where']} AND c.status IN ('cancelled', 'terminated') AND c.updated_at >= :ws GROUP BY DATE_FORMAT(c.updated_at, '%Y-%m')");
+            $stmtLeft->execute(array_merge($sc['params'], ['ws' => $winStart]));
+            $leftByMonth = [];
+            foreach ($stmtLeft->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
+                $leftByMonth[(string)$row['ym']] = (int)$row['cnt'];
+            }
+
+            // Exact live active customer count for the current month (matches dashboard stats)
+            $stmtLiveActive = $db->prepare("SELECT COUNT(DISTINCT CASE WHEN c.status = 'active' AND c.billing_status != 'Expired' AND (cs.expires_at IS NULL OR cs.expires_at >= NOW()) THEN c.customer_id END) FROM customers c {$sc['join']} LEFT JOIN customer_services cs ON cs.customer_id = c.customer_id AND cs.status != 'cancelled' WHERE {$sc['where']}");
+            $stmtLiveActive->execute($sc['params']);
+            $liveActiveCustomers = (int)($stmtLiveActive->fetchColumn() ?: 0);
+
+            // Monthly distinct active/connected customer count (payments/renewals + last recorded online sessions)
+            $scA = $buildScope('_a');
+            $scB = $buildScope('_b');
+            $stmtOnlineHist = $db->prepare("SELECT ym, COUNT(DISTINCT cid) AS cnt FROM (
+                SELECT DATE_FORMAT(t.created_at, '%Y-%m') AS ym, t.customer_id AS cid
+                FROM transactions t
+                INNER JOIN customers c ON c.customer_id = t.customer_id
+                {$scA['join']}
+                WHERE {$scA['where']} AND t.customer_id IS NOT NULL AND t.transaction_type != 'REFUND' AND t.created_at >= :ws_a
+                UNION
+                SELECT DATE_FORMAT(na.last_online_at, '%Y-%m') AS ym, na.customer_id AS cid
+                FROM customer_network_accounts na
+                INNER JOIN customers c ON c.customer_id = na.customer_id
+                {$scB['join']}
+                WHERE {$scB['where']} AND na.last_online_at >= :ws_b
+            ) sub GROUP BY ym");
+            $stmtOnlineHist->execute(array_merge($scA['params'], $scB['params'], ['ws_a' => $winStart, 'ws_b' => $winStart]));
+            $onlineByMonth = [];
+            foreach ($stmtOnlineHist->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
+                $onlineByMonth[(string)$row['ym']] = (int)$row['cnt'];
+            }
+
+            $liveOnlineCount = (int)($net['online_accounts'] ?? 0);
+            $trend = [];
+            foreach ($monthMeta as $mm) {
+                $ym = $mm['ym'];
+                $runningActive = max(0, $runningActive + ($joinsByMonth[$ym] ?? 0) - ($leftByMonth[$ym] ?? 0));
+                $isCurrent = ($ym === $currentYm);
+                $trend[] = [
+                    'month' => $ym,
+                    'date' => $mm['label'],
+                    'Active' => $isCurrent ? $liveActiveCustomers : $runningActive,
+                    'Online' => $isCurrent ? $liveOnlineCount : (int)($onlineByMonth[$ym] ?? 0),
+                ];
+            }
+
             return [
                 'activeUsers' => (int)($net['total_accounts'] ?? 0),
-                'onlineUsers' => (int)($net['online_accounts'] ?? 0),
+                'onlineUsers' => $liveOnlineCount,
+                'trend' => $trend,
                 'smsSentToday' => (int)($sms['sms_today'] ?? 0),
                 'smsSentThisMonth' => (int)($sms['sms_this_month'] ?? 0),
                 'smsAveragePerDay' => round(((int)($sms['sms_this_month'] ?? 0)) / max(1, (int)date('j')), 1),
