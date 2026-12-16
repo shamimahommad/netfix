@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { toSafeRedirectPath } from '@/lib/urlSafety';
 import {
@@ -335,19 +336,19 @@ export default function ResellerPage() {
   const allowedAddRoles = getAllowedAddRoles(user?.role_code);
   const canShowAddUser = permissions.canManageSubTier && allowedAddRoles.length > 0;
 
-  const pageTitle = isAdmin
+  const pageTitle = isCompanyAdmin
     ? 'Reseller Management'
     : user?.role_code === 'sub_reseller'
     ? 'Agent Management'
     : 'Sub Reseller Management';
 
-  const pageSubtitle = isAdmin
+  const pageSubtitle = isCompanyAdmin
     ? 'Manage company resellers, sub-resellers, and agents. Roles, credit limits, and permissions.'
     : user?.role_code === 'sub_reseller'
     ? 'Manage your downline agents. Balances and permissions.'
     : 'Manage your downline sub-resellers and agents. Balances and permissions.';
 
-  const addBtnLabel = isAdmin
+  const addBtnLabel = isCompanyAdmin
     ? 'Add Reseller'
     : user?.role_code === 'sub_reseller'
     ? 'Add Agent'
@@ -364,7 +365,7 @@ export default function ResellerPage() {
     username: '',
     password: '',
     phone: '',
-    role: isAdmin ? 'reseller' : (allowedAddRoles[0] ?? 'agent'),
+    role: isCompanyAdmin ? 'reseller' : (allowedAddRoles[0] ?? 'agent'),
     serverId: '',
     parentId: '',
     status: 'active',
@@ -465,6 +466,19 @@ export default function ResellerPage() {
     }
   }, [addOpen, allowedAddRoles, addForm.role]);
 
+  useEffect(() => {
+    if (!userPanelUser || permissionModalUser || zonePermissionModalUser || impersonateConfirmTarget) {
+      return;
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !submitting) {
+        setUserPanelUser(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [userPanelUser, permissionModalUser, zonePermissionModalUser, impersonateConfirmTarget, submitting]);
+
   const handleCreate = async () => {
     const username = (addForm.username || '').trim();
     if (!addForm.name?.trim() || !username || !addForm.password) {
@@ -480,11 +494,11 @@ export default function ResellerPage() {
       : undefined;
     const effectiveServerId =
       addForm.role !== 'admin'
-        ? isAdmin
+        ? isCompanyAdmin
           ? selectedAddParent?.serverId || addForm.serverId
           : user?.assigned_server_id || servers[0]?.id
         : undefined;
-    if (isAdmin && addForm.role !== 'admin' && !effectiveServerId) {
+    if (isCompanyAdmin && addForm.role !== 'admin' && !effectiveServerId) {
       toast.error('Server is required for non-Admin roles');
       return;
     }
@@ -495,8 +509,8 @@ export default function ResellerPage() {
         username,
         parentId: isCompanyAdmin && addForm.parentId ? addForm.parentId : undefined,
         serverId: effectiveServerId || undefined,
-        credit_limit: isAdmin ? (addForm.credit_limit ? Number(addForm.credit_limit) : undefined) : 0,
-        opening_balance: isAdmin ? (addForm.opening_balance ? Number(addForm.opening_balance) : undefined) : 0,
+        credit_limit: isCompanyAdmin ? (addForm.credit_limit ? Number(addForm.credit_limit) : undefined) : 0,
+        opening_balance: isCompanyAdmin ? (addForm.opening_balance ? Number(addForm.opening_balance) : undefined) : 0,
       });
       toast.success('User created');
       setAddOpen(false);
@@ -506,7 +520,7 @@ export default function ResellerPage() {
         username: '',
         password: '',
         phone: '',
-        role: isAdmin ? 'reseller' : (allowedAddRoles[0] ?? 'agent'),
+        role: isCompanyAdmin ? 'reseller' : (allowedAddRoles[0] ?? 'agent'),
         serverId: '',
         parentId: '',
         status: 'active',
@@ -1176,9 +1190,9 @@ export default function ResellerPage() {
           .slice(0, 2)
           .toUpperCase() || 'U';
 
-        return (
+        return createPortal(
           <div
-            className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/50 animate-in fade-in duration-150"
+            className="fixed inset-0 z-[9990] flex items-center justify-center p-4 bg-black/50 animate-in fade-in duration-150"
             onClick={() => !submitting && setUserPanelUser(null)}
           >
             <div
@@ -1496,7 +1510,8 @@ export default function ResellerPage() {
                 </button>
               </div>
             </div>
-          </div>
+          </div>,
+          document.body
         );
       })()}
 
@@ -2087,9 +2102,9 @@ export default function ResellerPage() {
                     return (
                       <div className="sm:col-span-2">
                         <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                          Server (POP Router) {isAdmin ? (addForm.role !== 'admin' && !parentLockedServerName ? <span className="text-rose-500">*</span> : <span className="text-slate-400 text-[11px] font-normal">(Inherited from Parent)</span>) : null}
+                          Server (POP Router) {isCompanyAdmin ? (addForm.role !== 'admin' && !parentLockedServerName ? <span className="text-rose-500">*</span> : <span className="text-slate-400 text-[11px] font-normal">(Inherited from Parent)</span>) : null}
                         </label>
-                        {isAdmin && !parentLockedServerName ? (
+                        {isCompanyAdmin && !parentLockedServerName ? (
                           <div className="relative">
                             <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
                               <Server className="w-4 h-4" />
@@ -2144,7 +2159,7 @@ export default function ResellerPage() {
               </div>
 
               {/* Section 3: Financial & Credit Settings (Admin only) */}
-              {isAdmin && (
+              {isCompanyAdmin && (
                 <div className="pt-2">
                   <div className="bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-700/80 rounded-2xl p-4 sm:p-5 space-y-3">
                     <div className="flex items-center gap-2 pb-1.5 border-b border-slate-200/60 dark:border-slate-700/60 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
@@ -2317,7 +2332,7 @@ export default function ResellerPage() {
               </div>
               <div>
                 <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1">Server (POP)</label>
-                {isAdmin ? (
+                {isCompanyAdmin ? (
                   <select
                     value={editForm.serverId ?? ''}
                     onChange={(e) => setEditForm((f) => ({ ...f, serverId: e.target.value || undefined }))}

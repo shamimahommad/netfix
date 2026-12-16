@@ -332,6 +332,7 @@ class AuthController {
         require_once __DIR__ . '/../lib/HierarchySecurityService.php';
         require_once __DIR__ . '/../lib/MerchantMfsService.php';
         require_once __DIR__ . '/../lib/SaasPermissionService.php';
+        HierarchySecurityService::ensureTenantPermissionsSeeded($db);
         MerchantMfsService::ensureTables($db);
         SaasPermissionService::ensureSchema($db);
         $assignedServer = null;
@@ -339,7 +340,10 @@ class AuthController {
             $assignedServer = HierarchySecurityService::getAssignedServer((int)$user['user_id']);
         }
 
-        $permCodesStmt = $db->query("SELECT permission_code FROM permissions");
+        $permQuery = $userType === 'saas'
+            ? "SELECT permission_code FROM permissions"
+            : "SELECT permission_code FROM permissions WHERE COALESCE(category, '') != 'saas' AND permission_code NOT LIKE 'saas_%'";
+        $permCodesStmt = $db->query($permQuery);
         $allPermCodes = $permCodesStmt ? $permCodesStmt->fetchAll(PDO::FETCH_COLUMN) : [];
         $permissions = [];
         foreach ($allPermCodes as $pCode) {
@@ -645,6 +649,7 @@ class AuthController {
         require_once __DIR__ . '/../lib/HierarchySecurityService.php';
         require_once __DIR__ . '/../lib/MerchantMfsService.php';
         require_once __DIR__ . '/../lib/SaasPermissionService.php';
+        HierarchySecurityService::ensureTenantPermissionsSeeded($db);
         MerchantMfsService::ensureTables($db);
         SaasPermissionService::ensureSchema($db);
         $uid = (int)$user['user_id'];
@@ -652,7 +657,10 @@ class AuthController {
         $level = HierarchySecurityService::getHierarchyLevel($role);
 
         // Fetch all granular action permissions from permissions table
-        $permCodesStmt = $db->query("SELECT permission_code FROM permissions");
+        $permQuery = $userType === 'saas'
+            ? "SELECT permission_code FROM permissions"
+            : "SELECT permission_code FROM permissions WHERE COALESCE(category, '') != 'saas' AND permission_code NOT LIKE 'saas_%'";
+        $permCodesStmt = $db->query($permQuery);
         $allPermCodes = $permCodesStmt ? $permCodesStmt->fetchAll(PDO::FETCH_COLUMN) : [];
         if (empty($allPermCodes)) {
             $allPermCodes = [

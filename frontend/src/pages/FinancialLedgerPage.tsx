@@ -25,8 +25,31 @@ import PageHeader from '@/components/common/PageHeader';
 import { SortableTableHeader } from '@/components/common';
 import { useTableSort } from '@/hooks/useTableSort';
 
+const getQuickDateRange = (preset: string): { start: string; end: string } => {
+  const now = new Date();
+  const formatYMD = (d: Date) => d.toISOString().split('T')[0];
+  if (preset === 'today') {
+    const todayStr = formatYMD(now);
+    return { start: todayStr, end: todayStr };
+  }
+  if (preset === 'this_week') {
+    const monday = new Date(now);
+    const day = monday.getDay();
+    const diff = monday.getDate() - day + (day === 0 ? -6 : 1);
+    monday.setDate(diff);
+    return { start: formatYMD(monday), end: formatYMD(now) };
+  }
+  if (preset === 'this_month') {
+    const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
+    const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+    return { start: formatYMD(firstDay), end: formatYMD(lastDay) };
+  }
+  return { start: '', end: '' };
+};
+
 export default function FinancialLedgerPage() {
   const toast = useToastContext();
+  const initialRange = useMemo(() => getQuickDateRange('this_month'), []);
 
   const [loading, setLoading] = useState<boolean>(true);
   const [statement, setStatement] = useState<LedgerStatementResponse | null>(null);
@@ -34,8 +57,8 @@ export default function FinancialLedgerPage() {
 
   // Filter States
   const [quickDate, setQuickDate] = useState<string>('this_month');
-  const [startDate, setStartDate] = useState<string>('');
-  const [endDate, setEndDate] = useState<string>('');
+  const [startDate, setStartDate] = useState<string>(initialRange.start);
+  const [endDate, setEndDate] = useState<string>(initialRange.end);
   const [selectedUserId, setSelectedUserId] = useState<string>('');
   const [purposeFilter, setPurposeFilter] = useState<string>('all');
   const [typeFilter, setTypeFilter] = useState<string>('all');
@@ -48,35 +71,14 @@ export default function FinancialLedgerPage() {
   // Quick date presets
   const applyQuickDate = (preset: string) => {
     setQuickDate(preset);
-    const now = new Date();
-    const formatYMD = (d: Date) => d.toISOString().split('T')[0];
-
-    if (preset === 'today') {
-      const todayStr = formatYMD(now);
-      setStartDate(todayStr);
-      setEndDate(todayStr);
-    } else if (preset === 'this_week') {
-      const monday = new Date(now);
-      const day = monday.getDay();
-      const diff = monday.getDate() - day + (day === 0 ? -6 : 1);
-      monday.setDate(diff);
-      setStartDate(formatYMD(monday));
-      setEndDate(formatYMD(now));
-    } else if (preset === 'this_month') {
-      const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
-      const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-      setStartDate(formatYMD(firstDay));
-      setEndDate(formatYMD(lastDay));
-    } else if (preset === 'all') {
-      setStartDate('');
-      setEndDate('');
-    }
+    const range = getQuickDateRange(preset);
+    setStartDate(range.start);
+    setEndDate(range.end);
     setPage(1);
   };
 
   // Initial load
   useEffect(() => {
-    applyQuickDate('this_month');
     // Load downlines for user dropdown
     resellerService.list().then((res) => {
       if (Array.isArray(res.data)) {
@@ -89,8 +91,11 @@ export default function FinancialLedgerPage() {
   const fetchStatement = useCallback(async () => {
     setLoading(true);
     try {
+      const resolvedUserId = selectedUserId === 'all'
+        ? 'all'
+        : (selectedUserId ? Number(selectedUserId) : undefined);
       const res = await ledgerService.getLedgerStatement({
-        user_id: selectedUserId ? Number(selectedUserId) : undefined,
+        user_id: resolvedUserId,
         start_date: startDate || undefined,
         end_date: endDate || undefined,
         purpose: purposeFilter !== 'all' ? purposeFilter : undefined,

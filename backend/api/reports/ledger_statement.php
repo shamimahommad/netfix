@@ -104,8 +104,12 @@ try {
             }
         }
 
-        // Target user info (tenant-scoped)
-        if ($tenantId !== null) {
+        // Target user info (tenant-scoped; allow SaaS operators inspecting their own self wallet across tenant scope)
+        $callerRole = strtolower(trim((string)($authUser['role'] ?? '')));
+        $isSelfSaasOperator = ($requestedUserId === $currentUserId)
+            && in_array($callerRole, ['saas_admin', 'super_admin', 'saas_staff'], true);
+
+        if ($tenantId !== null && !$isSelfSaasOperator) {
             $stmtTarget = $db->prepare("SELECT user_id, username, first_name, last_name, 
                 TRIM(CONCAT(COALESCE(first_name, ''), ' ', COALESCE(last_name, ''))) AS full_name, 
                 role, hierarchy_path 
@@ -128,9 +132,12 @@ try {
         }
 
         // 2. Fetch current wallet balance (tenant-scoped)
-        if ($tenantId !== null) {
+        if ($tenantId !== null && !$isSelfSaasOperator) {
             $stmtBal = $db->prepare("SELECT balance, status, currency FROM wallets WHERE user_id = :uid AND tenant_id = :tid LIMIT 1");
             $stmtBal->execute(['uid' => $requestedUserId, 'tid' => $tenantId]);
+        } elseif ($tenantId !== null) {
+            $stmtBal = $db->prepare("SELECT balance, status, currency FROM wallets WHERE user_id = :uid AND (tenant_id = :tid OR tenant_id IS NULL) ORDER BY (tenant_id = :tid2) DESC LIMIT 1");
+            $stmtBal->execute(['uid' => $requestedUserId, 'tid' => $tenantId, 'tid2' => $tenantId]);
         } else {
             $stmtBal = $db->prepare("SELECT balance, status, currency FROM wallets WHERE user_id = :uid LIMIT 1");
             $stmtBal->execute(['uid' => $requestedUserId]);
@@ -140,11 +147,18 @@ try {
         $currentBalance = $wallet ? (float)$wallet['balance'] : 0.00;
 
         // 3. Build WHERE criteria
-        $where = ["wl.tenant_id = :tid", "wl.user_id = :uid"];
-        $params = [
-            'tid' => $tenantId,
-            'uid' => $requestedUserId,
-        ];
+        if ($tenantId !== null) {
+            $where = ["wl.tenant_id = :tid", "wl.user_id = :uid"];
+            $params = [
+                'tid' => $tenantId,
+                'uid' => $requestedUserId,
+            ];
+        } else {
+            $where = ["wl.user_id = :uid"];
+            $params = [
+                'uid' => $requestedUserId,
+            ];
+        }
     }
 
     if ($startDate) {

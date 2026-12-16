@@ -499,10 +499,13 @@ export default function PackagePlansPage() {
       });
 
       if (res.success && Array.isArray(res.data)) {
+        const isSystemOrExpiredProfile = (name: string) =>
+          /\b(expired|disabled|blocked|suspend(ed)?|default(-encryption)?)\b/i.test(name) ||
+          /(^|[_-])expired$/i.test(name.trim());
         const mapped = res.data.map((item) => ({
           ...item,
           price: item.suggested_price || 500,
-          selected: !item.is_existing && !item.is_default,
+          selected: !item.is_existing && !item.is_default && !isSystemOrExpiredProfile(item.name || ''),
         }));
         setScannedProfiles(mapped);
         if (mapped.length === 0) {

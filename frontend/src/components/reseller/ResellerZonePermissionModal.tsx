@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   MapPin,
@@ -132,9 +133,19 @@ export const ResellerZonePermissionModal: React.FC<ResellerZonePermissionModalPr
   const activeCount = unrestricted ? totalCount : allowedIds.size;
   const pct = totalCount > 0 ? Math.round((activeCount / totalCount) * 100) : 0;
 
-  return (
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [saving, onClose]);
+
+  return createPortal(
     <div
-      className="fixed inset-0 z-[210] flex items-center justify-center p-3 sm:p-5 bg-black/50 animate-in fade-in duration-150"
+      className="fixed inset-0 z-[10000] flex items-center justify-center p-3 sm:p-5 bg-black/50 animate-in fade-in duration-150"
       onClick={() => !saving && onClose()}
     >
       <div
@@ -381,6 +392,7 @@ export const ResellerZonePermissionModal: React.FC<ResellerZonePermissionModalPr
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

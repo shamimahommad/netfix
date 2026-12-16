@@ -263,12 +263,27 @@ class ResellersController {
 
         $hash = password_hash($password, PASSWORD_BCRYPT);
         $email = $username . '@ispmugdho.local';
-        $parentId = !empty($data['parentId']) ? (int)$data['parentId'] : (int)$currentUser['user_id'];
+        $parentId = !empty($data['parentId']) ? (int)$data['parentId'] : 0;
+        if ($parentId <= 0) {
+            if (in_array($callerRole, ['saas_admin', 'super_admin', 'saas_staff'], true) && $tenantId > 0) {
+                $admStmt = $db->prepare("SELECT user_id FROM users WHERE tenant_id = :tid AND role IN ('isp_admin', 'admin', 'tenant_admin') AND status = 'active' ORDER BY user_id ASC LIMIT 1");
+                $admStmt->execute(['tid' => $tenantId]);
+                $tenantAdminId = (int)$admStmt->fetchColumn();
+                if ($tenantAdminId <= 0) {
+                    $admFallback = $db->prepare("SELECT user_id FROM users WHERE tenant_id = :tid AND role IN ('isp_admin', 'admin', 'tenant_admin', 'manager') ORDER BY user_id ASC LIMIT 1");
+                    $admFallback->execute(['tid' => $tenantId]);
+                    $tenantAdminId = (int)$admFallback->fetchColumn();
+                }
+                $parentId = $tenantAdminId > 0 ? $tenantAdminId : (int)$currentUser['user_id'];
+            } else {
+                $parentId = (int)$currentUser['user_id'];
+            }
+        }
         if (!$isLevel0 && !HierarchySecurityService::canAccessUser((int)$currentUser['user_id'], $parentId)) {
             Response::error('Forbidden parent user assignment', 403);
         }
         $parentUser = HierarchySecurityService::getUser($parentId);
-        if (!$parentUser || ($callerRole !== 'saas_admin' && !empty($parentUser['tenant_id']) && (string)$parentUser['tenant_id'] !== (string)$tenantId)) {
+        if (!$parentUser || (!in_array($callerRole, ['saas_admin', 'super_admin', 'saas_staff'], true) && !empty($parentUser['tenant_id']) && (string)$parentUser['tenant_id'] !== (string)$tenantId)) {
             Response::error('Invalid parent user for this tenant', 400);
         }
         $parentLevel = HierarchySecurityService::getHierarchyLevel($parentUser['role'] ?? '');
@@ -341,7 +356,8 @@ class ResellersController {
         // Seed explicit default permissions matching baseline reseller template
         // (and bounded by parent's permissions when created by a non-admin reseller)
         try {
-            $permRows = $db->query("SELECT permission_id, permission_code FROM permissions WHERE permission_code != 'can_debit_balance'")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            HierarchySecurityService::ensureTenantPermissionsSeeded($db);
+            $permRows = $db->query("SELECT permission_id, permission_code FROM permissions WHERE permission_code != 'can_debit_balance' AND COALESCE(category, '') != 'saas' AND permission_code NOT LIKE 'saas_%'")->fetchAll(PDO::FETCH_ASSOC) ?: [];
             if (!empty($permRows)) {
                 $insPermStmt = $db->prepare("INSERT INTO user_permissions (user_id, permission_id, granted, created_at) VALUES (:uid, :pid, :granted, NOW())");
                 $callerUid = (int)$currentUser['user_id'];
@@ -1350,6 +1366,7 @@ class ResellersController {
         }
 
         require_once __DIR__ . '/../lib/MerchantMfsService.php';
+        HierarchySecurityService::ensureTenantPermissionsSeeded($db);
         MerchantMfsService::ensureTables($db);
 
         $permStmt = $db->prepare("
@@ -1358,6 +1375,8 @@ class ResellersController {
             FROM permissions p
             LEFT JOIN user_permissions up ON up.permission_id = p.permission_id AND up.user_id = :uid
             WHERE p.permission_code != 'can_debit_balance'
+              AND COALESCE(p.category, '') != 'saas'
+              AND p.permission_code NOT LIKE 'saas_%'
             ORDER BY p.category ASC, p.permission_id ASC
         ");
         $permStmt->execute(['uid' => $targetUserId]);
@@ -1411,6 +1430,7 @@ class ResellersController {
 
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         require_once __DIR__ . '/../lib/MerchantMfsService.php';
+        HierarchySecurityService::ensureTenantPermissionsSeeded($db);
         MerchantMfsService::ensureTables($db);
         $rawPermIds = $input['permission_ids'] ?? ($input['permissionIds'] ?? []);
         $permissionIds = is_array($rawPermIds) ? array_map('intval', $rawPermIds) : [];
@@ -1419,7 +1439,7 @@ class ResellersController {
             $db->beginTransaction();
 
             // Fetch all permission IDs & codes from system
-            $allPermRows = $db->query("SELECT permission_id, permission_code FROM permissions WHERE permission_code != 'can_debit_balance'")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            $allPermRows = $db->query("SELECT permission_id, permission_code FROM permissions WHERE permission_code != 'can_debit_balance' AND COALESCE(category, '') != 'saas' AND permission_code NOT LIKE 'saas_%'")->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
             // Enforce non-escalation: non-Level-0 callers can only grant permissions they themselves possess
             if (!$isLevel0) {

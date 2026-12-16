@@ -12,14 +12,43 @@ export interface TenantSettingsData {
   refetch: () => Promise<void>;
 }
 
+const SETTINGS_ALLOWED_ROLES = new Set([
+  'saas_admin',
+  'super_admin',
+  'admin',
+  'isp_admin',
+  'tenant_admin',
+  'manager',
+]);
+
 export function useTenantSettings(): TenantSettingsData {
+  const userRole = useAuthStore((s) => s.user?.role_code);
+  const userType = useAuthStore((s) => s.user?.user_type);
+  const tenantId = useAuthStore((s) => s.user?.tenant_id);
+
+  const canFetchTenantSettings = Boolean(
+    userRole &&
+      userType !== 'customer' &&
+      SETTINGS_ALLOWED_ROLES.has(userRole.toLowerCase()) &&
+      (userType !== 'saas' || Boolean(tenantId))
+  );
+
   const [settings, setSettings] = useState<TenantSettings | null>(null);
   const [paymentGateways, setPaymentGateways] = useState<PaymentGatewaySettings[]>([]);
   const [smsGateways, setSmsGateways] = useState<SmsGatewaySettings[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(canFetchTenantSettings);
   const [error, setError] = useState<string | null>(null);
 
   const fetchSettings = async () => {
+    if (!canFetchTenantSettings) {
+      setSettings(null);
+      setPaymentGateways([]);
+      setSmsGateways([]);
+      setIsLoading(false);
+      setError(null);
+      return;
+    }
+
     setIsLoading(true);
     setError(null);
     try {
@@ -28,14 +57,13 @@ export function useTenantSettings(): TenantSettingsData {
       setPaymentGateways(response.data.paymentGateways || []);
       setSmsGateways(response.data.smsGateways || []);
     } catch (err: any) {
-      console.error('Error fetching tenant settings:', err);
-      // Don't set error for 403 (SaaS admin) or 404 (settings not configured yet)
+      // Don't set error for 403 (role restriction) or 404 (settings not configured yet)
       if (err.response?.status === 403 || err.response?.status === 404) {
-        // Settings not available, use defaults
         setSettings(null);
         setPaymentGateways([]);
         setSmsGateways([]);
       } else {
+        console.error('Error fetching tenant settings:', err);
         setError(err.response?.data?.message || err.message || 'Failed to load tenant settings');
       }
     } finally {
@@ -45,7 +73,7 @@ export function useTenantSettings(): TenantSettingsData {
 
   useEffect(() => {
     fetchSettings();
-  }, []);
+  }, [canFetchTenantSettings, tenantId]);
 
   return {
     settings,
