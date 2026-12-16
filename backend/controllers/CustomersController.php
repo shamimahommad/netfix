@@ -230,9 +230,78 @@ class CustomersController {
 
         QueryHelper::enrichCustomerBillingMeta($db, $rows);
 
+        // Batch-enrich OLT / PON / Optical Rx (Laser) from olt_onus in a single query
+        $onuByUser = [];
+        $onuByMac = [];
+        try {
+            if (!empty($rows)) {
+                $usernames = [];
+                $macs = [];
+                foreach ($rows as $r) {
+                    $uName = strtolower(trim((string)($r['username'] ?? '')));
+                    if ($uName !== '') {
+                        $usernames[$uName] = true;
+                    }
+                    $macClean = strtoupper(str_replace(['-', '.', ' '], ':', trim((string)($r['mac_address'] ?? ''))));
+                    if ($macClean !== '') {
+                        $macs[$macClean] = true;
+                    }
+                }
+
+                $conds = [];
+                $onuParams = [];
+                $idx = 0;
+                if (!empty($usernames)) {
+                    $uPh = [];
+                    foreach (array_keys($usernames) as $uVal) {
+                        $k = 'ou_' . ($idx++);
+                        $uPh[] = ':' . $k;
+                        $onuParams[$k] = $uVal;
+                    }
+                    $conds[] = 'LOWER(o.pppoe_username) IN (' . implode(',', $uPh) . ')';
+                }
+                if (!empty($macs)) {
+                    $mPh = [];
+                    foreach (array_keys($macs) as $mVal) {
+                        $k1 = 'om_' . ($idx++);
+                        $mPh[] = ':' . $k1;
+                        $onuParams[$k1] = $mVal;
+                    }
+                    $inList = implode(',', $mPh);
+                    $conds[] = "(UPPER(o.mac_address) IN ({$inList}) OR UPPER(o.router_mac) IN ({$inList}))";
+                }
+
+                if (!empty($conds)) {
+                    $tenantFilter = '';
+                    if ($tenantId !== null) {
+                        $tenantFilter = 'o.tenant_id = :onu_tid AND ';
+                        $onuParams['onu_tid'] = $tenantId;
+                    }
+                    $onuSql = "SELECT o.network_device_id, o.pon_port, o.pon_port_name, o.onu_id, o.mac_address, o.router_mac, o.pppoe_username, o.rx_power_dbm, o.status, nd.device_name
+                        FROM olt_onus o
+                        JOIN network_devices nd ON nd.network_device_id = o.network_device_id
+                        WHERE {$tenantFilter}(" . implode(' OR ', $conds) . ")";
+                    $onuStmt = $db->prepare($onuSql);
+                    $onuStmt->execute($onuParams);
+                    foreach ($onuStmt->fetchAll(PDO::FETCH_ASSOC) as $oRow) {
+                        $uKey = strtolower(trim((string)($oRow['pppoe_username'] ?? '')));
+                        if ($uKey !== '' && !isset($onuByUser[$uKey])) {
+                            $onuByUser[$uKey] = $oRow;
+                        }
+                        foreach (['mac_address', 'router_mac'] as $mCol) {
+                            $mKey = strtoupper(trim((string)($oRow[$mCol] ?? '')));
+                            if ($mKey !== '' && !isset($onuByMac[$mKey])) {
+                                $onuByMac[$mKey] = $oRow;
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (\Throwable $ignored) {}
+
         $now = time();
         $isHidePassword = HierarchySecurityService::hasPermission($callerId, 'hide_customer_password');
-        $formatted = array_map(function($row) use ($now, $callerId, $isHidePassword) {
+        $formatted = array_map(function($row) use ($now, $callerId, $isHidePassword, $onuByUser, $onuByMac) {
             $rowMeta = json_decode((string)($row['metadata'] ?? '{}'), true) ?: [];
             $custCategory = self::normalizeCustomerCategory($row['customer_category'] ?? null, $rowMeta);
             $expiresAtTs = !empty($row['expiry_date']) ? strtotime($row['expiry_date']) : null;
@@ -270,6 +339,18 @@ class CustomersController {
                 ? ($ownerFullName ?: ($row['owner_username'] ?? 'Reseller'))
                 : (trim((string)($row['tenant_name'] ?? '')) ?: ($ownerFullName ?: ($row['owner_username'] ?? 'ISP Admin')));
             $isDirect = ((int)($row['owner_id'] ?? 0) === $callerId);
+
+            $uLookup = strtolower(trim((string)($row['username'] ?? '')));
+            $mLookup = strtoupper(str_replace(['-', '.', ' '], ':', trim((string)($row['mac_address'] ?? ''))));
+            $matchedOnu = ($uLookup !== '' && isset($onuByUser[$uLookup]))
+                ? $onuByUser[$uLookup]
+                : (($mLookup !== '' && isset($onuByMac[$mLookup])) ? $onuByMac[$mLookup] : null);
+            $onuIdShort = $matchedOnu
+                ? (str_contains((string)($matchedOnu['onu_id'] ?? ''), ':') ? explode(':', (string)$matchedOnu['onu_id'])[1] : (string)($matchedOnu['onu_id'] ?? ''))
+                : null;
+            $ponLabel = $matchedOnu
+                ? trim((string)($matchedOnu['pon_port_name'] ?: ('PON ' . ($matchedOnu['pon_port'] ?? '')))) . ($onuIdShort ? " (#{$onuIdShort})" : '')
+                : null;
 
             return [
                 'customer_id' => (string)$row['customer_id'],
@@ -334,6 +415,18 @@ class CustomersController {
                 'ownerPath' => $row['owner_path'] ?? '',
                 'is_direct' => $isDirect,
                 'isDirect' => $isDirect,
+                'olt_name' => $matchedOnu ? $matchedOnu['device_name'] : null,
+                'oltName' => $matchedOnu ? $matchedOnu['device_name'] : null,
+                'pon_port' => $matchedOnu && $matchedOnu['pon_port'] !== null ? (int)$matchedOnu['pon_port'] : null,
+                'ponPort' => $matchedOnu && $matchedOnu['pon_port'] !== null ? (int)$matchedOnu['pon_port'] : null,
+                'pon_id' => $ponLabel,
+                'ponId' => $ponLabel,
+                'rx_power' => ($matchedOnu && $matchedOnu['rx_power_dbm'] !== null) ? (float)$matchedOnu['rx_power_dbm'] : null,
+                'rxPower' => ($matchedOnu && $matchedOnu['rx_power_dbm'] !== null) ? (float)$matchedOnu['rx_power_dbm'] : null,
+                'onu_status' => $matchedOnu ? $matchedOnu['status'] : null,
+                'onuStatus' => $matchedOnu ? $matchedOnu['status'] : null,
+                'onu_mac' => $matchedOnu ? $matchedOnu['mac_address'] : null,
+                'onuMac' => $matchedOnu ? $matchedOnu['mac_address'] : null,
                 'created_at' => $row['created_at'],
                 'createdAt' => $row['created_at'],
             ];
@@ -1979,6 +2072,18 @@ require_once __DIR__ . '/../lib/RedisClient.php';
         $rows = $stmt->fetchAll();
 
         $mapped = array_map(function($r) {
+            $uLookup = strtolower(trim((string)($row['username'] ?? '')));
+            $mLookup = strtoupper(str_replace(['-', '.', ' '], ':', trim((string)($row['mac_address'] ?? ''))));
+            $matchedOnu = ($uLookup !== '' && isset($onuByUser[$uLookup]))
+                ? $onuByUser[$uLookup]
+                : (($mLookup !== '' && isset($onuByMac[$mLookup])) ? $onuByMac[$mLookup] : null);
+            $onuIdShort = $matchedOnu
+                ? (str_contains((string)($matchedOnu['onu_id'] ?? ''), ':') ? explode(':', (string)$matchedOnu['onu_id'])[1] : (string)($matchedOnu['onu_id'] ?? ''))
+                : null;
+            $ponLabel = $matchedOnu
+                ? trim((string)($matchedOnu['pon_port_name'] ?: ('PON ' . ($matchedOnu['pon_port'] ?? '')))) . ($onuIdShort ? " (#{$onuIdShort})" : '')
+                : null;
+
             return [
                 'resellerId' => $r['resellerId'] !== null ? (string)$r['resellerId'] : null,
                 'resellerName' => (string)($r['resellerName'] ?? 'Direct / Admin'),
@@ -2047,6 +2152,18 @@ require_once __DIR__ . '/../lib/RedisClient.php';
         $rows = $stmt->fetchAll();
 
         $mapped = array_map(function($r) {
+            $uLookup = strtolower(trim((string)($row['username'] ?? '')));
+            $mLookup = strtoupper(str_replace(['-', '.', ' '], ':', trim((string)($row['mac_address'] ?? ''))));
+            $matchedOnu = ($uLookup !== '' && isset($onuByUser[$uLookup]))
+                ? $onuByUser[$uLookup]
+                : (($mLookup !== '' && isset($onuByMac[$mLookup])) ? $onuByMac[$mLookup] : null);
+            $onuIdShort = $matchedOnu
+                ? (str_contains((string)($matchedOnu['onu_id'] ?? ''), ':') ? explode(':', (string)$matchedOnu['onu_id'])[1] : (string)($matchedOnu['onu_id'] ?? ''))
+                : null;
+            $ponLabel = $matchedOnu
+                ? trim((string)($matchedOnu['pon_port_name'] ?: ('PON ' . ($matchedOnu['pon_port'] ?? '')))) . ($onuIdShort ? " (#{$onuIdShort})" : '')
+                : null;
+
             return [
                 'areaName' => (string)($r['areaName'] ?? 'Unassigned Area'),
                 'total' => (int)($r['total'] ?? 0),
@@ -3138,6 +3255,18 @@ require_once __DIR__ . '/../lib/RedisClient.php';
         $rows = $stmt->fetchAll();
 
         $customers = array_map(function($r) {
+            $uLookup = strtolower(trim((string)($row['username'] ?? '')));
+            $mLookup = strtoupper(str_replace(['-', '.', ' '], ':', trim((string)($row['mac_address'] ?? ''))));
+            $matchedOnu = ($uLookup !== '' && isset($onuByUser[$uLookup]))
+                ? $onuByUser[$uLookup]
+                : (($mLookup !== '' && isset($onuByMac[$mLookup])) ? $onuByMac[$mLookup] : null);
+            $onuIdShort = $matchedOnu
+                ? (str_contains((string)($matchedOnu['onu_id'] ?? ''), ':') ? explode(':', (string)$matchedOnu['onu_id'])[1] : (string)($matchedOnu['onu_id'] ?? ''))
+                : null;
+            $ponLabel = $matchedOnu
+                ? trim((string)($matchedOnu['pon_port_name'] ?: ('PON ' . ($matchedOnu['pon_port'] ?? '')))) . ($onuIdShort ? " (#{$onuIdShort})" : '')
+                : null;
+
             return [
                 'customerId' => (string)$r['customer_id'],
                 'tenantId' => (string)$r['tenant_id'],

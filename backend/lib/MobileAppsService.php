@@ -30,17 +30,17 @@ class MobileAppsService {
             'isp_app' => [
                 'app_name' => "ISP's App",
                 'package_id' => 'net.mugdho.isp',
-                'lifecycle_status' => 'future',
+                'lifecycle_status' => 'active',
                 'latest_version_name' => '1.0.0',
                 'latest_version_code' => 1,
                 'min_supported_version_code' => 1,
                 'force_update' => 0,
-                'download_url' => '',
-                'update_title' => 'Update Required',
-                'update_message' => 'Please update the ISP Admin App to continue managing your network.',
+                'download_url' => 'https://app.mugdho.net/api/v1/apps/download/isp_app',
+                'update_title' => 'App Update Available',
+                'update_message' => "A newer version of ISP's App is available with operational improvements.",
                 'maintenance_mode' => 0,
-                'maintenance_message' => "ISP's App is currently in preparation for release.",
-                'description' => 'Upcoming ISP administrator & technician mobile app for subscriber, OLT & billing operations.',
+                'maintenance_message' => "ISP's App is temporarily under scheduled maintenance. Please check back shortly.",
+                'description' => 'ISP administrator, technician, collector & reseller mobile app for subscriber, OLT & billing operations.',
             ],
             'merchant_app' => [
                 'app_name' => 'Merchant App',
@@ -135,6 +135,18 @@ class MobileAppsService {
             KEY `idx_mobile_app_tenant` (`tenant_id`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
+        $db->exec("CREATE TABLE IF NOT EXISTS `mobile_app_notices` (
+            `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            `app_key` varchar(40) NOT NULL DEFAULT 'all',
+            `title` varchar(160) NOT NULL DEFAULT 'Platform Announcement',
+            `message` text NOT NULL,
+            `severity` varchar(24) NOT NULL DEFAULT 'info',
+            `created_by` bigint(20) unsigned DEFAULT NULL,
+            `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+            PRIMARY KEY (`id`),
+            KEY `idx_mobile_app_notices_created` (`created_at`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
         self::seedDefaults($db);
         self::$tablesEnsured = true;
     }
@@ -183,6 +195,17 @@ class MobileAppsService {
                     `latest_version_code` = GREATEST(`latest_version_code`, 7)
                 WHERE `app_key` = 'merchant_app'");
         }
+
+        // Automatically activate ISP's App when private APK binary is present
+        if (is_file(__DIR__ . '/../storage/apps/mugdho-isp-admin.apk')) {
+            $db->exec("UPDATE `mobile_app_configs`
+                SET `lifecycle_status` = 'active',
+                    `download_url` = 'https://app.mugdho.net/api/v1/apps/download/isp_app',
+                    `maintenance_mode` = 0,
+                    `latest_version_name` = IF(`latest_version_code` < 1, '1.0.0', `latest_version_name`),
+                    `latest_version_code` = GREATEST(`latest_version_code`, 1)
+                WHERE `app_key` = 'isp_app'");
+        }
     }
 
     public static function getSettings(PDO $db): array {
@@ -205,6 +228,49 @@ class MobileAppsService {
             'checkIntervalMinutes' => max(1, (int)$row['check_interval_minutes']),
             'defaultDownloadBaseUrl' => (string)($row['default_download_base_url'] ?? ''),
             'globalNotice' => (string)($row['global_notice'] ?? ''),
+        ];
+    }
+
+    public static function recordNotice(PDO $db, string $message, ?int $userId = null, string $appKey = 'all', string $title = 'Platform Announcement', string $severity = 'info'): void {
+        $msg = trim($message);
+        if ($msg === '') return;
+        self::ensureTables($db);
+        $stmt = $db->prepare("INSERT INTO `mobile_app_notices` (`app_key`, `title`, `message`, `severity`, `created_by`, `created_at`) VALUES (:app_key, :title, :msg, :sev, :uid, NOW())");
+        $stmt->execute([
+            'app_key' => $appKey ?: 'all',
+            'title' => substr(trim($title) ?: 'Platform Announcement', 0, 160),
+            'msg' => $msg,
+            'sev' => substr(trim($severity) ?: 'info', 0, 24),
+            'uid' => $userId ?: null,
+        ]);
+    }
+
+    public static function listNotices(PDO $db, string $appKey = 'isp_app', int $limit = 50): array {
+        self::ensureTables($db);
+        $settings = self::getSettings($db);
+        $activeNotice = trim((string)($settings['globalNotice'] ?? ''));
+
+        $limit = max(1, min(100, $limit));
+        $stmt = $db->prepare("SELECT `id`, `app_key`, `title`, `message`, `severity`, `created_at` FROM `mobile_app_notices` WHERE `app_key` IN ('all', :app_key) ORDER BY `id` DESC LIMIT {$limit}");
+        $stmt->execute(['app_key' => $appKey]);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+        if ($activeNotice !== '' && (empty($rows) || trim((string)($rows[0]['message'] ?? '')) !== $activeNotice)) {
+            self::recordNotice($db, $activeNotice, null, 'all', 'Platform Announcement', 'info');
+            $stmt->execute(['app_key' => $appKey]);
+            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        }
+
+        return [
+            'active_notice' => $activeNotice,
+            'notices' => array_map(static fn(array $r) => [
+                'id' => (string)$r['id'],
+                'appKey' => (string)$r['app_key'],
+                'title' => (string)$r['title'],
+                'message' => (string)$r['message'],
+                'severity' => (string)$r['severity'],
+                'createdAt' => (string)$r['created_at'],
+            ], $rows),
         ];
     }
 

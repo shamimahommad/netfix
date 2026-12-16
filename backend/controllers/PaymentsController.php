@@ -233,11 +233,30 @@ class PaymentsController {
         }
 
         if ($search) {
-            $where[] = "(pi.transaction_ref LIKE :s OR pi.gateway_payment_id LIKE :s OR c.full_name LIKE :s OR c.phone LIKE :s OR c.customer_code LIKE :s OR u_meta.username LIKE :s OR u_meta.first_name LIKE :s)";
+            $where[] = "(pi.transaction_ref LIKE :s OR pi.gateway_payment_id LIKE :s OR JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.bank_trx_id')) LIKE :s OR JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.trxID')) LIKE :s OR JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.raw.trxID')) LIKE :s OR c.full_name LIKE :s OR c.phone LIKE :s OR c.customer_code LIKE :s OR u_meta.username LIKE :s OR u_meta.first_name LIKE :s)";
             $params['s'] = "%{$search}%";
         }
 
         $whereSql = implode(' AND ', $where);
+
+        $originalTrxExpr = "COALESCE(
+            NULLIF(JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.bank_trx_id')), ''),
+            NULLIF(JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.trxID')), ''),
+            NULLIF(JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.raw.trxID')), ''),
+            NULLIF(JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.raw.bank_trx_id')), ''),
+            NULLIF(JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.raw.bank_tran_id')), ''),
+            NULLIF(JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.raw.sp_trx_id')), ''),
+            NULLIF(JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.raw.trx_id')), ''),
+            NULLIF(tr.transaction_ref, '')
+        )";
+
+        $trJoinRefExpr = "COALESCE(
+            NULLIF(JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.bank_trx_id')), ''),
+            NULLIF(JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.trxID')), ''),
+            NULLIF(JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.raw.trxID')), ''),
+            NULLIF(pi.transaction_ref, ''),
+            pi.gateway_payment_id
+        )";
 
         $txSubquery = "SELECT tenant_id, transaction_ref,
                 MAX(transaction_id) AS transaction_id,
@@ -252,7 +271,7 @@ class PaymentsController {
             LEFT JOIN customers c ON c.customer_id = pi.customer_id
             LEFT JOIN users u_owner ON u_owner.user_id = c.owner_id
             LEFT JOIN users u_meta ON u_meta.user_id = CAST(JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.user_id')) AS UNSIGNED)
-            LEFT JOIN ({$txSubquery}) tr ON tr.tenant_id = pi.tenant_id AND tr.transaction_ref = COALESCE(NULLIF(pi.transaction_ref, ''), pi.gateway_payment_id)
+            LEFT JOIN ({$txSubquery}) tr ON tr.tenant_id = pi.tenant_id AND tr.transaction_ref = {$trJoinRefExpr}
             WHERE {$whereSql}");
         $countStmt->execute($params);
         $total = (int)$countStmt->fetchColumn();
@@ -260,11 +279,11 @@ class PaymentsController {
         // Query paginated items
         $stmt = $db->prepare("SELECT 
             pi.id as paymentIntentId,
-            COALESCE(pi.transaction_ref, pi.gateway_payment_id, CONCAT('PI-', pi.id)) as merchantInvoiceNumber,
-            COALESCE(i.invoice_number, pi.transaction_ref, CONCAT('R', pi.id)) as invoiceNumber,
+            COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.order_ref')), ''), pi.transaction_ref, pi.gateway_payment_id, CONCAT('PI-', pi.id)) as merchantInvoiceNumber,
+            COALESCE(i.invoice_number, NULLIF(JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.order_ref')), ''), pi.transaction_ref, CONCAT('R', pi.id)) as invoiceNumber,
             pi.invoice_id as invoiceId,
             pi.gateway as gateway,
-            COALESCE(pi.gateway_payment_id, pi.transaction_ref) as gatewayPaymentId,
+            COALESCE({$originalTrxExpr}, pi.gateway_payment_id, pi.transaction_ref) as gatewayPaymentId,
             pi.amount,
             CASE 
                 WHEN pi.status = 'completed' OR (pi.status != 'cancelled' AND tr.transaction_id IS NOT NULL) THEN 'PAID'
@@ -289,12 +308,7 @@ class PaymentsController {
                 END
             ) as payType,
             0 as retry,
-            COALESCE(
-                NULLIF(JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.bank_trx_id')), ''),
-                NULLIF(JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.trxID')), ''),
-                tr.transaction_ref,
-                pi.gateway_payment_id
-            ) as bankTxn,
+            COALESCE({$originalTrxExpr}, pi.gateway_payment_id) as bankTxn,
             pi.customer_id as customerId,
             COALESCE(
                 NULLIF(c.full_name, ''),
@@ -318,7 +332,7 @@ class PaymentsController {
             LEFT JOIN users u_owner ON u_owner.user_id = c.owner_id
             LEFT JOIN users u_meta ON u_meta.user_id = CAST(JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.user_id')) AS UNSIGNED)
             LEFT JOIN invoices i ON i.invoice_id = pi.invoice_id
-            LEFT JOIN ({$txSubquery}) tr ON tr.tenant_id = pi.tenant_id AND tr.transaction_ref = COALESCE(NULLIF(pi.transaction_ref, ''), pi.gateway_payment_id)
+            LEFT JOIN ({$txSubquery}) tr ON tr.tenant_id = pi.tenant_id AND tr.transaction_ref = {$trJoinRefExpr}
             WHERE {$whereSql}
             ORDER BY pi.id DESC
             LIMIT :lim OFFSET :off");
@@ -341,7 +355,7 @@ class PaymentsController {
             LEFT JOIN customers c ON c.customer_id = pi.customer_id
             LEFT JOIN users u_owner ON u_owner.user_id = c.owner_id
             LEFT JOIN users u_meta ON u_meta.user_id = CAST(JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.user_id')) AS UNSIGNED)
-            LEFT JOIN ({$txSubquery}) tr ON tr.tenant_id = pi.tenant_id AND tr.transaction_ref = COALESCE(NULLIF(pi.transaction_ref, ''), pi.gateway_payment_id)
+            LEFT JOIN ({$txSubquery}) tr ON tr.tenant_id = pi.tenant_id AND tr.transaction_ref = {$trJoinRefExpr}
             WHERE {$whereSql}");
         $stmtSum->execute($params);
         $sum = $stmtSum->fetch(PDO::FETCH_ASSOC) ?: [];
@@ -358,7 +372,7 @@ class PaymentsController {
             LEFT JOIN customers c ON c.customer_id = pi.customer_id
             LEFT JOIN users u_owner ON u_owner.user_id = c.owner_id
             LEFT JOIN users u_meta ON u_meta.user_id = CAST(JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.user_id')) AS UNSIGNED)
-            LEFT JOIN ({$txSubquery}) tr ON tr.tenant_id = pi.tenant_id AND tr.transaction_ref = COALESCE(NULLIF(pi.transaction_ref, ''), pi.gateway_payment_id)
+            LEFT JOIN ({$txSubquery}) tr ON tr.tenant_id = pi.tenant_id AND tr.transaction_ref = {$trJoinRefExpr}
             WHERE {$whereSql}
             GROUP BY LOWER(pi.gateway)");
         $stmtSumByGw->execute($params);

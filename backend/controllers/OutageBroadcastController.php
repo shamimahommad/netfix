@@ -46,17 +46,18 @@ class OutageBroadcastController {
         string $scope,
         ?int $areaId = null,
         ?int $subAreaId = null,
-        ?int $deviceId = null
+        ?int $deviceId = null,
+        ?int $resellerId = null
     ): array {
         $areaName = null;
-        if ($scope === 'area' && $areaId) {
+        if ($areaId) {
             $stA = $db->prepare("SELECT `name` FROM `service_areas` WHERE `service_area_id` = :aid AND `tenant_id` = :tid LIMIT 1");
             $stA->execute(['aid' => $areaId, 'tid' => $tenantId]);
             $areaName = $stA->fetchColumn() ?: null;
         }
 
         $subAreaName = null;
-        if ($scope === 'sub_area' && $subAreaId) {
+        if ($subAreaId) {
             $stS = $db->prepare("SELECT `name` FROM `sub_areas` WHERE `sub_area_id` = :sid AND `tenant_id` = :tid LIMIT 1");
             $stS->execute(['sid' => $subAreaId, 'tid' => $tenantId]);
             $subAreaName = $stS->fetchColumn() ?: null;
@@ -68,9 +69,13 @@ class OutageBroadcastController {
                 c.`customer_code`,
                 c.`full_name`,
                 c.`phone`,
+                c.`owner_id`,
+                c.`owner_path`,
                 c.`metadata`,
                 cs.`network_device_id` AS cs_device_id,
-                na.`network_device_id` AS na_device_id
+                cs.`pppoe_username` AS cs_username,
+                na.`network_device_id` AS na_device_id,
+                na.`username` AS na_username
             FROM `customers` c
             LEFT JOIN `customer_services` cs
                 ON cs.`customer_id` = c.`customer_id` AND cs.`status` != 'cancelled'
@@ -97,14 +102,20 @@ class OutageBroadcastController {
             $custSubName = trim((string)($meta['sub_area_name'] ?? $meta['subArea'] ?? ''));
             $custDev1 = (int)($r['cs_device_id'] ?? 0);
             $custDev2 = (int)($r['na_device_id'] ?? 0);
+            $custOwnerId = (int)($r['owner_id'] ?? 0);
+            $custOwnerPath = (string)($r['owner_path'] ?? '');
+
+            $matchArea = !$areaId || ($custAreaId === $areaId) || ($areaName !== null && strcasecmp($custAreaName, (string)$areaName) === 0);
+            $matchSub = !$subAreaId || ($custSubId === $subAreaId) || ($subAreaName !== null && strcasecmp($custSubName, (string)$subAreaName) === 0);
+            $matchDev = !$deviceId || ($custDev1 === $deviceId || $custDev2 === $deviceId);
+            $matchReseller = !$resellerId || ($custOwnerId === $resellerId) || str_contains($custOwnerPath, "/{$resellerId}/");
 
             $ok = match ($scope) {
-                'all' => true,
-                'area' => ($areaId && $custAreaId === $areaId)
-                    || ($areaName !== null && strcasecmp($custAreaName, (string)$areaName) === 0),
-                'sub_area' => ($subAreaId && $custSubId === $subAreaId)
-                    || ($subAreaName !== null && strcasecmp($custSubName, (string)$subAreaName) === 0),
-                'router' => ($deviceId && ($custDev1 === $deviceId || $custDev2 === $deviceId)),
+                'all' => $matchArea && $matchSub && $matchDev && $matchReseller,
+                'filtered' => $matchArea && $matchSub && $matchDev && $matchReseller,
+                'area' => $areaId && $matchArea && $matchSub && $matchDev && $matchReseller,
+                'sub_area' => $subAreaId && $matchSub && $matchArea && $matchDev && $matchReseller,
+                'router' => $deviceId && $matchDev && $matchArea && $matchSub && $matchReseller,
                 default => false,
             };
 
@@ -112,11 +123,15 @@ class OutageBroadcastController {
                 continue;
             }
 
+            $username = trim((string)($r['cs_username'] ?? $r['na_username'] ?? ''));
             $matched[$cid] = [
                 'customerId' => $cid,
                 'customerCode' => (string)$r['customer_code'],
                 'fullName' => (string)$r['full_name'],
+                'username' => $username,
                 'phone' => trim((string)($r['phone'] ?? '')),
+                'areaName' => $custAreaName,
+                'subAreaName' => $custSubName,
             ];
         }
 
@@ -145,6 +160,22 @@ class OutageBroadcastController {
                 ORDER BY `device_name` ASC");
             $devStmt->execute(['tid' => $tenantId]);
             $devices = $devStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+            $resStmt = $db->prepare("SELECT `user_id` AS id, `first_name`, `last_name`, `username`, `role`
+                FROM `users`
+                WHERE `tenant_id` = :tid AND `status` = 'active'
+                  AND `role` IN ('reseller', 'sub_reseller', 'dealer', 'agent')
+                ORDER BY `role_level` ASC, `first_name` ASC, `username` ASC");
+            $resStmt->execute(['tid' => $tenantId]);
+            $resellers = array_map(function ($u) {
+                $full = trim((string)(($u['first_name'] ?? '') . ' ' . ($u['last_name'] ?? '')));
+                return [
+                    'id' => (string)$u['id'],
+                    'name' => $full !== '' ? $full : (string)$u['username'],
+                    'username' => (string)$u['username'],
+                    'role' => (string)$u['role'],
+                ];
+            }, $resStmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
 
             $smsEnabled = TenantsController::isFeatureEnabled($db, $tenantId, 'sms_enabled', true);
             $smsBalanceInfo = $smsEnabled ? SmsService::getBalance($db, $tenantId) : ['balance' => 0, 'provider' => 'disabled'];
@@ -214,6 +245,7 @@ class OutageBroadcastController {
                         'deviceType' => (string)$d['deviceType'],
                         'status' => (string)$d['status'],
                     ], $devices),
+                    'resellers' => $resellers,
                     'channels' => [
                         'smsEnabled' => $smsEnabled,
                         'smsBalance' => (float)($smsBalanceInfo['balance'] ?? 0),
@@ -238,21 +270,23 @@ class OutageBroadcastController {
     public static function previewCount(): void {
         [$user, $tenantId, $db] = self::requireAdminTenant();
 
-        $scope = strtolower(trim((string)($_GET['scope'] ?? 'area')));
+        $scope = strtolower(trim((string)($_GET['scope'] ?? 'filtered')));
         $areaId = !empty($_GET['areaId']) ? (int)$_GET['areaId'] : null;
         $subAreaId = !empty($_GET['subAreaId']) ? (int)$_GET['subAreaId'] : null;
         $deviceId = !empty($_GET['deviceId']) ? (int)$_GET['deviceId'] : null;
+        $resellerId = !empty($_GET['resellerId']) ? (int)$_GET['resellerId'] : null;
+        $includeCustomers = !empty($_GET['includeCustomers']);
 
-        if (!in_array($scope, ['all', 'area', 'sub_area', 'router'], true)) {
-            Response::json(['success' => true, 'data' => ['totalCustomers' => 0, 'validPhoneCount' => 0]]);
+        if (!in_array($scope, ['all', 'area', 'sub_area', 'router', 'filtered'], true)) {
+            Response::json(['success' => true, 'data' => ['totalCustomers' => 0, 'validPhoneCount' => 0, 'customers' => []]]);
             return;
         }
         if (($scope === 'area' && !$areaId) || ($scope === 'sub_area' && !$subAreaId) || ($scope === 'router' && !$deviceId)) {
-            Response::json(['success' => true, 'data' => ['totalCustomers' => 0, 'validPhoneCount' => 0]]);
+            Response::json(['success' => true, 'data' => ['totalCustomers' => 0, 'validPhoneCount' => 0, 'customers' => []]]);
             return;
         }
 
-        $customers = self::resolveTargetCustomers($db, $tenantId, $scope, $areaId, $subAreaId, $deviceId);
+        $customers = self::resolveTargetCustomers($db, $tenantId, $scope, $areaId, $subAreaId, $deviceId, $resellerId);
         $validPhones = [];
         foreach ($customers as $c) {
             $clean = SmsService::formatPhoneNumber($c['phone'], '880');
@@ -261,12 +295,25 @@ class OutageBroadcastController {
             }
         }
 
+        $payload = [
+            'totalCustomers' => count($customers),
+            'validPhoneCount' => count($validPhones),
+        ];
+        if ($includeCustomers) {
+            $payload['customers'] = array_map(fn($c) => [
+                'customerId' => (string)$c['customerId'],
+                'customerCode' => (string)$c['customerCode'],
+                'fullName' => (string)$c['fullName'],
+                'username' => (string)($c['username'] ?? ''),
+                'phone' => (string)$c['phone'],
+                'areaName' => (string)($c['areaName'] ?? ''),
+                'subAreaName' => (string)($c['subAreaName'] ?? ''),
+            ], $customers);
+        }
+
         Response::json([
             'success' => true,
-            'data' => [
-                'totalCustomers' => count($customers),
-                'validPhoneCount' => count($validPhones),
-            ],
+            'data' => $payload,
         ]);
     }
 
@@ -286,7 +333,7 @@ class OutageBroadcastController {
         }
 
         $scope = strtolower(trim((string)($data['targetScope'] ?? 'area')));
-        if (!in_array($scope, ['all', 'area', 'sub_area', 'router'], true)) {
+        if (!in_array($scope, ['all', 'area', 'sub_area', 'router', 'filtered'], true)) {
             Response::error('Invalid broadcast target scope selected.', 400);
             return;
         }
@@ -294,6 +341,8 @@ class OutageBroadcastController {
         $areaId = !empty($data['targetAreaId']) ? (int)$data['targetAreaId'] : null;
         $subAreaId = !empty($data['targetSubAreaId']) ? (int)$data['targetSubAreaId'] : null;
         $deviceId = !empty($data['targetDeviceId']) ? (int)$data['targetDeviceId'] : null;
+        $resellerId = !empty($data['targetResellerId']) ? (int)$data['targetResellerId'] : null;
+        $excludedIds = array_values(array_unique(array_filter(array_map('intval', is_array($data['excludedCustomerIds'] ?? null) ? $data['excludedCustomerIds'] : []), fn($id) => $id > 0)));
 
         if ($title === '' || $message === '') {
             Response::error('Alert title and message are required.', 400);
@@ -341,6 +390,13 @@ class OutageBroadcastController {
                 return;
             }
             $targetLabel = "POP: {$name}";
+        } elseif ($scope === 'filtered') {
+            $parts = [];
+            if ($resellerId) $parts[] = "Reseller";
+            if ($areaId) $parts[] = "Area";
+            if ($subAreaId) $parts[] = "Sub-Area";
+            if ($deviceId) $parts[] = "Router";
+            $targetLabel = empty($parts) ? 'All Clients' : ('Filtered (' . implode(' · ', $parts) . ')');
         }
 
         $sendPortalBanner = !isset($data['sendPortalBanner']) || !empty($data['sendPortalBanner']);
@@ -368,11 +424,21 @@ class OutageBroadcastController {
             $db,
             $tenantId,
             $scope,
-            $scope === 'area' ? $areaId : null,
-            $scope === 'sub_area' ? $subAreaId : null,
-            $scope === 'router' ? $deviceId : null
+            $areaId,
+            $subAreaId,
+            $deviceId,
+            $resellerId
         );
+        if (!empty($excludedIds)) {
+            $customers = array_values(array_filter(
+                $customers,
+                fn($c) => !in_array((int)$c['customerId'], $excludedIds, true)
+            ));
+        }
         $recipientsCount = count($customers);
+        $explicitCustomerIdsJson = (!empty($excludedIds) || $scope === 'filtered')
+            ? json_encode(array_map(fn($c) => (int)$c['customerId'], $customers))
+            : null;
 
         // Fetch tenant name for SMS/WhatsApp signature
         $stTenant = $db->prepare("SELECT `tenant_name` FROM `tenants` WHERE `tenant_id` = :tid LIMIT 1");
@@ -458,12 +524,12 @@ class OutageBroadcastController {
         try {
             $ins = $db->prepare("INSERT INTO `customer_app_notifications` (
                     `tenant_id`, `sender_user_id`, `title`, `message`, `notice_type`, `severity`,
-                    `target_scope`, `target_area_id`, `target_sub_area_id`, `target_device_id`,
+                    `target_scope`, `target_area_id`, `target_sub_area_id`, `target_device_id`, `target_reseller_id`, `target_customer_ids`,
                     `show_banner`, `eta_restore_at`, `recipients_count`, `sms_sent_count`, `wa_queued_count`,
                     `is_active`, `expires_at`, `created_at`
                 ) VALUES (
                     :tid, :uid, :title, :msg, 'maintenance', :sev,
-                    :scope, :aid, :said, :did,
+                    :scope, :aid, :said, :did, :rid, :cids,
                     :banner, :eta, :rcnt, :scnt, :wcnt,
                     :active, :exp, NOW()
                 )");
@@ -474,9 +540,11 @@ class OutageBroadcastController {
                 'msg' => $message,
                 'sev' => $severity,
                 'scope' => $scope,
-                'aid' => $scope === 'area' ? $areaId : null,
-                'said' => $scope === 'sub_area' ? $subAreaId : null,
-                'did' => $scope === 'router' ? $deviceId : null,
+                'aid' => $areaId,
+                'said' => $subAreaId,
+                'did' => $deviceId,
+                'rid' => $resellerId,
+                'cids' => $explicitCustomerIdsJson,
                 'banner' => $sendPortalBanner ? 1 : 0,
                 'eta' => $etaRestoreAt,
                 'rcnt' => $recipientsCount,

@@ -158,6 +158,11 @@ This file serves as the permanent source of truth for all coding and UI design s
   ```
 - NEVER push code without verifying that any new tables, columns, indexes, or migration updates are reflected in the database schema files.
 
+## 9. Mobile App Web-Parity & UX Standard (`mobile/isp-app`)
+- Follow the `isp-app-parity` skill (`C:\Users\Shamim\.gemini\config\skills\isp-app-parity\SKILL.md`) on every mobile change.
+- **Fail-Closed Permission Parity**: Never expose buttons, menu rows, tabs, fields (like PPPoE passwords when `hide_customer_password` is enabled), or financial metrics (`hide_dashboard_sales`, `hide_dashboard_balance`) unless permitted on Web (`me.perm("...") == true`, NEVER `!= false`).
+- **Terminology**: Always use **`Client` / `Clients`** consistently across all mobile UI strings.
+
 ---
 
 # Strict Execution Rules

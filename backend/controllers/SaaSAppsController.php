@@ -78,10 +78,16 @@ class SaaSAppsController {
             $payload['check_interval_minutes'] = $settings['checkIntervalMinutes'];
             $payload['global_notice'] = $settings['globalNotice'];
 
-            // Attach short-lived signed download grant for private Merchant APK only when authenticated
-            if ($appKey === 'merchant_app' && $authUser !== null && !empty($payload['download_url'])) {
-                require_once __DIR__ . '/../lib/MerchantMfsService.php';
-                if (MerchantMfsService::canUseMerchantApp($authUser)) {
+            // Attach short-lived signed download grant for private Merchant / ISP APKs when authenticated
+            if (in_array($appKey, ['merchant_app', 'isp_app'], true) && $authUser !== null && !empty($payload['download_url'])) {
+                $allowed = false;
+                if ($appKey === 'merchant_app') {
+                    require_once __DIR__ . '/../lib/MerchantMfsService.php';
+                    $allowed = MerchantMfsService::canUseMerchantApp($authUser);
+                } else {
+                    $allowed = (($authUser['role'] ?? '') !== 'customer' && ($authUser['user_type'] ?? '') !== 'customer');
+                }
+                if ($allowed) {
                     $exp = time() + 600;
                     $grant = self::makeDownloadGrant($appKey, $exp);
                     $sep = str_contains($payload['download_url'], '?') ? '&' : '?';
@@ -124,10 +130,31 @@ class SaaSAppsController {
                 'platform' => $data['platform'] ?? ($_SERVER['HTTP_X_CLIENT_TYPE'] ?? 'android'),
             ]);
 
+            $settings = MobileAppsService::getSettings($db);
             $payload = MobileAppsService::evaluateVersionStatus($config, $clientCode);
+            $payload['check_interval_minutes'] = $settings['checkIntervalMinutes'];
+            $payload['global_notice'] = $settings['globalNotice'];
             Response::json(array_merge(['success' => true], $payload));
         } catch (Throwable $e) {
             error_log('SaaSAppsController::heartbeat error: ' . $e->getMessage());
+            Response::error('Service temporarily unavailable. Please try again later.', 500);
+        }
+    }
+
+    /**
+     * Public & authenticated list of SaaS Admin platform notices (GET /apps/notices).
+     */
+    public static function publicNotices(): void {
+        try {
+            $db = Database::getConnection();
+            $appKey = strtolower(trim((string)($_GET['app_key'] ?? $_SERVER['HTTP_X_APP_KEY'] ?? 'isp_app')));
+            if (!in_array($appKey, MobileAppsService::VALID_APP_KEYS, true)) {
+                $appKey = 'isp_app';
+            }
+            $data = MobileAppsService::listNotices($db, $appKey, 50);
+            Response::json(array_merge(['success' => true], $data));
+        } catch (Throwable $e) {
+            error_log('SaaSAppsController::publicNotices error: ' . $e->getMessage());
             Response::error('Service temporarily unavailable. Please try again later.', 500);
         }
     }
@@ -259,10 +286,12 @@ class SaaSAppsController {
      * Update global mobile apps settings (PUT /saas/apps/settings).
      */
     public static function updateSettings(): void {
-        self::requireSaasAdmin();
+        $admin = self::requireSaasAdmin();
         try {
             $db = Database::getConnection();
             MobileAppsService::ensureTables($db);
+            $prevSettings = MobileAppsService::getSettings($db);
+            $prevNotice = trim((string)($prevSettings['globalNotice'] ?? ''));
             $data = json_decode(file_get_contents('php://input'), true) ?: [];
 
             $telemetryEnabled = !empty($data['telemetryEnabled']) ? 1 : 0;
@@ -291,6 +320,10 @@ class SaaSAppsController {
                 'base' => $defaultDownloadBaseUrl,
                 'notice' => $globalNotice !== '' ? $globalNotice : null,
             ]);
+
+            if ($globalNotice !== '' && $globalNotice !== $prevNotice) {
+                MobileAppsService::recordNotice($db, $globalNotice, !empty($admin['user_id']) ? (int)$admin['user_id'] : null);
+            }
 
             Response::json([
                 'success' => true,

@@ -1285,6 +1285,9 @@ if ($method === 'GET' && ($uri === '/public/app-config' || $uri === '/apps/versi
 if ($method === 'POST' && $uri === '/apps/heartbeat') {
     SaaSAppsController::heartbeat();
 }
+if ($method === 'GET' && ($uri === '/apps/notices' || $uri === '/public/app-notices')) {
+    SaaSAppsController::publicNotices();
+}
 if ($method === 'GET' && preg_match('#^/apps/download/([a-z0-9_]+)$#', $uri, $m)) {
     SaaSAppsController::downloadApp($m[1]);
 }

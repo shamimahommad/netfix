@@ -900,24 +900,42 @@ class PaymentGatewayService {
                 }
             }
 
+            $transRef = $trxId ?: ('TRX-' . strtoupper($gateway) . '-' . substr(uniqid(), -6));
+            $resolvedBankTrx = trim((string)(
+                $trxId
+                ?: ($rawResponse['trxID'] ?? '')
+                ?: ($rawResponse['bank_trx_id'] ?? '')
+                ?: ($rawResponse['bank_tran_id'] ?? '')
+                ?: ($rawResponse['sp_trx_id'] ?? '')
+                ?: $transRef
+            ));
+
             $intentMeta = !empty($intent['metadata']) ? json_decode($intent['metadata'], true) : [];
             if (!is_array($intentMeta)) $intentMeta = [];
-            $mergedMeta = array_merge($intentMeta, ['settled' => true, 'raw' => $rawResponse]);
+            $existingOrderRef = $intentMeta['order_ref'] ?? ($intent['transaction_ref'] ?? '');
+            $mergedMeta = array_merge($intentMeta, [
+                'settled' => true,
+                'trxID' => $resolvedBankTrx,
+                'bank_trx_id' => $resolvedBankTrx,
+                'order_ref' => $existingOrderRef,
+                'raw' => $rawResponse,
+            ]);
 
             if ($intent) {
                 $customerId = $customerId ?: ($intent['customer_id'] ? (int)$intent['customer_id'] : null);
                 $invoiceId = $invoiceId ?: ($intent['invoice_id'] ? (int)$intent['invoice_id'] : null);
                 $amount = $amount > 0 ? $amount : (float)$intent['amount'];
+                $newPiRef = ($trxId !== '') ? $resolvedBankTrx : (string)($intent['transaction_ref'] ?? $transRef);
 
-                $db->prepare("UPDATE payment_intents SET status = 'completed', metadata = :meta WHERE id = :id")
+                $db->prepare("UPDATE payment_intents SET status = 'completed', transaction_ref = :tref, metadata = :meta WHERE id = :id")
                    ->execute([
+                       'tref' => $newPiRef,
                        'meta' => json_encode($mergedMeta),
                        'id' => $intent['id'],
                    ]);
             }
 
             // 2. Insert into transactions table
-            $transRef = $trxId ?: ('TRX-' . strtoupper($gateway) . '-' . substr(uniqid(), -6));
             $flow = $intentMeta['flow'] ?? '';
             $topupUserId = !empty($intentMeta['user_id']) ? (int)$intentMeta['user_id'] : null;
             $isBalanceTopup = ($flow === 'balance_topup' || ($flow === 'public_topup' && ($intentMeta['type'] ?? '') === 'reseller'));
@@ -1252,6 +1270,10 @@ class PaymentGatewayService {
                         'notes' => "Online payment via {$gateway} (Txn: {$transRef})",
                     ]);
                     $splitTargetInvId = (int)$db->lastInsertId();
+                    if ($intent && empty($intent['invoice_id']) && $splitTargetInvId > 0) {
+                        $db->prepare("UPDATE payment_intents SET invoice_id = :iid WHERE id = :id AND invoice_id IS NULL")
+                           ->execute(['iid' => $splitTargetInvId, 'id' => $intent['id']]);
+                    }
                 }
 
                 if ($splitTargetInvId && empty($skipSplitInvoiceIds[(int)$splitTargetInvId])) {

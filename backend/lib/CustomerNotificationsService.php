@@ -23,11 +23,13 @@ class CustomerNotificationsService {
             `message` text NOT NULL,
             `notice_type` enum('info','billing','maintenance','offer') NOT NULL DEFAULT 'info',
             `severity` enum('outage','maintenance','info') NOT NULL DEFAULT 'info',
-            `target_scope` enum('all','active','expired','area','sub_area','router','customer') NOT NULL DEFAULT 'all',
+            `target_scope` enum('all','active','expired','area','sub_area','router','customer','filtered') NOT NULL DEFAULT 'all',
             `target_area_id` bigint(20) unsigned DEFAULT NULL,
             `target_sub_area_id` bigint(20) unsigned DEFAULT NULL,
             `target_device_id` bigint(20) unsigned DEFAULT NULL,
+            `target_reseller_id` bigint(20) unsigned DEFAULT NULL,
             `target_customer_id` bigint(20) unsigned DEFAULT NULL,
+            `target_customer_ids` longtext DEFAULT NULL,
             `show_banner` tinyint(1) NOT NULL DEFAULT 0,
             `eta_restore_at` datetime DEFAULT NULL,
             `resolved_at` datetime DEFAULT NULL,
@@ -48,13 +50,15 @@ class CustomerNotificationsService {
             foreach ($db->query("SHOW COLUMNS FROM `customer_app_notifications`")->fetchAll(PDO::FETCH_ASSOC) as $col) {
                 $cols[$col['Field']] = $col;
             }
-            if (isset($cols['target_scope']) && stripos((string)$cols['target_scope']['Type'], 'sub_area') === false) {
-                $db->exec("ALTER TABLE `customer_app_notifications` MODIFY COLUMN `target_scope` enum('all','active','expired','area','sub_area','router','customer') NOT NULL DEFAULT 'all'");
+            if (isset($cols['target_scope']) && (stripos((string)$cols['target_scope']['Type'], 'sub_area') === false || stripos((string)$cols['target_scope']['Type'], 'filtered') === false)) {
+                $db->exec("ALTER TABLE `customer_app_notifications` MODIFY COLUMN `target_scope` enum('all','active','expired','area','sub_area','router','customer','filtered') NOT NULL DEFAULT 'all'");
             }
             $adds = [
                 'severity' => "ALTER TABLE `customer_app_notifications` ADD COLUMN `severity` enum('outage','maintenance','info') NOT NULL DEFAULT 'info' AFTER `notice_type`",
                 'target_sub_area_id' => "ALTER TABLE `customer_app_notifications` ADD COLUMN `target_sub_area_id` bigint(20) unsigned DEFAULT NULL AFTER `target_area_id`",
                 'target_device_id' => "ALTER TABLE `customer_app_notifications` ADD COLUMN `target_device_id` bigint(20) unsigned DEFAULT NULL AFTER `target_sub_area_id`",
+                'target_reseller_id' => "ALTER TABLE `customer_app_notifications` ADD COLUMN `target_reseller_id` bigint(20) unsigned DEFAULT NULL AFTER `target_device_id`",
+                'target_customer_ids' => "ALTER TABLE `customer_app_notifications` ADD COLUMN `target_customer_ids` longtext DEFAULT NULL AFTER `target_customer_id`",
                 'show_banner' => "ALTER TABLE `customer_app_notifications` ADD COLUMN `show_banner` tinyint(1) NOT NULL DEFAULT 0 AFTER `target_customer_id`",
                 'eta_restore_at' => "ALTER TABLE `customer_app_notifications` ADD COLUMN `eta_restore_at` datetime DEFAULT NULL AFTER `show_banner`",
                 'resolved_at' => "ALTER TABLE `customer_app_notifications` ADD COLUMN `resolved_at` datetime DEFAULT NULL AFTER `eta_restore_at`",
@@ -145,7 +149,9 @@ class CustomerNotificationsService {
                 n.`target_area_id`,
                 n.`target_sub_area_id`,
                 n.`target_device_id`,
+                n.`target_reseller_id`,
                 n.`target_customer_id`,
+                n.`target_customer_ids`,
                 n.`show_banner`,
                 n.`eta_restore_at`,
                 n.`created_at`,
@@ -167,16 +173,22 @@ class CustomerNotificationsService {
         $unread = 0;
         foreach ($rows as $row) {
             $scope = (string)$row['target_scope'];
-            $matches = match ($scope) {
-                'all' => true,
-                'active' => $isActive,
-                'expired' => $isExpired,
-                'area' => $areaId > 0 && (int)$row['target_area_id'] === $areaId,
-                'sub_area' => $subAreaId > 0 && (int)($row['target_sub_area_id'] ?? 0) === $subAreaId,
-                'router' => !empty($deviceIds) && in_array((int)($row['target_device_id'] ?? 0), $deviceIds, true),
-                'customer' => (int)$row['target_customer_id'] === $customerId,
-                default => false,
-            };
+            $explicitIds = !empty($row['target_customer_ids']) ? json_decode((string)$row['target_customer_ids'], true) : null;
+            if (is_array($explicitIds)) {
+                $matches = in_array($customerId, array_map('intval', $explicitIds), true);
+            } else {
+                $matches = match ($scope) {
+                    'all' => true,
+                    'active' => $isActive,
+                    'expired' => $isExpired,
+                    'area' => $areaId > 0 && (int)$row['target_area_id'] === $areaId,
+                    'sub_area' => $subAreaId > 0 && (int)($row['target_sub_area_id'] ?? 0) === $subAreaId,
+                    'router' => !empty($deviceIds) && in_array((int)($row['target_device_id'] ?? 0), $deviceIds, true),
+                    'filtered' => true,
+                    'customer' => (int)$row['target_customer_id'] === $customerId,
+                    default => false,
+                };
+            }
             if (!$matches) {
                 continue;
             }
