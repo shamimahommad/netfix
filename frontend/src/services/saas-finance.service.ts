@@ -188,6 +188,8 @@ export interface TenantSaasBillingSummary {
     tenantCode: string;
     tenantSlug: string;
     status: string;
+    isSuspended?: boolean;
+    expiresAt?: string | null;
     packageName: string;
     packagePrice: number;
     billingCycle: string;

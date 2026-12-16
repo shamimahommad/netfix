@@ -114,6 +114,66 @@ class AuthMiddleware {
                 'message' => 'Unauthorized: Invalid or expired token',
             ], 401);
         }
+
+        // Enforce Tenant Subscription Expiry across all authenticated endpoints (without affecting MikroTik PPPoE)
+        $isSaasImpersonating = !empty($user['impersonated']) && in_array(
+            strtolower(trim((string)($user['impersonated_by_role'] ?? ''))),
+            ['saas_admin', 'super_admin', 'saas_staff'],
+            true
+        );
+        if (!$isSaasImpersonating && ($user['user_type'] ?? '') !== 'saas' && !empty($user['tenant_id'])) {
+            require_once __DIR__ . '/TenantBillingGuardService.php';
+            $db = Database::getConnection();
+            $tenantState = TenantBillingGuardService::syncTenantExpiryState($db, (int)$user['tenant_id']);
+
+            if (!empty($tenantState['isSuspended'])) {
+                if (($user['user_type'] ?? '') === 'customer') {
+                    Response::json([
+                        'success' => false,
+                        'statusCode' => 403,
+                        'code' => 'TENANT_SUBSCRIPTION_EXPIRED',
+                        'message' => "Your ISP's customer portal is temporarily unavailable. Please contact your internet service provider.",
+                    ], 403);
+                }
+
+                if (!TenantBillingGuardService::isIspAdminRole($user['role'] ?? '')) {
+                    Response::json([
+                        'success' => false,
+                        'statusCode' => 403,
+                        'code' => 'TENANT_SUBSCRIPTION_EXPIRED',
+                        'message' => "Your organization's subscription has expired. Access is temporarily suspended until your administrator completes billing payment.",
+                    ], 403);
+                }
+
+                // ISP Admin: allow ONLY auth/me/logout/refresh and subscription billing payment endpoints
+                $rawUri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+                $uri = preg_replace('#^/backend#', '', $rawUri);
+                $uri = preg_replace('#^/api/v1#', '', $uri);
+                $uri = preg_replace('#^/api#', '', $uri);
+                $uri = rtrim($uri, '/') ?: '/';
+
+                $allowedWhenExpired = in_array($uri, [
+                    '/auth/me',
+                    '/auth/logout',
+                    '/auth/refresh',
+                    '/tenant/saas-billing/summary',
+                    '/tenant/saas-billing/pay-invoice',
+                    '/tenant/saas-billing/pay-invoice-from-global',
+                    '/payments/simulator/confirm',
+                ], true) || preg_match('#^/payments/callback/#', $uri) === 1;
+
+                if (!$allowedWhenExpired) {
+                    Response::json([
+                        'success' => false,
+                        'statusCode' => 403,
+                        'code' => 'TENANT_SUBSCRIPTION_EXPIRED',
+                        'message' => 'Your subscription has expired. Please complete your billing payment to restore full access.',
+                        'redirect_url' => '/dashboard/subscription',
+                    ], 403);
+                }
+            }
+        }
+
         return $user;
     }
 

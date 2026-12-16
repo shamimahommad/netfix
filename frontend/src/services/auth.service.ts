@@ -18,6 +18,7 @@ export interface TenantFeatureFlags {
 
 export interface LoginResponse {
   access_token: string;
+  redirect_url?: string;
   user: {
     user_id: string;
     email: string;
@@ -32,6 +33,9 @@ export interface LoginResponse {
     assigned_server_name?: string | null;
     hotspot_enabled?: boolean;
     feature_flags?: TenantFeatureFlags | null;
+    tenant_suspended?: boolean;
+    tenant_status?: string;
+    tenant_expires_at?: string | null;
   };
 }
 
@@ -46,6 +50,9 @@ export interface MeResponse {
   assigned_server_name?: string | null;
   hotspot_enabled?: boolean;
   feature_flags?: TenantFeatureFlags | null;
+  tenant_suspended?: boolean;
+  tenant_status?: string;
+  tenant_expires_at?: string | null;
   balance: number;
   first_name?: string;
   last_name?: string;

@@ -102,18 +102,37 @@ class AuthController {
 
         if ($isCustomer) {
             $cid = $payload['customer_id'] ?? $payload['user_id'];
-            $stmt = $db->prepare("SELECT customer_id FROM customers WHERE customer_id = :id AND status != 'cancelled' LIMIT 1");
+            $stmt = $db->prepare("SELECT customer_id, tenant_id FROM customers WHERE customer_id = :id AND status != 'cancelled' LIMIT 1");
             $stmt->execute(['id' => $cid]);
-            if (!$stmt->fetch()) {
+            $custRow = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$custRow) {
                 self::clearSessionCookies();
                 Response::error('Account inactive', 401);
             }
+            if (!empty($custRow['tenant_id'])) {
+                require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
+                $ts = TenantBillingGuardService::syncTenantExpiryState($db, (int)$custRow['tenant_id']);
+                if (!empty($ts['isSuspended'])) {
+                    self::clearSessionCookies();
+                    Response::error("Your ISP's customer portal is temporarily unavailable.", 403);
+                }
+            }
         } else {
-            $stmt = $db->prepare("SELECT user_id FROM users WHERE user_id = :id AND status = 'active' LIMIT 1");
+            $stmt = $db->prepare("SELECT user_id, tenant_id, role FROM users WHERE user_id = :id AND status = 'active' LIMIT 1");
             $stmt->execute(['id' => $payload['user_id']]);
-            if (!$stmt->fetch()) {
+            $uRow = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$uRow) {
                 self::clearSessionCookies();
                 Response::error('Account inactive', 401);
+            }
+            $uRole = strtolower(trim((string)($uRow['role'] ?? '')));
+            if (!empty($uRow['tenant_id']) && !in_array($uRole, ['saas_admin', 'super_admin', 'saas_staff'], true)) {
+                require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
+                $ts = TenantBillingGuardService::syncTenantExpiryState($db, (int)$uRow['tenant_id']);
+                if (!empty($ts['isSuspended']) && !TenantBillingGuardService::isIspAdminRole($uRole)) {
+                    self::clearSessionCookies();
+                    Response::error("Your ISP organization's subscription has expired. Please contact your ISP Administrator.", 403);
+                }
             }
         }
 
@@ -229,6 +248,16 @@ class AuthController {
             $userType = 'saas';
         }
 
+        // Enforce Tenant Subscription Expiry (10th of next month rule)
+        $tenantState = ['isSuspended' => false, 'status' => 'active', 'expiresAt' => null];
+        if ($userType !== 'saas' && !empty($user['tenant_id'])) {
+            require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
+            $tenantState = TenantBillingGuardService::syncTenantExpiryState($db, (int)$user['tenant_id']);
+            if (!empty($tenantState['isSuspended']) && !TenantBillingGuardService::isIspAdminRole($user['role'] ?? '')) {
+                Response::error("Your organization's subscription has expired. Access is temporarily suspended until your administrator completes billing payment.", 403);
+            }
+        }
+
         $payload = [
             'user_id' => (string)$user['user_id'],
             'email' => $user['email'],
@@ -327,8 +356,13 @@ class AuthController {
                 'permissions' => $permissions,
                 'hotspot_enabled' => $hotspotEnabled,
                 'feature_flags' => $featureFlags,
+                'tenant_suspended' => !empty($tenantState['isSuspended']),
+                'tenant_status' => $tenantState['status'] ?? 'active',
+                'tenant_expires_at' => $tenantState['expiresAt'] ?? null,
             ],
-            'redirect_url' => $userType === 'saas' ? '/saas/dashboard' : '/dashboard',
+            'redirect_url' => $userType === 'saas'
+                ? '/saas/dashboard'
+                : (!empty($tenantState['isSuspended']) ? '/dashboard/subscription' : '/dashboard'),
         ];
         if (self::isMobileTokenClient($data)) {
             $resp['access_token'] = $tokens['access_token'];
@@ -419,6 +453,11 @@ class AuthController {
         }
 
         if (!empty($customer['tenant_id'])) {
+            require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
+            $custTenantState = TenantBillingGuardService::syncTenantExpiryState($db, (int)$customer['tenant_id']);
+            if (!empty($custTenantState['isSuspended'])) {
+                Response::error("Your ISP's customer portal is temporarily unavailable. Please contact your internet service provider.", 403);
+            }
             require_once __DIR__ . '/TenantsController.php';
             TenantsController::requireFeature($db, (int)$customer['tenant_id'], 'customer_portal_enabled', true, 'Customer Portal');
         }
@@ -493,13 +532,27 @@ class AuthController {
         $tenantId = !empty($user['tenant_id']) ? (string)$user['tenant_id'] : null;
         $tenantName = null;
         $tenantLogo = null;
+        $tenantState = ['isSuspended' => false, 'status' => 'active', 'expiresAt' => null];
+        $isSaasImpersonating = !empty($user['impersonated']) && in_array(
+            strtolower(trim((string)($user['impersonated_by_role'] ?? ''))),
+            ['saas_admin', 'super_admin', 'saas_staff'],
+            true
+        );
         if ($tenantId) {
-            $tStmt = $db->prepare("SELECT tenant_name, logo_url FROM tenants WHERE tenant_id = :tid LIMIT 1");
+            if ($userType !== 'saas' && !$isSaasImpersonating) {
+                require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
+                $tenantState = TenantBillingGuardService::syncTenantExpiryState($db, (int)$tenantId);
+            }
+            $tStmt = $db->prepare("SELECT tenant_name, logo_url, status FROM tenants WHERE tenant_id = :tid LIMIT 1");
             $tStmt->execute(['tid' => $tenantId]);
             $tRow = $tStmt->fetch(PDO::FETCH_ASSOC);
             if ($tRow) {
                 $tenantName = $tRow['tenant_name'];
                 $tenantLogo = $tRow['logo_url'];
+                if (!$isSaasImpersonating && in_array(strtolower((string)$tRow['status']), ['suspended', 'expired', 'terminated'], true)) {
+                    $tenantState['isSuspended'] = true;
+                    $tenantState['status'] = strtolower((string)$tRow['status']);
+                }
             }
         }
 
@@ -639,6 +692,9 @@ class AuthController {
             'permissions' => $permissions,
             'hotspot_enabled' => $hotspotEnabled,
             'feature_flags' => $featureFlags,
+            'tenant_suspended' => !empty($tenantState['isSuspended']),
+            'tenant_status' => $tenantState['status'] ?? 'active',
+            'tenant_expires_at' => $tenantState['expiresAt'] ?? null,
             'impersonated' => !empty($user['impersonated']),
             'impersonated_by' => $user['impersonated_by'] ?? null,
             'impersonated_by_role' => $user['impersonated_by_role'] ?? null,

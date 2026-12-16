@@ -369,7 +369,7 @@ function EditISPModal({ isOpen, tenant, onClose, onSuccess }: EditISPModalProps)
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="block font-semibold text-slate-700 dark:text-slate-300">Subscription / Trial Expiry Date</label>
-              <span className="text-[11px] text-slate-400">Optional — leave blank if unlimited</span>
+              <span className="text-[11px] text-slate-400">Defaults to 10th of next month if blank</span>
             </div>
             <input
               type="date"

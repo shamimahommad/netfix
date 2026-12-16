@@ -147,6 +147,32 @@ api.interceptors.response.use(
         });
       }
 
+      // Handle Tenant Subscription Expiry (403 TENANT_SUBSCRIPTION_EXPIRED)
+      if (error.response.status === 403 && data?.code === 'TENANT_SUBSCRIPTION_EXPIRED') {
+        const authState = useAuthStore.getState();
+        const currentPath = window.location.pathname;
+        if (
+          (data?.redirect_url === '/dashboard/subscription' || data?.redirect_url === '/dashboard/saas-billing') &&
+          authState.user?.user_type === 'isp'
+        ) {
+          authState.setUser({
+            ...authState.user,
+            tenant_suspended: true,
+          });
+          if (currentPath !== '/dashboard/subscription' && currentPath !== '/dashboard/saas-billing') {
+            window.location.replace('/dashboard/subscription');
+          }
+        } else if (
+          currentPath !== '/login' &&
+          currentPath !== '/customer/login' &&
+          !currentPath.startsWith('/public')
+        ) {
+          authState.logout();
+          window.location.replace(currentPath.startsWith('/customer') ? '/customer/login' : '/login');
+        }
+        return Promise.reject(data);
+      }
+
       // Server responded with error
       return Promise.reject(data);
     } else if (error.request) {

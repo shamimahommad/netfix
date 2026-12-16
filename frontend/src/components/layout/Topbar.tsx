@@ -94,7 +94,8 @@ const getPageTitle = (pathname: string): string => {
     'saas/settings': 'Platform Settings',
     'saas/profile': 'SaaS Admin Profile',
     'saas/change-password': 'Change Password',
-    'dashboard/saas-billing': 'SaaS Plan & Payouts',
+    'dashboard/subscription': 'Subscription & Billing',
+    'dashboard/saas-billing': 'Subscription & Billing',
 
     // Customer Portal routes
     'customer/dashboard': 'Customer Dashboard',
@@ -467,8 +468,8 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
           <MenuIcon />
         </button>
 
-        {/* Search Bar with Dropdown (ISP/Tenant workspaces only; hidden on SaaS Admin platform) */}
-        {userType !== 'saas' && (
+        {/* Search Bar with Dropdown (ISP/Tenant workspaces only; hidden on SaaS Admin platform and when subscription expired) */}
+        {userType !== 'saas' && !user?.tenant_suspended && (
         <div className="flex-1 min-w-0 relative" ref={searchDropdownRef}>
           <form onSubmit={(e) => e.preventDefault()} className="relative">
             <div className="relative">
@@ -726,12 +727,12 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
                 P{user.user_id}
               </span>
             )}
-            {userType !== 'saas' && canSendSms && isSmsEnabled && (
+            {userType !== 'saas' && !user?.tenant_suspended && canSendSms && isSmsEnabled && (
               <span className="hidden sm:inline-flex items-center px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full text-xs sm:text-sm font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700" title="SMS credit balance">
                 SMS: {smsBalance != null ? smsBalance.toLocaleString('en-BD') : '—'}
               </span>
             )}
-            {(userType === 'isp' || userType === 'tenant') && !hideDashboardBalance && (
+            {(userType === 'isp' || userType === 'tenant') && !user?.tenant_suspended && !hideDashboardBalance && (
               <>
                 <span className={`inline-flex items-center px-2 sm:px-3 py-1 sm:py-1.5 rounded-full text-xs sm:text-sm font-bold border ${
                   balance != null && balance < 0

@@ -146,6 +146,9 @@ class TenantsController {
         $user = self::requireSaasAdmin(['saas_view_tenants', 'saas_manage_tenants', 'saas_view_network', 'saas_manage_network', 'saas_view_billing', 'saas_manage_billing', 'saas_view_finance', 'saas_manage_finance', 'saas_view_sms', 'saas_manage_sms']);
         $db = Database::getConnection();
 
+        require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
+        TenantBillingGuardService::ensureDefaultTenantExpiries($db);
+
         require_once __DIR__ . '/../lib/SaaSPackageAutoUpgradeService.php';
         $activeCustomersSub = SaaSPackageAutoUpgradeService::activeCustomersSubquery('t.tenant_id');
 
@@ -272,6 +275,11 @@ class TenantsController {
     public static function show(string $id): void {
         $user = self::requireSaasAdmin(['saas_view_tenants', 'saas_manage_tenants']);
         $db = Database::getConnection();
+
+        require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
+        if (is_numeric($id)) {
+            TenantBillingGuardService::syncTenantExpiryState($db, (int)$id);
+        }
 
         require_once __DIR__ . '/../lib/SaaSPackageAutoUpgradeService.php';
         $activeCustomersSub = SaaSPackageAutoUpgradeService::activeCustomersSubquery('t.tenant_id');
@@ -888,6 +896,7 @@ class TenantsController {
 
         $db = Database::getConnection();
         require_once __DIR__ . '/../lib/SaaSSchemaHelper.php';
+        require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
         SaaSSchemaHelper::ensureTables($db);
 
         // Unique ISP ID Number verification & generation (Digits Only)
@@ -912,12 +921,27 @@ class TenantsController {
 
         $countryCode = strtoupper(trim($data['countryCode'] ?? $data['country_code'] ?? 'BD'));
         $status = $data['status'] ?? 'active';
-        $phone = $data['businessPhone'] ?? $data['business_phone'] ?? null;
+        $phone = trim((string)($data['businessPhone'] ?? $data['business_phone'] ?? ''));
         $address = $data['businessAddress'] ?? $data['business_address'] ?? null;
+        $adminPassword = trim((string)($data['adminPassword'] ?? ''));
 
         $saasPackageId = !empty($data['saasPackageId'])
             ? (int)$data['saasPackageId']
             : (!empty($data['saas_package_id']) ? (int)$data['saas_package_id'] : null);
+
+        if ($phone === '') {
+            Response::error('Business Phone is required', 400);
+            return;
+        }
+        if ($adminPassword === '') {
+            Response::error('Initial Admin Password is required', 400);
+            return;
+        }
+        if (!$saasPackageId) {
+            Response::error('SaaS Subscription Package is required', 400);
+            return;
+        }
+
         $selectedPkg = null;
         if ($saasPackageId) {
             $pkgStmt = $db->prepare("SELECT * FROM saas_packages WHERE id = :pid LIMIT 1");
@@ -929,9 +953,23 @@ class TenantsController {
             }
         }
 
+        $defaultExpiryDate = TenantBillingGuardService::getNextMonthTenthDate();
+        $parseDateOnly = static function ($v): ?string {
+            $s = trim((string)$v);
+            if ($s === '') return null;
+            $ts = strtotime($s);
+            return $ts !== false ? date('Y-m-d', $ts) : null;
+        };
+        $explicitNext = $parseDateOnly($data['nextBillingDate'] ?? ($data['next_billing_date'] ?? ($data['expiresAt'] ?? ($data['expires_at'] ?? ''))));
+        $explicitTrial = $parseDateOnly($data['trialEndsAt'] ?? ($data['trial_ends_at'] ?? ($data['expiresAt'] ?? ($data['expires_at'] ?? ''))));
+        $nextBillingDate = $explicitNext ?? $defaultExpiryDate;
+        $trialEndsAt = strtolower((string)$status) === 'trial'
+            ? (($explicitTrial ?? $defaultExpiryDate) . ' 00:00:00')
+            : null;
+
         $stmt = $db->prepare("INSERT INTO tenants 
-            (tenant_code, tenant_name, tenant_slug, business_email, business_phone, business_address, country_code, status, saas_package_id)
-            VALUES (:code, :name, :slug, :email, :phone, :addr, :country, :status, :pkg_id)");
+            (tenant_code, tenant_name, tenant_slug, business_email, business_phone, business_address, country_code, status, saas_package_id, trial_ends_at, next_billing_date)
+            VALUES (:code, :name, :slug, :email, :phone, :addr, :country, :status, :pkg_id, :trial_ends_at, :next_billing_date)");
         $stmt->execute([
             'code' => $code,
             'name' => $name,
@@ -942,6 +980,8 @@ class TenantsController {
             'country' => $countryCode,
             'status' => $status,
             'pkg_id' => $selectedPkg ? (int)$selectedPkg['id'] : null,
+            'trial_ends_at' => $trialEndsAt,
+            'next_billing_date' => $nextBillingDate,
         ]);
 
         $id = (int)$db->lastInsertId();
@@ -996,8 +1036,7 @@ class TenantsController {
             } catch (\Throwable $ignore) {}
         }
 
-        // If admin password is provided, create initial tenant admin user
-        $adminPassword = $data['adminPassword'] ?? null;
+        // Create initial tenant admin user
         if (!empty($adminPassword)) {
             $passwordHash = password_hash($adminPassword, PASSWORD_BCRYPT);
             $stmtUser = $db->prepare("INSERT INTO users 
@@ -1102,15 +1141,24 @@ class TenantsController {
                 return $ts !== false ? date('Y-m-d', $ts) : null;
             };
 
+            require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
+            $defaultExpiryDate = TenantBillingGuardService::getNextMonthTenthDate();
+
             if ($rawNext !== null || ($rawExp !== null && $effectiveStatus !== 'trial')) {
                 $val = $rawNext !== null ? $parseDateOnly($rawNext) : $parseDateOnly($rawExp);
+                if ($val === null && in_array($effectiveStatus, ['active', 'trial'], true)) {
+                    $val = $defaultExpiryDate;
+                }
                 $updates[] = "next_billing_date = :next_billing_date";
                 $params['next_billing_date'] = $val;
             }
             if ($rawTrial !== null || ($rawExp !== null && $effectiveStatus === 'trial')) {
                 $datePart = $rawTrial !== null ? $parseDateOnly($rawTrial) : $parseDateOnly($rawExp);
+                if ($datePart === null && $effectiveStatus === 'trial') {
+                    $datePart = $defaultExpiryDate;
+                }
                 $updates[] = "trial_ends_at = :trial_ends_at";
-                $params['trial_ends_at'] = $datePart !== null ? ($datePart . ' 23:59:59') : null;
+                $params['trial_ends_at'] = $datePart !== null ? ($datePart . ' 00:00:00') : null;
             }
         }
 
@@ -1118,6 +1166,18 @@ class TenantsController {
             $sql = "UPDATE tenants SET " . implode(', ', $updates) . " WHERE tenant_id = :id";
             $stmt = $db->prepare($sql);
             $stmt->execute($params);
+        }
+
+        // Sync downline user/reseller suspension if SaaS Admin changed tenant status
+        if ($status !== null) {
+            require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
+            $newStatusLower = strtolower(trim((string)$status));
+            $oldStatusLower = strtolower(trim((string)($currentTenant['status'] ?? 'active')));
+            if (in_array($newStatusLower, ['suspended', 'expired', 'terminated'], true)) {
+                TenantBillingGuardService::suspendTenantAndDownlines($db, (int)$id, $newStatusLower);
+            } elseif ($newStatusLower === 'active' && in_array($oldStatusLower, ['suspended', 'expired'], true)) {
+                TenantBillingGuardService::reactivateTenantAndDownlines($db, (int)$id, false);
+            }
         }
 
         // Sync primary ISP admin email if business_email changed and matched the previous tenant email

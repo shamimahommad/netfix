@@ -118,6 +118,18 @@ export default function AddISPModal({ isOpen, onClose, onSuccess }: AddISPModalP
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (!formData.businessPhone.trim()) {
+      setError('Business Phone is required');
+      return;
+    }
+    if (!formData.adminPassword.trim()) {
+      setError('Initial Admin Password is required');
+      return;
+    }
+    if (!selectedPackageId) {
+      setError('Please select a SaaS Subscription Package');
+      return;
+    }
     setShowConfirmation(true);
   };
 
@@ -364,9 +376,12 @@ export default function AddISPModal({ isOpen, onClose, onSuccess }: AddISPModalP
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Business Phone</label>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Business Phone <span className="text-red-500">*</span>
+                </label>
                 <input
                   type="text"
+                  required
                   value={formData.businessPhone}
                   onChange={(e) => setFormData((p) => ({ ...p, businessPhone: e.target.value }))}
                   className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-slate-900 dark:text-slate-100"
@@ -416,15 +431,18 @@ export default function AddISPModal({ isOpen, onClose, onSuccess }: AddISPModalP
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Initial Admin Password</label>
+              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                Initial Admin Password <span className="text-red-500">*</span>
+              </label>
               <input
                 type="password"
+                required
                 value={formData.adminPassword}
                 onChange={(e) => setFormData((p) => ({ ...p, adminPassword: e.target.value }))}
                 className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-slate-900 dark:text-slate-100"
                 placeholder="Secure password for ISP administrator login"
               />
-              <p className="mt-1 text-[11px] text-slate-400">If provided, an administrator account is generated immediately.</p>
+              <p className="mt-1 text-[11px] text-slate-400">An administrator account is generated immediately with this password.</p>
             </div>
 
             {/* SaaS Package Selection */}
@@ -432,7 +450,8 @@ export default function AddISPModal({ isOpen, onClose, onSuccess }: AddISPModalP
               <div className="flex items-center justify-between gap-2">
                 <h3 className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                   <Package className="w-4 h-4 text-blue-600" />
-                  SaaS Subscription Package
+                  <span>SaaS Subscription Package</span>
+                  <span className="text-red-500">*</span>
                 </h3>
                 {loadingPackages && (
                   <span className="text-[11px] text-slate-400">Loading packages...</span>
@@ -440,11 +459,12 @@ export default function AddISPModal({ isOpen, onClose, onSuccess }: AddISPModalP
               </div>
 
               <select
+                required
                 value={selectedPackageId}
                 onChange={(e) => applyPackageSelection(e.target.value)}
                 className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-slate-900 dark:text-slate-100 font-medium"
               >
-                <option value="">Custom Quotas (No Package)</option>
+                <option value="" disabled>Select a SaaS Subscription Package</option>
                 {packages.map((pkg) => (
                   <option key={pkg.id} value={String(pkg.id)}>
                     {pkg.name} — ৳{pkg.price.toLocaleString()}/{pkg.billingCycle} ({pkg.limits.maxCustomers.toLocaleString()} customers, {pkg.limits.maxRouters} routers, {pkg.limits.maxOlts} OLTs)

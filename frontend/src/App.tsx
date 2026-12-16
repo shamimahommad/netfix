@@ -442,7 +442,8 @@ function AppContent() {
               <Route path="service-area/sub-areas" element={<SubAreasPage />} />
               <Route path="settings" element={<Navigate to="/dashboard/settings/company-profile" replace />} />
               <Route path="settings/company-profile" element={<AdminOnlyGuard><CompanyProfilePage /></AdminOnlyGuard>} />
-              <Route path="saas-billing" element={<AdminOnlyGuard><TenantSaasBillingPage /></AdminOnlyGuard>} />
+              <Route path="subscription" element={<AdminOnlyGuard><TenantSaasBillingPage /></AdminOnlyGuard>} />
+              <Route path="saas-billing" element={<Navigate to="/dashboard/subscription" replace />} />
               <Route path="settings/auto-cutoff" element={<AdminOnlyGuard><AutoCutoffEnginePage /></AdminOnlyGuard>} />
               <Route path="settings/apps" element={<AdminOnlyGuard><TenantAppsPage /></AdminOnlyGuard>} />
               <Route path="settings/whatsapp" element={<AdminOnlyGuard><TenantWhatsappPage /></AdminOnlyGuard>} />

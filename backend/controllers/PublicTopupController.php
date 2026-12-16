@@ -18,8 +18,16 @@ class PublicTopupController {
      */
     public static function tenants(): void {
         $db = Database::getConnection();
+
+        require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
+        $ts = TenantBillingGuardService::syncTenantExpiryState($db, (int)$tenantId);
+        if (!empty($ts['isSuspended'])) {
+            Response::error('Online payment portal is temporarily unavailable for this provider.', 403);
+        }
         try {
-            $stmt = $db->query("SELECT tenant_id, tenant_code, tenant_name, tenant_slug FROM tenants WHERE status = 'active' ORDER BY tenant_id ASC");
+            require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
+            TenantBillingGuardService::ensureDefaultTenantExpiries($db);
+            $stmt = $db->query("SELECT tenant_id, tenant_code, tenant_name, tenant_slug FROM tenants WHERE status = 'active' AND (next_billing_date IS NULL OR next_billing_date > CURDATE()) ORDER BY tenant_id ASC");
             $rows = $stmt->fetchAll();
 
             $data = array_map(function($t) {
@@ -55,6 +63,12 @@ class PublicTopupController {
 
         $db = Database::getConnection();
 
+        require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
+        $ts = TenantBillingGuardService::syncTenantExpiryState($db, (int)$tenantId);
+        if (!empty($ts['isSuspended'])) {
+            Response::error('Online payment portal is temporarily unavailable for this provider.', 403);
+        }
+
         // 1. Search in Customers table
         $sqlCustomer = "SELECT c.*, t.tenant_name,
                                cs.customer_service_id, cs.expires_at, cs.status AS service_status,
@@ -81,6 +95,11 @@ class PublicTopupController {
         if ($cust) {
             $cid = $cust['customer_id'];
             $tid = (string)$cust['tenant_id'];
+            require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
+            $ts = TenantBillingGuardService::syncTenantExpiryState($db, (int)$tid);
+            if (!empty($ts['isSuspended'])) {
+                Response::error('Online payment portal is temporarily unavailable for this provider.', 403);
+            }
 
             // Calculate pending invoices due
             $stmtDue = $db->prepare("SELECT COALESCE(SUM(balance_due), 0) FROM invoices WHERE customer_id = :cid AND status IN ('pending', 'partially_paid')");
@@ -150,6 +169,11 @@ class PublicTopupController {
         if ($reseller) {
             $uid = (int)$reseller['user_id'];
             $tid = (string)$reseller['tenant_id'];
+            require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
+            $ts = TenantBillingGuardService::syncTenantExpiryState($db, (int)$tid);
+            if (!empty($ts['isSuspended'])) {
+                Response::error('Online payment portal is temporarily unavailable for this provider.', 403);
+            }
 
             $rawResName = trim(($reseller['first_name'] ?? '') . ' ' . ($reseller['last_name'] ?? '')) ?: ($reseller['username'] ?? 'Reseller');
             $maskedResName = mb_substr($rawResName, 0, 2) . str_repeat('*', max(3, mb_strlen($rawResName) - 2));
@@ -173,6 +197,19 @@ class PublicTopupController {
     public static function paymentMethods(): void {
         $tenantId = isset($_GET['tenant_id']) ? (int)$_GET['tenant_id'] : 2;
         $db = Database::getConnection();
+
+        require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
+        $ts = TenantBillingGuardService::syncTenantExpiryState($db, $tenantId);
+        if (!empty($ts['isSuspended'])) {
+            Response::json([]);
+            return;
+        }
+
+        require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
+        $ts = TenantBillingGuardService::syncTenantExpiryState($db, (int)$tenantId);
+        if (!empty($ts['isSuspended'])) {
+            Response::error('Online payment portal is temporarily unavailable for this provider.', 403);
+        }
 
         $activeGws = PaymentGatewayService::getActiveGateways($db, $tenantId);
         if (empty($activeGws)) {
@@ -222,6 +259,12 @@ class PublicTopupController {
         }
 
         $db = Database::getConnection();
+
+        require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
+        $ts = TenantBillingGuardService::syncTenantExpiryState($db, (int)$tenantId);
+        if (!empty($ts['isSuspended'])) {
+            Response::error('Online payment portal is temporarily unavailable for this provider.', 403);
+        }
 
         if ($customerId) {
             $chkC = $db->prepare("SELECT 1 FROM customers WHERE customer_id = :cid AND tenant_id = :tid LIMIT 1");
@@ -276,6 +319,12 @@ class PublicTopupController {
         }
 
         $db = Database::getConnection();
+
+        require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
+        $ts = TenantBillingGuardService::syncTenantExpiryState($db, (int)$tenantId);
+        if (!empty($ts['isSuspended'])) {
+            Response::error('Online payment portal is temporarily unavailable for this provider.', 403);
+        }
         $stmtIntent = $db->prepare("SELECT * FROM payment_intents 
             WHERE (gateway_payment_id = :gpid OR transaction_ref = :ref OR id = :iid) 
             ORDER BY id DESC LIMIT 1");

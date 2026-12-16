@@ -978,20 +978,9 @@ class PaymentGatewayService {
                 $stmtRem->execute(['tid' => $tenantId]);
                 $remainingDue = (int)$stmtRem->fetchColumn();
 
-                $stmtCycle = $db->prepare("SELECT COALESCE(p.billing_cycle, 'monthly') FROM tenants t LEFT JOIN saas_packages p ON p.id = t.saas_package_id WHERE t.tenant_id = :tid LIMIT 1");
-                $stmtCycle->execute(['tid' => $tenantId]);
-                $cycle = (string)($stmtCycle->fetchColumn() ?: 'monthly');
-                $intervalSql = $cycle === 'yearly' ? 'INTERVAL 1 YEAR' : 'INTERVAL 1 MONTH';
-
                 if ($remainingDue === 0) {
-                    $db->prepare("UPDATE tenants 
-                        SET status = CASE WHEN status IN ('suspended', 'expired', 'trial') THEN 'active' ELSE status END,
-                            activated_at = COALESCE(activated_at, NOW()),
-                            suspended_at = NULL,
-                            next_billing_date = DATE_ADD(GREATEST(COALESCE(next_billing_date, CURDATE()), CURDATE()), {$intervalSql}),
-                            updated_at = NOW()
-                        WHERE tenant_id = :tid")
-                       ->execute(['tid' => $tenantId]);
+                    require_once __DIR__ . '/TenantBillingGuardService.php';
+                    TenantBillingGuardService::reactivateTenantAndDownlines($db, $tenantId, true);
                 }
 
                 $db->commit();

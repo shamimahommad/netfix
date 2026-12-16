@@ -920,6 +920,9 @@ class SaaSGlobalFinanceController {
         $tenantId = $ctx['tenantId'];
         $db = Database::getConnection();
 
+        require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
+        $tenantState = TenantBillingGuardService::syncTenantExpiryState($db, (int)$tenantId);
+
         $stmtT = $db->prepare("SELECT t.*, p.name as package_name, p.code as package_code, p.price as package_price, p.billing_cycle,
                 p.max_customers, p.max_routers, p.max_olts, p.max_users
             FROM tenants t
@@ -1051,6 +1054,8 @@ class SaaSGlobalFinanceController {
                 'tenantCode' => $tRow['tenant_code'],
                 'tenantSlug' => $tRow['tenant_slug'],
                 'status' => $tRow['status'],
+                'isSuspended' => (bool)$tenantState['isSuspended'],
+                'expiresAt' => $tenantState['expiresAt'],
                 'packageName' => $tRow['package_name'] ?? 'Custom Plan',
                 'packagePrice' => (float)($tRow['package_price'] ?? 0),
                 'billingCycle' => $tRow['billing_cycle'] ?? 'monthly',
@@ -1104,11 +1109,11 @@ class SaaSGlobalFinanceController {
         $stmtInv->execute(['id' => $invoiceId, 'tid' => $tenantId]);
         $inv = $stmtInv->fetch(PDO::FETCH_ASSOC);
         if (!$inv || (float)$inv['balance_due'] <= 0) {
-            Response::error('SaaS invoice not found or already paid', 404);
+            Response::error('Subscription invoice not found or already paid', 404);
             return;
         }
 
-        $callbackUrl = PaymentGatewayController::getFrontendBaseUrl() . '/dashboard/saas-billing';
+        $callbackUrl = PaymentGatewayController::getFrontendBaseUrl() . '/dashboard/subscription';
         $res = PaymentGatewayService::initiatePayment(
             $db,
             $tenantId,
@@ -1125,7 +1130,7 @@ class SaaSGlobalFinanceController {
             ]
         );
         if (empty($res['success'])) {
-            Response::error($res['message'] ?? 'Unable to initiate SaaS payment', 400);
+            Response::error($res['message'] ?? 'Unable to initiate payment', 400);
             return;
         }
         Response::json([
@@ -1150,7 +1155,7 @@ class SaaSGlobalFinanceController {
             $inv = $stmtInv->fetch(PDO::FETCH_ASSOC);
             if (!$inv || (float)$inv['balance_due'] <= 0) {
                 $db->rollBack();
-                Response::error('SaaS invoice not found or already paid', 404);
+                Response::error('Subscription invoice not found or already paid', 404);
                 return;
             }
             $amt = (float)$inv['balance_due'];
@@ -1183,11 +1188,16 @@ class SaaSGlobalFinanceController {
 
             $db->prepare("UPDATE saas_invoices SET paid_amount = amount, balance_due = 0, status = 'paid', paid_at = NOW(), payment_method = 'global_balance', transaction_ref = :ref WHERE id = :id")
                ->execute(['ref' => $ref, 'id' => $invoiceId]);
-            $db->prepare("UPDATE tenants SET status = CASE WHEN status IN ('suspended','expired','trial') THEN 'active' ELSE status END, suspended_at = NULL WHERE tenant_id = :tid")
-               ->execute(['tid' => $tenantId]);
+
+            $stmtRem = $db->prepare("SELECT COUNT(*) FROM saas_invoices WHERE tenant_id = :tid AND status IN ('due', 'overdue') AND balance_due > 0");
+            $stmtRem->execute(['tid' => $tenantId]);
+            if ((int)$stmtRem->fetchColumn() === 0) {
+                require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
+                TenantBillingGuardService::reactivateTenantAndDownlines($db, (int)$tenantId, true);
+            }
 
             $db->commit();
-            Response::json(['success' => true, 'message' => 'SaaS invoice paid from Global Gateway balance']);
+            Response::json(['success' => true, 'message' => 'Subscription invoice paid from wallet balance']);
         } catch (\Throwable $e) {
             if ($db->inTransaction()) $db->rollBack();
             Response::error('Adjustment failed', 500);
@@ -1210,7 +1220,7 @@ class SaaSGlobalFinanceController {
         }
 
         $db = Database::getConnection();
-        $callbackUrl = PaymentGatewayController::getFrontendBaseUrl() . '/dashboard/saas-billing';
+        $callbackUrl = PaymentGatewayController::getFrontendBaseUrl() . '/dashboard/subscription';
         $res = PaymentGatewayService::initiatePayment(
             $db,
             $tenantId,

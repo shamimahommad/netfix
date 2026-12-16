@@ -25,6 +25,9 @@ class SaaSPlatformBillingController {
         self::checkSaasAdmin(['saas_view_billing', 'saas_manage_billing']);
         $db = Database::getConnection();
 
+        require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
+        TenantBillingGuardService::ensureDefaultTenantExpiries($db);
+
         require_once __DIR__ . '/../lib/SaaSPackageAutoUpgradeService.php';
         $activeCustomersSub = SaaSPackageAutoUpgradeService::activeCustomersSubquery('t.tenant_id');
 
@@ -37,6 +40,7 @@ class SaaSPlatformBillingController {
             t.business_phone,
             t.status as tenant_status,
             t.trial_ends_at,
+            t.next_billing_date,
             t.created_at,
             p.id as package_id,
             p.code as package_code,
@@ -149,7 +153,7 @@ class SaaSPlatformBillingController {
                 'totalPaid' => $totalPaid,
                 'balanceDue' => $totalDue,
                 'lastPaymentDate' => $r['last_payment_date'],
-                'nextDueDate' => $r['next_due_date'] ?? date('Y-m-d', strtotime('+30 days')),
+                'nextDueDate' => $r['next_due_date'] ?? ($r['next_billing_date'] ?? TenantBillingGuardService::getNextMonthTenthDate()),
                 'createdAt' => $r['created_at'],
             ];
         }
@@ -320,9 +324,13 @@ class SaaSPlatformBillingController {
             }
         }
 
-        // If tenant was suspended or trial, ensure active status
-        $db->prepare("UPDATE tenants SET status = 'active', activated_at = COALESCE(activated_at, NOW()) WHERE tenant_id = :tid")
-           ->execute(['tid' => $tenantId]);
+        // If tenant was suspended/expired/trial and invoice is paid, reactivate tenant + downlines and extend to 10th of next month
+        require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
+        $remStmt = $db->prepare("SELECT COUNT(*) FROM saas_invoices WHERE tenant_id = :tid AND status IN ('due', 'overdue') AND balance_due > 0");
+        $remStmt->execute(['tid' => $tenantId]);
+        if ((int)$remStmt->fetchColumn() === 0) {
+            TenantBillingGuardService::reactivateTenantAndDownlines($db, $tenantId, true);
+        }
 
         Response::json([
             'success' => true,
@@ -349,9 +357,16 @@ class SaaSPlatformBillingController {
 
         $stmt = $db->prepare("UPDATE tenants SET 
             status = 'trial',
-            trial_ends_at = DATE_ADD(NOW(), INTERVAL :days DAY)
+            suspended_at = NULL,
+            trial_ends_at = DATE_ADD(NOW(), INTERVAL :days DAY),
+            next_billing_date = DATE(DATE_ADD(NOW(), INTERVAL :days2 DAY))
             WHERE tenant_id = :tid");
-        $stmt->execute(['days' => $days, 'tid' => $tenantId]);
+        $stmt->execute(['days' => $days, 'days2' => $days, 'tid' => $tenantId]);
+
+        require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
+        TenantBillingGuardService::reactivateTenantAndDownlines($db, $tenantId, false);
+        // Keep status as 'trial' after restoring downlines
+        $db->prepare("UPDATE tenants SET status = 'trial' WHERE tenant_id = :tid")->execute(['tid' => $tenantId]);
 
         Response::json([
             'success' => true,
@@ -383,21 +398,26 @@ class SaaSPlatformBillingController {
             return;
         }
 
+        require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
         $amount = isset($input['amount']) && (float)$input['amount'] > 0 ? (float)$input['amount'] : (float)($t['pkg_price'] ?? 3500.00);
-        $dueDate = !empty($input['dueDate']) ? $input['dueDate'] : date('Y-m-d', strtotime('+10 days'));
+        $dueDate = !empty($input['dueDate'])
+            ? $input['dueDate']
+            : (!empty($t['next_billing_date']) ? $t['next_billing_date'] : TenantBillingGuardService::getNextMonthTenthDate());
+        $periodEnd = TenantBillingGuardService::getNextMonthTenthDate($dueDate > date('Y-m-d') ? $dueDate : date('Y-m-d'));
         $pkgName = $t['pkg_name'] ?? 'SaaS Standard Subscription';
         $invNo = 'INV-SAAS-' . date('Ymd') . '-' . rand(100, 999);
         $notes = trim($input['notes'] ?? 'Monthly platform license and BRAS quota fee');
 
         $db->prepare("INSERT INTO saas_invoices 
             (invoice_no, tenant_id, package_id, package_name, amount, paid_amount, balance_due, status, billing_period_start, billing_period_end, due_date, notes)
-            VALUES (:no, :tid, :pid, :pname, :amt, 0.00, :due, 'due', CURDATE(), DATE_ADD(CURDATE(), INTERVAL 1 MONTH), :due_date, :notes)")->execute([
+            VALUES (:no, :tid, :pid, :pname, :amt, 0.00, :due, 'due', CURDATE(), :pend, :due_date, :notes)")->execute([
                 'no' => $invNo,
                 'tid' => $tenantId,
                 'pid' => $t['saas_package_id'] ?? null,
                 'pname' => $pkgName,
                 'amt' => $amount,
                 'due' => $amount,
+                'pend' => $periodEnd,
                 'due_date' => $dueDate,
                 'notes' => $notes
             ]);
@@ -431,7 +451,9 @@ class SaaSPlatformBillingController {
         require_once __DIR__ . '/../lib/SaaSSchemaHelper.php';
         require_once __DIR__ . '/../lib/SmsService.php';
         require_once __DIR__ . '/../lib/EmailService.php';
+        require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
         SaaSSchemaHelper::ensureTables($db);
+        TenantBillingGuardService::ensureDefaultTenantExpiries($db);
 
         $generated = 0;
         $markedOverdue = 0;
@@ -440,50 +462,59 @@ class SaaSPlatformBillingController {
         $trialsExpired = 0;
         $currentMonth = date('Y-m');
 
-        // 1. Expire finished trials that have no paid invoice
-        $trialsExpired = (int)$db->exec("UPDATE tenants 
-            SET status = 'expired', updated_at = NOW()
-            WHERE status = 'trial' AND trial_ends_at IS NOT NULL AND trial_ends_at < NOW()");
+        // 1. Expire finished trials on/past their expiry date (10th of next month by default)
+        $stmtTrials = $db->query("SELECT tenant_id FROM tenants
+            WHERE status = 'trial'
+              AND ((trial_ends_at IS NOT NULL AND trial_ends_at <= NOW())
+                OR (trial_ends_at IS NULL AND next_billing_date IS NOT NULL AND next_billing_date <= CURDATE()))");
+        $expiredTrialIds = $stmtTrials->fetchAll(PDO::FETCH_COLUMN) ?: [];
+        foreach ($expiredTrialIds as $etid) {
+            TenantBillingGuardService::suspendTenantAndDownlines($db, (int)$etid, 'expired');
+            TenantBillingGuardService::ensurePendingInvoiceForTenant($db, (int)$etid);
+            $trialsExpired++;
+        }
 
-        // 2. Auto-generate invoices for active tenants due for billing
+        // 2. Auto-generate invoices & enforce 10th-of-month expiry for active tenants reaching next_billing_date
         $stmtTenants = $db->query("SELECT t.*, p.name as pkg_name, p.price as pkg_price, p.billing_cycle
             FROM tenants t
-            INNER JOIN saas_packages p ON p.id = t.saas_package_id
-            WHERE t.status = 'active' AND p.price > 0
+            LEFT JOIN saas_packages p ON p.id = t.saas_package_id
+            WHERE t.status = 'active'
               AND (t.next_billing_date IS NULL OR t.next_billing_date <= CURDATE())");
         $dueTenants = $stmtTenants->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
         foreach ($dueTenants as $t) {
             $tid = (int)$t['tenant_id'];
-            // Avoid duplicate auto-invoice in same billing month
-            $chk = $db->prepare("SELECT COUNT(*) FROM saas_invoices WHERE tenant_id = :tid AND DATE_FORMAT(billing_period_start, '%Y-%m') = :ym");
-            $chk->execute(['tid' => $tid, 'ym' => $currentMonth]);
-            if ((int)$chk->fetchColumn() > 0) {
-                continue;
+            $amt = (float)($t['pkg_price'] ?? 0);
+
+            if ($amt > 0) {
+                // Avoid duplicate auto-invoice in same billing month
+                $chk = $db->prepare("SELECT COUNT(*) FROM saas_invoices WHERE tenant_id = :tid AND DATE_FORMAT(billing_period_start, '%Y-%m') = :ym");
+                $chk->execute(['tid' => $tid, 'ym' => $currentMonth]);
+                if ((int)$chk->fetchColumn() === 0) {
+                    $invNo = 'INV-SAAS-' . date('Ymd') . '-' . $tid . rand(10, 99);
+                    $dueDate = !empty($t['next_billing_date']) ? (string)$t['next_billing_date'] : date('Y-m-d');
+                    $periodEnd = TenantBillingGuardService::getNextMonthTenthDate($dueDate > date('Y-m-d') ? $dueDate : date('Y-m-d'));
+
+                    $db->prepare("INSERT INTO saas_invoices
+                        (invoice_no, tenant_id, package_id, package_name, amount, paid_amount, balance_due, status, billing_period_start, billing_period_end, due_date, notes)
+                        VALUES (:no, :tid, :pid, :pname, :amt, 0.00, :due, 'overdue', CURDATE(), :pend, :dd, 'Monthly SaaS subscription invoice (due 10th)')")
+                       ->execute([
+                           'no' => $invNo,
+                           'tid' => $tid,
+                           'pid' => $t['saas_package_id'],
+                           'pname' => $t['pkg_name'] ?: 'SaaS Subscription Plan',
+                           'amt' => $amt,
+                           'due' => $amt,
+                           'pend' => $periodEnd,
+                           'dd' => $dueDate,
+                       ]);
+                    $generated++;
+                }
             }
 
-            $cycle = ($t['billing_cycle'] ?? 'monthly') === 'yearly' ? 'yearly' : 'monthly';
-            $intervalSql = $cycle === 'yearly' ? 'INTERVAL 1 YEAR' : 'INTERVAL 1 MONTH';
-            $invNo = 'INV-SAAS-' . date('Ymd') . '-' . $tid . rand(10, 99);
-            $amt = (float)$t['pkg_price'];
-            $dueDate = date('Y-m-d', strtotime('+7 days'));
-
-            $db->prepare("INSERT INTO saas_invoices
-                (invoice_no, tenant_id, package_id, package_name, amount, paid_amount, balance_due, status, billing_period_start, billing_period_end, due_date, notes)
-                VALUES (:no, :tid, :pid, :pname, :amt, 0.00, :due, 'due', CURDATE(), DATE_ADD(CURDATE(), {$intervalSql}), :dd, 'Auto-generated subscription invoice')")
-               ->execute([
-                   'no' => $invNo,
-                   'tid' => $tid,
-                   'pid' => $t['saas_package_id'],
-                   'pname' => $t['pkg_name'],
-                   'amt' => $amt,
-                   'due' => $amt,
-                   'dd' => $dueDate,
-               ]);
-
-            $db->prepare("UPDATE tenants SET next_billing_date = DATE_ADD(CURDATE(), {$intervalSql}), updated_at = NOW() WHERE tenant_id = :tid")
-               ->execute(['tid' => $tid]);
-            $generated++;
+            // Suspend tenant & downline staff/resellers/customer portal immediately on expiry date (MikroTik PPPoE untouched)
+            TenantBillingGuardService::suspendTenantAndDownlines($db, $tid, 'expired');
+            $suspended++;
         }
 
         // 3. Mark past-due invoices as overdue
@@ -538,7 +569,7 @@ class SaaSPlatformBillingController {
             }
         }
 
-        // 5. Auto-suspend tenants past grace period
+        // 5. Auto-suspend any active tenants with past-due invoices
         $stmtSusp = $db->query("SELECT DISTINCT t.tenant_id
             FROM tenants t
             INNER JOIN saas_invoices si ON si.tenant_id = t.tenant_id
@@ -546,11 +577,10 @@ class SaaSPlatformBillingController {
               AND si.status = 'overdue'
               AND si.balance_due > 0
               AND si.due_date IS NOT NULL
-              AND DATE_ADD(si.due_date, INTERVAL COALESCE(t.grace_days, 5) DAY) < CURDATE()");
+              AND si.due_date <= CURDATE()");
         $toSuspend = $stmtSusp->fetchAll(PDO::FETCH_COLUMN) ?: [];
         foreach ($toSuspend as $sTid) {
-            $db->prepare("UPDATE tenants SET status = 'suspended', suspended_at = NOW(), updated_at = NOW() WHERE tenant_id = :tid")
-               ->execute(['tid' => (int)$sTid]);
+            TenantBillingGuardService::suspendTenantAndDownlines($db, (int)$sTid, 'suspended');
             $suspended++;
         }
 

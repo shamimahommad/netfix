@@ -936,9 +936,9 @@ class PaymentGatewayController {
         $flowType = (string)($intentMeta['flow'] ?? '');
 
         if ($flowType === 'saas_subscription') {
-            header("Location: {$frontBase}/dashboard/saas-billing?status={$redirectStatus}&paymentID=" . urlencode($paymentId) . "&trx_id=" . urlencode($trxId));
+            header("Location: {$frontBase}/dashboard/subscription?status={$redirectStatus}&paymentID=" . urlencode($paymentId) . "&trx_id=" . urlencode($trxId));
         } elseif ($flowType === 'sms_credit_topup') {
-            header("Location: {$frontBase}/dashboard/saas-billing?tab=sms&status={$redirectStatus}&paymentID=" . urlencode($paymentId) . "&trx_id=" . urlencode($trxId));
+            header("Location: {$frontBase}/dashboard/subscription?tab=sms&status={$redirectStatus}&paymentID=" . urlencode($paymentId) . "&trx_id=" . urlencode($trxId));
         } elseif ($flowType === 'saas_admin_test') {
             header("Location: {$frontBase}/saas/global-gateway?test_status={$redirectStatus}&gateway=" . urlencode($intentGw) . "&amount=" . urlencode((string)$amount) . "&trx_id=" . urlencode($trxId));
         } elseif ($isBalanceTopup) {
@@ -984,6 +984,27 @@ class PaymentGatewayController {
             if ($intent && !$isSaasAdmin && (int)$intent['tenant_id'] !== $callerTenantId) {
                 Response::error('Forbidden', 403);
             }
+        }
+
+        if (!$isSaasAdmin && !$intent) {
+            Response::error('Valid payment intent is required', 400);
+        }
+
+        if ($intent) {
+            $intentMeta = !empty($intent['metadata']) ? (json_decode((string)$intent['metadata'], true) ?: []) : [];
+            if (($intent['status'] ?? '') === 'completed' || !empty($intentMeta['settled'])) {
+                Response::json([
+                    'success' => true,
+                    'message' => 'Simulated sandbox payment already completed.',
+                    'trxID' => $intent['transaction_ref'] ?: $trxId,
+                    'paymentID' => $intent['gateway_payment_id'] ?: $paymentId,
+                ]);
+                return;
+            }
+            $tenantId = (int)$intent['tenant_id'];
+            $gateway = strtolower((string)($intent['gateway'] ?: $gateway));
+            $paymentId = (string)($intent['gateway_payment_id'] ?: $paymentId);
+            $amount = (float)$intent['amount'];
         }
 
         $customerId = $intent && $intent['customer_id'] ? (int)$intent['customer_id'] : (!empty($data['customer_id']) ? (int)$data['customer_id'] : null);

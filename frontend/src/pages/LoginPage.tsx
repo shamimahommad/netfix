@@ -103,7 +103,15 @@ export default function LoginPage() {
       if (userObj.user_type === 'saas') {
         navigate('/saas/dashboard', { replace: true });
       } else if (userObj.user_type === 'isp') {
-        navigate('/dashboard', { replace: true });
+        if (
+          userObj.tenant_suspended ||
+          response?.redirect_url === '/dashboard/subscription' ||
+          response?.redirect_url === '/dashboard/saas-billing'
+        ) {
+          navigate('/dashboard/subscription', { replace: true });
+        } else {
+          navigate('/dashboard', { replace: true });
+        }
       } else if (userObj.user_type === 'customer' || userObj.role_code === 'customer') {
         navigate('/customer/dashboard', { replace: true });
       } else {
