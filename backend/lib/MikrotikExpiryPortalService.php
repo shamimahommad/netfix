@@ -598,7 +598,7 @@ class MikrotikExpiryPortalService {
                     }
                 }
 
-                // 5d. Minimal NAT dstnat rules (only runs on connection-state=new, max 2 rules)
+                // 5d. Minimal NAT dstnat + srcnat masquerade rules (ensures suspended pools without custom WAN NAT can still reach allowed payment portals)
                 $firstNatId = self::getFirstStaticRowId($api, '/ip/firewall/nat');
                 $natComment = self::COMMENT_PREFIX . ' - HTTP Redirect';
                 self::addRuleBefore(
@@ -616,6 +616,22 @@ class MikrotikExpiryPortalService {
                     ],
                     $firstNatId,
                     $natComment
+                );
+
+                // Ensure expired pool traffic to allowed payment hosts/gateways is masqueraded on WAN even if ISP only NATs normal subnets
+                $paySrcNatComment = self::COMMENT_PREFIX . ' - NAT Allow Payment';
+                self::addRuleBefore(
+                    $api,
+                    '/ip/firewall/nat',
+                    [
+                        '=chain=srcnat',
+                        '=src-address-list=' . self::EXPIRED_ADDR_LIST,
+                        '=dst-address-list=' . self::PAY_ALLOW_LIST,
+                        '=action=masquerade',
+                        '=comment=' . $paySrcNatComment,
+                    ],
+                    $firstNatId,
+                    $paySrcNatComment
                 );
 
                 // Redirect expired UDP DNS to local MikroTik cache when allow-remote-requests=yes
@@ -642,6 +658,23 @@ class MikrotikExpiryPortalService {
                         ],
                         $firstNatId,
                         $dnsNatComment
+                    );
+                } else {
+                    // When router DNS cache is disabled, expired users query external DNS via forward UDP 53; masquerade it too
+                    $dnsSrcNatComment = self::COMMENT_PREFIX . ' - NAT Allow DNS';
+                    self::addRuleBefore(
+                        $api,
+                        '/ip/firewall/nat',
+                        [
+                            '=chain=srcnat',
+                            '=src-address-list=' . self::EXPIRED_ADDR_LIST,
+                            '=protocol=udp',
+                            '=dst-port=53',
+                            '=action=masquerade',
+                            '=comment=' . $dnsSrcNatComment,
+                        ],
+                        $firstNatId,
+                        $dnsSrcNatComment
                     );
                 }
 
