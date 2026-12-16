@@ -3372,7 +3372,7 @@ export default function CustomersPage() {
                   <path d="M16 14h.01" />
                   <path d="M6 3v4M4 5h4" />
                 </svg>
-                <span className="font-normal">Recharge Balance</span>
+                <span className="font-normal">Collect Cash</span>
               </button>
               )}
 

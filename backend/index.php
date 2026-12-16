@@ -400,6 +400,15 @@ if ($method === 'POST' && preg_match('#^/customers/([^/]+)/mark-left$#', $uri, $
 if ($method === 'POST' && preg_match('#^/customers/([^/]+)/(?:activate|activate-left)$#', $uri, $m)) {
     CustomersController::activateLeft($m[1]);
 }
+if ($method === 'POST' && preg_match('#^/customers/([^/]+)/wallet-topup$#', $uri, $m)) {
+    CustomersController::walletTopup($m[1]);
+}
+if ($method === 'POST' && preg_match('#^/customers/([^/]+)/auto-renew$#', $uri, $m)) {
+    CustomersController::toggleAutoRenew($m[1]);
+}
+if ($method === 'GET' && preg_match('#^/customers/([^/]+)/wallet-ledger$#', $uri, $m)) {
+    CustomersController::walletLedger($m[1]);
+}
 if ($method === 'GET' && preg_match('#^/customers/([^/]+)/services$#', $uri, $m)) {
     CustomersController::services($m[1]);
 }
@@ -1186,6 +1195,9 @@ if ($method === 'POST' && $uri === '/customer/initiate-renew-payment') {
 }
 if ($method === 'POST' && $uri === '/customer/confirm-payment') {
     PaymentGatewayController::customerConfirmPayment();
+}
+if ($method === 'POST' && $uri === '/customer/toggle-auto-renew') {
+    CustomerPortalController::toggleAutoRenew();
 }
 if ($method === 'GET' && $uri === '/customer/tickets') {
     CustomerPortalController::tickets();

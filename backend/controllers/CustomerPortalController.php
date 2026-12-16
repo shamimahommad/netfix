@@ -49,6 +49,8 @@ class CustomerPortalController {
     public static function dashboard(): void {
         $customerId = self::getCustomerId();
         $db = Database::getConnection();
+        require_once __DIR__ . '/../lib/CustomerWalletService.php';
+        CustomerWalletService::ensureSchema($db);
 
         // 1. Customer record
         $stmt = $db->prepare("SELECT * FROM customers WHERE customer_id = :cid LIMIT 1");
@@ -316,6 +318,9 @@ class CustomerPortalController {
                 'expiryDate' => $cs['expires_at'] ?? null,
                 'billingStatus' => $effectiveBillingStatus,
                 'balance' => $due,
+                'walletBalance' => round((float)($customer['wallet_balance'] ?? 0), 2),
+                'autoRenew' => (bool)((int)($customer['auto_renew'] ?? 1)),
+                'walletLedger' => CustomerWalletService::getLedger($db, $tenantId, (int)$customerId, 20),
                 'planPrice' => (float)($cs['price'] ?? 500),
                 'billingSummary' => ['totalDue' => $due],
                 'onu' => $onuData,
@@ -769,6 +774,37 @@ class CustomerPortalController {
                 'installationAddress' => $c['installation_address'] ?? '',
                 'billingAddress' => $c['billing_address'] ?? '',
             ],
+        ]);
+    }
+
+    /**
+     * POST /customer/toggle-auto-renew
+     */
+    public static function toggleAutoRenew(): void {
+        $customerId = (int)self::getCustomerId();
+        $db = Database::getConnection();
+        require_once __DIR__ . '/../lib/CustomerWalletService.php';
+        CustomerWalletService::ensureSchema($db);
+
+        $stmt = $db->prepare("SELECT tenant_id, COALESCE(auto_renew, 1) AS auto_renew, COALESCE(wallet_balance, 0) AS wallet_balance FROM customers WHERE customer_id = :cid LIMIT 1");
+        $stmt->execute(['cid' => $customerId]);
+        $cust = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$cust) {
+            Response::error('Customer not found', 404);
+        }
+
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        $enabled = isset($input['autoRenew'])
+            ? (bool)$input['autoRenew']
+            : (isset($input['auto_renew']) ? (bool)$input['auto_renew'] : !((int)$cust['auto_renew'] === 1));
+
+        CustomerWalletService::setAutoRenew($db, (int)$cust['tenant_id'], $customerId, $enabled);
+
+        Response::json([
+            'success' => true,
+            'autoRenew' => $enabled,
+            'walletBalance' => round((float)$cust['wallet_balance'], 2),
+            'message' => $enabled ? 'Auto-renew enabled for your prepaid wallet' : 'Auto-renew disabled',
         ]);
     }
 

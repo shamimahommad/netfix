@@ -18,6 +18,8 @@ class PublicTopupController {
      */
     public static function tenants(): void {
         $db = Database::getConnection();
+        require_once __DIR__ . '/../lib/CustomerWalletService.php';
+        CustomerWalletService::ensureSchema($db);
 
         require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
         $ts = TenantBillingGuardService::syncTenantExpiryState($db, (int)$tenantId);
@@ -62,6 +64,8 @@ class PublicTopupController {
         }
 
         $db = Database::getConnection();
+        require_once __DIR__ . '/../lib/CustomerWalletService.php';
+        CustomerWalletService::ensureSchema($db);
 
         require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
         $ts = TenantBillingGuardService::syncTenantExpiryState($db, (int)$tenantId);
@@ -145,6 +149,8 @@ class PublicTopupController {
                 'current_expire_date' => $currentExpires,
                 'new_expire_date' => $newExpires,
                 'is_expired' => $isExpired,
+                'wallet_balance' => round((float)($cust['wallet_balance'] ?? 0), 2),
+                'auto_renew' => (bool)((int)($cust['auto_renew'] ?? 1)),
             ]);
             return;
         }
@@ -197,6 +203,8 @@ class PublicTopupController {
     public static function paymentMethods(): void {
         $tenantId = isset($_GET['tenant_id']) ? (int)$_GET['tenant_id'] : 2;
         $db = Database::getConnection();
+        require_once __DIR__ . '/../lib/CustomerWalletService.php';
+        CustomerWalletService::ensureSchema($db);
 
         require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
         $ts = TenantBillingGuardService::syncTenantExpiryState($db, $tenantId);
@@ -250,7 +258,15 @@ class PublicTopupController {
         $gateway = strtolower(trim($body['gateway'] ?? 'bkash'));
         if ($gateway === 'sslcommerz') $gateway = 'ssl';
 
-        $type = ($body['type'] ?? 'customer') === 'reseller' ? 'reseller' : 'customer';
+        $rawType = strtolower(trim((string)($body['type'] ?? 'customer')));
+        $rawMode = strtolower(trim((string)($body['mode'] ?? '')));
+        if ($rawMode === 'wallet_topup' || $rawType === 'customer_wallet') {
+            $type = 'customer_wallet';
+        } elseif ($rawType === 'reseller') {
+            $type = 'reseller';
+        } else {
+            $type = 'customer';
+        }
         $customerId = !empty($body['customer_id']) ? (int)$body['customer_id'] : null;
         $userId = !empty($body['user_id']) ? (int)$body['user_id'] : null;
 
@@ -259,6 +275,8 @@ class PublicTopupController {
         }
 
         $db = Database::getConnection();
+        require_once __DIR__ . '/../lib/CustomerWalletService.php';
+        CustomerWalletService::ensureSchema($db);
 
         require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
         $ts = TenantBillingGuardService::syncTenantExpiryState($db, (int)$tenantId);
@@ -319,6 +337,8 @@ class PublicTopupController {
         }
 
         $db = Database::getConnection();
+        require_once __DIR__ . '/../lib/CustomerWalletService.php';
+        CustomerWalletService::ensureSchema($db);
 
         require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
         $ts = TenantBillingGuardService::syncTenantExpiryState($db, (int)$tenantId);

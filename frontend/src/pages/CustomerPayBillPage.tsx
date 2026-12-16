@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   CreditCard,
@@ -43,10 +44,12 @@ const STUDIO_CARD =
   'bg-white dark:bg-[#141a24] rounded-[24px] border border-slate-200/90 dark:border-white/[0.09] shadow-[0_14px_34px_-14px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-[0_18px_44px_-16px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.08)]';
 
 export default function CustomerPayBillPage() {
+  const [searchParams] = useSearchParams();
+  const initialMode = searchParams.get('mode') === 'wallet_topup' ? 'wallet_topup' : 'renew';
   const [data, setData] = useState<CustomerDashboardData | null>(null);
   const [invoices, setInvoices] = useState<CustomerInvoiceItem[]>([]);
   const [months, setMonths] = useState(1);
-  const [mode, setMode] = useState<'renew' | 'custom' | 'invoice'>('renew');
+  const [mode, setMode] = useState<'renew' | 'wallet_topup' | 'invoice' | 'custom'>(initialMode);
   const [customAmount, setCustomAmount] = useState('');
   const [selectedInvoice, setSelectedInvoice] = useState<CustomerInvoiceItem | null>(null);
   const [loading, setLoading] = useState(true);
@@ -71,6 +74,7 @@ export default function CustomerPayBillPage() {
   }, []);
 
   const planPrice = data?.planPrice ?? 0;
+  const walletBalance = data?.walletBalance ?? 0;
   const balanceDue = data?.balance ?? 0;
   const dueBalanceAmount = balanceDue < 0 ? Math.abs(balanceDue) : 0;
   const currentPackage = data?.packageName || '—';
@@ -82,9 +86,12 @@ export default function CustomerPayBillPage() {
     if (mode === 'invoice' && selectedInvoice && (selectedInvoice.balanceDue ?? 0) > 0) {
       return selectedInvoice.balanceDue ?? 0;
     }
-    if (mode === 'custom' && customAmount) {
+    if ((mode === 'custom' || mode === 'wallet_topup') && customAmount) {
       const n = parseFloat(customAmount.replace(/,/g, ''));
       return isNaN(n) || n < 1 ? 0 : Math.round(n);
+    }
+    if (mode === 'wallet_topup') {
+      return planPrice > 0 ? Math.round(planPrice * 3) : 0;
     }
     const packageTotal = Math.round(planPrice * months);
     return packageTotal + dueBalanceAmount;
@@ -101,7 +108,12 @@ export default function CustomerPayBillPage() {
       const res =
         mode === 'renew'
           ? await customerPortalService.initiateRenewPayment(months, gateway)
-          : await customerPortalService.initiatePayment(totalAmount, invoiceId, gateway);
+          : await customerPortalService.initiatePayment(
+              totalAmount,
+              invoiceId,
+              gateway,
+              mode === 'wallet_topup' ? 'wallet_topup' : 'bill_payment'
+            );
       if (res?.payment_url && (/^https?:\/\//i.test(res.payment_url) || (res.payment_url.startsWith('/') && !res.payment_url.startsWith('//')))) {
         window.location.href = res.payment_url;
         return;
@@ -169,11 +181,16 @@ export default function CustomerPayBillPage() {
           </div>
           <div className="min-w-0">
             <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              {balanceDue < 0 ? 'Balance Due' : 'Account Balance'}
+              Prepaid Wallet
             </p>
-            <p className={`text-lg sm:text-xl font-mono font-semibold tabular-nums truncate ${balanceDue < 0 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
-              ৳{formatAmount(balanceDue < 0 ? Math.abs(balanceDue) : balanceDue)}
+            <p className="text-lg sm:text-xl font-mono font-semibold tabular-nums truncate text-violet-600 dark:text-violet-400">
+              ৳{formatAmount(walletBalance)}
             </p>
+            {dueBalanceAmount > 0 && (
+              <p className="text-[11px] font-mono text-amber-600 dark:text-amber-400 mt-0.5">
+                Due: ৳{formatAmount(dueBalanceAmount)}
+              </p>
+            )}
           </div>
         </div>
 
@@ -209,9 +226,10 @@ export default function CustomerPayBillPage() {
           Select Recharge Option
         </h2>
 
-        <div className="grid grid-cols-3 gap-2.5 sm:gap-3 mb-5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 mb-5">
           {[
             { id: 'renew' as const, title: 'Renew Plan', sub: 'By months' },
+            { id: 'wallet_topup' as const, title: 'Add to Wallet', sub: 'Auto-renew prepay' },
             { id: 'invoice' as const, title: 'Invoices', sub: `${outstandingInvoices.length} due` },
             { id: 'custom' as const, title: 'Custom', sub: 'Any amount' },
           ].map((opt) => {
@@ -223,7 +241,11 @@ export default function CustomerPayBillPage() {
                 onClick={() => {
                   setMode(opt.id);
                   if (opt.id !== 'invoice') setSelectedInvoice(null);
-                  if (opt.id !== 'custom') setCustomAmount('');
+                  if (opt.id === 'wallet_topup' && planPrice > 0) {
+                    setCustomAmount(String(Math.round(planPrice * 3)));
+                  } else if (opt.id !== 'custom') {
+                    setCustomAmount('');
+                  }
                 }}
                 className={`p-3 sm:p-4 rounded-2xl border text-center sm:text-left transition-all cursor-pointer ${
                   active
@@ -326,16 +348,41 @@ export default function CustomerPayBillPage() {
             </motion.div>
           )}
 
-          {mode === 'custom' && (
+          {(mode === 'custom' || mode === 'wallet_topup') && (
             <motion.div
-              key="custom"
+              key={mode}
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
-              className="space-y-2"
+              className="space-y-3"
             >
+              {mode === 'wallet_topup' && (
+                <div className="space-y-2">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Deposit 2–6 months of balance into your Prepaid Wallet. When your plan expires, the exact package fee is deducted automatically.
+                  </p>
+                  {planPrice > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {[2, 3, 4, 6].map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setCustomAmount(String(Math.round(planPrice * m)))}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-mono font-semibold border transition-all cursor-pointer ${
+                            Number(customAmount) === Math.round(planPrice * m)
+                              ? 'bg-violet-600 text-white border-violet-600'
+                              : 'bg-white dark:bg-[#1a2230] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-white/[0.1] hover:border-violet-400'
+                          }`}
+                        >
+                          {m} Mo (৳{formatAmount(Math.round(planPrice * m))})
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
               <label className="block text-[13px] font-medium text-slate-700 dark:text-slate-300">
-                Enter Amount (BDT ৳)
+                {mode === 'wallet_topup' ? 'Wallet Deposit Amount (BDT ৳)' : 'Enter Amount (BDT ৳)'}
               </label>
               <div className="relative max-w-sm">
                 <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-mono font-semibold">

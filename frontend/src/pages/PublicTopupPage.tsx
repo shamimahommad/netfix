@@ -44,6 +44,8 @@ type LookupResultCustomer = {
   current_expire_date: string | null;
   new_expire_date: string | null;
   is_expired?: boolean;
+  wallet_balance?: number;
+  auto_renew?: boolean;
 };
 
 type LookupResultReseller = {
@@ -111,6 +113,7 @@ export default function PublicTopupPage() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<LookupResult | null>(null);
   const [amount, setAmount] = useState('');
+  const [customerPayMode, setCustomerPayMode] = useState<'renew' | 'wallet_topup'>('renew');
   const [payLoading, setPayLoading] = useState<string | null>(null);
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethodItem[]>([]);
   const lastAutoSearchKey = useRef<string>('');
@@ -130,6 +133,7 @@ export default function PublicTopupPage() {
         params: lookupParams,
       });
       setResult(data);
+      setCustomerPayMode('renew');
       if (data.type === 'customer') {
         setAmount(String(data.payable_amount || ''));
       } else {
@@ -249,7 +253,7 @@ export default function PublicTopupPage() {
 
   const getPayAmount = (): number => {
     if (!result) return 0;
-    if (result.type === 'customer') {
+    if (result.type === 'customer' && customerPayMode === 'renew') {
       return Math.round(Number(result.payable_amount ?? result.bill_amount ?? 0));
     }
     return Math.round(Number(amount));
@@ -258,8 +262,8 @@ export default function PublicTopupPage() {
   const handlePay = async (gateway: string) => {
     if (!result) return;
     const amt = getPayAmount();
-    if (amt < 1) {
-      setError(result.type === 'reseller' ? 'Please enter a valid top-up amount (min 10 Tk)' : 'Invalid package amount');
+    if (amt < 10) {
+      setError('Please enter a valid payment amount (min 10 Tk)');
       return;
     }
     setError(null);
@@ -272,7 +276,8 @@ export default function PublicTopupPage() {
         gateway: gw,
       };
       if (result.type === 'customer') {
-        body.type = 'customer';
+        body.type = customerPayMode === 'wallet_topup' ? 'customer_wallet' : 'customer';
+        body.mode = customerPayMode;
         body.customer_id = result.customer_id;
       } else {
         body.type = 'reseller';
@@ -906,6 +911,73 @@ export default function PublicTopupPage() {
                   </div>
                 )}
 
+                {result.type === 'customer' && (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomerPayMode('renew');
+                          setAmount(String(result.payable_amount || result.bill_amount || ''));
+                        }}
+                        className={`px-3 py-2.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                          customerPayMode === 'renew'
+                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                            : 'bg-[#f4f7fb] dark:bg-[#1a2230] text-slate-700 dark:text-slate-300 border-slate-200/80 dark:border-white/[0.08]'
+                        }`}
+                      >
+                        Renew / Pay Bill Now
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomerPayMode('wallet_topup');
+                          setAmount(String(Math.round(Number(result.bill_amount || 500) * 3)));
+                        }}
+                        className={`px-3 py-2.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                          customerPayMode === 'wallet_topup'
+                            ? 'bg-violet-600 text-white border-violet-600 shadow-sm'
+                            : 'bg-[#f4f7fb] dark:bg-[#1a2230] text-slate-700 dark:text-slate-300 border-slate-200/80 dark:border-white/[0.08]'
+                        }`}
+                      >
+                        Add Prepaid Wallet (৳{Number(result.wallet_balance ?? 0).toLocaleString()})
+                      </button>
+                    </div>
+
+                    {customerPayMode === 'wallet_topup' && (
+                      <div className="p-3.5 rounded-2xl bg-[#f4f7fb] dark:bg-[#0d121a] border border-slate-200/90 dark:border-white/[0.08] space-y-2.5">
+                        <div className="flex flex-wrap gap-1.5">
+                          {[2, 3, 4, 6].map((m) => {
+                            const presetAmt = Math.round(Number(result.bill_amount || 500) * m);
+                            return (
+                              <button
+                                key={m}
+                                type="button"
+                                onClick={() => setAmount(String(presetAmt))}
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold border cursor-pointer ${
+                                  Number(amount) === presetAmt
+                                    ? 'bg-violet-600 text-white border-violet-600'
+                                    : 'bg-white dark:bg-[#141a24] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-white/[0.1]'
+                                }`}
+                              >
+                                {m} Mo (৳{presetAmt})
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <input
+                          type="number"
+                          min="10"
+                          value={amount}
+                          onChange={(e) => setAmount(e.target.value)}
+                          placeholder="Enter advance wallet amount"
+                          className="w-full h-10 px-3 rounded-xl bg-white dark:bg-[#141a24] border border-slate-200/90 dark:border-white/[0.08] text-slate-900 dark:text-white font-mono text-sm font-semibold focus:outline-none focus:border-violet-500"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Reseller Topup */}
                 {result.type === 'reseller' && (
                   <div className="p-4 rounded-2xl bg-[#f4f7fb] dark:bg-[#0d121a] border border-slate-200/90 dark:border-white/[0.08] space-y-3">
@@ -943,10 +1015,16 @@ export default function PublicTopupPage() {
                   </div>
                   <div className="text-right">
                     <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 block">
-                      30 Days Renewal
+                      {result.type === 'customer' && customerPayMode === 'wallet_topup'
+                        ? 'Advance Prepaid Wallet'
+                        : result.type === 'reseller'
+                        ? 'Instant Wallet Credit'
+                        : '30 Days Renewal'}
                     </span>
                     <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Auto-activated after payment
+                      {result.type === 'customer' && customerPayMode === 'wallet_topup'
+                        ? 'Auto-renews plan on expiry'
+                        : 'Auto-activated after payment'}
                     </span>
                   </div>
                 </div>

@@ -41,6 +41,7 @@ import {
   MessageSquare,
   PhoneCall,
   ClipboardList,
+  Wallet,
 } from 'lucide-react';
 import { CustomerViewProps } from './ClassicCustomerView';
 
@@ -118,6 +119,9 @@ export default function ModernCustomerView(props: CustomerViewProps) {
     onLogs,
     onCash,
     onRenew,
+    onWalletTopup,
+    onToggleAutoRenew,
+    isTogglingAutoRenew,
     onMigrate,
     onSuspendRestore,
     onMarkLeftActivate,
@@ -478,6 +482,19 @@ export default function ModernCustomerView(props: CustomerViewProps) {
               <span className="truncate">Renew Plan</span>
             </button>
 
+            {onWalletTopup && (
+              <button
+                type="button"
+                onClick={onWalletTopup}
+                disabled={billing.billingStatus === 'Left' || (canCollectPayment === false && canRecharge === false)}
+                title={canCollectPayment === false && canRecharge === false ? 'No permission to top up customer wallet' : 'Add advance prepaid wallet balance for auto-renew'}
+                className="h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold border border-violet-200 dark:border-violet-800 bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 hover:bg-violet-100 dark:hover:bg-violet-900/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <Wallet className="w-4 h-4 text-violet-600 dark:text-violet-400 shrink-0" />
+                <span className="truncate">Wallet Top-Up</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onMigrate}
@@ -729,6 +746,31 @@ export default function ModernCustomerView(props: CustomerViewProps) {
                   <span className={`font-mono font-bold tabular-nums ${(billing.balance ?? 0) < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
                     {formatCurrencyBDT(billing.balance ?? 0) || '৳0'}
                   </span>
+                }
+              />
+              <InfoRow
+                label="Prepaid Wallet"
+                value={
+                  <div className="inline-flex items-center gap-2 flex-wrap justify-end">
+                    <span className="font-mono font-bold tabular-nums text-violet-600 dark:text-violet-400">
+                      {formatCurrencyBDT(billing.walletBalance ?? 0) || '৳0'}
+                    </span>
+                    {onToggleAutoRenew && (
+                      <button
+                        type="button"
+                        onClick={onToggleAutoRenew}
+                        disabled={isTogglingAutoRenew}
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border transition-colors cursor-pointer disabled:opacity-50 ${
+                          billing.autoRenew !== false
+                            ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:bg-slate-200'
+                        }`}
+                        title="Toggle automatic renewal from prepaid wallet at expiry"
+                      >
+                        {isTogglingAutoRenew ? '...' : billing.autoRenew !== false ? 'Auto-Renew ON' : 'Auto-Renew OFF'}
+                      </button>
+                    )}
+                  </div>
                 }
               />
               <InfoRow label="Billing Cycle" value={serviceBillingCycle(customerData)} />

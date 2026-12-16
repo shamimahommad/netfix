@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import Swal from 'sweetalert2';
 import { escapeHtml } from '@/lib/swal';
@@ -379,6 +380,10 @@ export default function CustomerDetailPage() {
   const [receivedByOptions, setReceivedByOptions] = useState<ReceivedByOption[]>([]);
   const [isLoadingReceivedBy, setIsLoadingReceivedBy] = useState(false);
   const [isSubmittingCashReceived, setIsSubmittingCashReceived] = useState(false);
+  const [isWalletTopupModalOpen, setIsWalletTopupModalOpen] = useState(false);
+  const [walletTopupForm, setWalletTopupForm] = useState({ amount: '', notes: '' });
+  const [isSubmittingWalletTopup, setIsSubmittingWalletTopup] = useState(false);
+  const [isTogglingAutoRenew, setIsTogglingAutoRenew] = useState(false);
   const [packages, setPackages] = useState<NetworkPackage[]>([]);
   const [isLoadingPackages, setIsLoadingPackages] = useState(false);
   const [isRenewing, setIsRenewing] = useState(false);
@@ -867,6 +872,44 @@ export default function CustomerDetailPage() {
       toast.error(msg);
     } finally {
       setIsSubmittingCashReceived(false);
+    }
+  };
+
+  const handleWalletTopupSubmit = async () => {
+    if (!id) return;
+    const amount = parseFloat(walletTopupForm.amount);
+    if (!Number.isFinite(amount) || amount < 1) {
+      toast.error('Please enter a valid top-up amount (min ৳1)');
+      return;
+    }
+    setIsSubmittingWalletTopup(true);
+    try {
+      const res = await customersService.walletTopup(id, amount, walletTopupForm.notes.trim() || undefined);
+      toast.success(res.message || `Customer wallet credited with ৳${amount}`);
+      setIsWalletTopupModalOpen(false);
+      setWalletTopupForm({ amount: '', notes: '' });
+      loadCustomerDetail();
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || err?.message || 'Failed to add wallet balance';
+      toast.error(msg);
+    } finally {
+      setIsSubmittingWalletTopup(false);
+    }
+  };
+
+  const handleToggleCustomerAutoRenew = async () => {
+    if (!id || !customerData) return;
+    const current = customerData.billing.autoRenew !== false;
+    setIsTogglingAutoRenew(true);
+    try {
+      const res = await customersService.toggleAutoRenew(id, !current);
+      toast.success(res.message || (!current ? 'Auto-renew enabled' : 'Auto-renew disabled'));
+      loadCustomerDetail();
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || err?.message || 'Failed to update auto-renew preference';
+      toast.error(msg);
+    } finally {
+      setIsTogglingAutoRenew(false);
     }
   };
 
@@ -1482,6 +1525,16 @@ export default function CustomerDetailPage() {
       }
       setIsRenewModalOpen(true);
     },
+    onWalletTopup: () => {
+      if (!canCollectPayment && !canRecharge) {
+        toast.error('Permission denied: You do not have permission to top up customer wallet');
+        return;
+      }
+      setWalletTopupForm({ amount: '', notes: '' });
+      setIsWalletTopupModalOpen(true);
+    },
+    onToggleAutoRenew: handleToggleCustomerAutoRenew,
+    isTogglingAutoRenew,
     onMigrate: () => {
       if (!canChangePackage) {
         toast.error('Permission denied: You do not have permission to change customer package');
@@ -2531,7 +2584,7 @@ export default function CustomerDetailPage() {
                 <div className="p-1.5 bg-white/20 rounded-lg backdrop-blur-sm">
                   <BanknotesIcon className="w-5 h-5 text-white" />
                 </div>
-                <h2 className="text-lg font-bold text-white">Cash Received</h2>
+                <h2 className="text-lg font-bold text-white">Collect Cash (Due Payment)</h2>
               </div>
               <button
                 onClick={() => {
@@ -2674,6 +2727,104 @@ export default function CustomerDetailPage() {
             </div>
           </div>
         </div>
+      )}
+      {/* Customer Prepaid Wallet Top-Up Modal */}
+      {isWalletTopupModalOpen && id && customerData && createPortal(
+        <div
+          className="fixed inset-0 z-[10000] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => !isSubmittingWalletTopup && setIsWalletTopupModalOpen(false)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200 dark:border-slate-800"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-gradient-to-r from-violet-600 via-indigo-600 to-blue-600 px-5 py-4 flex items-center justify-between text-white">
+              <div>
+                <h2 className="text-base sm:text-lg font-bold">Customer Wallet Top-Up</h2>
+                <p className="text-xs text-violet-100/90 mt-0.5">
+                  Advance prepaid balance for automatic monthly renewal
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => !isSubmittingWalletTopup && setIsWalletTopupModalOpen(false)}
+                className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center text-white transition-colors"
+              >
+                <XMarkIcon className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-5 sm:p-6 space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase block">Prepaid Wallet</span>
+                  <span className="text-base font-mono font-bold text-violet-600 dark:text-violet-400">
+                    {formatCurrencyBDT(customerData.billing.walletBalance ?? 0) || '৳0'}
+                  </span>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase block">Monthly Plan</span>
+                  <span className="text-base font-mono font-bold text-slate-900 dark:text-white">
+                    {formatCurrencyBDT(customerData.billing.planPrice ?? 0) || '—'}
+                  </span>
+                </div>
+              </div>
+
+              {!['admin', 'isp_admin', 'saas_admin', 'tenant_admin', 'manager'].includes((user?.role_code || '').toLowerCase()) && (
+                <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300">
+                  The exact top-up amount will be deducted from your reseller wallet now. Your commission is credited automatically when the customer&apos;s plan auto-renews each month.
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Top-Up Amount (৳) <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  step="1"
+                  placeholder="e.g. 2000 for 4 months"
+                  value={walletTopupForm.amount}
+                  onChange={(e) => setWalletTopupForm((prev) => ({ ...prev, amount: e.target.value }))}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-white font-mono focus:outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Notes
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. 3 months advance wallet deposit"
+                  value={walletTopupForm.notes}
+                  onChange={(e) => setWalletTopupForm((prev) => ({ ...prev, notes: e.target.value }))}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-500"
+                />
+              </div>
+
+              <div className="flex gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => !isSubmittingWalletTopup && setIsWalletTopupModalOpen(false)}
+                  disabled={isSubmittingWalletTopup}
+                  className="flex-1 px-4 py-2.5 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleWalletTopupSubmit}
+                  disabled={isSubmittingWalletTopup || !walletTopupForm.amount || parseFloat(walletTopupForm.amount) < 1}
+                  className="flex-1 px-4 py-2.5 rounded-xl text-sm font-semibold bg-violet-600 hover:bg-violet-700 text-white shadow-sm transition-all disabled:opacity-50"
+                >
+                  {isSubmittingWalletTopup ? 'Processing...' : 'Add to Wallet'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>,
+        document.body
       )}
       {/* Quick SMS Notification Modal */}
       {isSmsModalOpen && customerData && (

@@ -20,6 +20,7 @@ import {
   Upload,
   Sparkles,
   UserCog,
+  Wallet,
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 import { useCustomerPortalProfile } from '@/contexts/CustomerPortalContext';
@@ -72,6 +73,7 @@ export default function CustomerDashboardPage() {
   const [error, setError] = useState<string | null>(null);
   const [copiedMac, setCopiedMac] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
+  const [togglingAutoRenew, setTogglingAutoRenew] = useState(false);
   const liveTraffic = useCustomerLiveTraffic(false);
 
   const { sortConfig: paySort, handleSort: handlePaySort, sortedRows: sortedPayments } = useTableSort(payments);
@@ -87,6 +89,20 @@ export default function CustomerDashboardPage() {
       setError(err?.response?.data?.message || err?.message || 'Failed to load dashboard');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleToggleAutoRenew = async () => {
+    if (!data || togglingAutoRenew) return;
+    const next = data.autoRenew === false;
+    setTogglingAutoRenew(true);
+    try {
+      const res = await customerPortalService.toggleAutoRenew(next);
+      setData((prev) => (prev ? { ...prev, autoRenew: res.autoRenew } : prev));
+    } catch {
+      // handled silently / stays unchanged
+    } finally {
+      setTogglingAutoRenew(false);
     }
   };
 
@@ -538,12 +554,41 @@ export default function CustomerDashboardPage() {
                 ৳{d.balance.toFixed(0)}
               </span>
             </div>
-            <div className="pt-1">
+            <div className="flex items-center justify-between">
+              <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                <Wallet className="w-3 h-3 text-violet-500" /> Prepaid Wallet:
+              </span>
+              <div className="flex items-center gap-1.5">
+                <span className="font-bold text-violet-600 dark:text-violet-400">
+                  ৳{(d.walletBalance ?? 0).toFixed(0)}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleToggleAutoRenew}
+                  disabled={togglingAutoRenew}
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition-colors cursor-pointer disabled:opacity-50 ${
+                    d.autoRenew !== false
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
+                      : 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'
+                  }`}
+                  title="Auto-renew plan from wallet when subscription expires"
+                >
+                  {d.autoRenew !== false ? 'Auto ON' : 'Auto OFF'}
+                </button>
+              </div>
+            </div>
+            <div className="pt-1 grid grid-cols-2 gap-1.5">
               <Link
                 to="/customer/pay-bill"
                 className="w-full py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-900/25 dark:hover:bg-blue-900/40 text-blue-700 dark:text-blue-300 font-bold text-center block transition-colors"
               >
-                Renew Package
+                Renew Plan
+              </Link>
+              <Link
+                to="/customer/pay-bill?mode=wallet_topup"
+                className="w-full py-1.5 rounded-xl bg-violet-50 hover:bg-violet-100 dark:bg-violet-900/25 dark:hover:bg-violet-900/40 text-violet-700 dark:text-violet-300 font-bold text-center block transition-colors"
+              >
+                Add Wallet
               </Link>
             </div>
           </div>

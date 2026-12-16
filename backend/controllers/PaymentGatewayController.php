@@ -331,6 +331,8 @@ class PaymentGatewayController {
         }
 
         $callbackUrl = self::getFrontendBaseUrl() . "/customer/payment-callback";
+        $purpose = strtolower(trim((string)($data['purpose'] ?? '')));
+        $flow = (!$invoiceId && $purpose === 'wallet_topup') ? 'customer_wallet_topup' : 'customer_portal_pay';
 
         $res = PaymentGatewayService::initiatePayment(
             $db,
@@ -340,7 +342,7 @@ class PaymentGatewayController {
             $customerId,
             $invoiceId,
             $callbackUrl,
-            ['flow' => 'customer_portal_pay', 'user_id' => $user['user_id'] ?? $customerId]
+            ['flow' => $flow, 'purpose' => $purpose ?: 'bill_payment', 'user_id' => $user['user_id'] ?? $customerId]
         );
 
         if (!$res['success']) {

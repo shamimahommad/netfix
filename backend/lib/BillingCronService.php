@@ -284,6 +284,8 @@ class BillingCronService {
         $dispatched = [];
 
         require_once __DIR__ . '/../controllers/TenantsController.php';
+        require_once __DIR__ . '/CustomerWalletService.php';
+        CustomerWalletService::ensureSchema($db);
 
         foreach ($tenants as $tid) {
             $tid = (int)$tid;
@@ -307,6 +309,8 @@ class BillingCronService {
                     c.phone,
                     c.tenant_id,
                     COALESCE(c.customer_category, 'prepaid') AS customer_category,
+                    COALESCE(c.wallet_balance, 0.00) AS wallet_balance,
+                    COALESCE(c.auto_renew, 1) AS auto_renew,
                     cs.expires_at,
                     DATE(cs.expires_at) AS expiry_date_only,
                     DATEDIFF(DATE(cs.expires_at), CURDATE()) AS days_left,
@@ -373,6 +377,12 @@ class BillingCronService {
                 $dueStmt->execute(['cid' => $cid]);
                 $dueAmt = (float)$dueStmt->fetchColumn();
                 $billAmt = $dueAmt > 0 ? $dueAmt : (float)$cand['package_price'];
+
+                // Skip disconnect warning SMS if customer has auto-renew ON with sufficient prepaid wallet balance
+                if ($dueAmt <= 0 && (int)($cand['auto_renew'] ?? 1) === 1 && (float)$cand['package_price'] > 0 && (float)($cand['wallet_balance'] ?? 0) >= (float)$cand['package_price']) {
+                    $totalSkipped++;
+                    continue;
+                }
 
                 $replacements = [
                     '{{name}}' => (string)($cand['full_name'] ?: 'Customer'),
@@ -483,6 +493,8 @@ class BillingCronService {
 
         try {
             require_once __DIR__ . '/MikrotikSyncService.php';
+            require_once __DIR__ . '/CustomerWalletService.php';
+            CustomerWalletService::ensureSchema($db);
             // 2. Dispatch Pre-Expiry Reminders first so customers get 3-day & 1-day alerts on every cycle
             try {
                 $remRes = self::runPreExpiryReminders($tenantId, false);
@@ -535,7 +547,9 @@ class BillingCronService {
                         c.tenant_id,
                         COALESCE(c.customer_category, 'prepaid') AS customer_category,
                         cs.customer_service_id,
-                        cs.expires_at,
+                        COALESCE(c.wallet_balance, 0.00) AS wallet_balance,
+                    COALESCE(c.auto_renew, 1) AS auto_renew,
+                    cs.expires_at,
                         cs.access_profile_id,
                         na.username as pppoe_username,
                         nd.network_device_id,
@@ -620,6 +634,41 @@ class BillingCronService {
                         $uname = trim($u['pppoe_username'] ?? '');
                         $code = $u['customer_code'] ?: "CUST-{$cid}";
                         $routerActionStatus = 'db_only';
+
+                        // 0. Check Customer Prepaid Wallet Auto-Renew BEFORE cutting off
+                        try {
+                            $arRes = CustomerWalletService::tryAutoRenewFromWallet($db, $tid, $cid, true, true);
+                            if (!empty($arRes['renewed'])) {
+                                if (!empty($u['phone'])) {
+                                    try {
+                                        $arMsg = "Dear {$u['full_name']}, your {$arRes['package_name']} plan (BDT " . number_format((float)$arRes['amount_deducted'], 0) . ") was auto-renewed from your wallet. Remaining wallet balance: BDT " . number_format((float)$arRes['wallet_balance'], 2) . ". Valid until " . date('d M Y', strtotime($arRes['new_expiry_date'])) . ".";
+                                        SmsService::sendSingle($db, $tid, (string)$u['phone'], $arMsg, 'auto_renew');
+                                    } catch (\Throwable $arSmsErr) {}
+                                }
+                                try {
+                                    ActivityLogger::log([
+                                        'tenant_id'   => $tid,
+                                        'user_id'     => null,
+                                        'log_type'    => 'client_task',
+                                        'action'      => 'auto_renew_wallet',
+                                        'module'      => 'billing',
+                                        'target_id'   => (string)$cid,
+                                        'target_type' => 'customer',
+                                        'description' => "Auto-Renewed customer #{$code} ({$u['full_name']}) from Prepaid Wallet (৳{$arRes['amount_deducted']}, Inv #{$arRes['invoice_number']}, Remaining: ৳{$arRes['wallet_balance']})",
+                                        'metadata'    => [
+                                            'customer_id'     => $cid,
+                                            'invoice_id'      => $arRes['invoice_id'],
+                                            'amount_deducted' => $arRes['amount_deducted'],
+                                            'wallet_balance'  => $arRes['wallet_balance'],
+                                            'run_id'          => $runId,
+                                        ],
+                                    ]);
+                                } catch (\Throwable $arActErr) {}
+                                continue;
+                            }
+                        } catch (\Throwable $arErr) {
+                            error_log("Customer wallet auto-renew notice (#{$cid}): " . $arErr->getMessage());
+                        }
 
                         // 1. MikroTik Operation (supports both RouterOS binary API and REST API v7)
                         if ($apiClient && !empty($uname)) {

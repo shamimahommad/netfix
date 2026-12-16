@@ -29,6 +29,9 @@ export interface CustomerViewProps {
   onLogs: (tab?: string) => void;
   onCash: () => void;
   onRenew: () => void;
+  onWalletTopup?: () => void;
+  onToggleAutoRenew?: () => void;
+  isTogglingAutoRenew?: boolean;
   onMigrate: () => void;
   onSuspendRestore: () => void;
   onMarkLeftActivate: () => void;

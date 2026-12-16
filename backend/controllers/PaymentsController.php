@@ -64,9 +64,87 @@ class PaymentsController {
             $trxId = $db->lastInsertId();
 
             // 2. Adjust pending or partially-paid invoice if any
-            $stmtInv = $db->prepare("SELECT * FROM invoices WHERE customer_id = :cid AND tenant_id = :tid AND status IN ('pending', 'partially_paid', 'overdue') ORDER BY invoice_id ASC LIMIT 1");
+            $stmtInv = $db->prepare("SELECT * FROM invoices WHERE customer_id = :cid AND tenant_id = :tid AND status IN ('pending', 'partially_paid', 'overdue') ORDER BY invoice_id ASC LIMIT 1 FOR UPDATE");
             $stmtInv->execute(['cid' => $customerId, 'tid' => $tenantId]);
-            $inv = $stmtInv->fetch();
+            $inv = $stmtInv->fetch(PDO::FETCH_ASSOC);
+
+            // Financial Safeguard: Non-admin roles (Reseller, Sub-Reseller, Dealer, Agent)
+            // cannot create unbacked cash receipts without a pending due invoice, and if they
+            // collect cash on a non-prepaid invoice (e.g. ISP Credit Due or monthly generated due),
+            // their wallet must fund the wholesale cost + multi-tier cascade atomically.
+            if ($callerLevel > 0) {
+                if (!$inv) {
+                    $db->rollBack();
+                    Response::error('No pending due invoice found for this customer. Use Renew or Wallet Top-Up instead.', 400);
+                }
+
+                $invRenewMode = strtoupper((string)($inv['renew_mode'] ?? ''));
+                $invChargedUid = !empty($inv['charged_user_id']) ? (int)$inv['charged_user_id'] : 0;
+                $invChargedUser = $invChargedUid > 0 ? HierarchySecurityService::getUser($invChargedUid) : null;
+                $alreadyFundedByReseller = ($invRenewMode === 'RESELLER_CREDIT_DUE' || $invRenewMode === 'RESELLER_COLLECTED')
+                    || ($invChargedUser && HierarchySecurityService::getHierarchyLevel((string)($invChargedUser['role'] ?? '')) > 0);
+
+                if (!$alreadyFundedByReseller) {
+                    $invRemainingDue = (float)$inv['balance_due'] > 0
+                        ? (float)$inv['balance_due']
+                        : (float)$inv['total_amount'];
+                    if (($amount + 0.01) < $invRemainingDue) {
+                        $db->rollBack();
+                        Response::error(
+                            'Full remaining due (৳' . number_format($invRemainingDue, 2) . ') is required to settle this invoice from your reseller panel.',
+                            400
+                        );
+                    }
+
+                    require_once __DIR__ . '/../lib/WalletLedgerService.php';
+                    $svcId = !empty($inv['customer_service_id']) ? (int)$inv['customer_service_id'] : 0;
+                    if ($svcId > 0) {
+                        $csStmt = $db->prepare("SELECT cs.access_profile_id, ap.price FROM customer_services cs LEFT JOIN access_profiles ap ON ap.access_profile_id = cs.access_profile_id WHERE cs.customer_service_id = :csid LIMIT 1");
+                        $csStmt->execute(['csid' => $svcId]);
+                    } else {
+                        $csStmt = $db->prepare("SELECT cs.access_profile_id, ap.price FROM customer_services cs LEFT JOIN access_profiles ap ON ap.access_profile_id = cs.access_profile_id WHERE cs.customer_id = :cid ORDER BY cs.customer_service_id DESC LIMIT 1");
+                        $csStmt->execute(['cid' => $customerId]);
+                    }
+                    $csRow = $csStmt->fetch(PDO::FETCH_ASSOC);
+                    $csStmt->closeCursor();
+
+                    $pkgId = !empty($csRow['access_profile_id']) ? (int)$csRow['access_profile_id'] : 0;
+                    $pkgPrice = !empty($csRow['price']) ? (float)$csRow['price'] : 0.0;
+
+                    $actorDeduction = $invRemainingDue;
+                    if ($pkgId > 0) {
+                        $months = ($pkgPrice > 0 && $invRemainingDue > $pkgPrice)
+                            ? max(1, (int)round($invRemainingDue / $pkgPrice))
+                            : 1;
+                        $cascadeRes = WalletLedgerService::rechargeWithMarginCascade(
+                            (int)$user['user_id'],
+                            (int)$customerId,
+                            $pkgId,
+                            (string)($inv['invoice_number'] ?? ''),
+                            $tenantId ? (int)$tenantId : null,
+                            $months,
+                            null
+                        );
+                        $actorDeduction = (float)($cascadeRes['actor_deduction'] ?? $invRemainingDue);
+                    } else {
+                        WalletLedgerService::debit(
+                            (int)$user['user_id'],
+                            (int)$user['user_id'],
+                            $invRemainingDue,
+                            "Cash collection settlement for Inv #" . ($inv['invoice_number'] ?? $inv['invoice_id']) . " (Customer #{$customerId})",
+                            $tenantId ? (int)$tenantId : null
+                        );
+                    }
+
+                    $db->prepare("UPDATE invoices SET renew_mode = 'RESELLER_COLLECTED', charged_user_id = :chg, base_price = :base, collected_by = :coll WHERE invoice_id = :id")
+                       ->execute([
+                           'chg'  => (int)$user['user_id'],
+                           'base' => $actorDeduction,
+                           'coll' => $collectorId,
+                           'id'   => $inv['invoice_id'],
+                       ]);
+                }
+            }
 
             $invoiceData = null;
             if ($inv) {
@@ -74,12 +152,14 @@ class PaymentsController {
                 $newDue = max(0, (float)$inv['total_amount'] - $newPaid);
                 $newStatus = $newDue <= 0 ? 'paid' : 'partially_paid';
 
-                $stmtUpdInv = $db->prepare("UPDATE invoices SET paid_amount = :paid, balance_due = :due, status = :status WHERE invoice_id = :id");
+                $stmtUpdInv = $db->prepare("UPDATE invoices SET paid_amount = :paid, balance_due = :due, status = :status, collected_by = COALESCE(collected_by, :coll), paid_at = IF(:st2 = 'paid', COALESCE(paid_at, NOW()), paid_at) WHERE invoice_id = :id");
                 $stmtUpdInv->execute([
-                    'paid' => $newPaid,
-                    'due' => $newDue,
+                    'paid'   => $newPaid,
+                    'due'    => $newDue,
                     'status' => $newStatus,
-                    'id' => $inv['invoice_id'],
+                    'coll'   => $collectorId,
+                    'st2'    => $newStatus,
+                    'id'     => $inv['invoice_id'],
                 ]);
 
                 if ($newDue <= 0) {

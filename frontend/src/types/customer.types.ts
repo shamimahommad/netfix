@@ -128,6 +128,9 @@ export interface CustomerDetailResponse {
     };
     billing: {
       balance: number;
+      balanceDue?: number;
+      walletBalance?: number;
+      autoRenew?: boolean;
       planPrice: number | null;
       billingStatus: 'Paid' | 'Due' | 'Expired' | 'Left' | 'Suspended' | 'Pending' | null;
       accountStatus: 'active' | 'suspended' | 'expired' | 'free' | null;
@@ -140,6 +143,18 @@ export interface CustomerDetailResponse {
       isResellerCustomer?: boolean;
       location: string | null;
     };
+    walletLedger?: Array<{
+      id: number;
+      type: 'credit' | 'debit';
+      amount: number;
+      opening_balance: number;
+      closing_balance: number;
+      purpose: string;
+      reference_id?: string | null;
+      description?: string | null;
+      created_at: string;
+      created_by_username?: string | null;
+    }>;
     onu: {
       oltId?: number | null;
       olt: string | null;

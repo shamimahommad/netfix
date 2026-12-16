@@ -13,6 +13,19 @@ export interface CustomerDashboardData {
   expiryDate: string | null;
   billingStatus: string | null;
   balance: number;
+  walletBalance?: number;
+  autoRenew?: boolean;
+  walletLedger?: Array<{
+    id: number;
+    type: 'credit' | 'debit';
+    amount: number;
+    opening_balance: number;
+    closing_balance: number;
+    purpose: string;
+    reference_id?: string | null;
+    description?: string | null;
+    created_at: string;
+  }>;
   planPrice: number | null;
   billingSummary: Record<string, unknown>;
   recentInvoices: Array<{
@@ -299,8 +312,19 @@ export const customerPortalService = {
     amount: number,
     invoiceId?: string,
     gateway: string = 'bkash',
+    purpose?: 'bill_payment' | 'wallet_topup',
   ): Promise<{ success: boolean; payment_url: string; payment_id?: string }> {
-    const response = await api.post('/customer/initiate-payment', { amount, invoice_id: invoiceId, gateway });
+    const response = await api.post('/customer/initiate-payment', {
+      amount,
+      invoice_id: invoiceId,
+      gateway,
+      ...(purpose ? { purpose } : {}),
+    });
+    return response.data;
+  },
+
+  async toggleAutoRenew(autoRenew: boolean): Promise<{ success: boolean; autoRenew: boolean; walletBalance: number; message: string }> {
+    const response = await api.post('/customer/toggle-auto-renew', { autoRenew });
     return response.data;
   },
 

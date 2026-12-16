@@ -391,4 +391,48 @@ export const customersService = {
     const response = await api.get<{ success: boolean; data: any }>(`/customers/${customerId}/usage${queryString ? `?${queryString}` : ''}`);
     return response.data;
   },
+
+  async walletTopup(
+    customerId: string,
+    amount: number,
+    notes?: string
+  ): Promise<{ success: boolean; message: string; data?: any }> {
+    const response = await api.post<{ success: boolean; message: string; data?: any }>(
+      `/customers/${customerId}/wallet-topup`,
+      { amount, notes }
+    );
+    return response.data;
+  },
+
+  async toggleAutoRenew(
+    customerId: string,
+    autoRenew: boolean
+  ): Promise<{ success: boolean; autoRenew: boolean; walletBalance: number; message: string }> {
+    const response = await api.post<{ success: boolean; autoRenew: boolean; walletBalance: number; message: string }>(
+      `/customers/${customerId}/auto-renew`,
+      { autoRenew }
+    );
+    return response.data;
+  },
+
+  async getWalletLedger(customerId: string, limit = 30): Promise<{
+    success: boolean;
+    walletBalance: number;
+    autoRenew: boolean;
+    data: Array<{
+      id: number;
+      type: 'credit' | 'debit';
+      amount: number;
+      opening_balance: number;
+      closing_balance: number;
+      purpose: string;
+      reference_id?: string | null;
+      description?: string | null;
+      created_at: string;
+      created_by_username?: string | null;
+    }>;
+  }> {
+    const response = await api.get(`/customers/${customerId}/wallet-ledger`, { params: { limit } });
+    return response.data;
+  },
 };

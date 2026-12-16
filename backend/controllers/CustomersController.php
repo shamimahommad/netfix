@@ -448,6 +448,8 @@ class CustomersController {
         $user = AuthMiddleware::requireAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
+        require_once __DIR__ . '/../lib/CustomerWalletService.php';
+        CustomerWalletService::ensureSchema($db);
 
         // Match by either numeric customer_id or string customer_code
         if (($user['user_type'] ?? '') === 'saas') {
@@ -805,6 +807,8 @@ class CustomersController {
                     'balance' => $totalCustomerDue > 0 ? -$totalCustomerDue : 0.0,
                     'balanceDue' => $totalCustomerDue,
                     'currentBalance' => $totalCustomerDue > 0 ? -$totalCustomerDue : 0.0,
+                    'walletBalance' => round((float)($customer['wallet_balance'] ?? 0), 2),
+                    'autoRenew' => (bool)((int)($customer['auto_renew'] ?? 1)),
                     'planPrice' => (float)($service['price'] ?? 0),
                     'billingStatus' => $detailBillingStatus,
                     'accountStatus' => $detailAccountStatus,
@@ -817,6 +821,7 @@ class CustomersController {
                     'isResellerCustomer' => $isResellerCustomer,
                     'location' => $customer['installation_address'] ?? '',
                 ],
+                'walletLedger' => CustomerWalletService::getLedger($db, (int)$customerTenantId, (int)$realCid, 25),
                 'onu' => $onuData,
             ],
         ]);
@@ -3411,6 +3416,139 @@ require_once __DIR__ . '/../lib/RedisClient.php';
         }
 
         Response::json($result);
+    }
+
+    public static function walletTopup(string $id): void {
+        $user = AuthMiddleware::requireStaffAuth();
+        $tenantId = AuthMiddleware::getTenantId();
+        $db = Database::getConnection();
+        require_once __DIR__ . '/../lib/CustomerWalletService.php';
+        CustomerWalletService::ensureSchema($db);
+
+        $stmtC = $db->prepare("SELECT customer_id, tenant_id FROM customers WHERE (customer_id = :id OR customer_code = :id2)" . ($tenantId ? " AND tenant_id = :tid" : "") . " LIMIT 1");
+        $paramsC = ['id' => $id, 'id2' => $id];
+        if ($tenantId) $paramsC['tid'] = $tenantId;
+        $stmtC->execute($paramsC);
+        $custRow = $stmtC->fetch(PDO::FETCH_ASSOC);
+        if (!$custRow) {
+            Response::error('Customer not found', 404);
+        }
+
+        $cid = (int)$custRow['customer_id'];
+        $tid = (int)$custRow['tenant_id'];
+        HierarchySecurityService::canViewCustomer((int)$user['user_id'], $cid, $tid);
+
+        $callerLevel = HierarchySecurityService::getHierarchyLevel((string)($user['role'] ?? ''));
+        if ($callerLevel > 0) {
+            if (!HierarchySecurityService::hasPermission((int)$user['user_id'], 'can_collect_payment')
+                && !HierarchySecurityService::hasPermission((int)$user['user_id'], 'can_recharge')) {
+                Response::error('Forbidden: You do not have permission to add customer wallet balance.', 403);
+            }
+        }
+
+        $data = json_decode(file_get_contents('php://input'), true) ?: [];
+        $amount = round((float)($data['amount'] ?? 0), 2);
+        $notes = trim((string)($data['notes'] ?? ''));
+        if ($amount < 1 || $amount > 100000) {
+            Response::error('Top-up amount must be between 1 and 100,000', 400);
+        }
+
+        $purpose = $callerLevel === 0 ? 'admin_topup' : 'reseller_topup';
+        $desc = $notes !== ''
+            ? $notes
+            : ($callerLevel === 0
+                ? 'Customer prepaid wallet top-up by ISP Admin'
+                : 'Customer prepaid wallet top-up funded from reseller wallet');
+
+        try {
+            $res = CustomerWalletService::topupCustomerWallet(
+                $db,
+                $tid,
+                $cid,
+                $amount,
+                $purpose,
+                (int)$user['user_id'],
+                null,
+                $desc,
+                true
+            );
+            Response::json([
+                'success' => true,
+                'message' => !empty($res['auto_renew']['renewed'])
+                    ? "Wallet credited (৳{$amount}) & expired plan auto-renewed! Remaining wallet: ৳{$res['wallet_balance']}"
+                    : "Customer wallet credited with ৳{$amount}. Current balance: ৳{$res['wallet_balance']}",
+                'data' => $res,
+            ]);
+        } catch (DomainException | InvalidArgumentException $e) {
+            Response::error($e->getMessage(), 400);
+        } catch (Throwable $e) {
+            error_log('Customer walletTopup error: ' . $e->getMessage());
+            Response::error('Unable to process wallet top-up right now. Please try again.', 500);
+        }
+    }
+
+    public static function toggleAutoRenew(string $id): void {
+        $user = AuthMiddleware::requireStaffAuth();
+        $tenantId = AuthMiddleware::getTenantId();
+        $db = Database::getConnection();
+        require_once __DIR__ . '/../lib/CustomerWalletService.php';
+        CustomerWalletService::ensureSchema($db);
+
+        $stmtC = $db->prepare("SELECT customer_id, tenant_id, COALESCE(auto_renew, 1) AS auto_renew, COALESCE(wallet_balance, 0) AS wallet_balance FROM customers WHERE (customer_id = :id OR customer_code = :id2)" . ($tenantId ? " AND tenant_id = :tid" : "") . " LIMIT 1");
+        $paramsC = ['id' => $id, 'id2' => $id];
+        if ($tenantId) $paramsC['tid'] = $tenantId;
+        $stmtC->execute($paramsC);
+        $custRow = $stmtC->fetch(PDO::FETCH_ASSOC);
+        if (!$custRow) {
+            Response::error('Customer not found', 404);
+        }
+
+        $cid = (int)$custRow['customer_id'];
+        $tid = (int)$custRow['tenant_id'];
+        HierarchySecurityService::canViewCustomer((int)$user['user_id'], $cid, $tid);
+
+        $data = json_decode(file_get_contents('php://input'), true) ?: [];
+        $enabled = isset($data['autoRenew'])
+            ? (bool)$data['autoRenew']
+            : (isset($data['auto_renew']) ? (bool)$data['auto_renew'] : !((int)$custRow['auto_renew'] === 1));
+
+        CustomerWalletService::setAutoRenew($db, $tid, $cid, $enabled);
+
+        Response::json([
+            'success' => true,
+            'autoRenew' => $enabled,
+            'walletBalance' => round((float)$custRow['wallet_balance'], 2),
+            'message' => $enabled ? 'Customer auto-renew enabled' : 'Customer auto-renew disabled',
+        ]);
+    }
+
+    public static function walletLedger(string $id): void {
+        $user = AuthMiddleware::requireStaffAuth();
+        $tenantId = AuthMiddleware::getTenantId();
+        $db = Database::getConnection();
+        require_once __DIR__ . '/../lib/CustomerWalletService.php';
+        CustomerWalletService::ensureSchema($db);
+
+        $stmtC = $db->prepare("SELECT customer_id, tenant_id, COALESCE(wallet_balance, 0) AS wallet_balance, COALESCE(auto_renew, 1) AS auto_renew FROM customers WHERE (customer_id = :id OR customer_code = :id2)" . ($tenantId ? " AND tenant_id = :tid" : "") . " LIMIT 1");
+        $paramsC = ['id' => $id, 'id2' => $id];
+        if ($tenantId) $paramsC['tid'] = $tenantId;
+        $stmtC->execute($paramsC);
+        $custRow = $stmtC->fetch(PDO::FETCH_ASSOC);
+        if (!$custRow) {
+            Response::error('Customer not found', 404);
+        }
+
+        $cid = (int)$custRow['customer_id'];
+        $tid = (int)$custRow['tenant_id'];
+        HierarchySecurityService::canViewCustomer((int)$user['user_id'], $cid, $tid);
+
+        $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : 30;
+        Response::json([
+            'success' => true,
+            'walletBalance' => round((float)$custRow['wallet_balance'], 2),
+            'autoRenew' => (bool)((int)$custRow['auto_renew']),
+            'data' => CustomerWalletService::getLedger($db, $tid, $cid, $limit),
+        ]);
     }
 
     private static function evaluateSaasAutoUpgrade(PDO $db, int $tenantId, ?int $actorUserId, string $triggerSource): ?array {

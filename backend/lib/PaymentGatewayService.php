@@ -892,6 +892,14 @@ class PaymentGatewayService {
                         $db->prepare("UPDATE payment_intents SET status = 'completed' WHERE id = :id")->execute(['id' => $intent['id']]);
                     }
                     $db->commit();
+
+            if ($isCustomerWalletTopup && !empty($customerWalletTopupResult['auto_renew']['renewed']) && $runMikrotikSync) {
+                try {
+                    $mikrotikResult = MikrotikSyncService::renewCustomer($db, (int)$customerId);
+                } catch (\Throwable $mke) {
+                    $mikrotikResult = ['success' => false, 'message' => $mke->getMessage()];
+                }
+            }
                     return [
                         'success' => true,
                         'already_settled' => true,
@@ -939,6 +947,7 @@ class PaymentGatewayService {
             $flow = $intentMeta['flow'] ?? '';
             $topupUserId = !empty($intentMeta['user_id']) ? (int)$intentMeta['user_id'] : null;
             $isBalanceTopup = ($flow === 'balance_topup' || ($flow === 'public_topup' && ($intentMeta['type'] ?? '') === 'reseller'));
+            $isCustomerWalletTopup = ($flow === 'customer_wallet_topup' || ($flow === 'public_topup' && ($intentMeta['type'] ?? '') === 'customer_wallet'));
             $isSaasSubscription = ($flow === 'saas_subscription');
             $isSmsCreditTopup = ($flow === 'sms_credit_topup');
 
@@ -984,6 +993,14 @@ class PaymentGatewayService {
                 }
 
                 $db->commit();
+
+            if ($isCustomerWalletTopup && !empty($customerWalletTopupResult['auto_renew']['renewed']) && $runMikrotikSync) {
+                try {
+                    $mikrotikResult = MikrotikSyncService::renewCustomer($db, (int)$customerId);
+                } catch (\Throwable $mke) {
+                    $mikrotikResult = ['success' => false, 'message' => $mke->getMessage()];
+                }
+            }
                 return [
                     'success' => true,
                     'message' => 'SaaS subscription invoice paid and account updated',
@@ -1026,6 +1043,14 @@ class PaymentGatewayService {
                    ]);
 
                 $db->commit();
+
+            if ($isCustomerWalletTopup && !empty($customerWalletTopupResult['auto_renew']['renewed']) && $runMikrotikSync) {
+                try {
+                    $mikrotikResult = MikrotikSyncService::renewCustomer($db, (int)$customerId);
+                } catch (\Throwable $mke) {
+                    $mikrotikResult = ['success' => false, 'message' => $mke->getMessage()];
+                }
+            }
                 return [
                     'success' => true,
                     'message' => 'SMS wallet credited successfully',
@@ -1038,9 +1063,11 @@ class PaymentGatewayService {
 
             $initiatorUid = $topupUserId ?: 0;
             $initiatorRole = $intentMeta['role'] ?? ($topupUserId ? 'reseller' : 'pgw');
-            $desc = $isBalanceTopup 
-                ? strtoupper($gateway) . " Online Balance Topup (Ref: {$transRef})" 
-                : strtoupper($gateway) . " Online Payment (Ref: {$transRef})";
+            $desc = $isBalanceTopup
+                ? strtoupper($gateway) . " Online Balance Topup (Ref: {$transRef})"
+                : ($isCustomerWalletTopup
+                    ? strtoupper($gateway) . " Customer Prepaid Wallet Topup (Ref: {$transRef})"
+                    : strtoupper($gateway) . " Online Payment (Ref: {$transRef})");
 
             $stmtTrx = $db->prepare("INSERT INTO transactions 
                 (tenant_id, customer_id, transaction_ref, transaction_type, amount, method, initiator_user_id, initiator_role, description, metadata)
@@ -1087,9 +1114,24 @@ class PaymentGatewayService {
             }
 
             $mikrotikResult = null;
+            $customerWalletTopupResult = null;
 
-            // 3. If Customer: Settle invoices, extend service, mark active & unblock on MikroTik
-            if ($customerId) {
+            // 2c. If Customer Prepaid Wallet Topup: Credit advance wallet (and auto-renew if currently expired)
+            if ($isCustomerWalletTopup && $customerId) {
+                require_once __DIR__ . '/CustomerWalletService.php';
+                $customerWalletTopupResult = CustomerWalletService::topupCustomerWallet(
+                    $db,
+                    $tenantId,
+                    (int)$customerId,
+                    $amount,
+                    'online_topup',
+                    0,
+                    $transRef,
+                    strtoupper($gateway) . " Advance Wallet Top-Up (Ref: {$transRef})",
+                    false
+                );
+            } elseif ($customerId) {
+            // 3. If Customer Direct Bill/Renew Payment: Settle invoices, extend service, mark active & unblock on MikroTik
                 // Find settling invoices to check for credit due reimbursement
                 $invQuery = $invoiceId
                     ? "SELECT * FROM invoices WHERE invoice_id = :inv AND tenant_id = :tid"
@@ -1281,6 +1323,14 @@ class PaymentGatewayService {
             }
 
             $db->commit();
+
+            if ($isCustomerWalletTopup && !empty($customerWalletTopupResult['auto_renew']['renewed']) && $runMikrotikSync) {
+                try {
+                    $mikrotikResult = MikrotikSyncService::renewCustomer($db, (int)$customerId);
+                } catch (\Throwable $mke) {
+                    $mikrotikResult = ['success' => false, 'message' => $mke->getMessage()];
+                }
+            }
 
             // 5. Record Global Gateway Ledger entry if processed via SaaS Platform Gateway
             if (!empty($intentMeta['used_global_gateway']) && $flow !== 'saas_admin_test' && $tenantId > 0) {

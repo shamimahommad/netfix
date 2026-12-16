@@ -288,6 +288,28 @@ CREATE TABLE `customer_tickets` (
   KEY `idx_ticket_customer` (`customer_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `customer_wallet_ledger`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `customer_wallet_ledger` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `tenant_id` int(11) NOT NULL,
+  `customer_id` bigint(20) unsigned NOT NULL,
+  `type` enum('credit','debit') NOT NULL,
+  `amount` decimal(12,2) NOT NULL,
+  `opening_balance` decimal(12,2) NOT NULL DEFAULT 0.00,
+  `closing_balance` decimal(12,2) NOT NULL DEFAULT 0.00,
+  `purpose` varchar(50) NOT NULL,
+  `reference_id` varchar(100) DEFAULT NULL,
+  `invoice_id` bigint(20) unsigned DEFAULT NULL,
+  `description` varchar(255) DEFAULT NULL,
+  `created_by` bigint(20) unsigned DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_cwl_tenant_cust` (`tenant_id`,`customer_id`,`id`),
+  KEY `idx_cwl_ref` (`reference_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `customers`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
@@ -314,6 +336,8 @@ CREATE TABLE `customers` (
   `billing_status` enum('Paid','Due','Expired','Left','Suspended','Pending') NOT NULL DEFAULT 'Paid',
   `connection_date` date DEFAULT NULL,
   `credit_limit` decimal(15,2) DEFAULT 0.00,
+  `wallet_balance` decimal(12,2) NOT NULL DEFAULT 0.00,
+  `auto_renew` tinyint(1) NOT NULL DEFAULT 1,
   `metadata` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL CHECK (json_valid(`metadata`)),
   `internal_notes` text DEFAULT NULL,
   `created_by` bigint(20) unsigned DEFAULT NULL,
