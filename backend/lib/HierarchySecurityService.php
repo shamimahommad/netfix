@@ -805,10 +805,18 @@ class HierarchySecurityService {
         $rootUser['wallet_balance'] = (float)($balStmt->fetchColumn() ?: 0.00);
         $balStmt->closeCursor();
 
-        // Index children by parent_id
+        // Index children by parent_id (attach orphaned downlines under Level-0 root so sibling/tenant-admin branches always render)
+        $downlineIds = [];
+        foreach ($downlines as $node) {
+            $downlineIds[(int)$node['user_id']] = true;
+        }
+        $rootIsLevel0 = self::getHierarchyLevel($rootUser['role'] ?? '') === 0;
         $childrenByParent = [];
         foreach ($downlines as $node) {
             $pid = (int)($node['parent_id'] ?? 0);
+            if ($rootIsLevel0 && ($pid <= 0 || ($pid !== $rootUserId && !isset($downlineIds[$pid])))) {
+                $pid = $rootUserId;
+            }
             $childrenByParent[$pid][] = $node;
         }
 

@@ -840,7 +840,7 @@ export default function TenantDashboard() {
               >
                 <span className="text-xs text-slate-600 dark:text-slate-400">Today</span>
                 <span className="text-xs font-bold text-cyan-600 dark:text-cyan-400 tabular-nums">
-                  {fmtMoney(stats.onlinePaymentToday)}
+                  {hideDashboardSales ? '৳••••••' : fmtMoney(stats.onlinePaymentToday)}
                 </span>
               </div>
               <div
@@ -849,7 +849,7 @@ export default function TenantDashboard() {
               >
                 <span className="text-xs text-slate-600 dark:text-slate-400">This Month</span>
                 <span className="text-xs font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">
-                  {fmtMoney(stats.onlinePaymentThisMonth)}
+                  {hideDashboardSales ? '৳••••••' : fmtMoney(stats.onlinePaymentThisMonth)}
                 </span>
               </div>
               <div
@@ -858,7 +858,7 @@ export default function TenantDashboard() {
               >
                 <span className="text-xs text-slate-600 dark:text-slate-400">Last Month</span>
                 <span className="text-xs font-bold text-slate-500 dark:text-slate-400 tabular-nums">
-                  {fmtMoney(stats.onlinePaymentLastMonth)}
+                  {hideDashboardSales ? '৳••••••' : fmtMoney(stats.onlinePaymentLastMonth)}
                 </span>
               </div>
             </div>
@@ -920,8 +920,8 @@ export default function TenantDashboard() {
               </h3>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              This month: <strong className="text-slate-800 dark:text-slate-200">{fmtMoney(stats.thisMonthCollection)}</strong> vs Last Month:{' '}
-              <strong className="text-slate-800 dark:text-slate-200">{fmtMoney(stats.lastMonthCollection)}</strong>
+              This month: <strong className="text-slate-800 dark:text-slate-200">{hideDashboardSales ? '৳••••••' : fmtMoney(stats.thisMonthCollection)}</strong> vs Last Month:{' '}
+              <strong className="text-slate-800 dark:text-slate-200">{hideDashboardSales ? '৳••••••' : fmtMoney(stats.lastMonthCollection)}</strong>
               {collectionGrowth >= 0 ? (
                 <span className="ml-2 font-semibold text-emerald-600 dark:text-emerald-400">
                   (+{collectionGrowth}% growth)

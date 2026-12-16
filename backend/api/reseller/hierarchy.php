@@ -19,9 +19,29 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
 $currentUser = AuthMiddleware::requireStaffAuth();
 $callerId = (int)$currentUser['user_id'];
 $tenantId = AuthMiddleware::getTenantId();
+$tenantIdInt = $tenantId ? (int)$tenantId : null;
 
-$tree = HierarchySecurityService::getDownlineTree($callerId, $tenantId ? (int)$tenantId : null);
-$flat = HierarchySecurityService::getDownlineUsers($callerId, $tenantId ? (int)$tenantId : null);
+$treeRootId = $callerId;
+$callerRole = strtolower(trim((string)($currentUser['role'] ?? '')));
+if ($tenantIdInt !== null && in_array($callerRole, ['saas_admin', 'super_admin', 'saas_staff'], true)) {
+    $db = Database::getConnection();
+    $admStmt = $db->prepare("SELECT user_id FROM users WHERE tenant_id = :tid AND role IN ('isp_admin', 'admin', 'tenant_admin') AND status = 'active' ORDER BY user_id ASC LIMIT 1");
+    $admStmt->execute(['tid' => $tenantIdInt]);
+    $tenantRootId = (int)$admStmt->fetchColumn();
+    $admStmt->closeCursor();
+    if ($tenantRootId <= 0) {
+        $admFallback = $db->prepare("SELECT user_id FROM users WHERE tenant_id = :tid AND role IN ('isp_admin', 'admin', 'tenant_admin', 'manager') ORDER BY user_id ASC LIMIT 1");
+        $admFallback->execute(['tid' => $tenantIdInt]);
+        $tenantRootId = (int)$admFallback->fetchColumn();
+        $admFallback->closeCursor();
+    }
+    if ($tenantRootId > 0) {
+        $treeRootId = $tenantRootId;
+    }
+}
+
+$tree = HierarchySecurityService::getDownlineTree($treeRootId, $tenantIdInt);
+$flat = HierarchySecurityService::getDownlineUsers($treeRootId, $tenantIdInt);
 
 Response::json([
     'success' => true,
