@@ -798,6 +798,29 @@ export default function ModernCustomerView(props: CustomerViewProps) {
               />
               {billing.location && <InfoRow label="POP / Location" value={billing.location} />}
             </div>
+
+            {Array.isArray(customerData.walletLedger) && customerData.walletLedger.length > 0 && (
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Recent Wallet Activity
+                </div>
+                <div className="space-y-1 max-h-28 overflow-y-auto pr-1">
+                  {customerData.walletLedger.slice(0, 4).map((wl) => (
+                    <div
+                      key={wl.id}
+                      className="flex items-center justify-between text-[11px] px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-950/60"
+                    >
+                      <span className="text-slate-600 dark:text-slate-400 truncate max-w-[60%]" title={wl.description || wl.purpose}>
+                        {wl.purpose.replace(/_/g, ' ')}
+                      </span>
+                      <span className={`font-mono font-semibold tabular-nums ${wl.type === 'credit' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                        {wl.type === 'credit' ? '+' : '-'}৳{Number(wl.amount).toLocaleString()}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex justify-between items-center text-xs text-slate-400">

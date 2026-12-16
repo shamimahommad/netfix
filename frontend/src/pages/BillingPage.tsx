@@ -40,6 +40,7 @@ import type { BulkDeleteProgressState, CustomerAdvancedFilters } from '@/compone
 import { MemoCustomerRow } from '@/components/common/MemoCustomerRow';
 import { useTableSort } from '@/hooks/useTableSort';
 import { useAuthStore } from '@/stores/authStore';
+import { getPayPortalUrl } from '@/lib/domainRouting';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useFeatureAvailability } from '@/hooks/useTenantSettings';
 import { escapeHtml } from '@/lib/swal';
@@ -2213,7 +2214,8 @@ export default function BillingPage() {
               e.stopPropagation();
               const cust = actionMenuPosition.customer;
               const code = cust.customerCode || cust.customer_code || cust.customerId || cust.customer_id || '';
-              const payUrl = `${window.location.origin}/customer/pay-bill?code=${encodeURIComponent(code)}`;
+              const tid = user?.tenant_id ? `&tenant_id=${encodeURIComponent(String(user.tenant_id))}` : '';
+              const payUrl = getPayPortalUrl(`/?q=${encodeURIComponent(code)}${tid}`);
               navigator.clipboard.writeText(payUrl);
               toast.success('Payment link copied to clipboard!');
               setOpenActionMenu(null);

@@ -317,6 +317,11 @@ function AppContent() {
                 customerRoutes
               ) : (
                 <>
+                  <Route path="/topup" element={<PublicTopupPage />} />
+                  <Route path="/public/topup" element={<PublicTopupPage />} />
+                  <Route path="/p/:tenantId/:q" element={<PublicTopupPage />} />
+                  <Route path="/expired" element={<PublicTopupPage />} />
+                  <Route path="/expired/:tenantId" element={<PublicTopupPage />} />
                   <Route path="/customer/payment-callback" element={<CustomerPaymentCallbackPage />} />
                   <Route path="/payments/simulator" element={<MockGatewayCheckoutPage />} />
                 </>

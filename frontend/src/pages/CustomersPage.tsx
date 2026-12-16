@@ -38,6 +38,7 @@ import { MemoCustomerRow } from '@/components/common/MemoCustomerRow';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useFeatureAvailability } from '@/hooks/useTenantSettings';
 import { useAuthStore } from '@/stores/authStore';
+import { getPayPortalUrl } from '@/lib/domainRouting';
 import { smsService } from '@/services/sms.service';
 import ModernCheckbox from '@/components/common/ModernCheckbox';
 
@@ -3465,7 +3466,8 @@ export default function CustomersPage() {
                   e.stopPropagation();
                   const cust: any = currentCustomer;
                   const code = cust?.customerCode || cust?.customer_code || customerId;
-                  const payUrl = `${window.location.origin}/customer/pay-bill?code=${encodeURIComponent(code)}`;
+                  const tid = user?.tenant_id ? `&tenant_id=${encodeURIComponent(String(user.tenant_id))}` : '';
+                  const payUrl = getPayPortalUrl(`/?q=${encodeURIComponent(code)}${tid}`);
                   navigator.clipboard.writeText(payUrl);
                   toast.success('Payment link copied to clipboard!');
                   setOpenActionMenu(null);

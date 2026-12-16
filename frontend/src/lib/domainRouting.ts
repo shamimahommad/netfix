@@ -67,7 +67,12 @@ export function getAppPortalUrl(path = '/login'): string {
 
 export function getPayPortalUrl(path = '/'): string {
   const root = getRootDomain();
-  if (!root) return path === '/' ? '/topup' : path;
+  if (!root) {
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    if (path === '/') return `${origin}/topup`;
+    if (path.startsWith('/?')) return `${origin}/topup${path.slice(1)}`;
+    return `${origin}${path.startsWith('/') ? path : `/${path}`}`;
+  }
   return `${getSafeProtocol()}//pay.${root}${path.startsWith('/') ? path : `/${path}`}`;
 }
 

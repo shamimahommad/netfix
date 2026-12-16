@@ -59,17 +59,38 @@ class PaymentSplitService {
         }
 
         try {
-            // 1. Locate Invoice
-            $stmtInv = $db->prepare("SELECT * FROM invoices 
-                WHERE invoice_id = :id 
-                   OR invoice_number = :no 
-                   OR (invoice_no IS NOT NULL AND invoice_no = :no2) 
-                LIMIT 1 FOR UPDATE");
-            $stmtInv->execute([
-                'id' => is_numeric($invoiceId) ? (int)$invoiceId : 0,
-                'no' => (string)$invoiceId,
-                'no2' => (string)$invoiceId,
-            ]);
+            // 1. Locate Invoice (strictly by primary key when integer invoice_id is provided so it never collides with another invoice's invoice_number)
+            $tidGuard = !empty($metadata['tenant_id']) ? (int)$metadata['tenant_id'] : 0;
+            if (is_int($invoiceId) || (ctype_digit((string)$invoiceId) && $tidGuard > 0)) {
+                $sqlInv = "SELECT * FROM invoices WHERE invoice_id = :id"
+                    . ($tidGuard > 0 ? " AND tenant_id = :tid" : "")
+                    . " LIMIT 1 FOR UPDATE";
+                $stmtInv = $db->prepare($sqlInv);
+                $invExec = ['id' => (int)$invoiceId];
+                if ($tidGuard > 0) {
+                    $invExec['tid'] = $tidGuard;
+                }
+                $stmtInv->execute($invExec);
+            } else {
+                $stmtInv = $db->prepare("SELECT * FROM invoices 
+                    WHERE (invoice_id = :id 
+                       OR invoice_number = :no 
+                       OR (invoice_no IS NOT NULL AND invoice_no = :no2))
+                    " . ($tidGuard > 0 ? " AND tenant_id = :tid" : "") . "
+                    ORDER BY (invoice_id = :id_prio) DESC
+                    LIMIT 1 FOR UPDATE");
+                $idInt = is_numeric($invoiceId) ? (int)$invoiceId : 0;
+                $invExec = [
+                    'id' => $idInt,
+                    'no' => (string)$invoiceId,
+                    'no2' => (string)$invoiceId,
+                    'id_prio' => $idInt,
+                ];
+                if ($tidGuard > 0) {
+                    $invExec['tid'] = $tidGuard;
+                }
+                $stmtInv->execute($invExec);
+            }
             $invoice = $stmtInv->fetch(PDO::FETCH_ASSOC);
             $stmtInv->closeCursor();
 
