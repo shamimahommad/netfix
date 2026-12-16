@@ -718,6 +718,13 @@ export default function CustomerDetailPage() {
     (customerData?.customer?.ownerRole && ['reseller', 'agent', 'dealer', 'sub_reseller'].includes(String(customerData.customer.ownerRole).toLowerCase()) ? customerData.customer.ownerName : null) ||
     'Reseller';
 
+  const renewBillAmount =
+    renewForm.billing_cycle === 'Monthly' && renewForm.no_of_month
+      ? Math.round(renewForm.plan_price * renewForm.no_of_month)
+      : renewForm.billing_cycle === 'Day-based' && renewForm.selected_days
+      ? Math.round((renewForm.plan_price / 30) * renewForm.selected_days)
+      : 0;
+
   const handleRenew = async () => {
     if (!id || !customerData) return;
 
@@ -743,13 +750,7 @@ export default function CustomerDetailPage() {
     }
 
     // Calculate values for success message
-    const selectedPackage = packages.find((pkg) => pkg.id === renewForm.plan_id);
-    const packageName = selectedPackage?.name || 'Selected Package';
-    const billAmount = renewForm.billing_cycle === 'Monthly' && renewForm.no_of_month
-      ? (renewForm.plan_price * renewForm.no_of_month).toFixed(0)
-      : renewForm.billing_cycle === 'Day-based' && renewForm.selected_days
-      ? ((renewForm.plan_price / 30) * renewForm.selected_days).toFixed(0)
-      : '0';
+    const billAmount = String(renewBillAmount);
     
     const newExpiryDate = calculateNewExpiryDate();
     const formattedNewExpiry = newExpiryDate 
@@ -2040,35 +2041,36 @@ export default function CustomerDetailPage() {
 
       {/* Renew Modal */}
       {isRenewModalOpen && customerData && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4 sm:p-5 md:p-6">
-          <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl max-w-3xl w-full max-h-[95vh] overflow-hidden flex flex-col border border-sky-200/80 dark:border-slate-600">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center z-50 p-0 sm:p-4 md:p-6">
+          <div className="bg-white dark:bg-slate-800 rounded-t-3xl sm:rounded-2xl shadow-2xl max-w-2xl w-full max-h-[92dvh] overflow-hidden flex flex-col border border-sky-200/80 dark:border-slate-600">
             {/* Header */}
-            <div className="sticky top-0 bg-gradient-to-r from-sky-500 to-teal-600 dark:from-sky-600 dark:to-teal-700 px-4 sm:px-6 py-4 sm:py-5 flex items-center justify-between z-10 rounded-t-2xl">
-              <div className="flex items-center gap-2.5">
-                <div className="p-1.5 bg-white/20 rounded-lg backdrop-blur-sm">
-                  <CalendarIcon className="w-5 h-5 sm:w-6 sm:h-6 text-white" />
+            <div className="shrink-0 bg-gradient-to-r from-sky-500 to-teal-600 dark:from-sky-600 dark:to-teal-700 px-4 sm:px-6 py-3.5 sm:py-4 flex items-center justify-between z-10 rounded-t-3xl sm:rounded-t-2xl">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="p-1.5 bg-white/20 rounded-lg backdrop-blur-sm shrink-0">
+                  <CalendarIcon className="w-5 h-5 text-white" />
                 </div>
-                <h2 className="text-lg sm:text-xl font-bold text-white">Renew Service</h2>
+                <h2 className="text-base sm:text-xl font-bold text-white truncate">Renew Service</h2>
               </div>
               <button
+                type="button"
                 onClick={() => setIsRenewModalOpen(false)}
-                className="text-white/90 hover:text-white hover:bg-white/20 transition-all duration-200 p-1.5 rounded-lg"
+                className="text-white/90 hover:text-white hover:bg-white/20 transition-all duration-200 p-1.5 rounded-lg shrink-0"
               >
                 <XMarkIcon className="w-5 h-5 text-white" />
               </button>
             </div>
 
-            <div className="p-4 sm:p-5 md:p-6 space-y-4 sm:space-y-5 overflow-y-auto flex-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+            <div className="p-4 sm:p-5 md:p-6 space-y-4 overflow-y-auto flex-1 min-h-0 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
               {/* Expiry Dates */}
               <div className="bg-gradient-to-br from-slate-50 to-indigo-50/30 dark:from-slate-900/50 dark:to-indigo-900/10 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 p-4 sm:p-5">
-                  <div className="flex items-start gap-2">
-                    <div className="p-1.5 bg-red-100 dark:bg-red-900/20 rounded-lg">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 p-3.5 sm:p-4">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <div className="p-1.5 bg-red-100 dark:bg-red-900/20 rounded-lg shrink-0">
                       <ClockIcon className="w-4 h-4 text-red-600 dark:text-red-400" />
                     </div>
-                    <div className="flex-1">
-                      <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Old Expire Date</p>
-                      <p className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200">
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-0.5">Old Expire Date</p>
+                      <p className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200 break-words tabular-nums">
                         {customerData.billing.expiryDate 
                           ? (isLifetimeExpiry(customerData.billing.expiryDate) ? 'Lifetime' : new Date(customerData.billing.expiryDate).toLocaleString('en-US', {
                               year: 'numeric',
@@ -2084,13 +2086,13 @@ export default function CustomerDetailPage() {
                     </div>
                   </div>
                   {calculateNewExpiryDate() && (
-                    <div className="flex items-start gap-2">
-                      <div className="p-1.5 bg-emerald-100 dark:bg-emerald-900/20 rounded-lg">
+                    <div className="flex items-start gap-2.5 min-w-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-200/70 dark:border-slate-700/70">
+                      <div className="p-1.5 bg-emerald-100 dark:bg-emerald-900/20 rounded-lg shrink-0">
                         <CalendarIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                       </div>
-                      <div className="flex-1">
-                        <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">New Expire Date</p>
-                        <p className="text-xs sm:text-sm font-semibold text-emerald-600 dark:text-emerald-400">
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-0.5">New Expire Date</p>
+                        <p className="text-xs sm:text-sm font-semibold text-emerald-600 dark:text-emerald-400 break-words tabular-nums">
                           {new Date(calculateNewExpiryDate()!).toLocaleString('en-US', {
                             year: 'numeric',
                             month: '2-digit',
@@ -2107,53 +2109,56 @@ export default function CustomerDetailPage() {
                 </div>
               </div>
 
-              {/* Billing Cycle */}
-              <div>
-                <label className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
-                  <CreditCardIcon className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                  Billing Cycle <span className="text-red-500">*</span>
-                </label>
-                <div className="relative">
-                  <select
-                    value={renewForm.billing_cycle}
-                    onChange={(e) => setRenewForm((prev) => ({ ...prev, billing_cycle: e.target.value as 'Monthly' | 'Day-based' }))}
-                    className="w-full px-3 py-2.5 pl-10 rounded-lg border-2 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 appearance-none bg-[url('data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%236366f1%22%20stroke-width%3D%222%22%3E%3Cpath%20d%3D%22m6%209%206%206%206-6%22/%3E%3C/svg%3E')] bg-no-repeat bg-right-2 bg-[length:18px_18px] pr-8 transition-all text-sm"
-                  >
-                    <option value="Monthly">Monthly</option>
-                    {canPartialRenew ? (
-                      <option value="Day-based">Day-based</option>
-                    ) : (
-                      <option value="Day-based" disabled>
-                        Day-based (Partial Renewal Disabled)
-                      </option>
-                    )}
-                  </select>
-                  <CreditCardIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-indigo-500 pointer-events-none" />
-                </div>
-              </div>
-
-              {/* Number of Months or Selected Days */}
-              {renewForm.billing_cycle === 'Monthly' ? (
-                <div>
-                  <label className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
-                    <CalendarIcon className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                    Number of Months <span className="text-red-500">*</span>
+              {/* Billing Cycle & Months/Days */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
+                <div className="min-w-0">
+                  <label className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    <CreditCardIcon className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                    Billing Cycle <span className="text-red-500">*</span>
                   </label>
                   <div className="relative">
-                    <input
-                      type="number"
-                      min={1}
-                      value={renewForm.no_of_month}
-                      onChange={(e) => setRenewForm((prev) => ({ ...prev, no_of_month: parseInt(e.target.value) || 1 }))}
-                      className="w-full px-3 py-2.5 pl-10 rounded-lg border-2 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all text-sm"
-                    />
-                    <CalendarIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-indigo-500 pointer-events-none" />
+                    <select
+                      value={renewForm.billing_cycle}
+                      onChange={(e) => setRenewForm((prev) => ({ ...prev, billing_cycle: e.target.value as 'Monthly' | 'Day-based' }))}
+                      className="w-full px-3 py-2.5 pl-10 rounded-xl border-2 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 appearance-none bg-[url('data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%236366f1%22%20stroke-width%3D%222%22%3E%3Cpath%20d%3D%22m6%209%206%206%206-6%22/%3E%3C/svg%3E')] bg-no-repeat bg-right-2 bg-[length:18px_18px] pr-8 transition-all text-sm"
+                    >
+                      <option value="Monthly">Monthly</option>
+                      {canPartialRenew ? (
+                        <option value="Day-based">Day-based</option>
+                      ) : (
+                        <option value="Day-based" disabled>
+                          Day-based (Partial Renewal Disabled)
+                        </option>
+                      )}
+                    </select>
+                    <CreditCardIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-indigo-500 pointer-events-none" />
                   </div>
                 </div>
-              ) : (
+
+                {renewForm.billing_cycle === 'Monthly' && (
+                  <div className="min-w-0">
+                    <label className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      <CalendarIcon className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                      Number of Months <span className="text-red-500">*</span>
+                    </label>
+                    <div className="relative">
+                      <input
+                        type="number"
+                        min={1}
+                        value={renewForm.no_of_month}
+                        onChange={(e) => setRenewForm((prev) => ({ ...prev, no_of_month: parseInt(e.target.value) || 1 }))}
+                        className="w-full px-3 py-2.5 pl-10 rounded-xl border-2 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all text-sm"
+                      />
+                      <CalendarIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-indigo-500 pointer-events-none" />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {renewForm.billing_cycle === 'Day-based' && (
                 <div>
-                  <label className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
-                    <ClockIcon className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                  <label className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
+                    <ClockIcon className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
                     Select Days <span className="text-red-500">*</span>
                   </label>
                   <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
@@ -2162,9 +2167,9 @@ export default function CustomerDetailPage() {
                         key={days}
                         type="button"
                         onClick={() => setRenewForm((prev) => ({ ...prev, selected_days: days }))}
-                        className={`px-2 sm:px-3 py-2 rounded-lg border-2 transition-all duration-200 font-medium text-xs sm:text-sm ${
+                        className={`px-2 sm:px-3 py-2 rounded-xl border-2 transition-all duration-200 font-medium text-xs sm:text-sm ${
                           renewForm.selected_days === days
-                            ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 shadow-md scale-105'
+                            ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 shadow-sm'
                             : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 text-slate-700 dark:text-slate-300 hover:border-indigo-300 hover:bg-indigo-50/50 dark:hover:bg-indigo-900/10'
                         }`}
                       >
@@ -2173,7 +2178,7 @@ export default function CustomerDetailPage() {
                     ))}
                   </div>
                   {renewForm.selected_days && (
-                    <div className="mt-2 flex items-center gap-2 text-xs sm:text-sm text-indigo-600 dark:text-indigo-400 font-medium">
+                    <div className="mt-2 flex items-center gap-2 text-xs text-indigo-600 dark:text-indigo-400 font-medium">
                       <div className="w-1.5 h-1.5 bg-indigo-500 rounded-full animate-pulse"></div>
                       Selected: {renewForm.selected_days} day(s)
                     </div>
@@ -2183,20 +2188,20 @@ export default function CustomerDetailPage() {
 
               {/* Plan, Balance, Price, Remark Grid */}
               <div className="bg-gradient-to-br from-slate-50 to-indigo-50/30 dark:from-slate-900/50 dark:to-indigo-900/10 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 p-4 sm:p-5">
-                  <div>
-                    <label className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
-                      <WifiIcon className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4 p-3.5 sm:p-4">
+                  <div className="min-w-0">
+                    <label className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      <WifiIcon className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
                       Plan: <span className="text-red-500">*</span>
                     </label>
                     {isLoadingPackages ? (
-                      <div className="flex items-center gap-2 text-sm text-slate-500">
+                      <div className="flex items-center gap-2 text-sm text-slate-500 py-2">
                         <div className="w-4 h-4 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin"></div>
                         Loading packages...
                       </div>
                     ) : (
-                      <div className="flex gap-2">
-                        <div className="relative flex-1">
+                      <div className="flex flex-wrap sm:flex-nowrap gap-2 min-w-0">
+                        <div className="relative flex-1 min-w-0">
                           <select
                             value={renewForm.plan_id}
                             onChange={(e) => {
@@ -2207,7 +2212,7 @@ export default function CustomerDetailPage() {
                                 plan_price: selectedPackage?.price || 0,
                               }));
                             }}
-                            className="w-full px-3 py-2.5 pl-10 rounded-lg border-2 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm appearance-none bg-[url('data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%236366f1%22%20stroke-width%3D%222%22%3E%3Cpath%20d%3D%22m6%209%206%206%206-6%22/%3E%3C/svg%3E')] bg-no-repeat bg-right-2 bg-[length:16px_16px] pr-8 transition-all"
+                            className="w-full min-w-0 px-3 py-2.5 pl-10 rounded-xl border-2 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm appearance-none bg-[url('data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%236366f1%22%20stroke-width%3D%222%22%3E%3Cpath%20d%3D%22m6%209%206%206%206-6%22/%3E%3C/svg%3E')] bg-no-repeat bg-right-2 bg-[length:16px_16px] pr-8 transition-all truncate"
                           >
                             <option key="select-placeholder" value="">Select Package</option>
                             {packages.length === 0 ? (
@@ -2232,53 +2237,49 @@ export default function CustomerDetailPage() {
                           <WifiIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-indigo-500 pointer-events-none" />
                         </div>
                         {renewForm.plan_price > 0 && (
-                          <div className="px-3 py-2 bg-gradient-to-r from-blue-600 to-cyan-600 text-white rounded-lg text-xs sm:text-sm font-bold min-w-[75px] text-center shadow-md">
-                            {renewForm.plan_price}Tk
+                          <div className="px-3 py-2.5 bg-gradient-to-r from-blue-600 to-cyan-600 text-white rounded-xl text-xs sm:text-sm font-bold shrink-0 text-center shadow-sm tabular-nums flex items-center justify-center">
+                            ৳{renewForm.plan_price}
                           </div>
                         )}
                       </div>
                     )}
                   </div>
-                  <div>
-                    <label className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
-                      <CreditCardIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <div className="min-w-0">
+                    <label className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      <CreditCardIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                       Customer Current Balance:
                     </label>
                     <div
-                    className={`px-3 py-2 bg-white dark:bg-slate-900/40 border-2 rounded-lg text-xs sm:text-sm font-semibold ${
+                    className={`px-3 py-2.5 bg-white dark:bg-slate-900/40 border-2 rounded-xl text-xs sm:text-sm font-semibold tabular-nums ${
                       (customerData.billing.balance ?? 0) < 0
                         ? 'border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 font-bold'
                         : 'border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-400'
                     }`}
                   >
-                    {customerData.billing.balance ?? 0} Tk
+                    ৳{(customerData.billing.balance ?? 0).toLocaleString('en-BD')}
                   </div>
                   </div>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 p-4 sm:p-5 pt-4 border-t border-slate-200 dark:border-slate-700">
-                  <div>
-                    <label className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
-                      <ChartBarIcon className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4 p-3.5 sm:p-4 pt-3.5 border-t border-slate-200 dark:border-slate-700">
+                  <div className="min-w-0">
+                    <label className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      <ChartBarIcon className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
                       My Price:
                     </label>
-                    <div className="px-3 py-2 bg-gradient-to-r from-amber-50 to-orange-50 dark:from-amber-900/20 dark:to-orange-900/20 border-2 border-amber-200 dark:border-amber-800 rounded-lg text-xs sm:text-sm font-bold text-amber-700 dark:text-amber-400">
-                      {renewForm.billing_cycle === 'Monthly' && renewForm.no_of_month
-                        ? (renewForm.plan_price * renewForm.no_of_month).toFixed(0)
-                        : renewForm.billing_cycle === 'Day-based' && renewForm.selected_days
-                        ? ((renewForm.plan_price / 30) * renewForm.selected_days).toFixed(0)
-                        : 0} Tk
+                    <div className="px-3 py-2.5 bg-gradient-to-r from-amber-50 to-orange-50 dark:from-amber-900/20 dark:to-orange-900/20 border-2 border-amber-200 dark:border-amber-800 rounded-xl text-xs sm:text-sm font-bold text-amber-700 dark:text-amber-400 tabular-nums">
+                      ৳{renewBillAmount.toLocaleString('en-BD')}
                     </div>
                   </div>
-                  <div>
-                    <label className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
-                      <DocumentTextIcon className="w-4 h-4 text-slate-600 dark:text-slate-400" />
+                  <div className="min-w-0">
+                    <label className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      <DocumentTextIcon className="w-4 h-4 text-slate-600 dark:text-slate-400 shrink-0" />
                       Remark:
                     </label>
                     <div className="relative">
                       <input
                         type="text"
                         placeholder="Enter remark (optional)"
-                        className="w-full px-3 py-2 pl-9 rounded-lg border-2 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm transition-all"
+                        className="w-full px-3 py-2.5 pl-9 rounded-xl border-2 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm transition-all"
                       />
                       <DocumentTextIcon className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
                     </div>
@@ -2355,8 +2356,8 @@ export default function CustomerDetailPage() {
                       </div>
                     </label>
                     {renewForm.is_credit_due && (
-                      <p className="text-xs text-amber-700 dark:text-amber-400 pl-8 font-medium leading-relaxed">
-                        The customer will pay this bill later. The due amount (-৳{Number(billAmount).toLocaleString()}) will be added to the customer&apos;s balance, and the package cost will be deducted from your wallet as usual.
+                      <p className="text-xs text-amber-700 dark:text-amber-400 pl-8 font-medium leading-relaxed tabular-nums">
+                        The customer will pay this bill later. The due amount (-৳{renewBillAmount.toLocaleString('en-BD')}) will be added to the customer&apos;s balance, and the package cost will be deducted from your wallet as usual.
                       </p>
                     )}
                   </div>
@@ -2380,34 +2381,37 @@ export default function CustomerDetailPage() {
                 </div>
               </div>
 
-              {/* Actions */}
-              <div className="flex flex-col sm:flex-row gap-2.5 pt-4 sm:pt-5 border-t-2 border-slate-200 dark:border-slate-700">
-                <button
-                  onClick={() => setIsRenewModalOpen(false)}
-                  disabled={isRenewing}
-                  className="flex-1 px-3 py-2.5 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-300 rounded-xl font-semibold transition-all disabled:opacity-50 flex items-center justify-center gap-2 text-sm"
-                >
-                  <XMarkIcon className="w-4 h-4" />
-                  Cancel
-                </button>
-                <button
-                  onClick={handleRenew}
-                  disabled={isRenewing || !renewForm.plan_id}
-                  className="flex-1 px-3 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-semibold transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-sm hover:shadow flex items-center justify-center gap-2 text-sm"
-                >
-                  {isRenewing ? (
-                    <>
-                      <ArrowPathIcon className="w-4 h-4 animate-spin" />
-                      Renewing...
-                    </>
-                  ) : (
-                    <>
-                      <CalendarIcon className="w-4 h-4" />
-                      Renew Service
-                    </>
-                  )}
-                </button>
-              </div>
+            </div>
+
+            {/* Sticky Actions Footer */}
+            <div className="shrink-0 flex flex-col-reverse sm:flex-row gap-2.5 px-4 sm:px-6 py-3.5 sm:py-4 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
+              <button
+                type="button"
+                onClick={() => setIsRenewModalOpen(false)}
+                disabled={isRenewing}
+                className="flex-1 px-4 py-2.5 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-300 rounded-xl font-semibold transition-all disabled:opacity-50 flex items-center justify-center gap-2 text-sm"
+              >
+                <XMarkIcon className="w-4 h-4" />
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleRenew}
+                disabled={isRenewing || !renewForm.plan_id}
+                className="flex-1 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-semibold transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-sm hover:shadow flex items-center justify-center gap-2 text-sm"
+              >
+                {isRenewing ? (
+                  <>
+                    <ArrowPathIcon className="w-4 h-4 animate-spin" />
+                    Renewing...
+                  </>
+                ) : (
+                  <>
+                    <CalendarIcon className="w-4 h-4" />
+                    Renew Service
+                  </>
+                )}
+              </button>
             </div>
           </div>
         </div>
