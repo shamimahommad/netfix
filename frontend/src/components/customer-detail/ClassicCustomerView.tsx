@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { CustomerDetailResponse } from '@/types/customer.types';
 import { isLifetimeExpiry } from '@/lib/formatExpiry';
 import { formatOnuUptimeText } from '@/lib/formatOnuUptime';
+import { formatOfflineAgo } from '@/lib/formatOfflineAgo';
 import { LayoutGrid, Sparkles, ChevronUp, ChevronDown, Server, MessageSquare, PhoneCall, ClipboardList, Activity, CreditCard as LucideCreditCard, Wifi, Copy, Check, Clock, RefreshCw } from 'lucide-react';
 
 export interface CustomerViewProps {
@@ -278,6 +279,7 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
   const isCriticalPower = hasValidRxPower && rxPower < -27;
   const effectiveRouterMac = onu?.routerMac || network.macAddress || network.activeMacAddress;
   const onuUptimeText = formatOnuUptimeText(onu?.uptime, onu?.status);
+  const offlineAgo = formatOfflineAgo(network.lastLogoutTime);
 
   const [isLogsDropdownOpen, setIsLogsDropdownOpen] = React.useState(false);
   const logsDropdownRef = React.useRef<HTMLDivElement>(null);
@@ -790,6 +792,11 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
                   <p className="text-sm text-gray-600 dark:text-gray-400 w-20 font-medium flex-shrink-0">Last Logout:</p>
                   <p className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100 min-w-0">
                     {formatDateTime(network.lastLogoutTime) || 'Never'}
+                    {offlineAgo ? (
+                      <span className={`ml-2 text-xs font-semibold ${!network.onlineStatus ? 'text-red-600 dark:text-red-400' : 'text-slate-500 dark:text-slate-400'}`}>
+                        ({offlineAgo})
+                      </span>
+                    ) : null}
                     {network.lastDisconnectReason ? (
                       <span className="ml-2 text-xs font-normal text-slate-500 dark:text-slate-400">
                         ({network.lastDisconnectReason})

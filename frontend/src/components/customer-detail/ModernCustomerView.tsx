@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { CustomerDetailResponse } from '@/types/customer.types';
 import { isLifetimeExpiry } from '@/lib/formatExpiry';
 import { formatOnuUptimeText } from '@/lib/formatOnuUptime';
+import { formatOfflineAgo } from '@/lib/formatOfflineAgo';
 import PageHeader from '@/components/common/PageHeader';
 import {
   User,
@@ -191,6 +192,7 @@ export default function ModernCustomerView(props: CustomerViewProps) {
   const isCriticalPower = hasValidRxPower && rxPower < -27;
   const effectiveRouterMac = onu?.routerMac || network.macAddress || network.activeMacAddress;
   const onuUptimeText = formatOnuUptimeText(onu?.uptime, onu?.status);
+  const offlineAgo = formatOfflineAgo(network.lastLogoutTime);
 
   return (
     <div className="w-full min-w-0 space-y-4 sm:space-y-6">
@@ -407,11 +409,14 @@ export default function ModernCustomerView(props: CustomerViewProps) {
                     <ExternalLink className="w-3 h-3 shrink-0" />
                   </a>
                 ) : (
-                  <span className="text-slate-400 font-sans font-semibold">Offline</span>
+                  <span className="text-red-600 dark:text-red-400 font-sans font-semibold">Offline</span>
                 )}
               </p>
-              <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate font-mono tabular-nums">
-                {network.onlineStatus ? `Up: ${formatUptime(network.uptime)}` : 'Not connected'}
+              <p
+                className={`text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate ${network.onlineStatus ? 'font-mono tabular-nums' : ''}`}
+                title={!network.onlineStatus && offlineAgo ? `${offlineAgo}${network.lastLogoutTime ? ` (${formatDateTime(network.lastLogoutTime)})` : ''}` : undefined}
+              >
+                {network.onlineStatus ? `Up: ${formatUptime(network.uptime)}` : (offlineAgo || 'Not connected')}
               </p>
             </div>
 
@@ -959,6 +964,11 @@ export default function ModernCustomerView(props: CustomerViewProps) {
                 value={
                   <span>
                     {formatDateTime(network.lastLogoutTime) || '—'}
+                    {offlineAgo ? (
+                      <span className={`ml-1.5 text-xs font-semibold ${!network.onlineStatus ? 'text-red-600 dark:text-red-400' : 'text-slate-500 dark:text-slate-400'}`}>
+                        ({offlineAgo})
+                      </span>
+                    ) : null}
                     {network.lastDisconnectReason ? ` (${network.lastDisconnectReason})` : ''}
                   </span>
                 }
