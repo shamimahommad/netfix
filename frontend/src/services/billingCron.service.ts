@@ -16,6 +16,7 @@ export interface AutoCutoffSettings {
   autoReminderEnabled: boolean;
   reminderDaysBefore: string; // comma-separated e.g. '3,1'
   reminderTemplate: string;
+  expiryMode?: '30_days' | 'calendar_month';
 }
 
 export type RouterCutoffMode = 'inherit' | 'disable_secret' | 'suspended_pool_1k' | 'expiry_page';

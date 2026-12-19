@@ -510,6 +510,13 @@ export const AutoCutoffEnginePage: React.FC = () => {
             </div>
 
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60">
+              <p className="text-slate-400 dark:text-slate-500 font-medium">Expiry Cycle Mode</p>
+              <p className="text-sm font-bold text-slate-800 dark:text-slate-200 mt-1">
+                {data?.settings?.expiryMode === 'calendar_month' ? 'Calendar Monthly' : 'Fixed 30 Days'}
+              </p>
+            </div>
+
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60">
               <p className="text-slate-400 dark:text-slate-500 font-medium">MikroTik Action</p>
               <p className="text-sm font-bold text-slate-800 dark:text-slate-200 mt-1">
                 {data?.settings?.cutoffAction === 'suspended_profile' 

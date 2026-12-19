@@ -10,6 +10,7 @@ import { ServiceArea } from '@/types/service-area.types';
 import { useToastContext } from '@/contexts/ToastContext';
 import { smsService } from '@/services/sms.service';
 import { billingService } from '@/services/billing.service';
+import { billingCronService } from '@/services/billingCron.service';
 import { networkPackagesService } from '@/services/network-packages.service';
 import { NetworkPackage } from '@/types/network.types';
 import { paymentsService } from '@/services/payments.service';
@@ -391,6 +392,18 @@ export default function CustomerDetailPage() {
   const [isSuspended, setIsSuspended] = useState(false);
   const [isMarkingLeft, setIsMarkingLeft] = useState(false);
   const [isActivating, setIsActivating] = useState(false);
+  const [expiryMode, setExpiryMode] = useState<'30_days' | 'calendar_month'>('30_days');
+
+  useEffect(() => {
+    billingCronService
+      .status()
+      .then((res) => {
+        if (res?.settings?.expiryMode === 'calendar_month') {
+          setExpiryMode('calendar_month');
+        }
+      })
+      .catch(() => {});
+  }, []);
   const [renewForm, setRenewForm] = useState({
     billing_cycle: 'Monthly' as 'Monthly' | 'Day-based',
     no_of_month: 1,
@@ -679,21 +692,36 @@ export default function CustomerDetailPage() {
     return activePackage?.id || null;
   };
 
-  // Calculate new expiry date based on form inputs
+  const getBaseExpiryDate = (): Date => {
+    const now = new Date();
+    if (!customerData?.billing?.expiryDate) return now;
+    const oldExpireDate = new Date(customerData.billing.expiryDate);
+    return oldExpireDate.getTime() > now.getTime() ? oldExpireDate : now;
+  };
+
+  // Calculate new expiry date based on form inputs and tenant's expiryMode
   const calculateNewExpiryDate = (): string | null => {
     if (!customerData || !customerData.billing.expiryDate) return null;
-    
-    const oldExpireDate = new Date(customerData.billing.expiryDate);
+
+    const baseDate = getBaseExpiryDate();
     let newExpireDate: Date;
 
     if (renewForm.billing_cycle === 'Monthly') {
       if (!renewForm.no_of_month || renewForm.no_of_month < 1) return null;
-      newExpireDate = new Date(oldExpireDate);
-      newExpireDate.setMonth(newExpireDate.getMonth() + renewForm.no_of_month);
+      newExpireDate = new Date(baseDate);
+      if (expiryMode === 'calendar_month') {
+        const origDay = baseDate.getDate();
+        newExpireDate.setDate(1);
+        newExpireDate.setMonth(newExpireDate.getMonth() + renewForm.no_of_month);
+        const maxDay = new Date(newExpireDate.getFullYear(), newExpireDate.getMonth() + 1, 0).getDate();
+        newExpireDate.setDate(Math.min(origDay, maxDay));
+      } else {
+        newExpireDate.setDate(newExpireDate.getDate() + renewForm.no_of_month * 30);
+      }
     } else {
       // Day-based
       if (!renewForm.selected_days || renewForm.selected_days < 1) return null;
-      newExpireDate = new Date(oldExpireDate);
+      newExpireDate = new Date(baseDate);
       newExpireDate.setDate(newExpireDate.getDate() + renewForm.selected_days);
     }
 
@@ -723,11 +751,17 @@ export default function CustomerDetailPage() {
     (customerData?.customer?.ownerRole && ['reseller', 'agent', 'dealer', 'sub_reseller'].includes(String(customerData.customer.ownerRole).toLowerCase()) ? customerData.customer.ownerName : null) ||
     'Reseller';
 
+  const renewDaysInMonth = (() => {
+    if (expiryMode !== 'calendar_month') return 30;
+    const base = getBaseExpiryDate();
+    return new Date(base.getFullYear(), base.getMonth() + 1, 0).getDate();
+  })();
+
   const renewBillAmount =
     renewForm.billing_cycle === 'Monthly' && renewForm.no_of_month
       ? Math.round(renewForm.plan_price * renewForm.no_of_month)
       : renewForm.billing_cycle === 'Day-based' && renewForm.selected_days
-      ? Math.round((renewForm.plan_price / 30) * renewForm.selected_days)
+      ? Math.round((renewForm.plan_price / renewDaysInMonth) * renewForm.selected_days)
       : 0;
 
   const handleRenew = async () => {

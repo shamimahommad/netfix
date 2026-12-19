@@ -117,6 +117,70 @@ class BillingCronService {
             'autoReminderEnabled'  => ($rows['auto_reminder_enabled'] ?? '1') === '1',
             'reminderDaysBefore'   => self::normalizeReminderDays($rows['reminder_days_before'] ?? '3,1'),
             'reminderTemplate'     => $template !== '' ? $template : self::DEFAULT_REMINDER_TEMPLATE,
+            'expiryMode'           => (($rows['expiry_mode'] ?? '') === 'calendar_month') ? 'calendar_month' : '30_days',
+        ];
+    }
+
+    /**
+     * Get tenant's configured expiry calculation mode ('30_days' or 'calendar_month').
+     */
+    public static function getExpiryMode(int $tenantId): string {
+        if ($tenantId <= 0) {
+            return '30_days';
+        }
+        $db = Database::getConnection();
+        $stmt = $db->prepare("SELECT setting_value FROM tenant_settings WHERE tenant_id = :tid AND setting_key = 'expiry_mode' LIMIT 1");
+        $stmt->execute(['tid' => $tenantId]);
+        $val = $stmt->fetchColumn();
+        return ($val === 'calendar_month') ? 'calendar_month' : '30_days';
+    }
+
+    /**
+     * Add calendar months while clamping end-of-month dates (e.g., Jan 31 + 1 month -> Feb 28/29).
+     */
+    public static function addCalendarMonths(int $baseTimestamp, int $months): int {
+        $months = max(1, $months);
+        $dt = (new DateTimeImmutable('@' . $baseTimestamp))->setTimezone(new DateTimeZone(date_default_timezone_get()));
+        $origDay = (int)$dt->format('j');
+        $targetFirst = $dt->modify('first day of this month')->modify("+{$months} months");
+        $maxDay = (int)$targetFirst->format('t');
+        $day = min($origDay, $maxDay);
+        return $targetFirst->setDate((int)$targetFirst->format('Y'), (int)$targetFirst->format('n'), $day)
+            ->setTime((int)$dt->format('H'), (int)$dt->format('i'), (int)$dt->format('s'))
+            ->getTimestamp();
+    }
+
+    /**
+     * Calculate new expiry timestamp, days-in-month divisor, and pro-rated amount for a tenant.
+     */
+    public static function calculateExpiryAndPricing(
+        int $tenantId,
+        int $baseTimestamp,
+        bool $isDayBased,
+        int $months,
+        int $days,
+        float $unitPrice
+    ): array {
+        $mode = self::getExpiryMode($tenantId);
+        $daysInMonth = ($mode === 'calendar_month') ? (int)date('t', $baseTimestamp) : 30;
+
+        if ($isDayBased) {
+            $newExpireTimestamp = strtotime("+{$days} days", $baseTimestamp);
+            $amount = round(($unitPrice / $daysInMonth) * $days, 2);
+        } else {
+            $months = max(1, $months);
+            $newExpireTimestamp = ($mode === 'calendar_month')
+                ? self::addCalendarMonths($baseTimestamp, $months)
+                : strtotime('+' . ($months * 30) . ' days', $baseTimestamp);
+            $amount = round($unitPrice * $months, 2);
+        }
+
+        return [
+            'expiryMode'         => $mode,
+            'daysInMonth'        => $daysInMonth,
+            'newExpireTimestamp' => $newExpireTimestamp,
+            'newExpireDate'      => date('Y-m-d H:i:s', $newExpireTimestamp),
+            'amount'             => $amount,
         ];
     }
 
@@ -129,6 +193,11 @@ class BillingCronService {
         $cutoffAction = !empty($settings['cutoffAction']) ? trim((string)$settings['cutoffAction']) : null;
         if ($cutoffAction !== null && !in_array($cutoffAction, ['disable_secret', 'suspended_profile'], true)) {
             $cutoffAction = 'disable_secret';
+        }
+
+        $expiryMode = isset($settings['expiryMode']) ? trim((string)$settings['expiryMode']) : null;
+        if ($expiryMode !== null && !in_array($expiryMode, ['30_days', 'calendar_month'], true)) {
+            $expiryMode = '30_days';
         }
 
         $map = [
@@ -147,6 +216,7 @@ class BillingCronService {
             'auto_reminder_enabled'  => isset($settings['autoReminderEnabled']) ? ($settings['autoReminderEnabled'] ? '1' : '0') : null,
             'reminder_days_before'   => isset($settings['reminderDaysBefore']) ? self::normalizeReminderDays((string)$settings['reminderDaysBefore']) : null,
             'reminder_template'      => isset($settings['reminderTemplate']) ? trim((string)$settings['reminderTemplate']) : null,
+            'expiry_mode'            => $expiryMode,
         ];
 
         $stmt = $db->prepare("INSERT INTO tenant_settings (tenant_id, setting_key, setting_value) 

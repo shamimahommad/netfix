@@ -16,6 +16,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { billingService } from '@/services/billing.service';
+import { billingCronService } from '@/services/billingCron.service';
 import { PageHeader, SortableTableHeader, BulkRenewProgressModal } from '@/components/common';
 import { runChunkedBulkRenew, type BulkRenewCustomerInfo, type BulkRenewProgressState } from '@/lib/bulkRenewRunner';
 import ModernCheckbox from '@/components/common/ModernCheckbox';
@@ -111,6 +112,17 @@ export default function BulkCustomerRenewPage() {
       setIsLoading(false);
     }
   }, [activeTab, toast]);
+
+  useEffect(() => {
+    billingCronService
+      .status()
+      .then((res) => {
+        if (res?.settings?.expiryMode === 'calendar_month') {
+          setExpiryMode('calendar_month');
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     loadAccounts();
@@ -214,32 +226,52 @@ export default function BulkCustomerRenewPage() {
     return customers.filter((c: any) => selectedIds.has(String(c.customer_id ?? c.customerId ?? '')));
   }, [customers, selectedIds]);
 
+  const [expiryMode, setExpiryMode] = useState<'30_days' | 'calendar_month'>('30_days');
+
+  const getBaseDate = (currentExpiry?: string | null): Date => {
+    const now = new Date();
+    if (!currentExpiry) return now;
+    const curr = new Date(currentExpiry);
+    return curr.getTime() > now.getTime() ? curr : now;
+  };
+
   const calculateRowCost = useCallback(
-    (monthlyPrice: number) => {
+    (monthlyPrice: number, currentExpiry?: string | null) => {
       if (monthlyPrice <= 0) return 0;
       if (parsedPeriod.isDayBased) {
-        return Math.max(1, Math.round((monthlyPrice / 30) * parsedPeriod.days));
+        const base = getBaseDate(currentExpiry);
+        const daysInMonth =
+          expiryMode === 'calendar_month'
+            ? new Date(base.getFullYear(), base.getMonth() + 1, 0).getDate()
+            : 30;
+        return Math.max(1, Math.round((monthlyPrice / daysInMonth) * parsedPeriod.days));
       }
       return Math.round(monthlyPrice * parsedPeriod.months * 100) / 100;
     },
-    [parsedPeriod]
+    [parsedPeriod, expiryMode]
   );
 
   const totalRenewalAmount = useMemo(() => {
     return selectedCustomersList.reduce((sum, c: any) => {
       const price = parseFloat(String(c.bill_amount || c.package_price || 0)) || 0;
-      return sum + calculateRowCost(price);
+      return sum + calculateRowCost(price, c.expiry_date || c.expiryDate);
     }, 0);
   }, [selectedCustomersList, calculateRowCost]);
 
   // Helper to project new expiry date
   const getProjectedExpiry = (currentExpiry: string | null | undefined): string => {
     if (!currentExpiry || isLifetimeExpiry(currentExpiry)) return 'Lifetime';
-    const now = new Date();
-    const curr = new Date(currentExpiry);
-    const base = curr > now ? curr : now;
+    const base = getBaseDate(currentExpiry);
     const projected = new Date(base);
-    projected.setDate(projected.getDate() + parsedPeriod.days);
+    if (!parsedPeriod.isDayBased && expiryMode === 'calendar_month') {
+      const origDay = base.getDate();
+      projected.setDate(1);
+      projected.setMonth(projected.getMonth() + parsedPeriod.months);
+      const maxDay = new Date(projected.getFullYear(), projected.getMonth() + 1, 0).getDate();
+      projected.setDate(Math.min(origDay, maxDay));
+    } else {
+      projected.setDate(projected.getDate() + parsedPeriod.days);
+    }
     return projected.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
   };
 
@@ -632,8 +664,8 @@ export default function BulkCustomerRenewPage() {
                   const id = String(c.customer_id ?? c.customerId ?? '');
                   const isSelected = selectedIds.has(id);
                   const monthlyPrice = parseFloat(String(c.bill_amount || c.package_price || 0)) || 0;
-                  const chargeCost = calculateRowCost(monthlyPrice);
                   const currentExp = c.expiry_date || c.expiryDate;
+                  const chargeCost = calculateRowCost(monthlyPrice, currentExp);
                   const projectedExp = getProjectedExpiry(currentExp);
 
                   return (

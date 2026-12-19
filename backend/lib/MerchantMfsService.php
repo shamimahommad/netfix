@@ -768,13 +768,26 @@ class MerchantMfsService {
                 $invId = (int)$db->lastInsertId();
             }
 
-            $daysToAdd = $months * 30;
+            require_once __DIR__ . '/BillingCronService.php';
+            $baseExpTs = (!empty($customer['expires_at']) && strtotime($customer['expires_at']) > time())
+                ? strtotime($customer['expires_at'])
+                : time();
+            $calcOnline = BillingCronService::calculateExpiryAndPricing(
+                (int)$tenantId,
+                $baseExpTs,
+                false,
+                $months,
+                0,
+                (float)$amount
+            );
+            $newOnlineExpireDate = $calcOnline['newExpireDate'];
+
             $db->prepare("UPDATE customer_services
-                SET expires_at = DATE_ADD(GREATEST(COALESCE(expires_at, NOW()), NOW()), INTERVAL :days DAY),
+                SET expires_at = :exp,
                     status = 'active',
                     updated_at = NOW()
                 WHERE customer_id = :cid AND tenant_id = :tid")
-               ->execute(['days' => $daysToAdd, 'cid' => $customerId, 'tid' => $tenantId]);
+               ->execute(['exp' => $newOnlineExpireDate, 'cid' => $customerId, 'tid' => $tenantId]);
 
             $db->prepare("UPDATE customers SET status = 'active', billing_status = 'Paid', updated_at = NOW() WHERE customer_id = :cid AND tenant_id = :tid")
                ->execute(['cid' => $customerId, 'tid' => $tenantId]);

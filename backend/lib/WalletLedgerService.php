@@ -478,7 +478,8 @@ class WalletLedgerService {
         ?string $invoiceNumber = null,
         ?int $tenantId = null,
         int $months = 1,
-        ?int $days = null
+        ?int $days = null,
+        ?int $daysInMonth = null
     ): array {
         $db = Database::getConnection();
         $actorUser = HierarchySecurityService::getUser($actorUserId);
@@ -528,7 +529,8 @@ class WalletLedgerService {
 
         $isDayBased = ($days !== null && $days > 0);
         if ($isDayBased) {
-            $durationFactor = $days / 30.0;
+            $divisorDays = ($daysInMonth !== null && $daysInMonth > 0) ? $daysInMonth : 30;
+            $durationFactor = $days / (float)$divisorDays;
             $actorCost = round($actorCost * $durationFactor, 2);
             $periodLabel = "{$days} Day(s)";
         } else {

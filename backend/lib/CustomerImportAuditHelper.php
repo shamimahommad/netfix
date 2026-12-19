@@ -198,6 +198,7 @@ class CustomerImportAuditHelper {
         $invAmount = 0.00;
         $invBase = 0.00;
         $rechargeRef = null;
+        $importDaysInMonth = 30;
 
         if (!$zeroAmountImport) {
             if (!$isExpired && $effectiveExpiry !== '') {
@@ -205,14 +206,17 @@ class CustomerImportAuditHelper {
                 $expTs   = strtotime(date('Y-m-d', strtotime($effectiveExpiry)) . ' 00:00:00');
                 $diffDays = (int)round(($expTs - $todayTs) / 86400);
                 $rechargeDays = max(1, $diffDays);
-                if ($rechargeDays >= 29 && $rechargeDays <= 31) {
+                require_once __DIR__ . '/BillingCronService.php';
+                $importExpiryMode = BillingCronService::getExpiryMode($tenantId);
+                $importDaysInMonth = ($importExpiryMode === 'calendar_month') ? (int)date('t', $todayTs) : 30;
+                if ($rechargeDays >= ($importDaysInMonth - 1) && $rechargeDays <= ($importDaysInMonth + 1)) {
                     $daysParam = null;
                     $monthsParam = 1;
                     $invAmount = round($packagePrice, 2);
                 } else {
                     $daysParam = $rechargeDays;
                     $monthsParam = 1;
-                    $invAmount = round(($packagePrice / 30.0) * $rechargeDays, 2);
+                    $invAmount = round(($packagePrice / $importDaysInMonth) * $rechargeDays, 2);
                 }
             } elseif ($importAs === 'postpaid') {
                 $invAmount = round($packagePrice, 2);
@@ -234,7 +238,8 @@ class CustomerImportAuditHelper {
                 $invNumber,
                 $tenantId,
                 $monthsParam,
-                $daysParam
+                $daysParam,
+                $importDaysInMonth
             );
             $rechargeRef = $rechargeRes['recharge_ref'] ?? null;
             if (isset($rechargeRes['actor_deduction'])) {

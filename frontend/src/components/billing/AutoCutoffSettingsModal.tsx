@@ -119,6 +119,48 @@ export const AutoCutoffSettingsModal: React.FC<AutoCutoffSettingsModalProps> = (
             </label>
           </div>
 
+          {/* Expiry & Billing Cycle Mode */}
+          <div className="space-y-2">
+            <label className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+              Expiry &amp; Billing Cycle Mode
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {[
+                {
+                  val: '30_days' as const,
+                  title: 'Fixed 30 Days',
+                  desc: '1 Month = +30 days. Daily rate = Price ÷ 30.',
+                },
+                {
+                  val: 'calendar_month' as const,
+                  title: 'Calendar Monthly (Date-to-Date)',
+                  desc: 'Same date next month (e.g. 10th to 10th). Daily rate = Price ÷ month days (28/29/30/31).',
+                },
+              ].map((opt) => {
+                const selected = (formData.expiryMode || '30_days') === opt.val;
+                return (
+                  <button
+                    key={opt.val}
+                    type="button"
+                    onClick={() => setFormData({ ...formData, expiryMode: opt.val })}
+                    className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer ${
+                      selected
+                        ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/30 ring-2 ring-blue-500/20'
+                        : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 hover:border-slate-300 dark:hover:border-slate-700'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-slate-900 dark:text-white">{opt.title}</span>
+                      {selected && <CheckCircle2 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />}
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{opt.desc}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Daily Cutoff Time */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">

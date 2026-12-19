@@ -311,8 +311,25 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
             throw new DomainException('Selected package has invalid server price configuration');
         }
 
+        // Calculate base time and new expiry date using tenant's expiry_mode ('30_days' or 'calendar_month')
+        require_once __DIR__ . '/../lib/BillingCronService.php';
+        $baseTime = time();
+        if ($currentService && !empty($currentService['expires_at']) && strtotime($currentService['expires_at']) > time()) {
+            $baseTime = strtotime($currentService['expires_at']);
+        }
+        $calcPricing = BillingCronService::calculateExpiryAndPricing(
+            (int)$effectiveTenantId,
+            $baseTime,
+            $isDayBased,
+            $months,
+            $days,
+            $monthlyPrice
+        );
+        $daysInMonth = (int)$calcPricing['daysInMonth'];
+        $newExpireDate = $calcPricing['newExpireDate'];
+
         if ($isDayBased) {
-            $calc = ($monthlyPrice / 30) * $days;
+            $calc = ($monthlyPrice / $daysInMonth) * $days;
             $totalAmount = (float)round($calc);
             if ($totalAmount < 1) {
                 $totalAmount = max(1.0, round($calc, 2));
@@ -330,14 +347,6 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
             $renewMode = 'RENEW';
             $bCycleDb = 'monthly';
         }
-
-        // Calculate new expiry date
-        $baseTime = time();
-        if ($currentService && !empty($currentService['expires_at']) && strtotime($currentService['expires_at']) > time()) {
-            $baseTime = strtotime($currentService['expires_at']);
-        }
-        $newExpireTimestamp = strtotime("+{$days} days", $baseTime);
-        $newExpireDate = date('Y-m-d H:i:s', $newExpireTimestamp);
 
         $isCreditDue = !empty($data['is_credit_due']) || !empty($data['credit_due']);
 
@@ -429,7 +438,8 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
                 $invNumber,
                 (int)$effectiveTenantId,
                 $renewMonthsParam,
-                $renewDaysParam
+                $renewDaysParam,
+                $daysInMonth
             );
             $rechargeRef = $rechargeResult['recharge_ref'] ?? null;
             $actorDeduction = (float)($rechargeResult['actor_deduction'] ?? $totalAmount);
