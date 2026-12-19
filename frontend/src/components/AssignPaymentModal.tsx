@@ -61,6 +61,37 @@ export default function AssignPaymentModal({
   const gateway = payment.method || payment.gateway || 'MFS';
   const rawRef = payment.raw_reference || payment.description || payment.merchantInvoiceNumber || '';
 
+  const selectedPackagePrice = Number(
+    selectedCustomer?.package_price ??
+      (selectedCustomer as any)?.packagePrice ??
+      selectedCustomer?.bill_amount ??
+      (selectedCustomer as any)?.billAmount ??
+      0
+  );
+  const selectedExpiry =
+    selectedCustomer?.expiry_date ||
+    (selectedCustomer as any)?.expiryDate ||
+    (selectedCustomer as any)?.service?.expiresAt ||
+    null;
+
+  const visibleMonths = [1, 2, 3].filter(
+    (m) => m === 1 || (selectedCustomer && selectedPackagePrice > 0 && amount >= selectedPackagePrice * m)
+  );
+
+  const handleSelectCustomer = (c: Customer) => {
+    setSelectedCustomer(c);
+    setSearchResults([]);
+    const pkgPrice = Number(
+      c.package_price ?? (c as any).packagePrice ?? c.bill_amount ?? (c as any).billAmount ?? 0
+    );
+    if (pkgPrice > 0 && amount > 0) {
+      const affordable = Math.min(3, Math.max(1, Math.floor(amount / pkgPrice)));
+      setMonths(affordable);
+    } else {
+      setMonths(1);
+    }
+  };
+
   const handleSearchChange = (val: string) => {
     setSearchQuery(val);
     setErrorMsg(null);
@@ -236,10 +267,7 @@ export default function AssignPaymentModal({
                       return (
                         <div
                           key={cid}
-                          onClick={() => {
-                            setSelectedCustomer(c);
-                            setSearchResults([]);
-                          }}
+                          onClick={() => handleSelectCustomer(c)}
                           className="p-3 hover:bg-amber-50/60 dark:hover:bg-slate-700/60 cursor-pointer transition-colors flex items-center justify-between text-xs"
                         >
                           <div className="flex items-center gap-2.5">
@@ -284,6 +312,7 @@ export default function AssignPaymentModal({
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400">
                         Phone: {selectedCustomer.phone || '—'}
+                        {selectedPackagePrice > 0 ? ` • Plan: ৳${selectedPackagePrice.toLocaleString()}/mo` : ''}
                       </div>
                     </div>
                   </div>
@@ -297,8 +326,8 @@ export default function AssignPaymentModal({
                   <div>
                     <span className="text-slate-400 block text-[10px]">Current Expiry:</span>
                     <span className="font-semibold text-slate-700 dark:text-slate-300">
-                      {selectedCustomer.service?.expiresAt
-                        ? new Date(selectedCustomer.service.expiresAt).toLocaleDateString('en-US', {
+                      {selectedExpiry
+                        ? new Date(selectedExpiry).toLocaleDateString('en-US', {
                             month: 'short',
                             day: 'numeric',
                             year: 'numeric',
@@ -312,7 +341,7 @@ export default function AssignPaymentModal({
                       New Expiry (+{months * 30} Days):
                     </span>
                     <span className="font-bold text-emerald-700 dark:text-emerald-300 font-mono">
-                      {calculateNewExpiry(selectedCustomer.service?.expiresAt, months)}
+                      {calculateNewExpiry(selectedExpiry, months)}
                     </span>
                   </div>
                 </div>
@@ -325,8 +354,16 @@ export default function AssignPaymentModal({
             <label className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
               Extension Duration
             </label>
-            <div className="grid grid-cols-3 gap-2">
-              {[1, 2, 3].map((m) => (
+            <div
+              className={`grid gap-2 ${
+                visibleMonths.length === 1
+                  ? 'grid-cols-1'
+                  : visibleMonths.length === 2
+                    ? 'grid-cols-2'
+                    : 'grid-cols-3'
+              }`}
+            >
+              {visibleMonths.map((m) => (
                 <button
                   key={m}
                   type="button"
