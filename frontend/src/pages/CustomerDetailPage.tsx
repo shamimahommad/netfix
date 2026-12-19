@@ -396,7 +396,7 @@ export default function CustomerDetailPage() {
 
   useEffect(() => {
     billingCronService
-      .status()
+      .getStatus()
       .then((res) => {
         if (res?.settings?.expiryMode === 'calendar_month') {
           setExpiryMode('calendar_month');
