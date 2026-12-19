@@ -266,6 +266,8 @@ export default function ImportPage() {
   const [csvDefaultRouter, setCsvDefaultRouter] = useState<string>('');
   const [csvDefaultPackage, setCsvDefaultPackage] = useState<string>('');
   const [csvDefaultArea, setCsvDefaultArea] = useState<string>('');
+  const [csvDistrict, setCsvDistrict] = useState<string>('');
+  const [csvThana, setCsvThana] = useState<string>('');
 
   const isAdminRoleCode = (roleCode?: string) =>
     ['admin', 'isp_admin', 'tenant_admin', 'manager', 'super_admin', 'saas_admin'].includes(
@@ -330,11 +332,13 @@ export default function ImportPage() {
         }
       }
 
-      if (pkgRes.status === 'fulfilled' && pkgRes.value.packages) {
-        setPackages(pkgRes.value.packages);
-        if (pkgRes.value.packages.length > 0) {
-          setMtDefaultPackage(String(pkgRes.value.packages[0].packageId));
-          setCsvDefaultPackage(String(pkgRes.value.packages[0].packageId));
+      if (pkgRes.status === 'fulfilled') {
+        const pkgList = (pkgRes.value as any)?.data || pkgRes.value?.packages || [];
+        setPackages(pkgList);
+        if (pkgList.length > 0) {
+          const firstPkgId = String(pkgList[0].packageId || pkgList[0].id || '');
+          setMtDefaultPackage(firstPkgId);
+          setCsvDefaultPackage(firstPkgId);
         }
       }
 
@@ -613,8 +617,8 @@ export default function ImportPage() {
           return '';
         };
 
-        const name = getVal('name', 'full_name', 'client_name', 'customer_name');
-        const pppoe_id = getVal('pppoe_id', 'username', 'user_id', 'pppoe_user', 'id', 'user');
+        const name = getVal('name', 'full_name', 'client_name', 'customer_name', 'customer name');
+        const pppoe_id = getVal('pppoe_id', 'username', 'user_id', 'pppoe_user', 'pppoe', 'id', 'user');
         const pkg = getVal('package', 'plan', 'package_name', 'profile');
         const pppoe_pass = getVal('pppoe_pass', 'password', 'pass', 'pwd');
         const mobile = getVal('mobile', 'phone', 'mobile_no', 'phone_number', 'contact');
@@ -625,7 +629,7 @@ export default function ImportPage() {
         const status = getVal('status', 'state');
         const router = getVal('router', 'server', 'mikrotik');
         const join_date = getVal('join_date', 'connection_date', 'date');
-        const expiry_date = getVal('expiry_date', 'expire_date', 'expiry');
+        const expiry_date = getVal('expiry_date', 'expire_date', 'expire date', 'expiry');
         const monthly_bill = getVal('monthly_bill', 'bill', 'price', 'amount');
         const email = getVal('email', 'mail');
         const remarks = getVal('remarks', 'note', 'notes');
@@ -792,6 +796,8 @@ export default function ImportPage() {
         defaultDeviceId: csvDefaultRouter || undefined,
         defaultPackageId: csvDefaultPackage || undefined,
         defaultAreaId: csvDefaultArea || undefined,
+        district: csvDistrict || undefined,
+        thana: csvThana || undefined,
       });
 
       if (res.success) {
@@ -1604,6 +1610,50 @@ export default function ImportPage() {
                 </label>
               </div>
 
+              {/* District & Thana/Upazila (Optional) */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-slate-100 dark:border-slate-800">
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
+                    District (Optional)
+                  </label>
+                  <select
+                    value={csvDistrict}
+                    onChange={(e) => {
+                      setCsvDistrict(e.target.value);
+                      setCsvThana('');
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
+                  >
+                    <option value="">-- Select District (Optional) --</option>
+                    {BD_DISTRICTS.map((d) => (
+                      <option key={d.districtEn} value={d.districtEn}>
+                        {d.districtEn}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
+                    Thana / Upazila (Optional)
+                  </label>
+                  <select
+                    value={csvThana}
+                    onChange={(e) => setCsvThana(e.target.value)}
+                    disabled={!csvDistrict}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <option value="">{csvDistrict ? '-- Select Thana/Upazila --' : '-- Select District First --'}</option>
+                    {csvDistrict &&
+                      getThanaNamesForDistrict(csvDistrict).map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              </div>
+
               {/* Fallback Defaults (Smart ISP feature) */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-3 border-t border-slate-100 dark:border-slate-800">
                 <div>
@@ -1635,11 +1685,15 @@ export default function ImportPage() {
                     onChange={(e) => setCsvDefaultPackage(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100"
                   >
-                    {packages.map((p) => (
-                      <option key={p.packageId} value={p.packageId}>
-                        {p.packageName} ({p.price} ৳)
-                      </option>
-                    ))}
+                    {packages.map((p) => {
+                      const pId = String((p as any).packageId || p.id || '');
+                      const pName = (p as any).packageName || p.name || p.profileName || 'Package';
+                      return (
+                        <option key={pId} value={pId}>
+                          {pName} ({p.price} ৳)
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
 

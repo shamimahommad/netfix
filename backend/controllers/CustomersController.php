@@ -2835,6 +2835,8 @@ require_once __DIR__ . '/../lib/RedisClient.php';
         $defaultDeviceId = $data['defaultDeviceId'] ?? null;
         $defaultPackageId = $data['defaultPackageId'] ?? null;
         $defaultAreaId = $data['defaultAreaId'] ?? null;
+        $globalDistrict = !empty($data['district']) ? trim((string)$data['district']) : null;
+        $globalThana = !empty($data['thana']) ? trim((string)$data['thana']) : null;
 
         $db = Database::getConnection();
         ActivityLogger::ensureTable($db);
@@ -2858,9 +2860,12 @@ require_once __DIR__ . '/../lib/RedisClient.php';
             $ownerLevel = $ownerCtx['ownerLevel'];
             $ownerPath = $ownerCtx['ownerPath'];
 
+            $hasTenantScope = !empty($tenantId);
+            $isSaasGlobal = (!$hasTenantScope && $role === 'saas_admin') ? 1 : 0;
+
             // Pre-fetch routers for tenant
-            $routerStmt = $db->prepare("SELECT network_device_id, LOWER(device_name) as dname, management_ip FROM network_devices WHERE tenant_id = :tid OR :is_saas = 1");
-            $routerStmt->execute(['tid' => $tenantId, 'is_saas' => ($user['role'] === 'saas_admin' ? 1 : 0)]);
+            $routerStmt = $db->prepare("SELECT network_device_id, LOWER(device_name) as dname, management_ip FROM network_devices WHERE tenant_id = :tid OR :is_saas_global = 1");
+            $routerStmt->execute(['tid' => $tenantId, 'is_saas_global' => $isSaasGlobal]);
             $routerMap = [];
             $firstRouterId = null;
             while ($r = $routerStmt->fetch()) {
@@ -2870,17 +2875,19 @@ require_once __DIR__ . '/../lib/RedisClient.php';
             }
 
             // Pre-fetch packages for tenant
-            $pkgStmt = $db->prepare("SELECT access_profile_id, LOWER(name) as pname, LOWER(profile_name) as pprof, price FROM access_profiles WHERE tenant_id = :tid OR :is_saas = 1");
-            $pkgStmt->execute(['tid' => $tenantId, 'is_saas' => ($user['role'] === 'saas_admin' ? 1 : 0)]);
+            $pkgStmt = $db->prepare("SELECT access_profile_id, LOWER(profile_name) as pprof, LOWER(COALESCE(mikrotik_profile_name, '')) as mprof, price FROM access_profiles WHERE tenant_id = :tid OR :is_saas_global = 1");
+            $pkgStmt->execute(['tid' => $tenantId, 'is_saas_global' => $isSaasGlobal]);
             $pkgMap = [];
             $pkgPrices = [];
             $firstPkgId = null;
             while ($p = $pkgStmt->fetch()) {
                 if (!$firstPkgId) $firstPkgId = $p['access_profile_id'];
-                $pkgMap[trim($p['pname'])] = $p['access_profile_id'];
                 $pkgPrices[$p['access_profile_id']] = (float)$p['price'];
                 if (!empty($p['pprof'])) {
                     $pkgMap[trim($p['pprof'])] = $p['access_profile_id'];
+                }
+                if (!empty($p['mprof'])) {
+                    $pkgMap[trim($p['mprof'])] = $p['access_profile_id'];
                 }
             }
 
@@ -2907,8 +2914,8 @@ require_once __DIR__ . '/../lib/RedisClient.php';
 
             // Prepared statements
             $stmtCustomer = $db->prepare("INSERT INTO customers 
-                (tenant_id, customer_code, customer_type, full_name, email, phone, installation_address, status, billing_status, connection_date, owner_id, owner_role, owner_role_level, owner_path, metadata, created_by)
-                VALUES (:tid, :code, :type, :name, :email, :phone, :addr, :status, :bstatus, :conn_date, :oid, :orole, :olevel, :opath, :meta, :created_by)");
+                (tenant_id, customer_code, customer_type, full_name, email, phone, installation_address, city, state_province, district, thana, status, billing_status, connection_date, owner_id, owner_role, owner_role_level, owner_path, metadata, created_by)
+                VALUES (:tid, :code, :type, :name, :email, :phone, :addr, :city, :state_prov, :district, :thana, :status, :bstatus, :conn_date, :oid, :orole, :olevel, :opath, :meta, :created_by)");
 
             $stmtService = $db->prepare("INSERT INTO customer_services 
                 (tenant_id, customer_id, access_profile_id, network_device_id, protocol, billing_cycle, status, starts_at, expires_at, created_by)
@@ -3009,6 +3016,9 @@ require_once __DIR__ . '/../lib/RedisClient.php';
                     $status = 'active';
                 }
 
+                $rowDistrict = !empty($row['district']) ? trim((string)$row['district']) : $globalDistrict;
+                $rowThana = !empty($row['thana']) ? trim((string)$row['thana']) : $globalThana;
+
                 // Insert customer
                 $stmtCustomer->execute([
                     'tid' => $tenantId,
@@ -3018,6 +3028,10 @@ require_once __DIR__ . '/../lib/RedisClient.php';
                     'email' => $email,
                     'phone' => $phone ?: '01700000000',
                     'addr' => $address,
+                    'city' => $rowDistrict,
+                    'state_prov' => $rowThana,
+                    'district' => $rowDistrict,
+                    'thana' => $rowThana,
                     'status' => $status,
                     'bstatus' => $billingStatus,
                     'conn_date' => $joinDate,
@@ -3028,6 +3042,8 @@ require_once __DIR__ . '/../lib/RedisClient.php';
                     'meta' => json_encode([
                         'service_area_id' => $areaId,
                         'zone' => $row['zone'] ?? null,
+                        'district' => $rowDistrict,
+                        'thana' => $rowThana,
                         'onu_mac' => $row['onu_mac'] ?? null,
                         'ip_address' => $row['ip_address'] ?? null,
                         'remarks' => $row['remarks'] ?? null,
