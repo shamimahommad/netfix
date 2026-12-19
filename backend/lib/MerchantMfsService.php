@@ -249,6 +249,18 @@ class MerchantMfsService {
             if ($matched) {
                 return $matched;
             }
+
+            // Fallback: allow customer phone number in the payment Reference field (e.g. 017..., 88017..., +88017...)
+            $refNormPhone = self::normalizePhone($refClean);
+            if (strlen($refNormPhone) === 11) {
+                $matchedByRefPhone = $findBySql(
+                    "REPLACE(REPLACE(REPLACE(c.phone, '+88', ''), '-', ''), ' ', '') LIKE :ph",
+                    ['ph' => '%' . $refNormPhone]
+                );
+                if ($matchedByRefPhone) {
+                    return $matchedByRefPhone;
+                }
+            }
         }
 
         if ($allowSenderPhoneMatch) {
