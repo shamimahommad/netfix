@@ -170,6 +170,16 @@ class SmsController {
         }
 
         $db = Database::getConnection();
+        $smsMode = ($tenantId > 0) ? SmsService::getTenantSmsMode($db, (int)$tenantId) : 'own';
+        $gatewaySettings = SmsService::getGatewaySettings($db, (int)$tenantId);
+        if (!$gatewaySettings || trim((string)($gatewaySettings['api_key'] ?? '')) === '') {
+            $msg = $smsMode === 'global'
+                ? 'Mugdho SMS gateway is not configured or active.'
+                : 'No SMS gateway configured. Please add an SMS gateway first.';
+            Response::error($msg, 400);
+            return;
+        }
+
         $smsType = $data['smsType'] ?? 'general';
         $res = SmsService::sendBulk($db, $tenantId, $toNumbers, $message, $smsType);
 

@@ -832,18 +832,32 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
         $callerId = (int)$user['user_id'];
         HierarchySecurityService::requirePermission($callerId, 'can_view_invoice');
 
-        $scope = HierarchySecurityService::getDownwardScopeClause($callerId, $tenantId ? (int)$tenantId : null, 'c', 'u');
+        $callerLevel = HierarchySecurityService::getHierarchyLevel($user['role'] ?? '');
+        $isLevel0 = ($callerLevel === 0 || strtolower($user['role'] ?? '') === 'saas_admin');
         $where = ["i.tenant_id = :tid"];
-        $params = array_merge(['tid' => $tenantId], $scope['params']);
-        if (!empty($scope['whereSql'])) {
-            $where[] = $scope['whereSql'];
+        $params = ['tid' => $tenantId];
+
+        if (!$isLevel0) {
+            $callerUser = HierarchySecurityService::getUser($callerId) ?: $user;
+            $rawPath = $callerUser['hierarchy_path'] ?? "/{$callerId}/";
+            $userPath = '/' . trim($rawPath, '/') . '/';
+            $params['scope_uid'] = $callerId;
+            $params['scope_path_wildcard'] = $userPath . '%';
+            $where[] = "(
+                i.charged_user_id = :scope_uid
+                OR i.collected_by = :scope_uid
+                OR i.created_by = :scope_uid
+                OR u_chg.hierarchy_path LIKE :scope_path_wildcard
+                OR u_coll.hierarchy_path LIKE :scope_path_wildcard
+            )";
         }
 
         // Hide downline invoices if caller has hide_downline_invoices granted
         if (HierarchySecurityService::hasPermission($callerId, 'hide_downline_invoices')) {
-            $where[] = "(c.owner_id = :direct_caller_id OR i.created_by = :direct_caller_id2)";
+            $where[] = "(i.charged_user_id = :direct_caller_id OR i.collected_by = :direct_caller_id2 OR i.created_by = :direct_caller_id3)";
             $params['direct_caller_id'] = $callerId;
             $params['direct_caller_id2'] = $callerId;
+            $params['direct_caller_id3'] = $callerId;
         }
 
         if (!empty($_GET['status']) && $_GET['status'] !== 'all') {
@@ -888,6 +902,8 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
         $countStmt = $db->prepare("SELECT COUNT(*) FROM invoices i 
             LEFT JOIN customers c ON c.customer_id = i.customer_id 
             LEFT JOIN users u ON u.user_id = c.owner_id
+            LEFT JOIN users u_chg ON u_chg.user_id = i.charged_user_id
+            LEFT JOIN users u_coll ON u_coll.user_id = COALESCE(i.collected_by, i.created_by, i.creator_id)
             WHERE {$whereSql}");
         $countStmt->execute($params);
         $total = (int)$countStmt->fetchColumn();
@@ -920,6 +936,7 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
             LEFT JOIN customer_network_accounts na ON na.customer_id = i.customer_id
             LEFT JOIN customer_services cs ON cs.customer_service_id = i.customer_service_id
             LEFT JOIN access_profiles ap ON ap.access_profile_id = cs.access_profile_id
+            LEFT JOIN users u_chg ON u_chg.user_id = i.charged_user_id
             LEFT JOIN users u_coll ON u_coll.user_id = COALESCE(i.collected_by, i.created_by, i.creator_id)
             WHERE {$whereSql}
             ORDER BY i.invoice_id DESC

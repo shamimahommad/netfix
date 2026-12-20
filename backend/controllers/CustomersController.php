@@ -1152,6 +1152,11 @@ require_once __DIR__ . '/../lib/RedisClient.php';
                 $data['clientCategory'] ?? $data['customerCategory'] ?? null,
                 is_array($data['metadata'] ?? null) ? $data['metadata'] : []
             );
+            if ($callerLevel > 0 && $clientCategory === 'free') {
+                $db->rollBack();
+                Response::error('Access Denied: Only ISP administrators can create Free customers.', 403);
+                return;
+            }
             $isFreeCategory = ($clientCategory === 'free');
             $initialBillingStatus = $isFreeCategory ? 'Paid' : 'Expired';
 
@@ -1468,6 +1473,11 @@ require_once __DIR__ . '/../lib/RedisClient.php';
         $switchedToFree = false;
         if ($rawCategoryUpdate !== null && $rawCategoryUpdate !== '') {
             $normalizedCat = self::normalizeCustomerCategory((string)$rawCategoryUpdate, $meta);
+            $callerLevel = HierarchySecurityService::getHierarchyLevel($user['role'] ?? '');
+            if ($callerLevel > 0 && $normalizedCat === 'free') {
+                Response::error('Access Denied: Only ISP administrators can set a customer to Free.', 403);
+                return;
+            }
             $fields[] = "customer_category = :ccat";
             $params['ccat'] = $normalizedCat;
             $meta['clientCategory'] = $normalizedCat;
@@ -1678,8 +1688,119 @@ require_once __DIR__ . '/../lib/RedisClient.php';
         if (!empty($data['expiryDate']) || !empty($data['expiry_date'])) {
             HierarchySecurityService::requirePermission((int)$user['user_id'], 'can_extend_date');
             $expDate = trim($data['expiryDate'] ?? $data['expiry_date']);
-            $stmtExp = $db->prepare("UPDATE customer_services SET expires_at = :exp WHERE customer_id = :cid");
-            $stmtExp->execute(['exp' => $expDate, 'cid' => $realCid]);
+            $newExpTs = strtotime($expDate);
+            if ($newExpTs === false) {
+                Response::error('Invalid expiry date format.', 400);
+                return;
+            }
+
+            $callerLevel = HierarchySecurityService::getHierarchyLevel($user['role'] ?? '');
+            $oldBaseTs = (!empty($curSvc['expires_at']) && strtotime($curSvc['expires_at']) > time())
+                ? strtotime($curSvc['expires_at'])
+                : time();
+            $addedDays = (int)ceil(($newExpTs - $oldBaseTs) / 86400);
+
+            if ($callerLevel > 0 && $addedDays > 0) {
+                $planId = (int)($data['packageId'] ?? $data['package_id'] ?? $curSvc['access_profile_id'] ?? 0);
+                if ($planId <= 0) {
+                    Response::error('Customer package not found. Cannot extend expiry without an assigned package.', 400);
+                    return;
+                }
+
+                $stmtPkg = $db->prepare("SELECT access_profile_id, profile_name, price FROM access_profiles WHERE access_profile_id = :pid AND tenant_id = :tid LIMIT 1");
+                $stmtPkg->execute(['pid' => $planId, 'tid' => $customerTenantId]);
+                $pkgRow = $stmtPkg->fetch(PDO::FETCH_ASSOC);
+                if (!$pkgRow || (float)$pkgRow['price'] <= 0) {
+                    Response::error('Selected package has invalid server price configuration.', 400);
+                    return;
+                }
+
+                require_once __DIR__ . '/../lib/BillingCronService.php';
+                require_once __DIR__ . '/../lib/WalletLedgerService.php';
+
+                $daysInMonth = (int)date('t', $oldBaseTs);
+                if ($daysInMonth <= 0) {
+                    $daysInMonth = 30;
+                }
+                $retailCalc = ((float)$pkgRow['price'] / $daysInMonth) * $addedDays;
+                $totalAmount = $retailCalc < 1 ? max(1.0, round($retailCalc, 2)) : (float)round($retailCalc);
+
+                $db->beginTransaction();
+                try {
+                    $invNumber = TenantSequenceService::generateNextCode($db, (string)$customerTenantId, 'invoice', 4);
+                    $rechargeResult = WalletLedgerService::rechargeWithMarginCascade(
+                        $callerUid,
+                        $realCid,
+                        $planId,
+                        $invNumber,
+                        $customerTenantId,
+                        1,
+                        $addedDays,
+                        $daysInMonth
+                    );
+                    $actorDeduction = (float)($rechargeResult['actor_deduction'] ?? $totalAmount);
+                    $rechargeRef = $rechargeResult['recharge_ref'] ?? null;
+
+                    $db->prepare("UPDATE customer_services SET expires_at = :exp, status = 'active' WHERE customer_id = :cid")
+                       ->execute(['exp' => $expDate, 'cid' => $realCid]);
+                    $db->prepare("UPDATE customers SET status = 'active', billing_status = 'Paid' WHERE customer_id = :cid")
+                       ->execute(['cid' => $realCid]);
+
+                    $notes = "Expiry Extension: {$addedDays} Day(s) (Package: " . ($pkgRow['profile_name'] ?? 'Plan') . ")" . ($rechargeRef ? " • Ref: {$rechargeRef}" : '');
+                    $db->prepare("INSERT INTO invoices
+                        (tenant_id, customer_id, invoice_number, invoice_no, invoice_date, due_date, status, subtotal, total_amount, paid_amount, balance_due, base_price, sell_price, collected_by, charged_user_id, renew_mode, notes, previous_expire_date, created_by)
+                        VALUES (:tid, :cid, :inv_num, :inv_no, CURDATE(), CURDATE(), 'paid', :sub, :tot, :paid, 0.00, :base, :sell, :coll, :chg, 'DAY_RENEW', :notes, :prev_exp, :uid)")
+                       ->execute([
+                           'tid' => $customerTenantId,
+                           'cid' => $realCid,
+                           'inv_num' => $invNumber,
+                           'inv_no' => $invNumber,
+                           'sub' => $totalAmount,
+                           'tot' => $totalAmount,
+                           'paid' => $totalAmount,
+                           'base' => $actorDeduction,
+                           'sell' => $totalAmount,
+                           'coll' => $callerUid,
+                           'chg' => $callerUid,
+                           'notes' => $notes,
+                           'prev_exp' => $curSvc['expires_at'] ?? null,
+                           'uid' => $callerUid,
+                       ]);
+
+                    $trxRef = 'TRX-EXT-' . strtoupper(bin2hex(random_bytes(4)));
+                    $db->prepare("INSERT INTO transactions
+                        (tenant_id, customer_id, transaction_ref, transaction_type, amount, method, initiator_user_id, initiator_role, collector_user_id, description)
+                        VALUES (:tid, :cid, :ref, 'RENEW_DEBIT', :amt, 'cash', :uid, :role, :coll, :descr)")
+                       ->execute([
+                           'tid' => $customerTenantId,
+                           'cid' => $realCid,
+                           'ref' => $trxRef,
+                           'amt' => $actorDeduction,
+                           'uid' => $callerUid,
+                           'role' => $user['role'] ?? 'reseller',
+                           'coll' => $callerUid,
+                           'descr' => "Customer expiry extension ({$addedDays} Days)",
+                       ]);
+
+                    $db->commit();
+                } catch (DomainException $de) {
+                    if ($db->inTransaction()) {
+                        $db->rollBack();
+                    }
+                    Response::error($de->getMessage(), 400);
+                    return;
+                } catch (Throwable $extErr) {
+                    if ($db->inTransaction()) {
+                        $db->rollBack();
+                    }
+                    error_log('Expiry extension billing error: ' . $extErr->getMessage());
+                    Response::error('Failed to extend expiry date.', 500);
+                    return;
+                }
+            } else {
+                $stmtExp = $db->prepare("UPDATE customer_services SET expires_at = :exp WHERE customer_id = :cid");
+                $stmtExp->execute(['exp' => $expDate, 'cid' => $realCid]);
+            }
 
             try {
                 require_once __DIR__ . '/../lib/ActivityLogger.php';
@@ -1692,7 +1813,7 @@ require_once __DIR__ . '/../lib/RedisClient.php';
                     'target_id' => (string)$realCid,
                     'target_type' => 'customer',
                     'description' => "Modified validity expiration date to {$expDate} for customer #{$realCid}",
-                    'metadata' => ['customer_id' => $realCid, 'new_expiry' => $expDate],
+                    'metadata' => ['customer_id' => $realCid, 'new_expiry' => $expDate, 'added_days' => max(0, $addedDays)],
                 ]);
             } catch (\Throwable $actErr) {}
         }

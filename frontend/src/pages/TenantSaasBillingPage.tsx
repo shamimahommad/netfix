@@ -908,7 +908,7 @@ export default function TenantSaasBillingPage() {
             <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-sm">
               <p className="text-xs font-semibold text-slate-500">SMS Gateway Mode</p>
               <p className="text-xl font-bold text-slate-900 dark:text-white mt-1">
-                {sms.smsMode === 'global' ? 'Managed SMS Pool' : 'Own SMS API'}
+                {sms.smsMode === 'global' ? 'Mugdho SMS' : 'Own SMS API'}
               </p>
               <p className="text-xs text-slate-500 mt-1">Per SMS Rate: {formatBdt(sms.ratePerSms)}</p>
             </div>

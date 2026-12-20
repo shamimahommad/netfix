@@ -703,7 +703,12 @@ class PaymentsController {
             $userPath = '/' . trim($rawPath, '/') . '/';
             $params['scope_uid'] = $callerId;
             $params['scope_path_wildcard'] = $userPath . '%';
-            $where[] = "(c.owner_id = :scope_uid OR u_owner.hierarchy_path LIKE :scope_path_wildcard OR c.owner_path LIKE :scope_path_wildcard OR t.initiator_user_id = :scope_uid OR t.collector_user_id = :scope_uid)";
+            $where[] = "(
+                t.initiator_user_id = :scope_uid
+                OR t.collector_user_id = :scope_uid
+                OR u_init.hierarchy_path LIKE :scope_path_wildcard
+                OR u_coll.hierarchy_path LIKE :scope_path_wildcard
+            )";
         }
 
         if ($userId) {
@@ -742,6 +747,7 @@ class PaymentsController {
         $countStmt = $db->prepare("SELECT COUNT(*) FROM transactions t 
             LEFT JOIN customers c ON c.customer_id = t.customer_id
             LEFT JOIN users u_owner ON u_owner.user_id = c.owner_id
+            LEFT JOIN users u_init ON u_init.user_id = t.initiator_user_id
             LEFT JOIN users u_coll ON u_coll.user_id = t.collector_user_id
             WHERE {$whereSql}");
         $countStmt->execute($params);

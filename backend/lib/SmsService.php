@@ -103,9 +103,16 @@ class SmsService {
         $smsCost = 0.0;
         $smsRate = 0.0;
 
+        if (!$isGlobalSms && (!$settings || trim((string)($settings['api_key'] ?? '')) === '')) {
+            return [
+                'success' => false,
+                'error' => 'No SMS gateway configured. Please add an active SMS gateway in Settings.',
+            ];
+        }
+
         if ($isGlobalSms) {
             if (!$settings) {
-                return ['success' => false, 'error' => 'Platform Global SMS gateway is not configured or active'];
+                return ['success' => false, 'error' => 'Mugdho SMS gateway is not configured or active'];
             }
             $db->beginTransaction();
             try {
@@ -161,10 +168,13 @@ class SmsService {
         $trxnId = 'SMS-' . date('ymd') . '-' . strtoupper(substr(uniqid(), -6));
         $errorMessage = null;
 
-        // If credentials are empty, simulate delivery safely
-        if (empty($apiKey) || $apiKey === 'sandbox_key' || $apiKey === 'test') {
+        // Only simulate delivery for explicit sandbox/test keys; never fake success when unconfigured
+        if ($apiKey === 'sandbox_key' || $apiKey === 'test') {
             $status = 'success';
             $errorMessage = null;
+        } elseif (empty($apiKey)) {
+            $status = 'failed';
+            $errorMessage = 'No SMS gateway configured. Please add an active SMS gateway in Settings.';
         } else {
             // Real HTTP dispatch
             try {
