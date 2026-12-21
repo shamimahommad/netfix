@@ -1640,6 +1640,25 @@ class MikrotikSyncService {
                         $ip = $act['address'] ?? null;
                         $mac = $act['caller-id'] ?? null;
                         $uptime = self::parseUptime($act['uptime'] ?? '');
+
+                        // Per-Router Auto MAC Bind: bind first connected MAC to MikroTik caller-id when unbound
+                        if (!empty($router['auto_mac_bind']) && $mac !== null) {
+                            $cleanMac = strtoupper(trim((string)$mac));
+                            if (preg_match('/^([0-9A-F]{2}[:\-]){5}[0-9A-F]{2}$/', $cleanMac)) {
+                                $secRaw = $secretRawMap[$lowerU] ?? null;
+                                $existingCallerId = trim((string)($secRaw['caller-id'] ?? ''));
+                                if ($existingCallerId === '' && !empty($secRaw['.id'])) {
+                                    try {
+                                        $api->comm('/ppp/secret/set', [
+                                            '.id' => $secRaw['.id'],
+                                            'caller-id' => $cleanMac,
+                                        ]);
+                                        $secretRawMap[$lowerU]['caller-id'] = $cleanMac;
+                                        $mac = $cleanMac;
+                                    } catch (\Throwable $ambErr) {}
+                                }
+                            }
+                        }
                         $tf = $trafficMap[$lowerU] ?? ['rx' => 0, 'tx' => 0];
 
                         $upOnline->execute([
@@ -2581,6 +2600,25 @@ class MikrotikSyncService {
                         $ip = $act['address'] ?? null;
                         $mac = $act['caller-id'] ?? null;
                         $uptime = self::parseUptime($act['uptime'] ?? '');
+
+                        // Per-Router Auto MAC Bind: bind first connected MAC to MikroTik caller-id when unbound
+                        if (!empty($router['auto_mac_bind']) && $mac !== null) {
+                            $cleanMac = strtoupper(trim((string)$mac));
+                            if (preg_match('/^([0-9A-F]{2}[:\-]){5}[0-9A-F]{2}$/', $cleanMac)) {
+                                $secRaw = $secretRawMap[$lowerU] ?? null;
+                                $existingCallerId = trim((string)($secRaw['caller-id'] ?? ''));
+                                if ($existingCallerId === '' && !empty($secRaw['.id'])) {
+                                    try {
+                                        $api->comm('/ppp/secret/set', [
+                                            '.id' => $secRaw['.id'],
+                                            'caller-id' => $cleanMac,
+                                        ]);
+                                        $secretRawMap[$lowerU]['caller-id'] = $cleanMac;
+                                        $mac = $cleanMac;
+                                    } catch (\Throwable $ambErr) {}
+                                }
+                            }
+                        }
                         $tf = $trafficMap[$lowerU] ?? ['rx' => 0, 'tx' => 0, 'name' => "<pppoe-{$act['name']}>"];
                         $connectTime = date('Y-m-d H:i:s', time() - $uptime);
 

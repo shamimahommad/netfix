@@ -23,6 +23,7 @@ export interface NetworkDevice {
   ponType?: 'gpon' | 'epon' | 'xgs-pon' | string | null;
   totalPonPorts?: number | null;
   isProduction: boolean;
+  autoMacBind?: boolean;
   customPingInterval: number | null;
   pingStatus: 'online' | 'auth_failed' | 'offline' | null;
   latencyMs: number | null;
@@ -58,6 +59,7 @@ export interface CreateNetworkDevicePayload {
   vendor?: string;
   deviceType?: NetworkDevice['deviceType'];
   isProduction?: boolean;
+  autoMacBind?: boolean;
   tenantId?: string;
 }
 
@@ -76,6 +78,7 @@ export interface CreateOltDevicePayload {
   apiUsername?: string;
   apiPassword?: string;
   isProduction?: boolean;
+  autoMacBind?: boolean;
   tenantId?: string;
 }
 
@@ -97,6 +100,7 @@ export interface UpdateNetworkDevicePayload {
   apiUsername?: string;
   apiPassword?: string;
   isProduction?: boolean;
+  autoMacBind?: boolean;
 }
 
 export interface UpdateDeviceStatusPayload {

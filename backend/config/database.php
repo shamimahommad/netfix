@@ -526,6 +526,7 @@ class Database {
 
                     // Ensure explicit MikroTik API mode column exists ('api' | 'api-ssl' | 'rest')
                     self::ensureColumn($pdo, 'network_devices', 'api_type', "VARCHAR(20) NULL DEFAULT NULL AFTER web_port");
+                    self::ensureColumn($pdo, 'network_devices', 'auto_mac_bind', "TINYINT(1) NOT NULL DEFAULT 0");
 
                     // Ensure invoices, transactions, customers & client_task_logs columns required by import & billing flows exist
                     self::ensureColumn($pdo, 'invoices', 'invoice_no', 'VARCHAR(50) DEFAULT NULL AFTER `invoice_number`');

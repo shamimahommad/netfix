@@ -70,8 +70,11 @@ export const tenantProfileService = {
     return response.data;
   },
 
-  async resetAdminPassword(tenantId: string, password: string): Promise<{ success: boolean; message: string }> {
-    const response = await api.post<{ success: boolean; message: string }>(`/tenants/${tenantId}/reset-admin-password`, { password });
+  async resetAdminPassword(tenantId: string, password: string, userId?: string): Promise<{ success: boolean; message: string }> {
+    const response = await api.post<{ success: boolean; message: string }>(`/tenants/${tenantId}/reset-admin-password`, {
+      password,
+      ...(userId ? { userId } : {}),
+    });
     return response.data;
   },
 

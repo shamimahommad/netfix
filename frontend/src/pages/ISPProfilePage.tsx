@@ -137,6 +137,12 @@ export default function ISPProfilePage() {
 
   // Reset Admin Password Modal
   const [showResetPasswordModal, setShowResetPasswordModal] = useState(false);
+  const [resetPasswordTargetUser, setResetPasswordTargetUser] = useState<{
+    userId: string;
+    name: string;
+    username?: string;
+    role: string;
+  } | null>(null);
   const [newAdminPassword, setNewAdminPassword] = useState('');
   const [isResettingPassword, setIsResettingPassword] = useState(false);
 
@@ -388,12 +394,17 @@ export default function ISPProfilePage() {
     if (!tenantId || !newAdminPassword.trim()) return;
     setIsResettingPassword(true);
     try {
-      await tenantProfileService.resetAdminPassword(tenantId, newAdminPassword.trim());
-      toast.success('Admin password reset successfully');
+      const res = await tenantProfileService.resetAdminPassword(
+        tenantId,
+        newAdminPassword.trim(),
+        resetPasswordTargetUser?.userId
+      );
+      toast.success(res?.message || (resetPasswordTargetUser ? 'Staff password reset successfully' : 'Admin password reset successfully'));
       setShowResetPasswordModal(false);
+      setResetPasswordTargetUser(null);
       setNewAdminPassword('');
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Failed to reset admin password');
+      toast.error(err.response?.data?.message || 'Failed to reset password');
     } finally {
       setIsResettingPassword(false);
     }
@@ -2193,7 +2204,11 @@ Domain / Host:       ${window.location.origin}
               </p>
             </div>
             <button
-              onClick={() => setShowResetPasswordModal(true)}
+              onClick={() => {
+                setResetPasswordTargetUser(null);
+                setNewAdminPassword('');
+                setShowResetPasswordModal(true);
+              }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
             >
               <Key className="w-3.5 h-3.5 text-amber-500" />
@@ -2218,6 +2233,7 @@ Domain / Host:       ${window.location.origin}
                     <SortableTableHeader label="Role" sortKey="role" currentSort={userSort} onSort={handleUserSort} className="py-3 px-4" />
                     <SortableTableHeader label="Status" sortKey="status" currentSort={userSort} onSort={handleUserSort} className="py-3 px-4" />
                     <SortableTableHeader label="Last Login" sortKey="lastLoginAt" currentSort={userSort} onSort={handleUserSort} className="py-3 px-4" />
+                    <th className="py-3 px-4 text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200/80 dark:divide-slate-700/80">
@@ -2250,6 +2266,25 @@ Domain / Host:       ${window.location.origin}
                       </td>
                       <td className="py-3 px-4 text-xs text-slate-400">
                         {u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString() : 'Never'}
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setResetPasswordTargetUser({
+                              userId: String(u.userId),
+                              name: `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.username || u.email,
+                              username: u.username,
+                              role: u.role,
+                            });
+                            setNewAdminPassword('');
+                            setShowResetPasswordModal(true);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-amber-50 dark:hover:bg-amber-950/30 hover:border-amber-300 dark:hover:border-amber-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+                        >
+                          <Key className="w-3 h-3 text-amber-500" />
+                          <span>Reset Password</span>
+                        </button>
                       </td>
                     </tr>
                   ))}
@@ -2511,10 +2546,21 @@ Domain / Host:       ${window.location.origin}
             >
               <div className="flex items-center gap-3 mb-3 text-amber-600 dark:text-amber-400">
                 <Key className="w-5 h-5" />
-                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">Reset ISP Admin Password</h3>
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  {resetPasswordTargetUser ? 'Reset Staff Password' : 'Reset ISP Admin Password'}
+                </h3>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
-                Set a new login password for <strong>{tenant.tenantName}</strong> primary admin account.
+                {resetPasswordTargetUser ? (
+                  <>
+                    Set a new login password for <strong>{resetPasswordTargetUser.name}</strong>
+                    {resetPasswordTargetUser.username ? ` (@${resetPasswordTargetUser.username})` : ''} ({resetPasswordTargetUser.role}).
+                  </>
+                ) : (
+                  <>
+                    Set a new login password for <strong>{tenant.tenantName}</strong> primary admin account.
+                  </>
+                )}
               </p>
               <form onSubmit={handleResetPassword} className="space-y-4">
                 <div>
@@ -2522,10 +2568,10 @@ Domain / Host:       ${window.location.origin}
                   <input
                     type="password"
                     required
-                    minLength={6}
+                    minLength={8}
                     value={newAdminPassword}
                     onChange={(e) => setNewAdminPassword(e.target.value)}
-                    placeholder="Enter at least 6 characters"
+                    placeholder="Enter at least 8 characters"
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-sm outline-none focus:ring-2 focus:ring-amber-500"
                   />
                 </div>
@@ -2535,6 +2581,7 @@ Domain / Host:       ${window.location.origin}
                     type="button"
                     onClick={() => {
                       setShowResetPasswordModal(false);
+                      setResetPasswordTargetUser(null);
                       setNewAdminPassword('');
                     }}
                     className="px-4 py-2 text-xs font-semibold border border-slate-200 dark:border-slate-700 rounded-xl text-slate-700 dark:text-slate-300"

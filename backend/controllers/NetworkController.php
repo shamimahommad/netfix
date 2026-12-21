@@ -164,7 +164,7 @@ class NetworkController {
                 nd.device_type, nd.vendor, nd.status, nd.connection_mode,
                 nd.management_ip, nd.vpn_ip, nd.vpn_username, nd.dns_name,
                 nd.management_port, nd.winbox_port, nd.remote_winbox_port, nd.web_port,
-                nd.api_type, nd.api_username, nd.is_production, nd.custom_ping_interval,
+                nd.api_type, nd.api_username, nd.is_production, nd.custom_ping_interval, nd.auto_mac_bind,
                 nd.snmp_community, nd.snmp_port, nd.pon_type, nd.total_pon_ports,
                 nd.last_sync_at, nd.created_at, t.tenant_name, t.tenant_code,
                 rua.router_total_users, rua.software_users, rua.missing_users_count, rua.audited_at
@@ -201,6 +201,7 @@ class NetworkController {
                     'useSsl' => (($r['api_type'] ?? '') === 'api-ssl' || (int)$r['management_port'] === 8729),
                     'apiUsername' => $r['api_username'],
                     'isProduction' => (bool)$r['is_production'],
+                    'autoMacBind' => !empty($r['auto_mac_bind']),
                     'customPingInterval' => $r['custom_ping_interval'],
                     'snmpCommunity' => $r['snmp_community'] ?? 'public',
                     'snmpPort' => (int)($r['snmp_port'] ?? 161),
@@ -276,6 +277,7 @@ class NetworkController {
             'useSsl' => (($r['api_type'] ?? '') === 'api-ssl' || (int)$r['management_port'] === 8729),
             'apiUsername' => $r['api_username'],
             'isProduction' => (bool)$r['is_production'],
+            'autoMacBind' => !empty($r['auto_mac_bind']),
             'customPingInterval' => $r['custom_ping_interval'],
             'snmpCommunity' => $r['snmp_community'] ?? 'public',
             'snmpPort' => (int)($r['snmp_port'] ?? 161),
@@ -486,11 +488,12 @@ class NetworkController {
         $snmpPort = isset($data['snmpPort']) ? (int)$data['snmpPort'] : 161;
         $ponType = $data['ponType'] ?? 'gpon';
         $totalPonPorts = isset($data['totalPonPorts']) ? (int)$data['totalPonPorts'] : 8;
+        $autoMacBind = !empty($data['autoMacBind']) ? 1 : 0;
 
         try {
             $stmt = $db->prepare("INSERT INTO network_devices 
-                (tenant_id, device_code, device_name, device_type, vendor, status, connection_mode, management_ip, vpn_ip, vpn_username, vpn_password, dns_name, management_port, winbox_port, web_port, api_type, api_username, api_password, snmp_community, snmp_port, pon_type, total_pon_ports)
-                VALUES (:tid, :code, :name, :type, :vendor, 'active', :conn_mode, :ip, :vpn_ip, :vpn_user, :vpn_pass, :dns_name, :port, :winbox, :web, :api_type, :user, :pwd, :snmp_comm, :snmp_port, :pon_type, :pon_ports)");
+                (tenant_id, device_code, device_name, device_type, vendor, status, connection_mode, management_ip, vpn_ip, vpn_username, vpn_password, dns_name, management_port, winbox_port, web_port, api_type, api_username, api_password, snmp_community, snmp_port, pon_type, total_pon_ports, auto_mac_bind)
+                VALUES (:tid, :code, :name, :type, :vendor, 'active', :conn_mode, :ip, :vpn_ip, :vpn_user, :vpn_pass, :dns_name, :port, :winbox, :web, :api_type, :user, :pwd, :snmp_comm, :snmp_port, :pon_type, :pon_ports, :auto_mac_bind)");
             $stmt->execute([
                 'tid' => $tenantId,
                 'code' => $code,
@@ -513,6 +516,7 @@ class NetworkController {
                 'snmp_port' => $snmpPort,
                 'pon_type' => $ponType,
                 'pon_ports' => $totalPonPorts,
+                'auto_mac_bind' => $autoMacBind,
             ]);
 
             $id = $db->lastInsertId();
@@ -732,6 +736,10 @@ class NetworkController {
         if (isset($data['totalPonPorts'])) {
             $fields[] = "total_pon_ports = :pon_ports";
             $params['pon_ports'] = (int)$data['totalPonPorts'];
+        }
+        if (array_key_exists('autoMacBind', $data)) {
+            $fields[] = "auto_mac_bind = :auto_mac_bind";
+            $params['auto_mac_bind'] = !empty($data['autoMacBind']) ? 1 : 0;
         }
 
         if (!empty($fields)) {

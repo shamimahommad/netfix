@@ -207,6 +207,7 @@ export default function MikroTikPage() {
     vendor: 'mikrotik',
     deviceType: 'router',
     isProduction: true,
+    autoMacBind: false,
   });
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
@@ -765,6 +766,7 @@ export default function MikroTikPage() {
         apiUsername: formData.apiUsername,
         ...(formData.apiPassword && { apiPassword: formData.apiPassword }),
         isProduction: true,
+        autoMacBind: Boolean(formData.autoMacBind),
       };
       const editedId = editingDevice.networkDeviceId;
       await networkService.updateNetworkDevice(editedId, payload);
@@ -816,6 +818,7 @@ export default function MikroTikPage() {
       vendor: 'mikrotik',
       deviceType: 'router',
       isProduction: true,
+      autoMacBind: Boolean(device.autoMacBind),
     });
     setShowEditModal(true);
   };
@@ -1619,6 +1622,27 @@ export default function MikroTikPage() {
                   </div>
                 </>
               )}
+
+              {/* Per-Router Auto MAC Bind Toggle */}
+              <div className="p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                    Auto MAC Bind
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Automatically bind the first connected MAC address to PPPoE Caller-ID when unbound.
+                  </p>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(formData.autoMacBind)}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, autoMacBind: e.target.checked }))}
+                    className="sr-only peer"
+                  />
+                  <div className="w-10 h-5.5 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4.5 after:w-4.5 after:transition-all dark:border-slate-600 peer-checked:bg-blue-600" />
+                </label>
+              </div>
             </div>
 
             {/* Modal Footer */}

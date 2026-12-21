@@ -1534,6 +1534,23 @@ class TenantsController {
             $realTenantId = is_numeric($id) ? (int)$id : 0;
         }
 
+        $stmt = null;
+        $targetUserId = !empty($data['userId']) ? (int)$data['userId'] : (!empty($data['user_id']) ? (int)$data['user_id'] : 0);
+
+        if ($targetUserId > 0) {
+            $uCheck = $db->prepare("SELECT user_id, username FROM users WHERE user_id = :uid AND tenant_id = :tid LIMIT 1");
+            $uCheck->execute(['uid' => $targetUserId, 'tid' => $realTenantId]);
+            $targetUser = $uCheck->fetch(PDO::FETCH_ASSOC);
+            if (!$targetUser) {
+                Response::error('Staff user not found under this tenant', 404);
+                return;
+            }
+            $db->prepare("UPDATE users SET password_hash = :hash, password_changed_at = NOW(), updated_at = NOW() WHERE user_id = :uid AND tenant_id = :tid")
+                ->execute(['hash' => $hash, 'uid' => $targetUserId, 'tid' => $realTenantId]);
+            Response::json(['success' => true, 'message' => "Password reset successfully for {$targetUser['username']}"]);
+            return;
+        }
+
         $stmt = $db->prepare("UPDATE users SET password_hash = :hash, password_changed_at = NOW(), updated_at = NOW() WHERE tenant_id = :tid AND role IN ('admin', 'isp_admin') ORDER BY user_id ASC LIMIT 1");
         $stmt->execute(['hash' => $hash, 'tid' => $realTenantId]);
 
