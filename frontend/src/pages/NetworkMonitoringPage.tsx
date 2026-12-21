@@ -753,32 +753,35 @@ export default function NetworkMonitoringPage() {
                         </span>
                       </div>
                     )}
-                    {cat === 'router' && auditSummaries[targetDeviceId] && (
-                      <div
-                        onClick={() => handleAuditRouterUsers(device)}
-                        className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/70 dark:border-slate-800 cursor-pointer hover:opacity-80"
-                        title="Click to view missing users"
-                      >
-                        <span className="text-slate-500 dark:text-slate-400 inline-flex items-center gap-1">
-                          <Users className="w-3 h-3 shrink-0" />
-                          <span>Router / Software</span>
-                        </span>
-                        <span className="font-semibold tabular-nums">
-                          <span className="text-slate-800 dark:text-slate-200">{auditSummaries[targetDeviceId].routerTotal}</span>
-                          <span className="text-slate-400"> / </span>
-                          <span className="text-blue-600 dark:text-blue-400">{auditSummaries[targetDeviceId].inSoftware}</span>
-                          {auditSummaries[targetDeviceId].missingCount > 0 ? (
-                            <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300 text-[10px] font-bold">
-                              {auditSummaries[targetDeviceId].missingCount} Missing
-                            </span>
-                          ) : (
-                            <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
-                              Synced
-                            </span>
-                          )}
-                        </span>
-                      </div>
-                    )}
+                    {cat === 'router' && (auditSummaries[targetDeviceId] || device.userAudit) && (() => {
+                      const summary = auditSummaries[targetDeviceId] || device.userAudit!;
+                      return (
+                        <div
+                          onClick={() => handleAuditRouterUsers(device)}
+                          className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/70 dark:border-slate-800 cursor-pointer hover:opacity-80"
+                          title="Click to view missing users"
+                        >
+                          <span className="text-slate-500 dark:text-slate-400 inline-flex items-center gap-1">
+                            <Users className="w-3 h-3 shrink-0" />
+                            <span>Router / Software</span>
+                          </span>
+                          <span className="font-semibold tabular-nums">
+                            <span className="text-slate-800 dark:text-slate-200">{summary.routerTotal}</span>
+                            <span className="text-slate-400"> / </span>
+                            <span className="text-blue-600 dark:text-blue-400">{summary.inSoftware}</span>
+                            {summary.missingCount > 0 ? (
+                              <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300 text-[10px] font-bold">
+                                {summary.missingCount} Missing
+                              </span>
+                            ) : (
+                              <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
+                                Synced
+                              </span>
+                            )}
+                          </span>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
 

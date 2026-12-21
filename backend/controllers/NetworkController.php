@@ -157,6 +157,8 @@ class NetworkController {
         $cacheNs = 'network:' . (int)($tenantId ?: 0);
 
         $devices = RedisClient::rememberJson($cacheNs, "list:{$typeKey}", 30, static function () use ($db, $whereSql, $params) {
+            require_once __DIR__ . '/../lib/MikrotikSyncService.php';
+            MikrotikSyncService::ensureRouterUserAuditTable($db);
             $stmt = $db->prepare("SELECT
                 nd.network_device_id, nd.tenant_id, nd.device_code, nd.device_name,
                 nd.device_type, nd.vendor, nd.status, nd.connection_mode,
@@ -164,9 +166,11 @@ class NetworkController {
                 nd.management_port, nd.winbox_port, nd.remote_winbox_port, nd.web_port,
                 nd.api_type, nd.api_username, nd.is_production, nd.custom_ping_interval,
                 nd.snmp_community, nd.snmp_port, nd.pon_type, nd.total_pon_ports,
-                nd.last_sync_at, nd.created_at, t.tenant_name, t.tenant_code
+                nd.last_sync_at, nd.created_at, t.tenant_name, t.tenant_code,
+                rua.router_total_users, rua.software_users, rua.missing_users_count, rua.audited_at
                 FROM network_devices nd
                 LEFT JOIN tenants t ON t.tenant_id = nd.tenant_id
+                LEFT JOIN router_user_audits rua ON rua.network_device_id = nd.network_device_id
                 {$whereSql}
                 ORDER BY nd.network_device_id DESC");
             $stmt->execute($params);
@@ -211,6 +215,12 @@ class NetworkController {
                     'pingStatus' => ($r['status'] === 'active' || $r['status'] === 'online') ? 'online' : ($r['status'] === 'auth_failed' ? 'auth_failed' : 'offline'),
                     'latencyMs' => ($r['status'] === 'active' || $r['status'] === 'online') ? 12 : null,
                     'offlineSince' => ($r['status'] === 'offline' && !empty($r['last_sync_at'])) ? date('c', strtotime($r['last_sync_at']) ?: time()) : null,
+                    'userAudit' => !empty($r['audited_at']) ? [
+                        'routerTotal' => (int)($r['router_total_users'] ?? 0),
+                        'inSoftware' => (int)($r['software_users'] ?? 0),
+                        'missingCount' => (int)($r['missing_users_count'] ?? 0),
+                        'auditedAt' => $r['audited_at'],
+                    ] : null,
                 ];
             }, $rows);
         });
@@ -4091,6 +4101,17 @@ class NetworkController {
                     'matched_package_name' => $matchedPkg ? $matchedPkg['profile_name'] : null,
                     'matched_package_price' => $matchedPkg ? (float)$matchedPkg['price'] : 0,
                 ];
+            }
+
+            if (empty($profileFilter) || $profileFilter === '-- All Profiles --' || $profileFilter === 'all') {
+                MikrotikSyncService::saveRouterUserAudit(
+                    $db,
+                    (int)($router['tenant_id'] ?? $tenantId),
+                    (int)$router['network_device_id'],
+                    $existingCount + $newCount,
+                    $existingCount,
+                    $newCount
+                );
             }
 
             Response::json([

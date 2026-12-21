@@ -1670,6 +1670,24 @@ class MikrotikSyncService {
                     $upDev = $db->prepare("UPDATE network_devices SET status = 'active', last_sync_at = NOW() WHERE network_device_id = :did");
                     $upDev->execute(['did' => $rId]);
                 } catch (\Throwable $t) {}
+
+                // During 30m reconcile, cache router vs software PPPoE user counts for instant display on Monitoring page
+                if ($mode === 'reconcile' && is_array($secretRawMap)) {
+                    try {
+                        $stKnown = $db->prepare("SELECT LOWER(username) FROM customer_network_accounts WHERE tenant_id = :tid AND protocol = 'pppoe'");
+                        $stKnown->execute(['tid' => $rTenantId]);
+                        $knownList = $stKnown->fetchAll(PDO::FETCH_COLUMN) ?: [];
+                        $knownSet = array_flip($knownList);
+                        $routerTotal = count($secretRawMap);
+                        $inSoftware = 0;
+                        foreach ($secretRawMap as $unameLower => $_sec) {
+                            if (isset($knownSet[$unameLower])) {
+                                $inSoftware++;
+                            }
+                        }
+                        self::saveRouterUserAudit($db, $rTenantId, $rId, $routerTotal, $inSoftware, max(0, $routerTotal - $inSoftware));
+                    } catch (\Throwable $audEx) {}
+                }
             } catch (\Throwable $e) {
                 if ($db->inTransaction()) {
                     $db->rollBack();
@@ -2732,6 +2750,24 @@ class MikrotikSyncService {
                     $upDev->execute(['did' => $rId]);
                 } catch (\Throwable $t) {}
 
+                // During 30m reconcile, cache router vs software PPPoE user counts for instant display on Monitoring page
+                if ($mode === 'reconcile' && is_array($secretRawMap)) {
+                    try {
+                        $stKnown = $db->prepare("SELECT LOWER(username) FROM customer_network_accounts WHERE tenant_id = :tid AND protocol = 'pppoe'");
+                        $stKnown->execute(['tid' => $rTenantId]);
+                        $knownList = $stKnown->fetchAll(PDO::FETCH_COLUMN) ?: [];
+                        $knownSet = array_flip($knownList);
+                        $routerTotal = count($secretRawMap);
+                        $inSoftware = 0;
+                        foreach ($secretRawMap as $unameLower => $_sec) {
+                            if (isset($knownSet[$unameLower])) {
+                                $inSoftware++;
+                            }
+                        }
+                        self::saveRouterUserAudit($db, $rTenantId, $rId, $routerTotal, $inSoftware, max(0, $routerTotal - $inSoftware));
+                    } catch (\Throwable $audEx) {}
+                }
+
                 // Reconcile PON ports where PPPoE just came online while OLT cache still says offline
                 if ($totalOnlineUpdated > 0) {
                     try {
@@ -2763,5 +2799,52 @@ class MikrotikSyncService {
             'disconnectedLogsRecorded' => $totalDisconnectedLogs,
             'errors' => $errors,
         ];
+    }
+
+    public static function ensureRouterUserAuditTable(PDO $db): void {
+        static $ensured = false;
+        if ($ensured) return;
+        $ensured = true;
+        try {
+            $db->exec("CREATE TABLE IF NOT EXISTS `router_user_audits` (
+                `network_device_id` bigint(20) unsigned NOT NULL,
+                `tenant_id` bigint(20) unsigned NOT NULL,
+                `router_total_users` int(10) unsigned NOT NULL DEFAULT 0,
+                `software_users` int(10) unsigned NOT NULL DEFAULT 0,
+                `missing_users_count` int(10) unsigned NOT NULL DEFAULT 0,
+                `audited_at` datetime NOT NULL DEFAULT current_timestamp(),
+                PRIMARY KEY (`network_device_id`),
+                KEY `idx_rua_tenant` (`tenant_id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        } catch (\Throwable $e) {}
+    }
+
+    public static function saveRouterUserAudit(
+        PDO $db,
+        int $tenantId,
+        int $deviceId,
+        int $routerTotal,
+        int $inSoftware,
+        int $missingCount
+    ): void {
+        self::ensureRouterUserAuditTable($db);
+        try {
+            $db->prepare("INSERT INTO router_user_audits
+                (network_device_id, tenant_id, router_total_users, software_users, missing_users_count, audited_at)
+                VALUES (:did, :tid, :rtot, :sw, :miss, NOW())
+                ON DUPLICATE KEY UPDATE
+                    tenant_id = VALUES(tenant_id),
+                    router_total_users = VALUES(router_total_users),
+                    software_users = VALUES(software_users),
+                    missing_users_count = VALUES(missing_users_count),
+                    audited_at = NOW()")
+               ->execute([
+                   'did' => $deviceId,
+                   'tid' => $tenantId,
+                   'rtot' => $routerTotal,
+                   'sw' => $inSoftware,
+                   'miss' => $missingCount,
+               ]);
+        } catch (\Throwable $e) {}
     }
 }

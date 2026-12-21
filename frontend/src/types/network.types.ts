@@ -32,6 +32,12 @@ export interface NetworkDevice {
   tenantId?: string | null;
   tenantName?: string | null;
   tenantCode?: string | null;
+  userAudit?: {
+    routerTotal: number;
+    inSoftware: number;
+    missingCount: number;
+    auditedAt: string;
+  } | null;
   createdAt: string;
   updatedAt: string;
 }

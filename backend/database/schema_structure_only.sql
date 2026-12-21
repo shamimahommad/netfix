@@ -1022,6 +1022,20 @@ CREATE TABLE `router_tamper_alerts` (
   KEY `idx_rta_cust` (`customer_id`,`status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `router_user_audits`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `router_user_audits` (
+  `network_device_id` bigint(20) unsigned NOT NULL,
+  `tenant_id` bigint(20) unsigned NOT NULL,
+  `router_total_users` int(10) unsigned NOT NULL DEFAULT 0,
+  `software_users` int(10) unsigned NOT NULL DEFAULT 0,
+  `missing_users_count` int(10) unsigned NOT NULL DEFAULT 0,
+  `audited_at` datetime NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`network_device_id`),
+  KEY `idx_rua_tenant` (`tenant_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `saas_expenses`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
