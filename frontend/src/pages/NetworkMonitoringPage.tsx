@@ -20,9 +20,12 @@ import {
   Play,
   ArrowUpRight,
   X,
+  Users,
+  UserX,
 } from 'lucide-react';
 import PageHeader from '@/components/common/PageHeader';
 import { networkService } from '@/services/network.service';
+import { importService, MikrotikPreviewUser } from '@/services/import.service';
 import { NetworkDevice } from '@/types/network.types';
 import { useToastContext } from '@/contexts/ToastContext';
 
@@ -103,6 +106,22 @@ export default function NetworkMonitoringPage() {
   const [categoryFilter, setCategoryFilter] = useState<DeviceCategoryFilter>('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
+
+  // MikroTik Router vs Software User Audit State
+  const [auditCheckingIds, setAuditCheckingIds] = useState<Record<string, boolean>>({});
+  const [auditSummaries, setAuditSummaries] = useState<
+    Record<string, { routerTotal: number; inSoftware: number; missingCount: number }>
+  >({});
+  const [auditModal, setAuditModal] = useState<{
+    deviceName: string;
+    deviceId: string;
+    routerIp: string;
+    routerTotal: number;
+    inSoftware: number;
+    missingCount: number;
+    missingUsers: MikrotikPreviewUser[];
+  } | null>(null);
+  const [auditSearch, setAuditSearch] = useState('');
 
   // Quick Add Switch / Network Device Modal
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -268,6 +287,41 @@ export default function NetworkMonitoringPage() {
       toast.error(err.response?.data?.message || 'Failed to add device');
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleAuditRouterUsers = async (device: NetworkDevice) => {
+    const targetId = String(device.networkDeviceId || (device as any).deviceId || (device as any).id || '');
+    if (!targetId) return;
+
+    setAuditCheckingIds((prev) => ({ ...prev, [targetId]: true }));
+    try {
+      const res = await importService.getMikrotikPreview({
+        deviceId: targetId,
+        hideExisting: true,
+      });
+      const inSoftware = Number(res.existing_count ?? 0);
+      const missingCount = Number(res.new_count ?? res.users?.length ?? 0);
+      const routerTotal = inSoftware + missingCount;
+
+      setAuditSummaries((prev) => ({
+        ...prev,
+        [targetId]: { routerTotal, inSoftware, missingCount },
+      }));
+      setAuditSearch('');
+      setAuditModal({
+        deviceName: device.deviceName,
+        deviceId: targetId,
+        routerIp: res.router?.ip || device.managementIp || '',
+        routerTotal,
+        inSoftware,
+        missingCount,
+        missingUsers: Array.isArray(res.users) ? res.users : [],
+      });
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || `Failed to audit users on ${device.deviceName}`);
+    } finally {
+      setAuditCheckingIds((prev) => ({ ...prev, [targetId]: false }));
     }
   };
 
@@ -600,6 +654,32 @@ export default function NetworkMonitoringPage() {
                         </span>
                       </div>
                     )}
+                    {cat === 'router' && auditSummaries[targetDeviceId] && (
+                      <div
+                        onClick={() => handleAuditRouterUsers(device)}
+                        className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/70 dark:border-slate-800 cursor-pointer hover:opacity-80"
+                        title="Click to view missing users"
+                      >
+                        <span className="text-slate-500 dark:text-slate-400 inline-flex items-center gap-1">
+                          <Users className="w-3 h-3 shrink-0" />
+                          <span>Router / Software</span>
+                        </span>
+                        <span className="font-semibold tabular-nums">
+                          <span className="text-slate-800 dark:text-slate-200">{auditSummaries[targetDeviceId].routerTotal}</span>
+                          <span className="text-slate-400"> / </span>
+                          <span className="text-blue-600 dark:text-blue-400">{auditSummaries[targetDeviceId].inSoftware}</span>
+                          {auditSummaries[targetDeviceId].missingCount > 0 ? (
+                            <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300 text-[10px] font-bold">
+                              {auditSummaries[targetDeviceId].missingCount} Missing
+                            </span>
+                          ) : (
+                            <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
+                              Synced
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -636,14 +716,30 @@ export default function NetworkMonitoringPage() {
                       </button>
                     )}
                     {cat === 'router' && (
-                      <button
-                        type="button"
-                        onClick={() => navigate('/dashboard/network/mikrotik')}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors"
-                      >
-                        <span>Manage</span>
-                        <ArrowUpRight className="w-3.5 h-3.5" />
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleAuditRouterUsers(device)}
+                          disabled={Boolean(auditCheckingIds[targetDeviceId]) || isOffline}
+                          title={isOffline ? 'Router must be online to check users' : 'Check router users missing in software'}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/60 hover:bg-amber-100 dark:hover:bg-amber-900/50 transition-colors disabled:opacity-50"
+                        >
+                          {auditCheckingIds[targetDeviceId] ? (
+                            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <UserX className="w-3.5 h-3.5" />
+                          )}
+                          <span>{auditCheckingIds[targetDeviceId] ? 'Checking...' : 'Missing Users'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => navigate('/dashboard/network/mikrotik')}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors"
+                        >
+                          <span>Manage</span>
+                          <ArrowUpRight className="w-3.5 h-3.5" />
+                        </button>
+                      </>
                     )}
                     {(cat === 'switch' || cat === 'other') && (
                       <button
@@ -660,6 +756,155 @@ export default function NetworkMonitoringPage() {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Unsynced MikroTik Users Audit Modal */}
+      {auditModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl w-full max-w-3xl max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="border-b border-slate-100 dark:border-slate-800 p-5 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2 truncate">
+                  <UserX className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <span className="truncate">Router Users Not in Software — {auditModal.deviceName}</span>
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-mono">
+                  {auditModal.routerIp}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAuditModal(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Summary Metrics */}
+            <div className="grid grid-cols-3 gap-3 p-4 bg-slate-50/80 dark:bg-slate-950/60 border-b border-slate-100 dark:border-slate-800">
+              <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-3">
+                <p className="text-[11px] font-semibold text-slate-500">Total on Router</p>
+                <p className="text-lg font-bold text-slate-900 dark:text-white tabular-nums mt-0.5">
+                  {auditModal.routerTotal}
+                </p>
+              </div>
+              <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-3">
+                <p className="text-[11px] font-semibold text-slate-500">In Software</p>
+                <p className="text-lg font-bold text-blue-600 dark:text-blue-400 tabular-nums mt-0.5">
+                  {auditModal.inSoftware}
+                </p>
+              </div>
+              <div className="bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800/60 rounded-xl p-3">
+                <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">Not in Software</p>
+                <p className="text-lg font-bold text-amber-600 dark:text-amber-400 tabular-nums mt-0.5">
+                  {auditModal.missingCount}
+                </p>
+              </div>
+            </div>
+
+            {/* Missing Users Table */}
+            <div className="p-4 flex-1 overflow-y-auto space-y-3">
+              {auditModal.missingUsers.length === 0 ? (
+                <div className="py-12 text-center space-y-2">
+                  <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto" />
+                  <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    All router users are synced in software!
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    No untracked PPPoE accounts found on {auditModal.deviceName}.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={auditSearch}
+                      onChange={(e) => setAuditSearch(e.target.value)}
+                      placeholder="Filter missing username, profile, or comment..."
+                      className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-blue-500/20"
+                    />
+                  </div>
+                  <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold uppercase text-slate-500">
+                        <tr>
+                          <th className="px-3.5 py-2.5">#</th>
+                          <th className="px-3.5 py-2.5">PPPoE Username</th>
+                          <th className="px-3.5 py-2.5">Profile</th>
+                          <th className="px-3.5 py-2.5">Router Status</th>
+                          <th className="px-3.5 py-2.5">Comment / Info</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {auditModal.missingUsers
+                          .filter((u) => {
+                            if (!auditSearch.trim()) return true;
+                            const q = auditSearch.toLowerCase().trim();
+                            return (
+                              (u.username || '').toLowerCase().includes(q) ||
+                              (u.profile || '').toLowerCase().includes(q) ||
+                              (u.comment || '').toLowerCase().includes(q)
+                            );
+                          })
+                          .map((u, idx) => (
+                            <tr key={u.username} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                              <td className="px-3.5 py-2.5 text-slate-400">{idx + 1}</td>
+                              <td className="px-3.5 py-2.5 font-mono font-bold text-slate-900 dark:text-slate-100">
+                                {u.username}
+                              </td>
+                              <td className="px-3.5 py-2.5 text-slate-600 dark:text-slate-300">
+                                {u.profile || 'default'}
+                              </td>
+                              <td className="px-3.5 py-2.5">
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                    u.disabled
+                                      ? 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                                      : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                                  }`}
+                                >
+                                  {u.disabled ? 'Disabled' : 'Enabled'}
+                                </span>
+                              </td>
+                              <td className="px-3.5 py-2.5 text-slate-500 dark:text-slate-400 truncate max-w-[220px]" title={u.comment || ''}>
+                                {u.comment || '—'}
+                              </td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="p-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setAuditModal(null)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60"
+              >
+                Close
+              </button>
+              {auditModal.missingUsers.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuditModal(null);
+                    navigate('/dashboard/import');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm"
+                >
+                  <span>Import Missing Users</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       )}
 

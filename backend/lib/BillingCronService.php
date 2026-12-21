@@ -582,6 +582,8 @@ class BillingCronService {
                               ->fetchAll(PDO::FETCH_COLUMN) ?: [1];
             }
 
+            self::ensurePendingCutoffTable($db);
+
             foreach ($tenants as $tid) {
                 $tid = (int)$tid;
                 $settings = self::getSettings($tid);
@@ -603,6 +605,9 @@ class BillingCronService {
                 if ($vipExempt) {
                     $categoryFilter .= " AND COALESCE(c.customer_category, 'prepaid') != 'vip'";
                 }
+
+                // 3b. Retry any pending router cutoffs (from earlier offline routers) + expired-but-active accounts
+                self::retryPendingCutoffs($db, $tid, $categoryFilter, $settings, $mikrotikDisabledCount, $errorCount);
 
                 $graceExpr = $vipExempt
                     ? "DATE_ADD(DATE(cs.expires_at), INTERVAL :grace DAY)"
@@ -768,10 +773,19 @@ class BillingCronService {
                                     $routerActionStatus = 'not_found';
                                 }
                                 $mikrotikDisabledCount++;
+                                self::clearPendingCutoff($db, $cid);
+                                if ($routerActionStatus === 'secret_disabled') {
+                                    $db->prepare("UPDATE customer_network_accounts SET status = 'disabled', is_online = 0 WHERE customer_id = :cid")
+                                       ->execute(['cid' => $cid]);
+                                }
                             } catch (\Throwable $mEx) {
                                 $errorCount++;
                                 $routerActionStatus = 'router_error: ' . $mEx->getMessage();
+                                self::recordPendingCutoff($db, $tid, $cid, $rId, $uname, $rCutoffAction, $rSuspProfile, $routerActionStatus);
                             }
+                        } elseif (!empty($uname) && $rId > 0) {
+                            $routerActionStatus = 'router_offline_queued';
+                            self::recordPendingCutoff($db, $tid, $cid, $rId, $uname, $rCutoffAction, $rSuspProfile, 'Router offline during auto-cutoff');
                         }
 
                         // 2. Update Database Record
@@ -899,6 +913,213 @@ class BillingCronService {
                 $relStmt = $db->prepare("SELECT RELEASE_LOCK(:lname)");
                 $relStmt->execute(['lname' => $lockName]);
             } catch (\Throwable $ignored) {}
+        }
+    }
+
+    private static function ensurePendingCutoffTable(PDO $db): void {
+        try {
+            $db->exec("CREATE TABLE IF NOT EXISTS `pending_router_cutoffs` (
+                `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+                `tenant_id` bigint(20) unsigned NOT NULL,
+                `customer_id` bigint(20) unsigned NOT NULL,
+                `network_device_id` bigint(20) unsigned NOT NULL DEFAULT 0,
+                `pppoe_username` varchar(100) NOT NULL,
+                `cutoff_action` varchar(32) NOT NULL DEFAULT 'disable_secret',
+                `suspended_profile` varchar(100) NOT NULL DEFAULT 'Expired_Profile',
+                `last_error` varchar(255) DEFAULT NULL,
+                `attempts` int(10) unsigned NOT NULL DEFAULT 1,
+                `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+                `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `uq_prc_cust` (`customer_id`),
+                KEY `idx_prc_tenant_dev` (`tenant_id`, `network_device_id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        } catch (\Throwable $e) {
+            error_log('ensurePendingCutoffTable error: ' . $e->getMessage());
+        }
+    }
+
+    private static function recordPendingCutoff(
+        PDO $db,
+        int $tenantId,
+        int $customerId,
+        int $deviceId,
+        string $username,
+        string $cutoffAction,
+        string $suspProfile,
+        string $errorMsg
+    ): void {
+        try {
+            $db->prepare("INSERT INTO pending_router_cutoffs
+                (tenant_id, customer_id, network_device_id, pppoe_username, cutoff_action, suspended_profile, last_error, attempts)
+                VALUES (:tid, :cid, :did, :uname, :act, :prof, :err, 1)
+                ON DUPLICATE KEY UPDATE
+                    network_device_id = VALUES(network_device_id),
+                    pppoe_username = VALUES(pppoe_username),
+                    cutoff_action = VALUES(cutoff_action),
+                    suspended_profile = VALUES(suspended_profile),
+                    last_error = VALUES(last_error),
+                    attempts = attempts + 1,
+                    updated_at = NOW()")
+               ->execute([
+                   'tid' => $tenantId,
+                   'cid' => $customerId,
+                   'did' => $deviceId,
+                   'uname' => $username,
+                   'act' => $cutoffAction,
+                   'prof' => $suspProfile,
+                   'err' => substr($errorMsg, 0, 255),
+               ]);
+        } catch (\Throwable $e) {
+            error_log("recordPendingCutoff error (#{$customerId}): " . $e->getMessage());
+        }
+    }
+
+    private static function clearPendingCutoff(PDO $db, int $customerId): void {
+        try {
+            $db->prepare("DELETE FROM pending_router_cutoffs WHERE customer_id = :cid")
+               ->execute(['cid' => $customerId]);
+        } catch (\Throwable $e) {}
+    }
+
+    /**
+     * Retry queued router cutoffs (from previously offline routers) and also catch any
+     * expired customer still marked active in disable_secret mode.
+     */
+    private static function retryPendingCutoffs(
+        PDO $db,
+        int $tid,
+        string $categoryFilter,
+        array $settings,
+        int &$mikrotikDisabledCount,
+        int &$errorCount
+    ): void {
+        try {
+            // 1. Clean up pending rows for customers who were renewed or cancelled in the meantime
+            $db->prepare("DELETE prc FROM pending_router_cutoffs prc
+                JOIN customers c ON c.customer_id = prc.customer_id
+                LEFT JOIN customer_services cs ON cs.customer_id = c.customer_id AND cs.status != 'cancelled'
+                WHERE prc.tenant_id = :tid
+                  AND (c.billing_status != 'Expired' OR c.status IN ('cancelled', 'left') OR (cs.expires_at IS NOT NULL AND cs.expires_at > NOW()))")
+               ->execute(['tid' => $tid]);
+
+            // 2. Fetch pending queue + expired accounts still marked active on MikroTik
+            $stmt = $db->prepare("
+                SELECT
+                    c.customer_id,
+                    c.billing_status,
+                    COALESCE(na.network_device_id, prc.network_device_id, 0) AS network_device_id,
+                    COALESCE(na.username, prc.pppoe_username) AS pppoe_username,
+                    nd.management_ip,
+                    nd.management_port,
+                    nd.api_type,
+                    nd.web_port,
+                    nd.api_username,
+                    nd.api_password,
+                    (prc.id IS NOT NULL) AS is_queued
+                FROM customers c
+                JOIN customer_network_accounts na ON na.customer_id = c.customer_id
+                LEFT JOIN pending_router_cutoffs prc ON prc.customer_id = c.customer_id
+                LEFT JOIN network_devices nd ON nd.network_device_id = COALESCE(na.network_device_id, prc.network_device_id)
+                WHERE c.tenant_id = :tid
+                  AND c.billing_status = 'Expired'
+                  AND c.status = 'active'
+                  {$categoryFilter}
+                  AND na.username IS NOT NULL AND na.username != ''
+                  AND (prc.id IS NOT NULL OR na.status = 'active')
+                ORDER BY network_device_id ASC
+            ");
+            $stmt->execute(['tid' => $tid]);
+            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            if (empty($rows)) {
+                return;
+            }
+
+            $grouped = [];
+            foreach ($rows as $row) {
+                $rId = (int)($row['network_device_id'] ?: 0);
+                if ($rId <= 0 || empty($row['management_ip'])) {
+                    continue;
+                }
+                $grouped[$rId][] = $row;
+            }
+
+            foreach ($grouped as $rId => $users) {
+                $rPolicy = self::resolveEffectivePolicy($tid, (int)$rId);
+                $rCutoffAction = $rPolicy['cutoffAction'] ?? ($settings['cutoffAction'] ?? 'disable_secret');
+                $rSuspProfile = $rPolicy['suspendedProfileName'] ?: ($settings['suspendedProfileName'] ?? 'Expired_Profile');
+
+                // In suspended_profile mode, na.status stays 'active' intentionally; only process queued retries
+                $toProcess = array_filter($users, static function ($u) use ($rCutoffAction) {
+                    return !empty($u['is_queued']) || $rCutoffAction === 'disable_secret';
+                });
+                if (empty($toProcess)) {
+                    continue;
+                }
+
+                $sample = reset($toProcess);
+                $routerConfig = [
+                    'network_device_id' => $rId,
+                    'management_ip'   => $sample['management_ip'],
+                    'management_port' => $sample['management_port'] ?: 8728,
+                    'api_type'        => $sample['api_type'] ?? null,
+                    'web_port'        => $sample['web_port'] ?? null,
+                    'api_username'    => $sample['api_username'],
+                    'api_password'    => $sample['api_password'],
+                ];
+
+                $apiClient = null;
+                try {
+                    $apiClient = MikrotikSyncService::connect($routerConfig, 3);
+                } catch (\Throwable $e) {
+                    $apiClient = null;
+                }
+
+                if (!$apiClient) {
+                    foreach ($toProcess as $u) {
+                        self::recordPendingCutoff($db, $tid, (int)$u['customer_id'], $rId, trim((string)$u['pppoe_username']), $rCutoffAction, $rSuspProfile, 'Router still offline');
+                    }
+                    continue;
+                }
+
+                foreach ($toProcess as $u) {
+                    $cid = (int)$u['customer_id'];
+                    $uname = trim((string)$u['pppoe_username']);
+                    try {
+                        $secrets = $apiClient->comm('/ppp/secret/print', ['?name' => $uname]);
+                        if (!empty($secrets[0]['.id'])) {
+                            $setParams = ['.id' => $secrets[0]['.id']];
+                            if ($rCutoffAction === 'suspended_profile') {
+                                $setParams['profile'] = $rSuspProfile;
+                                $setParams['disabled'] = 'no';
+                            } else {
+                                $setParams['disabled'] = 'yes';
+                            }
+                            $apiClient->comm('/ppp/secret/set', $setParams);
+
+                            $actives = $apiClient->comm('/ppp/active/print', ['?name' => $uname]);
+                            if (is_array($actives)) {
+                                foreach ($actives as $act) {
+                                    if (!empty($act['.id'])) {
+                                        $apiClient->comm('/ppp/active/remove', ['.id' => $act['.id']]);
+                                    }
+                                }
+                            }
+                        }
+                        self::clearPendingCutoff($db, $cid);
+                        if ($rCutoffAction === 'disable_secret') {
+                            $db->prepare("UPDATE customer_network_accounts SET status = 'disabled', is_online = 0 WHERE customer_id = :cid")
+                               ->execute(['cid' => $cid]);
+                        }
+                        $mikrotikDisabledCount++;
+                    } catch (\Throwable $mEx) {
+                        $errorCount++;
+                        self::recordPendingCutoff($db, $tid, $cid, $rId, $uname, $rCutoffAction, $rSuspProfile, 'Retry error: ' . $mEx->getMessage());
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log("retryPendingCutoffs error (tenant #{$tid}): " . $e->getMessage());
         }
     }
 

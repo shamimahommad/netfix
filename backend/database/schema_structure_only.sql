@@ -872,6 +872,26 @@ CREATE TABLE `payment_intents` (
   KEY `idx_pi_tenant` (`tenant_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `pending_router_cutoffs`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `pending_router_cutoffs` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `tenant_id` bigint(20) unsigned NOT NULL,
+  `customer_id` bigint(20) unsigned NOT NULL,
+  `network_device_id` bigint(20) unsigned NOT NULL DEFAULT 0,
+  `pppoe_username` varchar(100) NOT NULL,
+  `cutoff_action` varchar(32) NOT NULL DEFAULT 'disable_secret',
+  `suspended_profile` varchar(100) NOT NULL DEFAULT 'Expired_Profile',
+  `last_error` varchar(255) DEFAULT NULL,
+  `attempts` int(10) unsigned NOT NULL DEFAULT 1,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_prc_cust` (`customer_id`),
+  KEY `idx_prc_tenant_dev` (`tenant_id`,`network_device_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `permissions`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
