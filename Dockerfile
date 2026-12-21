@@ -36,8 +36,13 @@ RUN apk add --no-cache \
     && docker-php-ext-install -j$(nproc) pdo_mysql bcmath sockets \
     && apk del .build-deps
 
+# Set container timezone to Asia/Dhaka (UTC+06:00)
+ENV TZ=Asia/Dhaka
+RUN ln -snf /usr/share/zoneinfo/Asia/Dhaka /etc/localtime && echo "Asia/Dhaka" > /etc/timezone
+
 # PHP runtime security hardening
 RUN { \
+        echo "date.timezone = Asia/Dhaka"; \
         echo "expose_php = Off"; \
         echo "display_errors = Off"; \
         echo "display_startup_errors = Off"; \

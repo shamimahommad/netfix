@@ -97,6 +97,8 @@ export interface SaaSPlatformHealth {
   phpVersion: string;
   memoryUsage: string;
   serverTime: string;
+  serverTimeIso?: string;
+  serverTimezone?: string;
   apiPort: number;
   dbStatus: string;
   telemetryStatus: string;

@@ -702,9 +702,17 @@ class CustomerLogsController {
 
             $bal = ($r['balance'] !== null) ? number_format((float)$r['balance'], 2, '.', '') : '0.00';
 
+            $rawRef = (string)($r['ref'] ?: $r['id']);
+            if (preg_match('/^TXG-\d{8}-/i', $rawRef)) {
+                $cleanRef = (string)$r['id'];
+            } else {
+                $clean = preg_replace('/^(TRX[-_]RENEW|TRX[-_]EXT|TRX[-_]BKASH|TEST[-_]UNMATCHED|BKASH|TRX|RCH|TOPUP|WT|TXG|TX)[-_]/i', '', $rawRef);
+                $cleanRef = !empty($clean) ? $clean : (string)$r['id'];
+            }
+
             $rows[] = [
                 'id' => (string)$r['id'],
-                'ref' => $r['ref'] ?: "TXN-{$r['id']}",
+                'ref' => $cleanRef,
                 'type' => $type,
                 'debit' => $debit,
                 'credit' => $credit,

@@ -22,6 +22,7 @@ function loadEnvFile(string $path): void {
 
 loadEnvFile(__DIR__ . '/../../.env');
 loadEnvFile(__DIR__ . '/../.env');
+date_default_timezone_set(getenv('APP_TIMEZONE') ?: 'Asia/Dhaka');
 
 class Database {
     private static ?PDO $instance = null;
@@ -85,6 +86,8 @@ class Database {
                 $multiStmtAttr               => false,
             ];
             self::$instance = new PDO($dsn, $user, $pass, $options);
+            $tzOffset = (new DateTimeImmutable('now'))->format('P');
+            self::$instance->exec("SET time_zone = '{$tzOffset}'");
             self::ensureTables(self::$instance);
             return self::$instance;
         } catch (Throwable $e) {

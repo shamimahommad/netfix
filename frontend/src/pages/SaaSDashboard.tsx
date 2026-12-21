@@ -24,6 +24,7 @@ import {
   Cpu,
   Gauge,
   Server,
+  Clock,
 } from 'lucide-react';
 import { dashboardService, SaaSDashboardResponse, SaaSTenantItem } from '@/services/dashboard.service';
 import { saasFinanceService, SaasFinanceOverviewResponse } from '@/services/saas-finance.service';
@@ -48,6 +49,8 @@ export default function SaaSDashboard() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [serverOffsetMs, setServerOffsetMs] = useState<number>(0);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   const loadData = async (refresh = false) => {
     if (refresh) setIsRefreshing(true);
@@ -80,6 +83,41 @@ export default function SaaSDashboard() {
   useEffect(() => {
     loadData();
   }, []);
+
+  useEffect(() => {
+    const iso = data?.health?.serverTimeIso;
+    const fallback = data?.health?.serverTime;
+    const parsed = iso
+      ? Date.parse(iso)
+      : fallback
+        ? Date.parse(fallback.replace(' ', 'T') + '+06:00')
+        : NaN;
+    if (!Number.isNaN(parsed)) {
+      setServerOffsetMs(parsed - Date.now());
+      setNowMs(Date.now());
+    }
+  }, [data?.health?.serverTimeIso, data?.health?.serverTime]);
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const serverDateObj = new Date(nowMs + serverOffsetMs);
+  const formattedServerDate = serverDateObj.toLocaleDateString('en-US', {
+    timeZone: 'Asia/Dhaka',
+    weekday: 'short',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+  const formattedServerTime = serverDateObj.toLocaleTimeString('en-US', {
+    timeZone: 'Asia/Dhaka',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true,
+  });
 
   const overview = data?.overview;
   const tenants = data?.tenants || [];
@@ -142,7 +180,22 @@ export default function SaaSDashboard() {
         subtitle="Executive overview of ISP tenants, subscription revenue, Global Gateway settlements, SMS pool, and platform health"
         badge="Mugdho SaaS"
         actions={
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div
+              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 text-xs shadow-xs"
+              title={health?.serverTimezone || 'Asia/Dhaka (UTC+06:00)'}
+            >
+              <Clock className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+              <span className="font-medium text-slate-500 dark:text-slate-400 hidden sm:inline">
+                {formattedServerDate}
+              </span>
+              <span className="font-mono font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                {formattedServerTime}
+              </span>
+              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800/60">
+                BDT
+              </span>
+            </div>
             <button
               type="button"
               onClick={() => loadData(true)}

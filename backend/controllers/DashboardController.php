@@ -70,15 +70,15 @@ class DashboardController {
                          OR t.collector_user_id = :scope_uid)";
             }
 
-            $onlineCondition = "(t.transaction_type = 'GATEWAY_PAYMENT' OR LOWER(COALESCE(t.method, '')) IN ('bkash', 'nagad', 'rocket', 'upay', 'sslcommerz', 'ssl', 'surjopay', 'shurjopay', 'aamarpay', 'online', 'webhook', 'paybill', 'pgw'))";
+            $onlineCondition = "(t.transaction_type != 'REFUND' AND (t.transaction_type = 'GATEWAY_PAYMENT' OR LOWER(COALESCE(t.method, '')) IN ('bkash', 'nagad', 'rocket', 'upay', 'sslcommerz', 'ssl', 'surjopay', 'shurjopay', 'aamarpay', 'online', 'webhook', 'paybill', 'pgw')))";
 
             $stmt = $db->prepare("SELECT 
                 SUM(CASE WHEN t.created_at >= CURDATE() AND t.created_at < DATE_ADD(CURDATE(), INTERVAL 1 DAY) AND t.transaction_type != 'REFUND' THEN t.amount ELSE 0 END) as today_collection,
                 SUM(CASE WHEN t.created_at >= DATE_FORMAT(NOW(), '%Y-%m-01') AND t.transaction_type != 'REFUND' THEN t.amount ELSE 0 END) as this_month_collection,
-                SUM(CASE WHEN t.created_at >= DATE_SUB(CURDATE(), INTERVAL 1 MONTH) AND t.created_at < DATE_FORMAT(NOW(), '%Y-%m-01') AND t.transaction_type != 'REFUND' THEN t.amount ELSE 0 END) as last_month_collection,
+                SUM(CASE WHEN t.created_at >= DATE_FORMAT(DATE_SUB(NOW(), INTERVAL 1 MONTH), '%Y-%m-01') AND t.created_at < DATE_FORMAT(NOW(), '%Y-%m-01') AND t.transaction_type != 'REFUND' THEN t.amount ELSE 0 END) as last_month_collection,
                 SUM(CASE WHEN t.created_at >= CURDATE() AND t.created_at < DATE_ADD(CURDATE(), INTERVAL 1 DAY) AND {$onlineCondition} THEN t.amount ELSE 0 END) as online_today,
                 SUM(CASE WHEN t.created_at >= DATE_FORMAT(NOW(), '%Y-%m-01') AND {$onlineCondition} THEN t.amount ELSE 0 END) as online_this_month,
-                SUM(CASE WHEN t.created_at >= DATE_SUB(CURDATE(), INTERVAL 1 MONTH) AND {$onlineCondition} THEN t.amount ELSE 0 END) as online_last_month
+                SUM(CASE WHEN t.created_at >= DATE_FORMAT(DATE_SUB(NOW(), INTERVAL 1 MONTH), '%Y-%m-01') AND t.created_at < DATE_FORMAT(NOW(), '%Y-%m-01') AND {$onlineCondition} THEN t.amount ELSE 0 END) as online_last_month
                 FROM transactions t
                 LEFT JOIN customers c ON c.customer_id = t.customer_id
                 LEFT JOIN users u ON u.user_id = c.owner_id
@@ -620,6 +620,8 @@ class DashboardController {
             'phpVersion' => PHP_VERSION,
             'memoryUsage' => round(memory_get_usage(true) / 1024 / 1024, 2) . ' MB',
             'serverTime' => date('Y-m-d H:i:s'),
+            'serverTimeIso' => date('c'),
+            'serverTimezone' => date_default_timezone_get() . ' (UTC' . date('P') . ')',
             'apiPort' => 4000,
             'dbStatus' => (($diagnostics['checks']['database']['status'] ?? 'healthy') === 'healthy') ? 'connected' : 'error',
             'telemetryStatus' => 'active',
