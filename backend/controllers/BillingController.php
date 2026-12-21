@@ -1379,17 +1379,8 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
                         }
                     }
                 }
-            } else if ($paidAmount > 0) {
-                // Direct refund fallback
-                $refundAmount = $paidAmount;
-                WalletLedgerService::topup(
-                    (int)$user['user_id'],
-                    $collectedBy,
-                    $refundAmount,
-                    "Refund for returned invoice #{$invNum}",
-                    $effectiveTenantId
-                );
             }
+            // If no CUSTOMER_RECHARGE wallet debit existed (e.g. Admin normal recharge), never credit any wallet on cancel.
 
             // 2. Record in transactions table (as REFUND)
             if ($refundAmount > 0) {
@@ -1410,8 +1401,10 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
             // 3. Revert Customer Service Expiry Date & Enforce Expired / Pool / Disabled Policy
             $revertResult = self::revertCustomerAfterInvoiceRemoval($db, $customerId, $inv);
 
-            // 4. Update Invoice status to 'cancelled' with refund notes
-            $noteMsg = " [Returned & Refunded ৳{$refundAmount} on " . date('Y-m-d H:i') . "]";
+            // 4. Update Invoice status to 'cancelled' with return/cancel notes
+            $noteMsg = $refundAmount > 0
+                ? " [Returned & Refunded ৳{$refundAmount} on " . date('Y-m-d H:i') . "]"
+                : " [Cancelled on " . date('Y-m-d H:i') . "]";
             $db->prepare("UPDATE invoices 
                 SET status = 'cancelled', paid_amount = 0.00, balance_due = 0.00, notes = CONCAT(COALESCE(notes, ''), :note) 
                 WHERE invoice_id = :id")
@@ -1438,10 +1431,13 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
         }
 
         $actorNewBal = WalletLedgerService::getBalance($collectedBy);
+        $respMsg = $refundAmount > 0
+            ? "Invoice return processed. ৳" . number_format($refundAmount, 2) . " has been refunded to wallet."
+            : "Invoice cancelled and customer service reverted (no wallet deduction existed).";
 
         Response::json([
             'success' => true,
-            'message' => "Invoice return processed. ৳" . number_format($refundAmount, 2) . " has been refunded to your wallet.",
+            'message' => $respMsg,
             'returnAmount' => $refundAmount,
             'balance' => $actorNewBal,
             'data' => [
