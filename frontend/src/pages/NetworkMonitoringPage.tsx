@@ -134,6 +134,7 @@ export default function NetworkMonitoringPage() {
   } | null>(null);
   const [auditTab, setAuditTab] = useState<'missing' | 'tampered'>('missing');
   const [isReLocking, setIsReLocking] = useState(false);
+  const [isTamperModalOpen, setIsTamperModalOpen] = useState(false);
   const [auditSearch, setAuditSearch] = useState('');
   const [tamperAlerts, setTamperAlerts] = useState<
     Array<{
@@ -491,7 +492,7 @@ export default function NetworkMonitoringPage() {
       />
 
       {/* Summary Status Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <button
           type="button"
           onClick={() => setStatusFilter('all')}
@@ -560,6 +561,31 @@ export default function NetworkMonitoringPage() {
             </span>
           </div>
         </button>
+
+        <button
+          type="button"
+          onClick={() => setIsTamperModalOpen(true)}
+          className={`text-left rounded-2xl p-4 sm:p-5 border transition-all shadow-sm ${
+            tamperAlerts.length > 0
+              ? 'bg-rose-50/80 dark:bg-rose-950/30 border-rose-300 dark:border-rose-800/80 hover:border-rose-500'
+              : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className={`text-xs font-semibold ${tamperAlerts.length > 0 ? 'text-rose-700 dark:text-rose-400' : 'text-slate-500 dark:text-slate-400'}`}>
+              Unauthorized Reactivation
+            </span>
+            <AlertTriangle className={`w-4 h-4 ${tamperAlerts.length > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-400'}`} />
+          </div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className={`text-2xl font-bold tabular-nums ${tamperAlerts.length > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-white'}`}>
+              {tamperAlerts.length}
+            </span>
+            <span className={`text-xs ${tamperAlerts.length > 0 ? 'text-rose-600 dark:text-rose-400 font-medium' : 'text-slate-500 dark:text-slate-400'}`}>
+              {tamperAlerts.length > 0 ? 'Click to view users' : 'No tamper detected'}
+            </span>
+          </div>
+        </button>
       </div>
 
       {/* Filters & Search Bar */}
@@ -604,64 +630,6 @@ export default function NetworkMonitoringPage() {
       </div>
 
       {/* Devices Grid */}
-      {tamperAlerts.length > 0 && (
-        <div className="rounded-2xl border-2 border-rose-300 dark:border-rose-800 bg-rose-50/90 dark:bg-rose-950/35 p-4 space-y-3 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-rose-800 dark:text-rose-200">
-              <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0" />
-              <div>
-                <h3 className="text-sm font-bold">
-                  Router Tamper / Unauthorized Reactivation Detected ({tamperAlerts.length})
-                </h3>
-                <p className="text-xs text-rose-700/90 dark:text-rose-300/80">
-                  These expired customers were found active on a paid MikroTik profile or enabled secret and were flagged by the audit engine.
-                </p>
-              </div>
-            </div>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-            {tamperAlerts.map((a) => (
-              <div
-                key={a.id}
-                className="bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900/70 rounded-xl p-3 flex items-center justify-between gap-3 text-xs"
-              >
-                <div className="min-w-0 space-y-0.5">
-                  <div className="font-bold text-slate-900 dark:text-slate-100 truncate">
-                    {a.customer_name || a.pppoe_username}{' '}
-                    <span className="font-mono text-rose-600 dark:text-rose-400">
-                      ({a.pppoe_username})
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Router: <span className="font-semibold text-slate-700 dark:text-slate-200">{a.router_name || 'Router'}</span> · Found:{' '}
-                    <span className="font-mono text-rose-600 dark:text-rose-400 font-semibold">{a.found_profile || 'active'}</span> → Expected:{' '}
-                    <span className="font-mono">{a.expected_state}</span>
-                  </div>
-                  <div className="text-[10px] text-slate-400">
-                    Detected {a.detected_count}x · Last: {a.last_detected_at} · Status: {a.action_taken === 're_locked' ? 'Auto Re-Locked' : 'Detected'}
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/dashboard/customers/view/${a.customer_id}`)}
-                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
-                  >
-                    View
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleResolveTamperAlert(a.id)}
-                    className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold"
-                  >
-                    Resolve
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
       {isLoading ? (
         <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-16 flex flex-col items-center justify-center gap-3 shadow-sm">
           <div className="w-8 h-8 rounded-full border-2 border-slate-200 border-t-blue-600 animate-spin" />
@@ -887,6 +855,105 @@ export default function NetworkMonitoringPage() {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Unauthorized Reactivation Modal */}
+      {isTamperModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl w-full max-w-3xl max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="border-b border-slate-100 dark:border-slate-800 p-5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 truncate">
+                    Unauthorized Reactivation ({tamperAlerts.length})
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Expired customers found active on a paid MikroTik profile or enabled secret
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsTamperModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 flex-1 overflow-y-auto space-y-2.5">
+              {tamperAlerts.length === 0 ? (
+                <div className="py-12 text-center space-y-2">
+                  <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto" />
+                  <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    No unauthorized reactivations detected
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    All expired customers on your routers are properly locked.
+                  </p>
+                </div>
+              ) : (
+                tamperAlerts.map((a) => (
+                  <div
+                    key={a.id}
+                    className="bg-slate-50/80 dark:bg-slate-950/60 border border-rose-200/80 dark:border-rose-900/60 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5 flex-wrap">
+                        <span>{a.customer_name || a.pppoe_username}</span>
+                        {a.customer_code && (
+                          <span className="font-mono text-[10px] text-slate-500">#{a.customer_code}</span>
+                        )}
+                        <span className="font-mono text-rose-600 dark:text-rose-400">({a.pppoe_username})</span>
+                      </div>
+                      <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                        Router: <span className="font-semibold">{a.router_name || 'Router'}</span> · Found:{' '}
+                        <span className="font-mono text-rose-600 dark:text-rose-400 font-semibold">{a.found_profile || 'active'}</span> → Expected:{' '}
+                        <span className="font-mono">{a.expected_state}</span>
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        Detected {a.detected_count}x · Last: {a.last_detected_at} · Status:{' '}
+                        {a.action_taken === 're_locked' ? 'Auto Re-Locked' : 'Detected'}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsTamperModalOpen(false);
+                          navigate(`/dashboard/customers/view/${a.customer_id}`);
+                        }}
+                        className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
+                      >
+                        View
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleResolveTamperAlert(a.id)}
+                        className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold"
+                      >
+                        Resolve
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="p-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setIsTamperModalOpen(false)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60"
+              >
+                Close
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

@@ -4116,13 +4116,16 @@ class NetworkController {
     public static function tamperAlerts(): void {
         $user = AuthMiddleware::requireAuth();
         self::requireAdminOrCompanyRole($user, false);
-        $tenantId = AuthMiddleware::getTenantId();
+        $tenantId = (int)(AuthMiddleware::getTenantId() ?: 0);
+        if ($tenantId <= 0) {
+            Response::json(['success' => true, 'total' => 0, 'data' => []]);
+            return;
+        }
         $db = Database::getConnection();
 
         require_once __DIR__ . '/../lib/BillingCronService.php';
         BillingCronService::ensureTamperAlertsTable($db);
 
-        $isSaas = (($user['role'] ?? '') === 'saas_admin');
         $stmt = $db->prepare("
             SELECT
                 rta.id,
@@ -4145,14 +4148,13 @@ class NetworkController {
             FROM router_tamper_alerts rta
             LEFT JOIN customers c ON c.customer_id = rta.customer_id
             LEFT JOIN network_devices nd ON nd.network_device_id = rta.network_device_id
-            WHERE (:is_saas = 1 OR rta.tenant_id = :tid)
+            WHERE rta.tenant_id = :tid
               AND rta.status = 'open'
             ORDER BY rta.last_detected_at DESC
             LIMIT 100
         ");
         $stmt->execute([
-            'is_saas' => $isSaas ? 1 : 0,
-            'tid' => $tenantId ?: 0,
+            'tid' => $tenantId,
         ]);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
@@ -4166,21 +4168,19 @@ class NetworkController {
     public static function resolveTamperAlert(string $id): void {
         $user = AuthMiddleware::requireAuth();
         self::requireAdminOrCompanyRole($user);
-        $tenantId = AuthMiddleware::getTenantId();
+        $tenantId = (int)(AuthMiddleware::getTenantId() ?: 0);
         $db = Database::getConnection();
 
         require_once __DIR__ . '/../lib/BillingCronService.php';
         BillingCronService::ensureTamperAlertsTable($db);
 
-        $isSaas = (($user['role'] ?? '') === 'saas_admin');
         $stmt = $db->prepare("UPDATE router_tamper_alerts
             SET status = 'resolved', resolved_at = NOW(), resolved_by = :uid
-            WHERE id = :id AND (:is_saas = 1 OR tenant_id = :tid)");
+            WHERE id = :id AND tenant_id = :tid");
         $stmt->execute([
             'uid' => (int)$user['user_id'],
             'id' => (int)$id,
-            'is_saas' => $isSaas ? 1 : 0,
-            'tid' => $tenantId ?: 0,
+            'tid' => $tenantId,
         ]);
 
         Response::json([
