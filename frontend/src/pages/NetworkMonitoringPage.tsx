@@ -120,8 +120,38 @@ export default function NetworkMonitoringPage() {
     inSoftware: number;
     missingCount: number;
     missingUsers: MikrotikPreviewUser[];
+    tamperedCount: number;
+    tamperedUsers: Array<{
+      customer_id: number;
+      customer_code: string | null;
+      full_name: string | null;
+      phone: string | null;
+      username: string;
+      found_profile: string;
+      expected_state: string;
+      expires_at: string | null;
+    }>;
   } | null>(null);
+  const [auditTab, setAuditTab] = useState<'missing' | 'tampered'>('missing');
+  const [isReLocking, setIsReLocking] = useState(false);
   const [auditSearch, setAuditSearch] = useState('');
+  const [tamperAlerts, setTamperAlerts] = useState<
+    Array<{
+      id: number;
+      customer_id: number;
+      customer_code: string | null;
+      customer_name: string | null;
+      phone: string | null;
+      pppoe_username: string;
+      router_name: string | null;
+      expected_state: string;
+      found_profile: string | null;
+      action_taken: string;
+      detected_count: number;
+      first_detected_at: string;
+      last_detected_at: string;
+    }>
+  >([]);
 
   // Quick Add Switch / Network Device Modal
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -186,9 +216,21 @@ export default function NetworkMonitoringPage() {
     }
   }, [runLivePingPoll, toast]);
 
+  const loadTamperAlerts = useCallback(async () => {
+    try {
+      const res = await networkService.getTamperAlerts();
+      if (res?.success && Array.isArray(res.data)) {
+        setTamperAlerts(res.data);
+      }
+    } catch {
+      // Ignore if endpoint unavailable
+    }
+  }, []);
+
   useEffect(() => {
     loadDevices(true);
-  }, [loadDevices]);
+    loadTamperAlerts();
+  }, [loadDevices, loadTamperAlerts]);
 
   useEffect(() => {
     if (!autoRefresh) {
@@ -300,8 +342,12 @@ export default function NetworkMonitoringPage() {
         deviceId: targetId,
         hideExisting: true,
       });
+      const rawUsers = Array.isArray(res.data) ? res.data : [];
+      const missingList = rawUsers.filter((u) => !u.exists_in_db);
+      const tamperedList = Array.isArray(res.tampered_users) ? res.tampered_users : [];
       const inSoftware = Number(res.existing_count ?? 0);
-      const missingCount = Number(res.new_count ?? res.users?.length ?? 0);
+      const missingCount = Number(res.new_count ?? missingList.length);
+      const tamperedCount = Number(res.tampered_count ?? tamperedList.length);
       const routerTotal = inSoftware + missingCount;
 
       setAuditSummaries((prev) => ({
@@ -309,6 +355,7 @@ export default function NetworkMonitoringPage() {
         [targetId]: { routerTotal, inSoftware, missingCount },
       }));
       setAuditSearch('');
+      setAuditTab(tamperedCount > 0 && missingCount === 0 ? 'tampered' : 'missing');
       setAuditModal({
         deviceName: device.deviceName,
         deviceId: targetId,
@@ -316,12 +363,38 @@ export default function NetworkMonitoringPage() {
         routerTotal,
         inSoftware,
         missingCount,
-        missingUsers: Array.isArray(res.users) ? res.users : [],
+        missingUsers: missingList,
+        tamperedCount,
+        tamperedUsers: tamperedList,
       });
     } catch (err: any) {
       toast.error(err?.response?.data?.message || `Failed to audit users on ${device.deviceName}`);
     } finally {
       setAuditCheckingIds((prev) => ({ ...prev, [targetId]: false }));
+    }
+  };
+
+  const handleResolveTamperAlert = async (alertId: number) => {
+    try {
+      await networkService.resolveTamperAlert(alertId);
+      setTamperAlerts((prev) => prev.filter((a) => a.id !== alertId));
+      toast.success('Tamper alert marked as resolved');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Failed to resolve alert');
+    }
+  };
+
+  const handleReLockTampered = async (deviceId: string) => {
+    setIsReLocking(true);
+    try {
+      const res = await importService.reLockTamperedUsers(deviceId);
+      toast.success(res.message || 'Expired users re-locked on router');
+      setAuditModal((prev) => (prev ? { ...prev, tamperedCount: 0, tamperedUsers: [] } : null));
+      loadTamperAlerts();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Failed to re-lock expired users');
+    } finally {
+      setIsReLocking(false);
     }
   };
 
@@ -531,6 +604,64 @@ export default function NetworkMonitoringPage() {
       </div>
 
       {/* Devices Grid */}
+      {tamperAlerts.length > 0 && (
+        <div className="rounded-2xl border-2 border-rose-300 dark:border-rose-800 bg-rose-50/90 dark:bg-rose-950/35 p-4 space-y-3 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-rose-800 dark:text-rose-200">
+              <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0" />
+              <div>
+                <h3 className="text-sm font-bold">
+                  Router Tamper / Unauthorized Reactivation Detected ({tamperAlerts.length})
+                </h3>
+                <p className="text-xs text-rose-700/90 dark:text-rose-300/80">
+                  These expired customers were found active on a paid MikroTik profile or enabled secret and were flagged by the audit engine.
+                </p>
+              </div>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {tamperAlerts.map((a) => (
+              <div
+                key={a.id}
+                className="bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900/70 rounded-xl p-3 flex items-center justify-between gap-3 text-xs"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="font-bold text-slate-900 dark:text-slate-100 truncate">
+                    {a.customer_name || a.pppoe_username}{' '}
+                    <span className="font-mono text-rose-600 dark:text-rose-400">
+                      ({a.pppoe_username})
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Router: <span className="font-semibold text-slate-700 dark:text-slate-200">{a.router_name || 'Router'}</span> · Found:{' '}
+                    <span className="font-mono text-rose-600 dark:text-rose-400 font-semibold">{a.found_profile || 'active'}</span> → Expected:{' '}
+                    <span className="font-mono">{a.expected_state}</span>
+                  </div>
+                  <div className="text-[10px] text-slate-400">
+                    Detected {a.detected_count}x · Last: {a.last_detected_at} · Status: {a.action_taken === 're_locked' ? 'Auto Re-Locked' : 'Detected'}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/dashboard/customers/view/${a.customer_id}`)}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    View
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleResolveTamperAlert(a.id)}
+                    className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold"
+                  >
+                    Resolve
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       {isLoading ? (
         <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-16 flex flex-col items-center justify-center gap-3 shadow-sm">
           <div className="w-8 h-8 rounded-full border-2 border-slate-200 border-t-blue-600 animate-spin" />
@@ -783,7 +914,7 @@ export default function NetworkMonitoringPage() {
             </div>
 
             {/* Summary Metrics */}
-            <div className="grid grid-cols-3 gap-3 p-4 bg-slate-50/80 dark:bg-slate-950/60 border-b border-slate-100 dark:border-slate-800">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 bg-slate-50/80 dark:bg-slate-950/60 border-b border-slate-100 dark:border-slate-800">
               <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-3">
                 <p className="text-[11px] font-semibold text-slate-500">Total on Router</p>
                 <p className="text-lg font-bold text-slate-900 dark:text-white tabular-nums mt-0.5">
@@ -802,11 +933,94 @@ export default function NetworkMonitoringPage() {
                   {auditModal.missingCount}
                 </p>
               </div>
+              <div className="bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800/60 rounded-xl p-3">
+                <p className="text-[11px] font-semibold text-rose-700 dark:text-rose-400">Expired But Active</p>
+                <p className="text-lg font-bold text-rose-600 dark:text-rose-400 tabular-nums mt-0.5">
+                  {auditModal.tamperedCount}
+                </p>
+              </div>
             </div>
 
-            {/* Missing Users Table */}
+            {/* Tabs */}
+            <div className="px-4 pt-3 border-b border-slate-100 dark:border-slate-800 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setAuditTab('missing')}
+                className={`px-3.5 py-2 text-xs font-bold rounded-t-xl border-b-2 transition-colors ${
+                  auditTab === 'missing'
+                    ? 'border-blue-600 text-blue-600 dark:text-blue-400'
+                    : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                }`}
+              >
+                Missing in Software ({auditModal.missingCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setAuditTab('tampered')}
+                className={`px-3.5 py-2 text-xs font-bold rounded-t-xl border-b-2 transition-colors inline-flex items-center gap-1.5 ${
+                  auditTab === 'tampered'
+                    ? 'border-rose-600 text-rose-600 dark:text-rose-400'
+                    : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                }`}
+              >
+                <span>Expired But Active</span>
+                {auditModal.tamperedCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px]">
+                    {auditModal.tamperedCount}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            {/* Tab Content */}
             <div className="p-4 flex-1 overflow-y-auto space-y-3">
-              {auditModal.missingUsers.length === 0 ? (
+              {auditTab === 'tampered' ? (
+                auditModal.tamperedUsers.length === 0 ? (
+                  <div className="py-12 text-center space-y-2">
+                    <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto" />
+                    <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                      No expired customers running on active profiles!
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      All expired accounts on {auditModal.deviceName} are properly locked.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="border border-rose-200 dark:border-rose-900/60 rounded-xl overflow-hidden">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-rose-50 dark:bg-rose-950/50 border-b border-rose-200 dark:border-rose-900/60 text-[11px] font-semibold uppercase text-rose-700 dark:text-rose-300">
+                        <tr>
+                          <th className="px-3.5 py-2.5">#</th>
+                          <th className="px-3.5 py-2.5">Customer</th>
+                          <th className="px-3.5 py-2.5">PPPoE Username</th>
+                          <th className="px-3.5 py-2.5">Found Profile</th>
+                          <th className="px-3.5 py-2.5">Expected</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {auditModal.tamperedUsers.map((t, idx) => (
+                          <tr key={t.customer_id} className="hover:bg-rose-50/40 dark:hover:bg-rose-950/20">
+                            <td className="px-3.5 py-2.5 text-slate-400">{idx + 1}</td>
+                            <td className="px-3.5 py-2.5 font-semibold text-slate-900 dark:text-slate-100">
+                              {t.full_name || '—'}{' '}
+                              <span className="text-[10px] font-mono text-slate-400">#{t.customer_code}</span>
+                            </td>
+                            <td className="px-3.5 py-2.5 font-mono font-bold text-rose-600 dark:text-rose-400">
+                              {t.username}
+                            </td>
+                            <td className="px-3.5 py-2.5 font-mono font-semibold text-rose-700 dark:text-rose-300">
+                              {t.found_profile}
+                            </td>
+                            <td className="px-3.5 py-2.5 font-mono text-slate-500">
+                              {t.expected_state}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )
+              ) : auditModal.missingUsers.length === 0 ? (
                 <div className="py-12 text-center space-y-2">
                   <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto" />
                   <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -890,7 +1104,18 @@ export default function NetworkMonitoringPage() {
               >
                 Close
               </button>
-              {auditModal.missingUsers.length > 0 && (
+              {auditTab === 'tampered' && auditModal.tamperedUsers.length > 0 && (
+                <button
+                  type="button"
+                  disabled={isReLocking}
+                  onClick={() => handleReLockTampered(auditModal.deviceId)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-sm disabled:opacity-50"
+                >
+                  <Shield className="w-3.5 h-3.5" />
+                  <span>{isReLocking ? 'Re-Locking...' : 'Re-Lock All on Router'}</span>
+                </button>
+              )}
+              {auditTab === 'missing' && auditModal.missingUsers.length > 0 && (
                 <button
                   type="button"
                   onClick={() => {

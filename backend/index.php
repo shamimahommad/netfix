@@ -943,6 +943,15 @@ if ($method === 'GET' && $uri === '/network/mikrotik/import-preview') {
 if ($method === 'POST' && $uri === '/network/mikrotik/import-confirm') {
     NetworkController::mikrotikImportConfirm();
 }
+if ($method === 'POST' && $uri === '/network/mikrotik/relock-tampered') {
+    NetworkController::reLockTamperedUsers();
+}
+if ($method === 'GET' && $uri === '/network/tamper-alerts') {
+    NetworkController::tamperAlerts();
+}
+if ($method === 'POST' && preg_match('#^/network/tamper-alerts/([^/]+)/resolve$#', $uri, $m)) {
+    NetworkController::resolveTamperAlert($m[1]);
+}
 
 // ---------------------------------------------------------------------
 // SERVICE AREAS & SUB-AREAS

@@ -3965,16 +3965,24 @@ class NetworkController {
             }
         }
 
-        // Fetch existing PPPoE accounts
-        $existingStmt = $db->prepare("SELECT LOWER(cna.username) as uname, c.customer_code, c.full_name, c.phone 
+        // Fetch existing PPPoE accounts (including billing status & expiry for tamper audit)
+        $existingStmt = $db->prepare("SELECT LOWER(cna.username) as uname, c.customer_id, c.customer_code, c.full_name, c.phone, c.status as cust_status, c.billing_status, COALESCE(c.customer_category, 'prepaid') as customer_category, cs.expires_at
             FROM customer_network_accounts cna 
             JOIN customers c ON c.customer_id = cna.customer_id 
+            LEFT JOIN customer_services cs ON cs.customer_id = c.customer_id AND cs.status != 'cancelled'
             WHERE cna.tenant_id = :tid AND cna.protocol = 'pppoe'");
         $existingStmt->execute(['tid' => $tenantId]);
         $existingUsers = [];
         while ($r = $existingStmt->fetch()) {
             $existingUsers[$r['uname']] = $r;
         }
+
+        require_once __DIR__ . '/../lib/BillingCronService.php';
+        $cronSettings = BillingCronService::getSettings((int)($router['tenant_id'] ?? $tenantId));
+        $vipExempt = !empty($cronSettings['vipExemptFromCutoff']);
+        $rPolicy = BillingCronService::resolveEffectivePolicy((int)($router['tenant_id'] ?? $tenantId), (int)$router['network_device_id']);
+        $rCutoffAction = $rPolicy['cutoffAction'] ?? ($cronSettings['cutoffAction'] ?? 'disable_secret');
+        $rSuspProfile = $rPolicy['suspendedProfileName'] ?: ($cronSettings['suspendedProfileName'] ?? 'Expired_Profile');
 
         require_once __DIR__ . '/../lib/MikrotikSyncService.php';
         $api = MikrotikSyncService::connect($router, 4);
@@ -3997,6 +4005,7 @@ class NetworkController {
             }
 
             $users = [];
+            $tamperedUsers = [];
             $newCount = 0;
             $existingCount = 0;
 
@@ -4006,9 +4015,36 @@ class NetworkController {
 
                 $lowerUname = strtolower($username);
                 $exists = isset($existingUsers[$lowerUname]);
+                $profile = trim($sec['profile'] ?? 'default');
+                $disabled = ($sec['disabled'] ?? 'false') === 'true';
 
                 if ($exists) {
                     $existingCount++;
+                    $ex = $existingUsers[$lowerUname];
+                    $cat = strtolower((string)($ex['customer_category'] ?? 'prepaid'));
+                    $isExempt = ($cat === 'free') || ($vipExempt && $cat === 'vip');
+                    $isExpiredInDb = (($ex['billing_status'] ?? '') === 'Expired')
+                        && (($ex['cust_status'] ?? '') === 'active')
+                        && (empty($ex['expires_at']) || strtotime((string)$ex['expires_at']) <= time());
+
+                    if (!$isExempt && $isExpiredInDb) {
+                        $isTampered = ($rCutoffAction === 'suspended_profile')
+                            ? (!$disabled && strcasecmp($profile, $rSuspProfile) !== 0)
+                            : (!$disabled);
+                        if ($isTampered) {
+                            $tamperedUsers[] = [
+                                'customer_id' => (int)$ex['customer_id'],
+                                'customer_code' => $ex['customer_code'],
+                                'full_name' => $ex['full_name'],
+                                'phone' => $ex['phone'],
+                                'username' => $username,
+                                'found_profile' => $profile,
+                                'expected_state' => ($rCutoffAction === 'suspended_profile') ? $rSuspProfile : 'disabled',
+                                'expires_at' => $ex['expires_at'],
+                            ];
+                        }
+                    }
+
                     if ($hideExisting) {
                         continue;
                     }
@@ -4018,9 +4054,7 @@ class NetworkController {
 
                 $comment = trim($sec['comment'] ?? '');
                 $password = trim($sec['password'] ?? '');
-                $profile = trim($sec['profile'] ?? 'default');
                 $callerId = trim($sec['caller-id'] ?? '');
-                $disabled = ($sec['disabled'] ?? 'false') === 'true';
 
                 // Parse standard comment format: ID Number | Name | Phone | Area | Expire Date
                 $parsed = MikrotikSyncService::parseSecretComment($comment);
@@ -4069,12 +4103,212 @@ class NetworkController {
                 'total' => count($users),
                 'new_count' => $newCount,
                 'existing_count' => $existingCount,
+                'tampered_count' => count($tamperedUsers),
+                'tampered_users' => $tamperedUsers,
                 'data' => $users,
             ]);
         } catch (Throwable $e) {
             error_log('Query MikroTik secrets failed: ' . $e->getMessage());
             Response::error('Failed to query MikroTik secrets. Please check router connectivity.', 500);
         }
+    }
+
+    public static function tamperAlerts(): void {
+        $user = AuthMiddleware::requireAuth();
+        self::requireAdminOrCompanyRole($user, false);
+        $tenantId = AuthMiddleware::getTenantId();
+        $db = Database::getConnection();
+
+        require_once __DIR__ . '/../lib/BillingCronService.php';
+        BillingCronService::ensureTamperAlertsTable($db);
+
+        $isSaas = (($user['role'] ?? '') === 'saas_admin');
+        $stmt = $db->prepare("
+            SELECT
+                rta.id,
+                rta.tenant_id,
+                rta.network_device_id,
+                rta.customer_id,
+                rta.pppoe_username,
+                rta.expected_state,
+                rta.found_profile,
+                rta.action_taken,
+                rta.status,
+                rta.detected_count,
+                rta.first_detected_at,
+                rta.last_detected_at,
+                c.customer_code,
+                c.full_name AS customer_name,
+                c.phone,
+                c.billing_status,
+                nd.device_name AS router_name
+            FROM router_tamper_alerts rta
+            LEFT JOIN customers c ON c.customer_id = rta.customer_id
+            LEFT JOIN network_devices nd ON nd.network_device_id = rta.network_device_id
+            WHERE (:is_saas = 1 OR rta.tenant_id = :tid)
+              AND rta.status = 'open'
+            ORDER BY rta.last_detected_at DESC
+            LIMIT 100
+        ");
+        $stmt->execute([
+            'is_saas' => $isSaas ? 1 : 0,
+            'tid' => $tenantId ?: 0,
+        ]);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+        Response::json([
+            'success' => true,
+            'total' => count($rows),
+            'data' => $rows,
+        ]);
+    }
+
+    public static function resolveTamperAlert(string $id): void {
+        $user = AuthMiddleware::requireAuth();
+        self::requireAdminOrCompanyRole($user);
+        $tenantId = AuthMiddleware::getTenantId();
+        $db = Database::getConnection();
+
+        require_once __DIR__ . '/../lib/BillingCronService.php';
+        BillingCronService::ensureTamperAlertsTable($db);
+
+        $isSaas = (($user['role'] ?? '') === 'saas_admin');
+        $stmt = $db->prepare("UPDATE router_tamper_alerts
+            SET status = 'resolved', resolved_at = NOW(), resolved_by = :uid
+            WHERE id = :id AND (:is_saas = 1 OR tenant_id = :tid)");
+        $stmt->execute([
+            'uid' => (int)$user['user_id'],
+            'id' => (int)$id,
+            'is_saas' => $isSaas ? 1 : 0,
+            'tid' => $tenantId ?: 0,
+        ]);
+
+        Response::json([
+            'success' => true,
+            'message' => 'Tamper alert marked as resolved.',
+        ]);
+    }
+
+    public static function reLockTamperedUsers(): void {
+        $user = AuthMiddleware::requireAuth();
+        self::requireAdminOrCompanyRole($user);
+        $tenantId = AuthMiddleware::getTenantId();
+        $db = Database::getConnection();
+        $data = json_decode(file_get_contents('php://input'), true) ?: [];
+        $deviceId = trim((string)($data['deviceId'] ?? ''));
+
+        if ($deviceId === '') {
+            Response::error('Router device ID is required.', 400);
+            return;
+        }
+
+        $isSaas = (($user['role'] ?? '') === 'saas_admin');
+        $devStmt = $db->prepare("SELECT * FROM network_devices WHERE network_device_id = :did AND (:is_saas = 1 OR tenant_id = :tid) LIMIT 1");
+        $devStmt->execute(['did' => $deviceId, 'is_saas' => $isSaas ? 1 : 0, 'tid' => $tenantId ?: 0]);
+        $router = $devStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$router) {
+            Response::error('Router not found or unauthorized.', 404);
+            return;
+        }
+
+        $effectiveTid = (int)($router['tenant_id'] ?? $tenantId);
+        require_once __DIR__ . '/../lib/BillingCronService.php';
+        require_once __DIR__ . '/../lib/MikrotikSyncService.php';
+        BillingCronService::ensureTamperAlertsTable($db);
+
+        $cronSettings = BillingCronService::getSettings($effectiveTid);
+        $vipExempt = !empty($cronSettings['vipExemptFromCutoff']);
+        $rPolicy = BillingCronService::resolveEffectivePolicy($effectiveTid, (int)$router['network_device_id']);
+        $rCutoffAction = $rPolicy['cutoffAction'] ?? ($cronSettings['cutoffAction'] ?? 'disable_secret');
+        $rSuspProfile = $rPolicy['suspendedProfileName'] ?: ($cronSettings['suspendedProfileName'] ?? 'Expired_Profile');
+
+        $categoryFilter = "AND COALESCE(c.customer_category, 'prepaid') != 'free'";
+        if ($vipExempt) {
+            $categoryFilter .= " AND COALESCE(c.customer_category, 'prepaid') != 'vip'";
+        }
+
+        $stmt = $db->prepare("
+            SELECT c.customer_id, c.customer_code, na.username
+            FROM customers c
+            JOIN customer_network_accounts na ON na.customer_id = c.customer_id
+            LEFT JOIN customer_services cs ON cs.customer_id = c.customer_id AND cs.status != 'cancelled'
+            WHERE c.tenant_id = :tid
+              AND na.network_device_id = :did
+              AND na.protocol = 'pppoe'
+              AND c.billing_status = 'Expired'
+              AND c.status = 'active'
+              {$categoryFilter}
+              AND (cs.expires_at IS NULL OR cs.expires_at <= NOW())
+        ");
+        $stmt->execute(['tid' => $effectiveTid, 'did' => (int)$router['network_device_id']]);
+        $expiredRows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+        $api = MikrotikSyncService::connect($router, 4);
+        if (!$api) {
+            Response::error('Could not connect to MikroTik router.', 503);
+            return;
+        }
+
+        $reLocked = 0;
+        try {
+            $allSecrets = $api->comm('/ppp/secret/print');
+            $secretMap = [];
+            if (is_array($allSecrets)) {
+                foreach ($allSecrets as $sec) {
+                    $n = strtolower(trim((string)($sec['name'] ?? '')));
+                    if ($n !== '') $secretMap[$n] = $sec;
+                }
+            }
+
+            foreach ($expiredRows as $row) {
+                $uname = trim((string)($row['username'] ?? ''));
+                $cid = (int)$row['customer_id'];
+                $sec = $secretMap[strtolower($uname)] ?? null;
+                if (!$sec || empty($sec['.id'])) continue;
+
+                $isDisabled = (($sec['disabled'] ?? 'false') === 'true');
+                $currProf = trim((string)($sec['profile'] ?? 'default'));
+                $isTampered = ($rCutoffAction === 'suspended_profile')
+                    ? (!$isDisabled && strcasecmp($currProf, $rSuspProfile) !== 0)
+                    : (!$isDisabled);
+
+                if (!$isTampered) continue;
+
+                $setParams = ['.id' => $sec['.id']];
+                if ($rCutoffAction === 'suspended_profile') {
+                    $setParams['profile'] = $rSuspProfile;
+                    $setParams['disabled'] = 'no';
+                } else {
+                    $setParams['disabled'] = 'yes';
+                }
+                $api->comm('/ppp/secret/set', $setParams);
+                $actives = $api->comm('/ppp/active/print', ['?name' => $uname]);
+                if (is_array($actives)) {
+                    foreach ($actives as $act) {
+                        if (!empty($act['.id'])) {
+                            $api->comm('/ppp/active/remove', ['.id' => $act['.id']]);
+                        }
+                    }
+                }
+                if ($rCutoffAction === 'disable_secret') {
+                    $db->prepare("UPDATE customer_network_accounts SET status = 'disabled', is_online = 0 WHERE customer_id = :cid")
+                       ->execute(['cid' => $cid]);
+                }
+                $reLocked++;
+            }
+            $api->disconnect();
+        } catch (\Throwable $e) {
+            Response::error('Failed to re-lock expired users on router.', 500);
+            return;
+        }
+
+        Response::json([
+            'success' => true,
+            're_locked_count' => $reLocked,
+            'message' => $reLocked > 0
+                ? "Re-locked {$reLocked} expired customer(s) on {$router['device_name']}."
+                : 'No tampered expired customers needed re-locking.',
+        ]);
     }
 
     public static function mikrotikImportConfirm(): void {

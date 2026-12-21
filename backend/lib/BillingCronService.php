@@ -583,6 +583,7 @@ class BillingCronService {
             }
 
             self::ensurePendingCutoffTable($db);
+            self::ensureTamperAlertsTable($db);
 
             foreach ($tenants as $tid) {
                 $tid = (int)$tid;
@@ -608,6 +609,9 @@ class BillingCronService {
 
                 // 3b. Retry any pending router cutoffs (from earlier offline routers) + expired-but-active accounts
                 self::retryPendingCutoffs($db, $tid, $categoryFilter, $settings, $mikrotikDisabledCount, $errorCount);
+
+                // 3c. Audit all routers for expired customers manually reactivated on MikroTik (profile/secret tamper)
+                self::auditRouterExpiredTampering($db, $tid, $categoryFilter, $settings, $mikrotikDisabledCount, $errorCount);
 
                 $graceExpr = $vipExempt
                     ? "DATE_ADD(DATE(cs.expires_at), INTERVAL :grace DAY)"
@@ -1120,6 +1124,269 @@ class BillingCronService {
             }
         } catch (\Throwable $e) {
             error_log("retryPendingCutoffs error (tenant #{$tid}): " . $e->getMessage());
+        }
+    }
+
+    public static function ensureTamperAlertsTable(PDO $db): void {
+        try {
+            $db->exec("CREATE TABLE IF NOT EXISTS `router_tamper_alerts` (
+                `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+                `tenant_id` bigint(20) unsigned NOT NULL,
+                `network_device_id` bigint(20) unsigned NOT NULL DEFAULT 0,
+                `customer_id` bigint(20) unsigned NOT NULL,
+                `pppoe_username` varchar(100) NOT NULL,
+                `expected_state` varchar(100) NOT NULL,
+                `found_profile` varchar(100) DEFAULT NULL,
+                `action_taken` varchar(50) NOT NULL DEFAULT 're_locked',
+                `status` enum('open','resolved') NOT NULL DEFAULT 'open',
+                `detected_count` int(10) unsigned NOT NULL DEFAULT 1,
+                `first_detected_at` datetime NOT NULL DEFAULT current_timestamp(),
+                `last_detected_at` datetime NOT NULL DEFAULT current_timestamp(),
+                `resolved_at` datetime DEFAULT NULL,
+                `resolved_by` bigint(20) unsigned DEFAULT NULL,
+                PRIMARY KEY (`id`),
+                KEY `idx_rta_tenant_status` (`tenant_id`, `status`, `last_detected_at`),
+                KEY `idx_rta_cust` (`customer_id`, `status`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        } catch (\Throwable $e) {
+            error_log('ensureTamperAlertsTable error: ' . $e->getMessage());
+        }
+    }
+
+    private static function recordTamperAlert(
+        PDO $db,
+        int $tid,
+        int $deviceId,
+        int $customerId,
+        string $username,
+        string $expectedState,
+        string $foundProfile,
+        string $actionTaken
+    ): void {
+        try {
+            $st = $db->prepare("SELECT id FROM router_tamper_alerts WHERE tenant_id = :tid AND customer_id = :cid AND status = 'open' LIMIT 1");
+            $st->execute(['tid' => $tid, 'cid' => $customerId]);
+            $existingId = $st->fetchColumn();
+
+            if ($existingId) {
+                $db->prepare("UPDATE router_tamper_alerts
+                    SET network_device_id = :did,
+                        pppoe_username = :uname,
+                        expected_state = :exp,
+                        found_profile = :fprof,
+                        action_taken = :act,
+                        detected_count = detected_count + 1,
+                        last_detected_at = NOW()
+                    WHERE id = :id")
+                   ->execute([
+                       'did' => $deviceId,
+                       'uname' => $username,
+                       'exp' => $expectedState,
+                       'fprof' => $foundProfile,
+                       'act' => $actionTaken,
+                       'id' => (int)$existingId,
+                   ]);
+            } else {
+                $db->prepare("INSERT INTO router_tamper_alerts
+                    (tenant_id, network_device_id, customer_id, pppoe_username, expected_state, found_profile, action_taken, status, detected_count, first_detected_at, last_detected_at)
+                    VALUES (:tid, :did, :cid, :uname, :exp, :fprof, :act, 'open', 1, NOW(), NOW())")
+                   ->execute([
+                       'tid' => $tid,
+                       'did' => $deviceId,
+                       'cid' => $customerId,
+                       'uname' => $username,
+                       'exp' => $expectedState,
+                       'fprof' => $foundProfile,
+                       'act' => $actionTaken,
+                   ]);
+            }
+        } catch (\Throwable $e) {
+            error_log("recordTamperAlert error (#{$customerId}): " . $e->getMessage());
+        }
+    }
+
+    /**
+     * Bulk-audit each router's /ppp/secret/print against DB Expired customers to catch
+     * unauthorized manual profile changes or re-enabling on MikroTik, then re-lock them.
+     */
+    private static function auditRouterExpiredTampering(
+        PDO $db,
+        int $tid,
+        string $categoryFilter,
+        array $settings,
+        int &$mikrotikDisabledCount,
+        int &$errorCount
+    ): void {
+        try {
+            // Auto-resolve open alerts for customers who were renewed or cancelled
+            $db->prepare("UPDATE router_tamper_alerts rta
+                JOIN customers c ON c.customer_id = rta.customer_id
+                LEFT JOIN customer_services cs ON cs.customer_id = c.customer_id AND cs.status != 'cancelled'
+                SET rta.status = 'resolved', rta.resolved_at = NOW()
+                WHERE rta.tenant_id = :tid
+                  AND rta.status = 'open'
+                  AND (c.billing_status != 'Expired' OR c.status IN ('cancelled', 'left') OR (cs.expires_at IS NOT NULL AND cs.expires_at > NOW()))")
+               ->execute(['tid' => $tid]);
+
+            $stmt = $db->prepare("
+                SELECT
+                    c.customer_id,
+                    c.customer_code,
+                    c.full_name,
+                    na.network_device_id,
+                    na.username AS pppoe_username,
+                    nd.device_name,
+                    nd.management_ip,
+                    nd.management_port,
+                    nd.api_type,
+                    nd.web_port,
+                    nd.api_username,
+                    nd.api_password
+                FROM customers c
+                JOIN customer_network_accounts na ON na.customer_id = c.customer_id
+                JOIN network_devices nd ON nd.network_device_id = na.network_device_id
+                LEFT JOIN customer_services cs ON cs.customer_id = c.customer_id AND cs.status != 'cancelled'
+                WHERE c.tenant_id = :tid
+                  AND c.billing_status = 'Expired'
+                  AND c.status = 'active'
+                  {$categoryFilter}
+                  AND (cs.expires_at IS NULL OR cs.expires_at <= NOW())
+                  AND na.protocol = 'pppoe'
+                  AND na.username IS NOT NULL AND na.username != ''
+                  AND nd.management_ip IS NOT NULL AND nd.management_ip != ''
+                ORDER BY na.network_device_id ASC
+            ");
+            $stmt->execute(['tid' => $tid]);
+            $expiredRows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            if (empty($expiredRows)) {
+                return;
+            }
+
+            $grouped = [];
+            foreach ($expiredRows as $row) {
+                $rId = (int)$row['network_device_id'];
+                if ($rId > 0) {
+                    $grouped[$rId][] = $row;
+                }
+            }
+
+            foreach ($grouped as $rId => $users) {
+                $rPolicy = self::resolveEffectivePolicy($tid, (int)$rId);
+                $rCutoffAction = $rPolicy['cutoffAction'] ?? ($settings['cutoffAction'] ?? 'disable_secret');
+                $rSuspProfile = $rPolicy['suspendedProfileName'] ?: ($settings['suspendedProfileName'] ?? 'Expired_Profile');
+
+                $sample = $users[0];
+                $routerConfig = [
+                    'network_device_id' => $rId,
+                    'management_ip'   => $sample['management_ip'],
+                    'management_port' => $sample['management_port'] ?: 8728,
+                    'api_type'        => $sample['api_type'] ?? null,
+                    'web_port'        => $sample['web_port'] ?? null,
+                    'api_username'    => $sample['api_username'],
+                    'api_password'    => $sample['api_password'],
+                ];
+
+                $apiClient = null;
+                try {
+                    $apiClient = MikrotikSyncService::connect($routerConfig, 3);
+                    if (!$apiClient) {
+                        continue;
+                    }
+                    $allSecrets = $apiClient->comm('/ppp/secret/print');
+                    if (!is_array($allSecrets)) {
+                        $apiClient->disconnect();
+                        continue;
+                    }
+
+                    $secretMap = [];
+                    foreach ($allSecrets as $sec) {
+                        $n = strtolower(trim((string)($sec['name'] ?? '')));
+                        if ($n !== '') {
+                            $secretMap[$n] = $sec;
+                        }
+                    }
+
+                    foreach ($users as $u) {
+                        $cid = (int)$u['customer_id'];
+                        $uname = trim((string)$u['pppoe_username']);
+                        $sec = $secretMap[strtolower($uname)] ?? null;
+                        if (!$sec || empty($sec['.id'])) {
+                            continue;
+                        }
+
+                        $isDisabled = (($sec['disabled'] ?? 'false') === 'true');
+                        $currentProfile = trim((string)($sec['profile'] ?? 'default'));
+
+                        $isTampered = ($rCutoffAction === 'suspended_profile')
+                            ? (!$isDisabled && strcasecmp($currentProfile, $rSuspProfile) !== 0)
+                            : (!$isDisabled);
+
+                        if (!$isTampered) {
+                            continue;
+                        }
+
+                        $expectedState = ($rCutoffAction === 'suspended_profile') ? $rSuspProfile : 'disabled';
+                        $actionTaken = 're_locked';
+                        try {
+                            $setParams = ['.id' => $sec['.id']];
+                            if ($rCutoffAction === 'suspended_profile') {
+                                $setParams['profile'] = $rSuspProfile;
+                                $setParams['disabled'] = 'no';
+                            } else {
+                                $setParams['disabled'] = 'yes';
+                            }
+                            $apiClient->comm('/ppp/secret/set', $setParams);
+
+                            $actives = $apiClient->comm('/ppp/active/print', ['?name' => $uname]);
+                            if (is_array($actives)) {
+                                foreach ($actives as $act) {
+                                    if (!empty($act['.id'])) {
+                                        $apiClient->comm('/ppp/active/remove', ['.id' => $act['.id']]);
+                                    }
+                                }
+                            }
+
+                            if ($rCutoffAction === 'disable_secret') {
+                                $db->prepare("UPDATE customer_network_accounts SET status = 'disabled', is_online = 0 WHERE customer_id = :cid")
+                                   ->execute(['cid' => $cid]);
+                            }
+                            $mikrotikDisabledCount++;
+                        } catch (\Throwable $reLockErr) {
+                            $errorCount++;
+                            $actionTaken = 'detected';
+                        }
+
+                        self::recordTamperAlert($db, $tid, $rId, $cid, $uname, $expectedState, $currentProfile, $actionTaken);
+
+                        try {
+                            $code = $u['customer_code'] ?: "CUST-{$cid}";
+                            ActivityLogger::log([
+                                'tenant_id'   => $tid,
+                                'user_id'     => null,
+                                'log_type'    => 'security',
+                                'action'      => 'router_tamper_detected',
+                                'module'      => 'billing',
+                                'target_id'   => (string)$cid,
+                                'target_type' => 'customer',
+                                'description' => "Tamper Alert: Expired customer #{$code} ({$uname}) was active on router '{$sample['device_name']}' with profile '{$currentProfile}' (expected '{$expectedState}'). Action: {$actionTaken}.",
+                                'metadata'    => [
+                                    'customer_id'    => $cid,
+                                    'pppoe_username' => $uname,
+                                    'found_profile'  => $currentProfile,
+                                    'expected_state' => $expectedState,
+                                    'action_taken'   => $actionTaken,
+                                ],
+                            ]);
+                        } catch (\Throwable $actErr) {}
+                    }
+
+                    $apiClient->disconnect();
+                } catch (\Throwable $rErr) {
+                    // Router unreachable during audit; skip silently
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log("auditRouterExpiredTampering error (tenant #{$tid}): " . $e->getMessage());
         }
     }
 

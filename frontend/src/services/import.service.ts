@@ -34,6 +34,17 @@ export interface MikrotikPreviewResponse {
   total: number;
   new_count: number;
   existing_count: number;
+  tampered_count?: number;
+  tampered_users?: Array<{
+    customer_id: number;
+    customer_code: string | null;
+    full_name: string | null;
+    phone: string | null;
+    username: string;
+    found_profile: string;
+    expected_state: string;
+    expires_at: string | null;
+  }>;
   data: MikrotikPreviewUser[];
 }
 
@@ -140,6 +151,15 @@ export const importService = {
     loggedUserName?: string;
   }> {
     const res = await api.post('/network/mikrotik/import-confirm', payload);
+    return res.data;
+  },
+
+  async reLockTamperedUsers(deviceId: string): Promise<{
+    success: boolean;
+    re_locked_count: number;
+    message: string;
+  }> {
+    const res = await api.post('/network/mikrotik/relock-tampered', { deviceId });
     return res.data;
   },
 

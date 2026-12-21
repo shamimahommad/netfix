@@ -168,11 +168,13 @@ CREATE TABLE `customer_app_notifications` (
   `message` text NOT NULL,
   `notice_type` enum('info','billing','maintenance','offer') NOT NULL DEFAULT 'info',
   `severity` enum('outage','maintenance','info') NOT NULL DEFAULT 'info',
-  `target_scope` enum('all','active','expired','area','sub_area','router','customer') NOT NULL DEFAULT 'all',
+  `target_scope` enum('all','active','expired','area','sub_area','router','customer','filtered') NOT NULL DEFAULT 'all',
   `target_area_id` bigint(20) unsigned DEFAULT NULL,
   `target_sub_area_id` bigint(20) unsigned DEFAULT NULL,
   `target_device_id` bigint(20) unsigned DEFAULT NULL,
+  `target_reseller_id` bigint(20) unsigned DEFAULT NULL,
   `target_customer_id` bigint(20) unsigned DEFAULT NULL,
+  `target_customer_ids` longtext DEFAULT NULL,
   `show_banner` tinyint(1) NOT NULL DEFAULT 0,
   `eta_restore_at` datetime DEFAULT NULL,
   `resolved_at` datetime DEFAULT NULL,
@@ -995,6 +997,29 @@ CREATE TABLE `roles` (
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`role_id`),
   UNIQUE KEY `role_code` (`role_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `router_tamper_alerts`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `router_tamper_alerts` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `tenant_id` bigint(20) unsigned NOT NULL,
+  `network_device_id` bigint(20) unsigned NOT NULL DEFAULT 0,
+  `customer_id` bigint(20) unsigned NOT NULL,
+  `pppoe_username` varchar(100) NOT NULL,
+  `expected_state` varchar(100) NOT NULL,
+  `found_profile` varchar(100) DEFAULT NULL,
+  `action_taken` varchar(50) NOT NULL DEFAULT 're_locked',
+  `status` enum('open','resolved') NOT NULL DEFAULT 'open',
+  `detected_count` int(10) unsigned NOT NULL DEFAULT 1,
+  `first_detected_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `last_detected_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `resolved_at` datetime DEFAULT NULL,
+  `resolved_by` bigint(20) unsigned DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_rta_tenant_status` (`tenant_id`,`status`,`last_detected_at`),
+  KEY `idx_rta_cust` (`customer_id`,`status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `saas_expenses`;

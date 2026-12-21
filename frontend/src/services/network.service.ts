@@ -305,4 +305,32 @@ export const networkService = {
     const response = await api.get(`/network/devices/${deviceId}/vpn-status`);
     return response.data;
   },
+
+  async getTamperAlerts(): Promise<{
+    success: boolean;
+    total: number;
+    data: Array<{
+      id: number;
+      customer_id: number;
+      customer_code: string | null;
+      customer_name: string | null;
+      phone: string | null;
+      pppoe_username: string;
+      router_name: string | null;
+      expected_state: string;
+      found_profile: string | null;
+      action_taken: string;
+      detected_count: number;
+      first_detected_at: string;
+      last_detected_at: string;
+    }>;
+  }> {
+    const response = await api.get('/network/tamper-alerts');
+    return response.data;
+  },
+
+  async resolveTamperAlert(id: number): Promise<{ success: boolean; message: string }> {
+    const response = await api.post(`/network/tamper-alerts/${id}/resolve`);
+    return response.data;
+  },
 };
