@@ -58,9 +58,10 @@ class CustomerLogsController {
             SELECT 
                 c.customer_id, c.customer_code, c.full_name, c.phone, c.alternate_phone,
                 c.status, c.billing_status, c.credit_limit,
-                na.username as pppoe_username, na.mac_address as current_mac,
+                na.network_device_id, na.username as pppoe_username, na.mac_address as current_mac,
                 na.current_ip, na.device_vendor, na.is_online, na.uptime_seconds,
                 na.upload_bytes, na.download_bytes, na.last_online_at, na.last_offline_at,
+                na.updated_at as network_updated_at,
                 ap.profile_name as package_name, ap.price as package_price
             FROM customers c
             LEFT JOIN customer_network_accounts na ON na.customer_id = c.customer_id
@@ -113,8 +114,10 @@ class CustomerLogsController {
 
         $pppoeUsername = trim($customer['pppoe_username'] ?? '');
         $currentMac = trim($customer['current_mac'] ?? '');
+        $routerId = !empty($customer['network_device_id']) ? (int)$customer['network_device_id'] : null;
         $liveAccount = [
             'username' => $pppoeUsername,
+            'network_device_id' => $routerId,
             'is_online' => !empty($customer['is_online']),
             'uptime_seconds' => (int)($customer['uptime_seconds'] ?? 0),
             'upload_bytes' => (float)($customer['upload_bytes'] ?? 0),
@@ -123,12 +126,13 @@ class CustomerLogsController {
             'mac_address' => $customer['current_mac'] ?? '',
             'last_online_at' => $customer['last_online_at'] ?? null,
             'last_offline_at' => $customer['last_offline_at'] ?? null,
+            'updated_at' => $customer['network_updated_at'] ?? null,
         ];
 
         // 3. Tab Data Gathering
         switch ($tab) {
             case 'mac':
-                $response['data'] = self::getMacLogs($db, $tenantId, $customerId, $pppoeUsername, $currentMac);
+                $response['data'] = self::getMacLogs($db, $tenantId, $customerId, $pppoeUsername, $currentMac, $routerId);
                 break;
 
             case 'sms':
@@ -153,7 +157,7 @@ class CustomerLogsController {
 
             case 'all':
                 $response['data'] = [
-                    'mac' => self::getMacLogs($db, $tenantId, $customerId, $pppoeUsername, $currentMac),
+                    'mac' => self::getMacLogs($db, $tenantId, $customerId, $pppoeUsername, $currentMac, $routerId),
                     'sms' => self::getSmsLogs($db, $tenantId, $customer['phone'] ?? '', $customer['alternate_phone'] ?? ''),
                     'calls' => self::getCallLogs($db, $tenantId, $customerId),
                     'tasks' => self::getTaskLogs($db, $tenantId, $customerId),
@@ -166,13 +170,13 @@ class CustomerLogsController {
         Response::json($response);
     }
 
-    private static function getMacLogs(PDO $db, int $tenantId, string $customerId, string $username, string $currentMac): array {
+    private static function getMacLogs(PDO $db, int $tenantId, string $customerId, string $username, string $currentMac, ?int $routerId = null): array {
         $rows = [];
         $uniqueMacs = [];
 
         if (!empty($username) || !empty($currentMac)) {
             require_once __DIR__ . '/../lib/PppoeLogStore.php';
-            $events = PppoeLogStore::queryCustomerEvents($db, $tenantId, $username, $currentMac, 5000);
+            $events = PppoeLogStore::queryCustomerEvents($db, $tenantId, $username, $currentMac, 5000, [], $routerId, false);
             $grouped = [];
 
             foreach ($events as $ev) {
@@ -514,7 +518,8 @@ class CustomerLogsController {
 
         // Fetch full recent connection event history so connects & disconnects pair cleanly even across range boundaries
         require_once __DIR__ . '/../lib/PppoeLogStore.php';
-        $rawRows = PppoeLogStore::queryCustomerEvents($db, $tenantId, $username, $currentMac, 10000);
+        $routerId = !empty($liveAccount['network_device_id']) ? (int)$liveAccount['network_device_id'] : null;
+        $rawRows = PppoeLogStore::queryCustomerEvents($db, $tenantId, $username, $currentMac, 10000, [], $routerId, false);
 
         require_once __DIR__ . '/../lib/SessionLogHelper.php';
         $allSessions = SessionLogHelper::reconstructSessions($rawRows, $liveAccount);

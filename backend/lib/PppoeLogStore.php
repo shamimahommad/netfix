@@ -182,8 +182,11 @@ class PppoeLogStore {
 
     /**
      * Query customer-specific PPPoE logs/sessions across VictoriaLogs and Redis (deduplicated, newest-first).
+     *
+     * @param int|null $routerId Optional network_device_id to isolate events to the customer's assigned router
+     * @param bool $matchMacFallback When false and $username is provided, matches only username (prevents shared/cloned MACs from mixing other users' sessions)
      */
-    public static function queryCustomerEvents(PDO $db, int $tenantId, string $username, string $callerMac = '', int $limit = 10000, array $eventTypes = []): array {
+    public static function queryCustomerEvents(PDO $db, int $tenantId, string $username, string $callerMac = '', int $limit = 10000, array $eventTypes = [], ?int $routerId = null, bool $matchMacFallback = true): array {
         $policy = self::getTenantPolicy($db, $tenantId);
         if ($policy['mode'] === 'disabled') {
             return [];
@@ -193,8 +196,9 @@ class PppoeLogStore {
         $startIso = date('c', strtotime("-{$retentionDays} days"));
         $uname = trim($username);
         $mac = trim($callerMac);
+        $useMacFilter = ($mac !== '') && ($uname === '' || $matchMacFallback);
 
-        if ($uname === '' && $mac === '') {
+        if ($uname === '' && !$useMacFilter) {
             return [];
         }
 
@@ -202,14 +206,18 @@ class PppoeLogStore {
         if ($uname !== '') {
             $identityParts[] = 'username:="' . VictoriaLogsClient::escapeQuote($uname) . '"';
         }
-        if ($mac !== '') {
+        if ($useMacFilter) {
             $identityParts[] = 'caller_mac:="' . VictoriaLogsClient::escapeQuote($mac) . '"';
         }
 
         $filters = [
             'tenant_id:="' . VictoriaLogsClient::escapeQuote((string)$tenantId) . '"',
-            count($identityParts) > 1 ? '(' . implode(' OR ', $identityParts) . ')' : $identityParts[0],
         ];
+        if ($routerId !== null && $routerId > 0) {
+            $filters[] = 'router_id:="' . VictoriaLogsClient::escapeQuote((string)$routerId) . '"';
+        }
+        $filters[] = count($identityParts) > 1 ? '(' . implode(' OR ', $identityParts) . ')' : $identityParts[0];
+
         if (!empty($eventTypes)) {
             $evFilters = array_map(
                 fn($ev) => 'event_type:="' . VictoriaLogsClient::escapeQuote(strtolower((string)$ev)) . '"',
@@ -232,6 +240,12 @@ class PppoeLogStore {
         $allowedEvents = array_map('strtolower', $eventTypes);
 
         foreach ($redisRows as $r) {
+            if ($routerId !== null && $routerId > 0) {
+                $rRouterId = (int)($r['router_id'] ?? 0);
+                if ($rRouterId > 0 && $rRouterId !== $routerId) {
+                    continue;
+                }
+            }
             $rUser = strtolower(trim((string)($r['username'] ?? '')));
             $rMac = strtoupper(str_replace(['-', '.', ' '], ':', trim((string)($r['caller_mac'] ?? ''))));
             $rEv = strtolower(trim((string)($r['event_type'] ?? '')));
@@ -240,7 +254,7 @@ class PppoeLogStore {
                 continue;
             }
             $matchesUser = ($lowerU !== '' && $rUser === $lowerU);
-            $matchesMac = ($normMac !== '' && $rMac === $normMac);
+            $matchesMac = ($useMacFilter && $normMac !== '' && $rMac === $normMac);
             if ($matchesUser || $matchesMac) {
                 $matchedRedis[] = $r;
             }

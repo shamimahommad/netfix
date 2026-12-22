@@ -212,6 +212,7 @@ class CustomerPortalController {
         // 7. Monthly Bandwidth Usage (reconstructed from Redis + VictoriaLogs sessions + live account)
         $startOfMonth = date('Y-m-01 00:00:00');
         $startOfMonthTs = strtotime($startOfMonth);
+        $routerId = !empty($net['network_device_id']) ? (int)$net['network_device_id'] : null;
         require_once __DIR__ . '/../lib/PppoeLogStore.php';
         $usageRows = PppoeLogStore::queryCustomerEvents(
             $db,
@@ -219,7 +220,9 @@ class CustomerPortalController {
             $targetUsername,
             $net['mac_address'] ?? '',
             10000,
-            ['connected', 'disconnected']
+            ['connected', 'disconnected'],
+            $routerId,
+            false
         );
 
         require_once __DIR__ . '/../lib/SessionLogHelper.php';
@@ -235,6 +238,7 @@ class CustomerPortalController {
             'mac_address' => $net['mac_address'] ?? '',
             'last_online_at' => $net['last_online_at'] ?? null,
             'last_offline_at' => $net['last_offline_at'] ?? null,
+            'updated_at' => $net['updated_at'] ?? null,
         ]);
 
         $monthDownBytes = 0.0;
@@ -363,7 +367,7 @@ class CustomerPortalController {
         $db = Database::getConnection();
 
         // Customer & Network info
-        $stmt = $db->prepare("SELECT c.tenant_id, na.username, na.is_online, na.uptime_seconds, na.upload_bytes, na.download_bytes, na.last_online_at, na.last_offline_at, na.current_ip, na.mac_address 
+        $stmt = $db->prepare("SELECT c.tenant_id, na.network_device_id, na.username, na.is_online, na.uptime_seconds, na.upload_bytes, na.download_bytes, na.last_online_at, na.last_offline_at, na.updated_at, na.current_ip, na.mac_address 
             FROM customers c 
             JOIN customer_network_accounts na ON na.customer_id = c.customer_id 
             WHERE c.customer_id = :cid LIMIT 1");
@@ -441,6 +445,7 @@ class CustomerPortalController {
         $includesLiveNow = $isLiveOnline && ($rangeEnd === null || strtotime($rangeEnd) >= $nowTs) && ($rangeStart === null || strtotime($rangeStart) <= $nowTs);
 
         // Fetch event logs from Redis + VictoriaLogs and reconstruct paired, deduplicated sessions
+        $routerId = !empty($cust['network_device_id']) ? (int)$cust['network_device_id'] : null;
         require_once __DIR__ . '/../lib/PppoeLogStore.php';
         $rawRows = PppoeLogStore::queryCustomerEvents(
             $db,
@@ -448,7 +453,9 @@ class CustomerPortalController {
             $username,
             $cust['mac_address'] ?? '',
             10000,
-            ['connected', 'disconnected']
+            ['connected', 'disconnected'],
+            $routerId,
+            false
         );
 
         require_once __DIR__ . '/../lib/SessionLogHelper.php';
@@ -463,6 +470,7 @@ class CustomerPortalController {
             'mac_address' => $cust['mac_address'] ?? '',
             'last_online_at' => $cust['last_online_at'] ?? null,
             'last_offline_at' => $cust['last_offline_at'] ?? null,
+            'updated_at' => $cust['updated_at'] ?? null,
         ]);
 
         $rangeStartTs = $rangeStart !== null ? strtotime($rangeStart) : null;

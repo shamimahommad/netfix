@@ -203,15 +203,35 @@ class SessionLogHelper {
         $liveDown = max(0.0, (float)($liveAccount['download_bytes'] ?? 0));
         $liveIp = trim((string)($liveAccount['current_ip'] ?? ''));
         $liveMac = trim((string)($liveAccount['mac_address'] ?? ''));
-        $liveStartTs = ($liveUptime > 0)
-            ? ($now - $liveUptime)
-            : (!empty($liveAccount['last_online_at']) ? (strtotime((string)$liveAccount['last_online_at']) ?: $now) : $now);
+
+        $lastOnlineTs = !empty($liveAccount['last_online_at']) ? (strtotime((string)$liveAccount['last_online_at']) ?: 0) : 0;
+        $updatedAtTs = !empty($liveAccount['updated_at']) ? (strtotime((string)$liveAccount['updated_at']) ?: 0) : 0;
+
+        // Anchor stale DB uptime snapshots to updated_at when available so 30m reconcile intervals don't shift startTs
+        if ($liveUptime > 0) {
+            $anchorTs = ($updatedAtTs > 0 && $updatedAtTs <= $now) ? $updatedAtTs : $now;
+            $snapshotStartTs = max(0, $anchorTs - $liveUptime);
+            $effectiveLiveUptime = $liveUptime + max(0, $now - $anchorTs);
+        } elseif ($lastOnlineTs > 0 && $lastOnlineTs <= $now) {
+            $snapshotStartTs = $lastOnlineTs;
+            $effectiveLiveUptime = max(0, $now - $lastOnlineTs);
+        } else {
+            $snapshotStartTs = $now;
+            $effectiveLiveUptime = 0;
+        }
+        $liveStartTs = ($lastOnlineTs > 0 && $lastOnlineTs <= $now && ($liveUptime <= 0 || abs($lastOnlineTs - $snapshotStartTs) <= 600))
+            ? $lastOnlineTs
+            : $snapshotStartTs;
 
         $liveMatched = false;
         if ($openIdx !== null) {
             $open = &$sessions[$openIdx];
-            if ($isLiveOnline && abs($open['startTs'] - $liveStartTs) <= 600) {
-                $open['durationSeconds'] = max($open['durationSeconds'], $liveUptime);
+            $matchesSnapshotStart = abs($open['startTs'] - $snapshotStartTs) <= 600;
+            $matchesLastOnline = ($lastOnlineTs > 0 && abs($open['startTs'] - $lastOnlineTs) <= 600);
+            $matchesFreshLive = ($liveUptime === 0 && $lastOnlineTs <= 0);
+            if ($isLiveOnline && ($matchesSnapshotStart || $matchesLastOnline || $matchesFreshLive)) {
+                $elapsedSinceOpen = ($open['startTs'] > 0 && $open['startTs'] <= $now) ? ($now - $open['startTs']) : 0;
+                $open['durationSeconds'] = max($open['durationSeconds'], $effectiveLiveUptime, $elapsedSinceOpen);
                 $open['uploadBytes'] = max($open['uploadBytes'], $liveUp);
                 $open['downloadBytes'] = max($open['downloadBytes'], $liveDown);
                 if ($liveIp !== '') {
@@ -248,6 +268,7 @@ class SessionLogHelper {
         }
 
         if ($isLiveOnline && !$liveMatched) {
+            $elapsedLive = ($liveStartTs > 0 && $liveStartTs <= $now) ? ($now - $liveStartTs) : 0;
             $sessions[] = [
                 'id' => 'active_live',
                 'username' => (string)($liveAccount['username'] ?? ''),
@@ -256,7 +277,7 @@ class SessionLogHelper {
                 'endTs' => null,
                 'end' => 'Ongoing',
                 'isOngoing' => true,
-                'durationSeconds' => $liveUptime,
+                'durationSeconds' => max($effectiveLiveUptime, $elapsedLive),
                 'uploadBytes' => $liveUp,
                 'downloadBytes' => $liveDown,
                 'lastSeenTs' => $now,

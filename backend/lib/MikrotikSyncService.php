@@ -1583,9 +1583,10 @@ class MikrotikSyncService {
                     }
                 }
 
-                // Fetch secrets for last-logged-out and disconnect reason
+                // Fetch secrets for last-logged-out, disconnect reason, and auto MAC bind
                 $secrets = $api->comm('/ppp/secret/print');
                 $offlineMap = [];
+                $secretRawMap = [];
                 if (is_array($secrets)) {
                     foreach ($secrets as $s) {
                         $u = trim($s['name'] ?? '');
@@ -1595,6 +1596,7 @@ class MikrotikSyncService {
                                 'last_offline_at' => $parsedOff,
                                 'reason' => $s['last-disconnect-reason'] ?? null,
                             ];
+                            $secretRawMap[strtolower($u)] = $s;
                         }
                     }
                 }
