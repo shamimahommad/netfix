@@ -829,7 +829,7 @@ export function SceneSevenWhySwitch({ sceneElapsed }: SceneProps) {
     },
     {
       bad: 'GIS ম্যাপ, WhatsApp NOC ও BTRC রিপোর্টের জন্য আলাদা খরচ',
-      good: 'FTTH GIS + WhatsApp NOC + BTRC Excel + ২টি অ্যাপ সব একসাথে',
+      good: 'FTTH GIS + WhatsApp NOC + BTRC Excel + ৩টি অ্যান্ড্রয়েড অ্যাপ সব একসাথে',
     },
   ];
 
@@ -912,8 +912,15 @@ export function SceneEightLaunchCta({ sceneElapsed }: SceneProps) {
         transition={{ duration: 0.75, ease: [0.16, 1, 0.3, 1] }}
         className="w-full max-w-4xl rounded-3xl border border-cyan-400/45 bg-gradient-to-br from-slate-900/95 via-slate-900/92 to-blue-950/75 p-6 sm:p-8 text-center shadow-[0_40px_120px_rgba(37,99,235,0.45)] space-y-5 relative overflow-hidden"
       >
-        <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 text-xs font-bold">
-          <Sparkles className="w-4 h-4" /> পুরোনো সফটওয়্যার থেকে ৫ মিনিটেই Excel দিয়ে ডেটা মাইগ্রেশন
+        <div className="flex flex-col items-center gap-3">
+          <img
+            src="/logos/mugdho-logo-transparent-white.svg"
+            alt="Mugdho ISP Automation Cloud"
+            className="h-10 sm:h-12 object-contain"
+          />
+          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 text-xs font-bold">
+            <Sparkles className="w-4 h-4" /> পুরোনো সফটওয়্যার থেকে ৫ মিনিটেই Excel দিয়ে ডেটা মাইগ্রেশন
+          </div>
         </div>
 
         <h2 className="text-2xl sm:text-4xl font-extrabold text-white leading-tight">

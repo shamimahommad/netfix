@@ -13,7 +13,6 @@ import {
   UserCheck,
   Volume2,
   VolumeX,
-  Zap,
 } from 'lucide-react';
 import {
   getCueAudioUrl,
@@ -387,9 +386,7 @@ export default function PromoReelPage() {
         <div className="relative z-10 pt-5 sm:pt-7 px-6 sm:px-10 text-center space-y-2.5 shrink-0">
           <div className="flex items-center justify-between gap-4">
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900/90 border border-slate-700/80 text-xs font-bold text-white shadow-sm">
-              <span className="w-5 h-5 rounded-full bg-gradient-to-br from-blue-500 to-cyan-400 flex items-center justify-center">
-                <Zap className="w-3 h-3 text-white" />
-              </span>
+              <img src="/logo-icon.svg" alt="Mugdho" className="w-5 h-5 rounded-md object-contain shrink-0" />
               Mugdho
             </div>
 
