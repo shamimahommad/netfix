@@ -955,7 +955,7 @@ export function SceneEightLaunchCta({ sceneElapsed }: SceneProps) {
             className="inline-flex items-center gap-2.5 px-7 py-3.5 rounded-2xl bg-gradient-to-r from-blue-600 via-cyan-500 to-emerald-500 text-white font-extrabold text-sm sm:text-base shadow-[0_18px_45px_rgba(34,211,238,0.38)] hover:brightness-110 transition-all"
           >
             <Zap className="w-5 h-5" />
-            আজই ফ্রি ডেমো ও ট্রায়াল শুরু করুন
+            আজই ১ মাসের ফ্রি ট্রায়াল ও ডেমো শুরু করুন
           </a>
           <span className="text-xs font-semibold text-slate-300">
             ডেডিকেটেড অনবোর্ডিং ও ২৪/৭ মাইগ্রেশন সাপোর্ট

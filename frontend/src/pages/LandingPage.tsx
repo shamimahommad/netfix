@@ -198,7 +198,7 @@ export default function LandingPage() {
                   href={appLoginUrl}
                   className="inline-flex items-center justify-center gap-2 h-12 px-6 rounded-2xl bg-emerald-600 hover:bg-emerald-500 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 font-semibold text-[15px] shadow-[0_4px_0_#047857,0_10px_22px_-6px_rgba(5,150,105,0.45),inset_0_1px_0_rgba(255,255,255,0.3)] dark:shadow-[0_4px_0_#059669,0_12px_24px_-6px_rgba(16,185,129,0.4),inset_0_1px_0_rgba(255,255,255,0.35)] active:translate-y-[2px] active:shadow-[0_2px_0_#047857,0_4px_10px_-4px_rgba(5,150,105,0.35)] transition-[transform,background-color,box-shadow] duration-150"
                 >
-                  <span>Start Free Trial</span>
+                  <span>Start 1-Month Free Trial</span>
                   <ArrowRight className="w-4 h-4" strokeWidth={2.2} />
                 </a>
 
@@ -213,7 +213,7 @@ export default function LandingPage() {
               <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1 text-[13px] text-slate-500 dark:text-slate-400">
                 <span className="inline-flex items-center gap-1.5">
                   <Check className="w-4 h-4 text-emerald-500" strokeWidth={2} />
-                  <span>৳0 setup fee</span>
+                  <span>1-month free trial · ৳0 setup fee</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <Check className="w-4 h-4 text-emerald-500" strokeWidth={2} />

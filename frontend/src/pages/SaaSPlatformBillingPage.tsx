@@ -57,7 +57,7 @@ export default function SaaSPlatformBillingPage() {
 
   // Extend Trial Modal
   const [isTrialModalOpen, setIsTrialModalOpen] = useState(false);
-  const [trialDays, setTrialDays] = useState<number>(14);
+  const [trialDays, setTrialDays] = useState<number>(30);
   const [isSubmittingTrial, setIsSubmittingTrial] = useState(false);
 
   // Generate Invoice Modal
@@ -188,7 +188,7 @@ export default function SaaSPlatformBillingPage() {
   // Handle Open Extend Trial
   const handleOpenTrial = (sub: ISPSubscriptionItem) => {
     setSelectedTenant(sub);
-    setTrialDays(14);
+    setTrialDays(30);
     setIsTrialModalOpen(true);
   };
 

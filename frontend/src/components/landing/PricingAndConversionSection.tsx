@@ -104,7 +104,7 @@ function mapPackageToTier(pkg: PublicSaaSPackage): PricingTier {
 const FAQS = [
   {
     q: 'Is there any installation or onboarding fee?',
-    a: 'No. Every plan starts with ৳0 setup fee and includes guided Excel or MikroTik customer migration.',
+    a: 'No. Every plan starts with a 1-month (30-day) free trial, ৳0 setup fee, and guided Excel or MikroTik customer migration.',
   },
   {
     q: 'Can MikroTik routers connect without a Public / Real IP?',
@@ -188,7 +188,7 @@ export default function PricingAndConversionSection() {
             Pricing
           </p>
           <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900 dark:text-white">
-            Predictable monthly plans with ৳0 setup
+            Predictable monthly plans with a 1-month free trial &amp; ৳0 setup
           </h2>
           <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
             OLT telemetry, 1-year session log archive, and automated SMS reminders included across plans.
@@ -245,7 +245,7 @@ export default function PricingAndConversionSection() {
                     : 'bg-[#f4f7fb] dark:bg-[#1a2230] hover:bg-slate-200/70 dark:hover:bg-[#222c3d] border border-slate-200/90 dark:border-white/[0.08] text-slate-800 dark:text-slate-200'
                 }`}
               >
-                Start Free Trial
+                Start 1-Month Free Trial
               </a>
             </div>
           ))}
