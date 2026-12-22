@@ -104,8 +104,8 @@ export default function FeatureShowcase3D() {
                   </p>
                   <ul className="space-y-2.5 text-[13px] text-slate-700 dark:text-slate-300">
                     {[
-                      'Zero-ID auto-detection: subscribers never need to remember or type their ID',
-                      'Clean Bengali & English "Account Expired" notice before bKash, Nagad & Card checkout',
+                      'Zero-ID auto-detection or instant lookup by Customer ID, PPPoE username, or phone',
+                      'Advance customer wallet auto-renew + flexible multi-month online checkout',
                       '1-click router setup across RouterOS v6 & v7 with instant active-pool restore after payment',
                     ].map((point) => (
                       <li key={point} className="flex items-start gap-2.5">
@@ -256,9 +256,9 @@ export default function FeatureShowcase3D() {
                   </p>
                   <ul className="space-y-2.5 text-[13px] text-slate-700 dark:text-slate-300">
                     {[
-                      'Fast RouterOS v6 & v7 onboarding with private tunnel support',
-                      'VSOL, BDCOM, Focuscom, BTPON, Atop & C-Data OLT telemetry + single-PON live check',
-                      '1-click Area / Sub-Area / POP outage broadcast via SMS, WhatsApp & Portal Banner',
+                      'No Real/Public IP needed: Private Cloud Tunnel across RouterOS v6 & v7 + Auto MAC Bind',
+                      'Router Tamper Guard detects manual unauthorized reactivations & missing software users',
+                      '6-brand OLT sync + Interactive FTTH Fiber Map (TJ boxes, splitters & feasibility)',
                     ].map((point) => (
                       <li key={point} className="flex items-start gap-2.5">
                         <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" strokeWidth={1.9} />
@@ -303,6 +303,10 @@ export default function FeatureShowcase3D() {
                       <span className="font-mono font-medium text-emerald-600 dark:text-emerald-400">-17.9 dBm</span>
                     </div>
                     <div className="flex items-center justify-between gap-2 text-slate-700 dark:text-slate-300">
+                      <span>NOC Tamper Check · Router audit &amp; MAC bind</span>
+                      <span className="font-mono font-medium text-amber-600 dark:text-amber-400">Protected</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-slate-700 dark:text-slate-300">
                       <span>Area Alert: Fiber cut banner &amp; SMS sent to Block A</span>
                       <span className="font-mono font-medium text-rose-600 dark:text-rose-400">Live Banner</span>
                     </div>
@@ -322,9 +326,9 @@ export default function FeatureShowcase3D() {
                   </p>
                   <ul className="space-y-2.5 text-[13px] text-slate-700 dark:text-slate-300">
                     {[
-                      'Global Gateway & Merchant SMS capture (bKash, Nagad, Rocket & Upay)',
-                      'Dedicated subscriber Pay Portal with WhatsApp QR & SMS receipts',
-                      'Chunked bulk renew, auto +30d extension & instant MikroTik reconnect',
+                      '24/7 NOC WhatsApp group Down/Recovery alerts + automated customer billing receipts',
+                      'Dedicated subscriber Pay Portal with Global Gateway & Merchant MFS SMS capture',
+                      'BTRC Monthly Return reports, Financial Ledger, bulk renew & instant MikroTik reconnect',
                     ].map((point) => (
                       <li key={point} className="flex items-start gap-2.5">
                         <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" strokeWidth={1.9} />

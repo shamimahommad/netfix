@@ -44,9 +44,24 @@ const COMPARISON_ROWS = [
     mugdho: 'Merchant Android App auto-captures bKash, Nagad, Rocket & Upay SMS',
   },
   {
-    feature: 'Fiber Cut & Outage Alerts',
-    legacy: 'Manual phone calls or copying numbers into separate tools',
-    mugdho: '1-click Area / Sub-Area / POP broadcast via SMS, WhatsApp & Portal Banner',
+    feature: 'Router Access Without Real IP',
+    legacy: 'Requires costly Public/Real IP or manual port forwarding',
+    mugdho: '1-click Private Cloud Tunnel, Auto MAC Bind & replacement router sync',
+  },
+  {
+    feature: 'Router Tamper & User Audit',
+    legacy: 'Manual unauthorized line reactivations inside router go unnoticed',
+    mugdho: 'Real-time Tamper Guard & Missing-User detection alerts',
+  },
+  {
+    feature: 'NOC Down & Outage Alerts',
+    legacy: 'Admins find out about router or OLT failures only after support calls',
+    mugdho: '24/7 WhatsApp NOC group Down/Recovery alerts + 1-click Area outage broadcast',
+  },
+  {
+    feature: 'FTTH Map & BTRC Reporting',
+    legacy: 'Separate Google Earth fiber files & manual monthly BTRC spreadsheets',
+    mugdho: 'Interactive FTTH fiber map, feasibility checks & ready BTRC Monthly Return',
   },
   {
     feature: 'WhatsApp & Global Gateway',

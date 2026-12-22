@@ -107,8 +107,12 @@ const FAQS = [
     a: 'No. Every plan starts with ৳0 setup fee and includes guided Excel or MikroTik customer migration.',
   },
   {
-    q: 'Can MikroTik routers connect over private LAN or VPN IPs?',
-    a: 'Yes. Routers can connect securely over private LAN or encrypted tunnel networks without exposing management ports publicly.',
+    q: 'Can MikroTik routers connect without a Public / Real IP?',
+    a: 'Yes. Routers without a Public/Real IP connect in 1 click using a Private Cloud Tunnel across RouterOS v6 and v7—and if a router ever fails, you can sync all customers to a replacement unit in one click.',
+  },
+  {
+    q: 'How does Router Tamper Protection & WhatsApp NOC Alerting work?',
+    a: 'Mugdho automatically audits routers to flag unauthorized manual reactivations of expired accounts and missing software users. When a router or OLT goes offline, your NOC WhatsApp group receives automatic Down and Recovery alerts.',
   },
   {
     q: 'How does automated bill reminder payment work?',
@@ -125,6 +129,10 @@ const FAQS = [
   {
     q: 'Can we notify a specific area during a fiber cut or maintenance?',
     a: 'Yes. From Network → Outage Broadcast, pick any Area, Sub-Area, or POP/Router to show a live banner inside those subscribers’ Customer Portal while dispatching SMS and WhatsApp alerts in one click.',
+  },
+  {
+    q: 'How do customers pay if they forget their Customer ID?',
+    a: 'On the Expiry Captive Portal popup their bill loads automatically with zero typing. On pay.mugdho.net, they can look up and pay using their Customer ID, PPPoE username, or phone number—and even maintain an advance wallet balance for automatic monthly renewals.',
   },
   {
     q: 'What if our ISP does not have its own bKash or Nagad merchant gateway yet?',
@@ -251,7 +259,7 @@ export default function PricingAndConversionSection() {
             Frequently asked questions
           </h2>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Clear technical answers on MikroTik sync, payment links, and onboarding
+            Clear answers on router tunnels, tamper protection, payment links, and onboarding
           </p>
         </div>
 
