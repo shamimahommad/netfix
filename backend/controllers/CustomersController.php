@@ -1767,10 +1767,12 @@ require_once __DIR__ . '/../lib/RedisClient.php';
                            'uid' => $callerUid,
                        ]);
 
+                    $invId = (int)$db->lastInsertId();
+
                     $trxRef = 'TRX-EXT-' . strtoupper(bin2hex(random_bytes(4)));
                     $db->prepare("INSERT INTO transactions
-                        (tenant_id, customer_id, transaction_ref, transaction_type, amount, method, initiator_user_id, initiator_role, collector_user_id, description)
-                        VALUES (:tid, :cid, :ref, 'RENEW_DEBIT', :amt, 'cash', :uid, :role, :coll, :descr)")
+                        (tenant_id, customer_id, transaction_ref, transaction_type, amount, method, initiator_user_id, initiator_role, collector_user_id, description, metadata)
+                        VALUES (:tid, :cid, :ref, 'RENEW_DEBIT', :amt, 'cash', :uid, :role, :coll, :descr, :meta)")
                        ->execute([
                            'tid' => $customerTenantId,
                            'cid' => $realCid,
@@ -1780,6 +1782,12 @@ require_once __DIR__ . '/../lib/RedisClient.php';
                            'role' => $user['role'] ?? 'reseller',
                            'coll' => $callerUid,
                            'descr' => "Customer expiry extension ({$addedDays} Days)",
+                           'meta' => json_encode([
+                               'invoice_id' => $invId,
+                               'invoice_number' => $invNumber,
+                               'retail_amount' => $totalAmount,
+                               'actor_deduction' => $actorDeduction,
+                           ]),
                        ]);
 
                     $db->commit();

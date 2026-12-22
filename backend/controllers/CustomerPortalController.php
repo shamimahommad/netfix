@@ -846,24 +846,79 @@ class CustomerPortalController {
         $customerId = self::getCustomerId();
         $db = Database::getConnection();
 
-        $stmt = $db->prepare("SELECT * FROM transactions WHERE customer_id = :cid ORDER BY transaction_id DESC");
+        $stmt = $db->prepare("SELECT * FROM transactions WHERE customer_id = :cid AND transaction_type != 'REFUND' ORDER BY transaction_id DESC");
         $stmt->execute(['cid' => $customerId]);
-        $rows = $stmt->fetchAll();
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
-        $data = array_map(function($r) {
-            return [
+        // Load customer invoices to resolve retail sell price for reseller-debited RENEW_DEBIT entries
+        $invStmt = $db->prepare("SELECT invoice_id, invoice_number, total_amount, sell_price, paid_amount, status, created_at
+            FROM invoices WHERE customer_id = :cid ORDER BY invoice_id DESC");
+        $invStmt->execute(['cid' => $customerId]);
+        $invoices = $invStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        $invById = [];
+        foreach ($invoices as $inv) {
+            $invById[(int)$inv['invoice_id']] = $inv;
+        }
+
+        $data = [];
+        foreach ($rows as $r) {
+            $txType = strtoupper(trim((string)($r['transaction_type'] ?? '')));
+            $meta = !empty($r['metadata']) ? (json_decode((string)$r['metadata'], true) ?: []) : [];
+
+            $matchedInv = null;
+            if (!empty($meta['invoice_id']) && isset($invById[(int)$meta['invoice_id']])) {
+                $matchedInv = $invById[(int)$meta['invoice_id']];
+            } elseif ($txType === 'RENEW_DEBIT' && !empty($r['created_at'])) {
+                $txTs = strtotime((string)$r['created_at']);
+                $bestDiff = 15; // match invoice created within +-15s of renewal transaction
+                foreach ($invoices as $inv) {
+                    $invTs = !empty($inv['created_at']) ? strtotime((string)$inv['created_at']) : false;
+                    if ($invTs !== false && $txTs !== false) {
+                        $diff = abs($txTs - $invTs);
+                        if ($diff <= $bestDiff) {
+                            $bestDiff = $diff;
+                            $matchedInv = $inv;
+                        }
+                    }
+                }
+            }
+
+            // Skip cancelled/returned renewals from customer's paid history
+            if ($matchedInv && in_array(strtolower((string)($matchedInv['status'] ?? '')), ['cancelled', 'returned'], true)) {
+                continue;
+            }
+
+            // Never expose reseller wholesale cost (base_price) to end customers; always show retail amount
+            $displayAmount = (float)$r['amount'];
+            if ($txType === 'RENEW_DEBIT') {
+                if (isset($meta['retail_amount']) && (float)$meta['retail_amount'] > 0) {
+                    $displayAmount = (float)$meta['retail_amount'];
+                } elseif ($matchedInv) {
+                    $retail = (float)(($matchedInv['sell_price'] ?? 0) > 0 ? $matchedInv['sell_price'] : ($matchedInv['total_amount'] ?? 0));
+                    if ($retail > 0) {
+                        $displayAmount = $retail;
+                    }
+                }
+            }
+
+            $statusLabel = 'Paid';
+            if ($matchedInv && strtolower((string)($matchedInv['status'] ?? '')) === 'pending') {
+                $statusLabel = 'Due';
+            }
+
+            $data[] = [
                 'paymentId' => (string)$r['transaction_id'],
                 'tranId' => $r['transaction_ref'] ?: ('TRX-' . $r['transaction_id']),
-                'gateway' => strtolower($r['method'] ?: 'bkash'),
+                'gateway' => strtolower($r['method'] ?: 'cash'),
                 'gatewayPaymentId' => $r['transaction_ref'],
-                'amount' => (float)$r['amount'],
-                'status' => ucfirst($r['status'] ?? 'paid'),
+                'amount' => $displayAmount,
+                'status' => $statusLabel,
                 'paidAt' => $r['created_at'],
-                'invoiceId' => (string)($r['invoice_id'] ?? ''),
+                'invoiceId' => (string)($matchedInv['invoice_id'] ?? ($meta['invoice_id'] ?? ($r['invoice_id'] ?? ''))),
                 'doneBy' => 'Customer',
-                'remarks' => $r['notes'] ?: 'Customer Self-Care Payment',
+                'remarks' => ($r['description'] ?? '') ?: 'Customer Self-Care Payment',
             ];
-        }, $rows);
+        }
 
         Response::json([
             'success' => true,

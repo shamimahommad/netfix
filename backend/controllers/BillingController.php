@@ -486,14 +486,16 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
             'uid' => $user['user_id'],
         ]);
 
+        $invId = (int)$db->lastInsertId();
+
         $trxRef = 'TRX-RENEW-' . strtoupper(bin2hex(random_bytes(4)));
         $trxDescr = ($isCreditDue ? "[Credit Due] " : "") . (($renewAsReseller && $targetResellerUser && $callerLevel === 0)
             ? "Customer renewal debited from reseller {$targetResellerUser['username']} (#{$targetChargedUserId})"
             : ($isDayBased ? "Customer subscription renewal ({$days} Days)" : "Customer subscription renewal ({$months} Months)"));
 
         $stmtTrx = $db->prepare("INSERT INTO transactions 
-            (tenant_id, customer_id, transaction_ref, transaction_type, amount, method, initiator_user_id, initiator_role, collector_user_id, description)
-            VALUES (:tid, :cid, :ref, 'RENEW_DEBIT', :amt, 'cash', :uid, :role, :coll, :descr)");
+            (tenant_id, customer_id, transaction_ref, transaction_type, amount, method, initiator_user_id, initiator_role, collector_user_id, description, metadata)
+            VALUES (:tid, :cid, :ref, 'RENEW_DEBIT', :amt, 'cash', :uid, :role, :coll, :descr, :meta)");
         $stmtTrx->execute([
             'tid' => $effectiveTenantId,
             'cid' => $customerId,
@@ -503,6 +505,12 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
             'role' => $targetResellerUser ? ($targetResellerUser['role'] ?? 'reseller') : $user['role'],
             'coll' => $user['user_id'],
             'descr' => $trxDescr,
+            'meta' => json_encode([
+                'invoice_id' => $invId,
+                'invoice_number' => $invNumber,
+                'retail_amount' => $totalAmount,
+                'actor_deduction' => $actorDeduction,
+            ]),
         ]);
 
         return [
