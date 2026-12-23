@@ -59,11 +59,36 @@ function formatDateOnly(s?: string) {
   }
 }
 
-function getDescription(inv: InvoiceDto) {
-  if (inv.notes?.trim()) return inv.notes.trim();
-  if (inv.renewMode) return inv.renewMode === 'RESELLER' ? 'Renew (Reseller)' : `Renew (${inv.renewMode})`;
-  if ((inv as any).packageName) return `Package: ${(inv as any).packageName}`;
-  return 'Monthly Subscription';
+function getDescription(inv: InvoiceDto, showResellerTag = true) {
+  const mode = String(inv.renewMode || (inv as any).renew_mode || '').toUpperCase();
+  const notes = String(inv.notes || '');
+  const pm = String(inv.paymentMethod || (inv as any).payment_method || '').toLowerCase();
+
+  const isDayBased =
+    mode === 'DAY_RENEW' ||
+    /day-based renewal|expiry extension/i.test(notes);
+  const isReseller =
+    mode === 'RESELLER' ||
+    mode === 'RESELLER_COLLECTED' ||
+    mode === 'RESELLER_CREDIT_DUE' ||
+    /renewed as reseller/i.test(notes);
+  const isSelfcare =
+    mode === 'CUSTOMER_WALLET_AUTO' ||
+    /online payment|public topup|auto-renew from customer/i.test(notes) ||
+    (['bkash', 'nagad', 'rocket', 'sslcommerz', 'shurjopay', 'aamarpay', 'online', 'customer_wallet'].includes(pm) &&
+      !/merchant app/i.test(notes) &&
+      !isReseller);
+
+  const isUpgrade =
+    mode === 'UPGRADE' ||
+    /package upgrade:/i.test(notes);
+
+  if (isUpgrade) return showResellerTag && isReseller ? 'Upgrade (Reseller)' : 'Upgrade';
+  if (showResellerTag && isReseller && isDayBased) return 'Renew (Reseller / Day-based)';
+  if (showResellerTag && isReseller) return 'Renew (Reseller)';
+  if (isDayBased) return 'Renew (Day-based)';
+  if (isSelfcare) return 'Renew (Selfcare)';
+  return 'Renew';
 }
 
 export default function CustomerInvoicesPage() {
@@ -129,6 +154,17 @@ export default function CustomerInvoicesPage() {
     return val;
   };
 
+  const authUser = useAuthStore((s) => s.user);
+  const impersonator = useAuthStore((s) => s.impersonator);
+  const userRole = (authUser?.role_code || (authUser as any)?.role || '').toLowerCase();
+  const impRole = String((authUser as any)?.impersonated_by_role || impersonator?.role_code || '').toLowerCase();
+  const isSaasPlatform =
+    authUser?.user_type === 'saas' ||
+    ['saas_admin', 'super_admin', 'saas_staff'].includes(userRole) ||
+    ['saas_admin', 'super_admin', 'saas_staff'].includes(impRole);
+  const canManageInvoices =
+    isSaasPlatform || ['admin', 'saas_admin', 'isp_admin', 'tenant_admin', 'manager', 'super_admin'].includes(userRole);
+
   const filteredInvoices = useMemo(() => {
     if (!search.trim()) return invoices;
     const q = search.trim().toLowerCase();
@@ -137,11 +173,11 @@ export default function CustomerInvoicesPage() {
         String(inv.invoiceId || '').toLowerCase().includes(q) ||
         String(inv.invoiceNumber || '').toLowerCase().includes(q) ||
         String(inv.doneBy ?? '').toLowerCase().includes(q) ||
-        getDescription(inv).toLowerCase().includes(q) ||
+        getDescription(inv, canManageInvoices).toLowerCase().includes(q) ||
         String(inv.notes ?? '').toLowerCase().includes(q) ||
         formatPaymentMethodLabel(inv.paymentMethod ?? (inv as any).payment_method).toLowerCase().includes(q)
     );
-  }, [invoices, search]);
+  }, [invoices, search, canManageInvoices]);
 
   const { sortConfig, handleSort, sortedRows: sortedInvoices } = useTableSort(filteredInvoices);
 
@@ -168,15 +204,15 @@ export default function CustomerInvoicesPage() {
     return { totalCount, totalBilled, totalPaid, totalDue };
   }, [invoices]);
 
-  const authUser = useAuthStore((s) => s.user);
-  const userRole = (authUser?.role_code || (authUser as any)?.role || '').toLowerCase();
-  const canManageInvoices = ['admin', 'saas_admin', 'isp_admin', 'tenant_admin', 'manager', 'super_admin'].includes(userRole);
-
   const isPaid = (inv: InvoiceDto) => (inv.status || '').toLowerCase() === 'paid';
-  const canCancelOrReturn = (inv: InvoiceDto) => isPaid(inv) && inv.isLastPaidInvoice === true;
+  const isValidInvoice = (inv: InvoiceDto) =>
+    !['cancelled', 'canceled', 'returned', 'draft', 'void'].includes((inv.status || '').toLowerCase());
+  const canCancelOrReturn = (inv: InvoiceDto) =>
+    isSaasPlatform ? isValidInvoice(inv) : isPaid(inv) && inv.isLastPaidInvoice === true;
 
   const showCancelReturnButtons = (inv: InvoiceDto) => canManageInvoices && canCancelOrReturn(inv);
-  const showTransferButton = (inv: InvoiceDto) => canManageInvoices && isPaid(inv);
+  const showTransferButton = (inv: InvoiceDto) =>
+    canManageInvoices && (isSaasPlatform ? isValidInvoice(inv) : isPaid(inv));
 
   const handleCancel = async (inv: InvoiceDto) => {
     if (!canManageInvoices || !canCancelOrReturn(inv)) return;
@@ -241,7 +277,7 @@ export default function CustomerInvoicesPage() {
   };
 
   const handleTransfer = async (inv: InvoiceDto) => {
-    if (!canManageInvoices || !isPaid(inv)) return;
+    if (!canManageInvoices || (isSaasPlatform ? !isValidInvoice(inv) : !isPaid(inv))) return;
 
     const { value: targetCustomer } = await Swal.fire({
       title: 'Transfer Invoice',
@@ -312,7 +348,10 @@ export default function CustomerInvoicesPage() {
     const clientPhone = customerInfo?.phone || (inv as any).customerPhone || '—';
     const method = formatPaymentMethodLabel(inv.paymentMethod || (inv as any).payment_method);
     const date = formatDateTime(inv.createdAt || inv.invoiceDate);
-    const expire = formatDateOnly(inv.dueDate);
+    const prevExpire = formatDateOnly(inv.previousExpireDate || (inv as any).previous_expire_date);
+    const newExpire = formatDateOnly(
+      inv.newExpireDate || (inv as any).new_expire_date || ((inv.status || '').toLowerCase() === 'paid' ? inv.dueDate : undefined)
+    );
 
     win.document.write(`
       <!DOCTYPE html>
@@ -369,7 +408,8 @@ export default function CustomerInvoicesPage() {
           <div class="box">
             <h4>Invoice Summary</h4>
             <p><strong>Invoice Date:</strong> ${esc(date)}</p>
-            <p><strong>Due / Expire:</strong> ${esc(expire)}</p>
+            <p><strong>Prev Expiry:</strong> ${esc(prevExpire)}</p>
+            <p><strong>Expiry After Paid:</strong> ${esc(newExpire)}</p>
             <p><strong>Payment Method:</strong> ${esc(method)}</p>
             <p><strong>Collector / Done By:</strong> ${esc(inv.doneBy || '—')}</p>
           </div>
@@ -386,7 +426,7 @@ export default function CustomerInvoicesPage() {
           <tbody>
             <tr>
               <td>
-                <strong>${esc(getDescription(inv))}</strong>
+                <strong>${esc(getDescription(inv, canManageInvoices))}</strong>
                 <div style="font-size: 11px; color: #64748b;">Broadband Internet Access & Port Subscription</div>
               </td>
               <td>${esc(inv.notes || 'Monthly Plan Renewal')}</td>
@@ -616,7 +656,7 @@ export default function CustomerInvoicesPage() {
                       <th className="py-3 px-3 text-center w-12">SL</th>
                       <SortableTableHeader label="Inv #" sortKey="invoiceNumber" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
                       <SortableTableHeader label="Date & Time" sortKey="createdAt" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3" />
-                      <SortableTableHeader label="Expire Time" sortKey="dueDate" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3" />
+                      <SortableTableHeader label="Expiry (Prev → New)" sortKey="newExpireDate" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3" />
                       <SortableTableHeader label="Description" sortKey="notes" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3" />
                       <SortableTableHeader label="Method" sortKey="paymentMethod" currentSort={sortConfig} onSort={handleSort} className="py-3 px-3" />
                       <SortableTableHeader label="Amount" sortKey="totalAmount" currentSort={sortConfig} onSort={handleSort} align="right" className="py-3 px-3" />
@@ -650,18 +690,34 @@ export default function CustomerInvoicesPage() {
                           <td className="py-3 px-3 text-slate-600 dark:text-slate-400 whitespace-nowrap">
                             {formatDateTime(inv.createdAt || inv.invoiceDate)}
                           </td>
-                          <td className="py-3 px-3 text-slate-600 dark:text-slate-400 whitespace-nowrap">
-                            {formatDateOnly(inv.dueDate)}
+                          <td className="py-3 px-3 whitespace-nowrap">
+                            {(() => {
+                              const prevExp = inv.previousExpireDate || (inv as any).previous_expire_date;
+                              const newExp = inv.newExpireDate || (inv as any).new_expire_date;
+                              const statusLower = (inv.status || '').toLowerCase();
+                              const displayNew = newExp || (statusLower === 'paid' ? inv.dueDate : null);
+                              if (!prevExp && !displayNew) {
+                                return <span className="text-slate-400">{formatDateOnly(inv.dueDate)}</span>;
+                              }
+                              return (
+                                <div className="space-y-0.5 leading-tight">
+                                  <div className="font-semibold text-emerald-700 dark:text-emerald-400">
+                                    {displayNew ? formatDateOnly(displayNew) : '—'}
+                                  </div>
+                                  <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                                    Prev: {prevExp ? formatDateOnly(prevExp) : '—'}
+                                  </div>
+                                </div>
+                              );
+                            })()}
                           </td>
                           <td className="py-3 px-3">
-                            <div className="font-medium text-slate-800 dark:text-slate-200 max-w-[200px] truncate">
-                              {getDescription(inv)}
+                            <div
+                              className="font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap"
+                              title={inv.notes || undefined}
+                            >
+                              {getDescription(inv, canManageInvoices)}
                             </div>
-                            {inv.notes && (
-                              <div className="text-[10px] text-slate-400 truncate max-w-[200px]">
-                                {inv.notes}
-                              </div>
-                            )}
                           </td>
                           <td className="py-3 px-3">
                             <span className="inline-flex items-center gap-1 font-medium text-slate-700 dark:text-slate-300">

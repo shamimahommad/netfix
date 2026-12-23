@@ -152,14 +152,24 @@ class PaymentsController {
                 $newDue = max(0, (float)$inv['total_amount'] - $newPaid);
                 $newStatus = $newDue <= 0 ? 'paid' : 'partially_paid';
 
-                $stmtUpdInv = $db->prepare("UPDATE invoices SET paid_amount = :paid, balance_due = :due, status = :status, collected_by = COALESCE(collected_by, :coll), paid_at = IF(:st2 = 'paid', COALESCE(paid_at, NOW()), paid_at) WHERE invoice_id = :id");
+                if ($newStatus === 'paid') {
+                    $csExpStmt = $db->prepare("SELECT expires_at FROM customer_services WHERE customer_id = :cid ORDER BY customer_service_id DESC LIMIT 1");
+                    $csExpStmt->execute(['cid' => $customerId]);
+                    $curCsExp = $csExpStmt->fetchColumn() ?: null;
+                } else {
+                    $curCsExp = null;
+                }
+
+                $stmtUpdInv = $db->prepare("UPDATE invoices SET paid_amount = :paid, balance_due = :due, status = :status, collected_by = COALESCE(collected_by, :coll), paid_at = IF(:st2 = 'paid', COALESCE(paid_at, NOW()), paid_at), previous_expire_date = COALESCE(previous_expire_date, :prev_exp), new_expire_date = COALESCE(new_expire_date, :new_exp) WHERE invoice_id = :id");
                 $stmtUpdInv->execute([
-                    'paid'   => $newPaid,
-                    'due'    => $newDue,
-                    'status' => $newStatus,
-                    'coll'   => $collectorId,
-                    'st2'    => $newStatus,
-                    'id'     => $inv['invoice_id'],
+                    'paid'     => $newPaid,
+                    'due'      => $newDue,
+                    'status'   => $newStatus,
+                    'coll'     => $collectorId,
+                    'st2'      => $newStatus,
+                    'prev_exp' => $curCsExp,
+                    'new_exp'  => $curCsExp,
+                    'id'       => $inv['invoice_id'],
                 ]);
 
                 if ($newDue <= 0) {
@@ -267,7 +277,7 @@ class PaymentsController {
         } else {
             // Keep lower-tier Merchant App collections strictly private to the owning reseller/agent
             $where[] = "NOT (
-                JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.source')) = 'merchant_app'
+                COALESCE(JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.source')), '') = 'merchant_app'
                 AND LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.role')), u_meta.role, '')) IN ('reseller', 'sub_reseller', 'dealer', 'agent')
             )";
         }
@@ -429,7 +439,7 @@ class PaymentsController {
             SUM(CASE WHEN DATE(pi.created_at) = CURDATE() AND (pi.status = 'completed' OR (pi.status != 'cancelled' AND tr.transaction_id IS NOT NULL)) THEN pi.amount ELSE 0 END) as today,
             SUM(CASE WHEN DATE(pi.created_at) = DATE_SUB(CURDATE(), INTERVAL 1 DAY) AND (pi.status = 'completed' OR (pi.status != 'cancelled' AND tr.transaction_id IS NOT NULL)) THEN pi.amount ELSE 0 END) as yesterday,
             SUM(CASE WHEN pi.created_at >= DATE_FORMAT(NOW(), '%Y-%m-01') AND (pi.status = 'completed' OR (pi.status != 'cancelled' AND tr.transaction_id IS NOT NULL)) THEN pi.amount ELSE 0 END) as this_month,
-            SUM(CASE WHEN pi.created_at >= DATE_SUB(CURDATE(), INTERVAL 1 MONTH) AND pi.created_at < DATE_FORMAT(NOW(), '%Y-%m-01') AND (pi.status = 'completed' OR (pi.status != 'cancelled' AND tr.transaction_id IS NOT NULL)) THEN pi.amount ELSE 0 END) as last_month,
+            SUM(CASE WHEN pi.created_at >= DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 1 MONTH), '%Y-%m-01') AND pi.created_at < DATE_FORMAT(NOW(), '%Y-%m-01') AND (pi.status = 'completed' OR (pi.status != 'cancelled' AND tr.transaction_id IS NOT NULL)) THEN pi.amount ELSE 0 END) as last_month,
             SUM(CASE WHEN pi.status = 'completed' OR (pi.status != 'cancelled' AND tr.transaction_id IS NOT NULL) THEN pi.amount ELSE 0 END) as filtered_total
             FROM payment_intents pi
             LEFT JOIN customers c ON c.customer_id = pi.customer_id
@@ -446,7 +456,7 @@ class PaymentsController {
             SUM(CASE WHEN DATE(pi.created_at) = CURDATE() AND (pi.status = 'completed' OR (pi.status != 'cancelled' AND tr.transaction_id IS NOT NULL)) THEN pi.amount ELSE 0 END) as today,
             SUM(CASE WHEN DATE(pi.created_at) = DATE_SUB(CURDATE(), INTERVAL 1 DAY) AND (pi.status = 'completed' OR (pi.status != 'cancelled' AND tr.transaction_id IS NOT NULL)) THEN pi.amount ELSE 0 END) as yesterday,
             SUM(CASE WHEN pi.created_at >= DATE_FORMAT(NOW(), '%Y-%m-01') AND (pi.status = 'completed' OR (pi.status != 'cancelled' AND tr.transaction_id IS NOT NULL)) THEN pi.amount ELSE 0 END) as this_month,
-            SUM(CASE WHEN pi.created_at >= DATE_SUB(CURDATE(), INTERVAL 1 MONTH) AND pi.created_at < DATE_FORMAT(NOW(), '%Y-%m-01') AND (pi.status = 'completed' OR (pi.status != 'cancelled' AND tr.transaction_id IS NOT NULL)) THEN pi.amount ELSE 0 END) as last_month,
+            SUM(CASE WHEN pi.created_at >= DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 1 MONTH), '%Y-%m-01') AND pi.created_at < DATE_FORMAT(NOW(), '%Y-%m-01') AND (pi.status = 'completed' OR (pi.status != 'cancelled' AND tr.transaction_id IS NOT NULL)) THEN pi.amount ELSE 0 END) as last_month,
             SUM(CASE WHEN pi.status = 'completed' OR (pi.status != 'cancelled' AND tr.transaction_id IS NOT NULL) THEN pi.amount ELSE 0 END) as filtered_total
             FROM payment_intents pi
             LEFT JOIN customers c ON c.customer_id = pi.customer_id
@@ -879,6 +889,11 @@ class PaymentsController {
                 $trxId = !empty($clean) ? $clean : (string)$r['transaction_id'];
             }
 
+            $isRealUnmatched = (
+                $r['transaction_type'] === 'UNMATCHED_PAYMENT'
+                || (empty($r['cust_id']) && stripos((string)($r['description'] ?? ''), 'Unmatched') !== false)
+            );
+
             $dataRows[] = [
                 'ref' => $trxId,
                 'trx_id' => $trxId,
@@ -898,7 +913,7 @@ class PaymentsController {
                 'method' => $r['method'] ?: '—',
                 'transaction_id' => (int)$r['transaction_id'],
                 'transaction_type' => $r['transaction_type'],
-                'is_unmatched' => ($r['transaction_type'] === 'UNMATCHED_PAYMENT' || empty($r['customer_name']) || $r['customer_name'] === '—'),
+                'is_unmatched' => $isRealUnmatched,
             ];
         }
 
@@ -1539,10 +1554,11 @@ class PaymentsController {
             $transferNote = " [Payment transferred to {$targetDisplay} (#{$targetCust['customer_code']}) by {$user['username']} on " . date('Y-m-d H:i') . "]";
 
             if ($inv) {
-                $db->prepare("UPDATE invoices SET customer_id = :tcid, previous_expire_date = :pexp, notes = CONCAT(COALESCE(notes, ''), :note), updated_at = NOW() WHERE invoice_id = :iid")
+                $db->prepare("UPDATE invoices SET customer_id = :tcid, previous_expire_date = :pexp, new_expire_date = :nexp, notes = CONCAT(COALESCE(notes, ''), :note), updated_at = NOW() WHERE invoice_id = :iid")
                    ->execute([
                        'tcid' => $targetCid,
                        'pexp' => $targetPrevExp,
+                       'nexp' => $newTargetExp,
                        'note' => $transferNote,
                        'iid' => (int)$inv['invoice_id'],
                    ]);

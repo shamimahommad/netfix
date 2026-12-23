@@ -1202,6 +1202,7 @@ class PaymentGatewayService {
                 $stmtCheckCs = $db->prepare("SELECT customer_service_id, access_profile_id, expires_at FROM customer_services WHERE customer_id = :cid ORDER BY customer_service_id DESC LIMIT 1");
                 $stmtCheckCs->execute(['cid' => $customerId]);
                 $existingCs = $stmtCheckCs->fetch(PDO::FETCH_ASSOC);
+                $prevExpBeforePayment = !empty($existingCs['expires_at']) ? $existingCs['expires_at'] : null;
 
                 if ($existingCs) {
                     $isServiceValid = (!empty($existingCs['expires_at']) && strtotime($existingCs['expires_at']) > time());
@@ -1232,6 +1233,11 @@ class PaymentGatewayService {
                         'days' => $extensionDays,
                     ]);
                 }
+
+                // Read actual new expiry timestamp after service update
+                $stmtAfterCs = $db->prepare("SELECT expires_at FROM customer_services WHERE customer_id = :cid ORDER BY customer_service_id DESC LIMIT 1");
+                $stmtAfterCs->execute(['cid' => $customerId]);
+                $newExpAfterPayment = $stmtAfterCs->fetchColumn() ?: null;
 
                 // Update customer table
                 $stmtCust = $db->prepare("UPDATE customers 
@@ -1285,9 +1291,9 @@ class PaymentGatewayService {
                     require_once __DIR__ . '/TenantSequenceService.php';
                     $invNum = TenantSequenceService::generateNextCode($db, (string)$tenantId, 'invoice', 4);
                     $stmtNewInv = $db->prepare("INSERT INTO invoices 
-                        (tenant_id, customer_id, customer_service_id, invoice_number, invoice_no, invoice_date, due_date, subtotal, total_amount, paid_amount, balance_due, status, payment_method, notes, created_at, updated_at)
+                        (tenant_id, customer_id, customer_service_id, invoice_number, invoice_no, invoice_date, due_date, subtotal, total_amount, paid_amount, balance_due, status, payment_method, paid_at, notes, previous_expire_date, new_expire_date, created_at, updated_at)
                         VALUES 
-                        (:tid, :cid, :csid, :invnum, :invno, CURDATE(), CURDATE(), :subtotal, :total, :paid, 0.00, 'paid', :pm, :notes, NOW(), NOW())");
+                        (:tid, :cid, :csid, :invnum, :invno, CURDATE(), CURDATE(), :subtotal, :total, :paid, 0.00, 'paid', :pm, NOW(), :notes, :prev_exp, :new_exp, NOW(), NOW())");
                     $stmtNewInv->execute([
                         'tid' => $tenantId,
                         'cid' => $customerId,
@@ -1299,12 +1305,25 @@ class PaymentGatewayService {
                         'paid' => $amount,
                         'pm' => $gateway,
                         'notes' => "Online payment via {$gateway} (Txn: {$transRef})",
+                        'prev_exp' => $prevExpBeforePayment,
+                        'new_exp' => $newExpAfterPayment,
                     ]);
                     $splitTargetInvId = (int)$db->lastInsertId();
                     if ($intent && empty($intent['invoice_id']) && $splitTargetInvId > 0) {
                         $db->prepare("UPDATE payment_intents SET invoice_id = :iid WHERE id = :id AND invoice_id IS NULL")
                            ->execute(['iid' => $splitTargetInvId, 'id' => $intent['id']]);
                     }
+                } elseif ($splitTargetInvId && $newExpAfterPayment) {
+                    $db->prepare("UPDATE invoices 
+                        SET previous_expire_date = COALESCE(previous_expire_date, :prev_exp),
+                            new_expire_date = COALESCE(new_expire_date, :new_exp),
+                            paid_at = COALESCE(paid_at, NOW())
+                        WHERE invoice_id = :iid")
+                       ->execute([
+                           'prev_exp' => $prevExpBeforePayment,
+                           'new_exp' => $newExpAfterPayment,
+                           'iid' => $splitTargetInvId,
+                       ]);
                 }
 
                 if ($splitTargetInvId && empty($skipSplitInvoiceIds[(int)$splitTargetInvId])) {

@@ -364,11 +364,11 @@ class CustomerWalletService {
                 INSERT INTO invoices
                     (tenant_id, customer_id, customer_service_id, invoice_number, invoice_no, invoice_date, due_date,
                      status, subtotal, total_amount, paid_amount, balance_due, base_price, sell_price,
-                     renew_mode, notes, previous_expire_date, paid_at)
+                     renew_mode, notes, previous_expire_date, new_expire_date, paid_at)
                 VALUES
                     (:tid, :cid, :csid, :inv_num, :inv_no, CURDATE(), CURDATE(),
                      'paid', :sub, :tot, :paid, 0.00, :base, :sell,
-                     'CUSTOMER_WALLET_AUTO', :notes, :prev_exp, NOW())
+                     'CUSTOMER_WALLET_AUTO', :notes, :prev_exp, :new_exp, NOW())
             ");
             $stmtInv->execute([
                 'tid'      => $tenantId,
@@ -383,6 +383,7 @@ class CustomerWalletService {
                 'sell'     => $packagePrice,
                 'notes'    => $invNotes,
                 'prev_exp' => $prevExpireDate,
+                'new_exp'  => $newExpireDate,
             ]);
             $newInvId = (int)$db->lastInsertId();
 

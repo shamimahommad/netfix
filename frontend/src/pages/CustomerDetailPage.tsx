@@ -2581,6 +2581,35 @@ export default function CustomerDetailPage() {
                   </div>
                 )}
               </div>
+              {(() => {
+                const selectedPkg = changePackagePackages.find((pkg) => pkg.id === changePackageForm.plan_id);
+                const oldPrice = Number(customerData.billing.planPrice || 0);
+                const newPrice = Number(selectedPkg?.price ?? changePackageForm.plan_price ?? 0);
+                const expiryStr = customerData.billing.expiryDate;
+                const expTime = expiryStr ? new Date(expiryStr).getTime() : 0;
+                const nowTime = Date.now();
+                const isActive = expTime > nowTime && customerData.billing.billingStatus !== 'Left';
+                if (!selectedPkg || selectedPkg.name === customerData.service.packageName || !isActive) return null;
+                const remDays = Math.max(1, Math.min(30, Math.ceil((expTime - nowTime) / 86400000)));
+                const priceDiff = newPrice - oldPrice;
+                const rawDiff = priceDiff > 0 ? (priceDiff / 30) * remDays : 0;
+                const estCharge = rawDiff > 0 ? (rawDiff < 1 ? Math.max(1, Math.round(rawDiff * 100) / 100) : Math.round(rawDiff)) : 0;
+                return (
+                  <div className="rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/30 p-3 text-xs space-y-1">
+                    <div className="flex items-center justify-between font-semibold text-amber-900 dark:text-amber-300">
+                      <span>Remaining Validity: {remDays} day(s)</span>
+                      {estCharge > 0 ? (
+                        <span className="font-bold text-amber-700 dark:text-amber-200">Est. Upgrade Charge: ৳{estCharge.toLocaleString('en-BD')}</span>
+                      ) : (
+                        <span className="text-emerald-700 dark:text-emerald-400">No extra charge (৳0)</span>
+                      )}
+                    </div>
+                    <p className="text-amber-700/90 dark:text-amber-300/80">
+                      Expiry date stays unchanged and the router profile syncs immediately. Full ৳{newPrice.toLocaleString('en-BD')} applies from next renewal.
+                    </p>
+                  </div>
+                );
+              })()}
               <div className="flex gap-2 pt-2 border-t border-slate-200 dark:border-slate-700">
                 <button
                   onClick={() => setIsChangePackageModalOpen(false)}

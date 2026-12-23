@@ -652,8 +652,8 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
                 </button>
                 <button
                   onClick={onMigrate}
-                  disabled={billing.billingStatus !== 'Expired' || canChangePackage === false}
-                  title={canChangePackage === false ? 'No permission to change packages' : (billing.billingStatus !== 'Expired' ? 'Only expired customers can migrate' : undefined)}
+                  disabled={billing.billingStatus === 'Left' || canChangePackage === false}
+                  title={canChangePackage === false ? 'No permission to change packages' : (billing.billingStatus === 'Left' ? 'Left customers cannot migrate' : 'Change or upgrade customer package')}
                   className="flex items-center justify-center gap-1 sm:gap-2 px-1.5 py-1.5 sm:px-3 sm:py-2.5 bg-amber-500 hover:bg-amber-600 dark:bg-amber-600 dark:hover:bg-amber-500 text-white rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 hover:scale-105 hover:shadow-lg shadow-md disabled:opacity-50 disabled:cursor-not-allowed min-w-0"
                 >
                   <DocumentTextIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0" />

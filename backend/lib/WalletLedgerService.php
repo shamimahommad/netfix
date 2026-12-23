@@ -471,6 +471,29 @@ class WalletLedgerService {
     /**
      * Execute Customer Recharge with Atomic Cost Deduction & Cascading Upstream Margin
      */
+    /**
+     * Resolve unit monthly cost price of a package for a reseller/tier user.
+     */
+    private static function resolveUserPackageUnitCost(PDO $db, int $userId, int $packageId, float $retailPrice): float {
+        $costStmt = $db->prepare("SELECT cost_price FROM tier_packages 
+            WHERE user_id = :uid AND package_id = :pid AND is_allowed = 1 LIMIT 1");
+        $costStmt->execute(['uid' => $userId, 'pid' => $packageId]);
+        $costVal = $costStmt->fetchColumn();
+        $costStmt->closeCursor();
+
+        if ($costVal !== false) {
+            return (float)$costVal;
+        }
+
+        $rppStmt = $db->prepare("SELECT sell_price FROM reseller_plan_permission 
+            WHERE user_id = :uid AND access_profile_id = :pid AND is_allowed = 1 LIMIT 1");
+        $rppStmt->execute(['uid' => $userId, 'pid' => $packageId]);
+        $rppVal = $rppStmt->fetchColumn();
+        $rppStmt->closeCursor();
+
+        return ($rppVal !== false && (float)$rppVal > 0) ? (float)$rppVal : $retailPrice;
+    }
+
     public static function rechargeWithMarginCascade(
         int $actorUserId,
         int $customerId,
@@ -503,29 +526,9 @@ class WalletLedgerService {
         $effectiveTenantId = $tenantId ?: (int)($actorUser['tenant_id'] ?: 1);
 
         // Fetch Actor's buy cost price for this package
-        $actorCost = $retailPrice;
-        if ($actorLevel === 0) {
-            // Level 0 ISP Admin: base company cost is 0.00
-            $actorCost = 0.00;
-        } else {
-            $costStmt = $db->prepare("SELECT cost_price FROM tier_packages 
-                WHERE user_id = :uid AND package_id = :pid AND is_allowed = 1 LIMIT 1");
-            $costStmt->execute(['uid' => $actorUserId, 'pid' => $packageId]);
-            $costVal = $costStmt->fetchColumn();
-            $costStmt->closeCursor();
-
-            if ($costVal !== false) {
-                $actorCost = (float)$costVal;
-            } else {
-                // Fallback to legacy reseller_plan_permission
-                $rppStmt = $db->prepare("SELECT sell_price FROM reseller_plan_permission 
-                    WHERE user_id = :uid AND access_profile_id = :pid AND is_allowed = 1 LIMIT 1");
-                $rppStmt->execute(['uid' => $actorUserId, 'pid' => $packageId]);
-                $rppVal = $rppStmt->fetchColumn();
-                $rppStmt->closeCursor();
-                $actorCost = $rppVal !== false ? (float)$rppVal : $retailPrice;
-            }
-        }
+        $actorCost = $actorLevel === 0
+            ? 0.00
+            : self::resolveUserPackageUnitCost($db, $actorUserId, $packageId, $retailPrice);
 
         $isDayBased = ($days !== null && $days > 0);
         if ($isDayBased) {
@@ -657,22 +660,7 @@ class WalletLedgerService {
                 }
 
                 // Determine parent's buy cost for this package (tier_packages -> reseller_plan_permission -> MRP fallback)
-                $pCostStmt = $db->prepare("SELECT cost_price FROM tier_packages 
-                    WHERE user_id = :uid AND package_id = :pid AND is_allowed = 1 LIMIT 1");
-                $pCostStmt->execute(['uid' => $currentParentId, 'pid' => $packageId]);
-                $pCostVal = $pCostStmt->fetchColumn();
-                $pCostStmt->closeCursor();
-
-                if ($pCostVal === false) {
-                    $pRppStmt = $db->prepare("SELECT sell_price FROM reseller_plan_permission 
-                        WHERE user_id = :uid AND access_profile_id = :pid AND is_allowed = 1 LIMIT 1");
-                    $pRppStmt->execute(['uid' => $currentParentId, 'pid' => $packageId]);
-                    $pRppVal = $pRppStmt->fetchColumn();
-                    $pRppStmt->closeCursor();
-                    $parentUnitCost = ($pRppVal !== false && (float)$pRppVal > 0) ? (float)$pRppVal : $retailPrice;
-                } else {
-                    $parentUnitCost = (float)$pCostVal;
-                }
+                $parentUnitCost = self::resolveUserPackageUnitCost($db, $currentParentId, $packageId, $retailPrice);
 
                 if ($isDayBased) {
                     $parentCost = round($parentUnitCost * $durationFactor, 2);
@@ -772,6 +760,229 @@ class WalletLedgerService {
                 'package_name' => $pkg['profile_name'],
                 'retail_price' => $retailPrice,
                 'actor_deduction' => $actorCost,
+                'cascaded_margins' => $cascadedMargins,
+            ];
+        } catch (Throwable $e) {
+            if (!$isNested && $db->inTransaction()) {
+                $db->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    /**
+     * Prorated mid-cycle package upgrade charge for reseller/tier actors with upstream margin cascade.
+     */
+    public static function upgradeMarginCascade(
+        int $actorUserId,
+        int $customerId,
+        int $oldPackageId,
+        int $newPackageId,
+        int $remainingDays,
+        int $daysInMonth = 30,
+        ?string $invoiceNumber = null,
+        ?int $tenantId = null
+    ): array {
+        $db = Database::getConnection();
+        $actorUser = HierarchySecurityService::getUser($actorUserId);
+        if (!$actorUser) {
+            throw new InvalidArgumentException("Upgrade initiator #{$actorUserId} not found");
+        }
+
+        $pkgStmt = $db->prepare("SELECT access_profile_id, profile_name, price as retail_price 
+            FROM access_profiles WHERE access_profile_id IN (:old_pid, :new_pid)");
+        $pkgStmt->execute(['old_pid' => $oldPackageId, 'new_pid' => $newPackageId]);
+        $pkgMap = [];
+        foreach ($pkgStmt->fetchAll(PDO::FETCH_ASSOC) as $p) {
+            $pkgMap[(int)$p['access_profile_id']] = $p;
+        }
+        if (!isset($pkgMap[$newPackageId])) {
+            throw new InvalidArgumentException("New package #{$newPackageId} not found");
+        }
+
+        $oldRetail = isset($pkgMap[$oldPackageId]) ? (float)$pkgMap[$oldPackageId]['retail_price'] : 0.0;
+        $newRetail = (float)$pkgMap[$newPackageId]['retail_price'];
+        $actorLevel = HierarchySecurityService::getHierarchyLevel($actorUser['role']);
+        $effectiveTenantId = $tenantId ?: (int)($actorUser['tenant_id'] ?: 1);
+
+        $divisor = max(1, $daysInMonth);
+        $factor = max(1, $remainingDays) / (float)$divisor;
+
+        if ($actorLevel === 0) {
+            $actorDiffCost = 0.00;
+        } else {
+            $oldUnit = $oldPackageId > 0 ? self::resolveUserPackageUnitCost($db, $actorUserId, $oldPackageId, $oldRetail) : 0.0;
+            $newUnit = self::resolveUserPackageUnitCost($db, $actorUserId, $newPackageId, $newRetail);
+            $actorDiffCost = max(0.0, round(($newUnit - $oldUnit) * $factor, 2));
+        }
+
+        $isNested = $db->inTransaction();
+        if (!$isNested) {
+            $db->beginTransaction();
+        }
+        try {
+            $cascadedMargins = [];
+            $upgradeRef = 'UPG-' . strtoupper(bin2hex(random_bytes(4)));
+
+            if ($actorLevel > 0 && $actorDiffCost > 0) {
+                self::ensureWallet($actorUserId, $effectiveTenantId);
+                $wStmt = $db->prepare("SELECT wallet_id, balance, status FROM wallets WHERE user_id = :uid FOR UPDATE");
+                $wStmt->execute(['uid' => $actorUserId]);
+                $actorWallet = $wStmt->fetch(PDO::FETCH_ASSOC);
+
+                if (!$actorWallet) {
+                    throw new DomainException("Initiator wallet not found");
+                }
+                if ($actorWallet['status'] !== 'active') {
+                    throw new DomainException("Initiator wallet is {$actorWallet['status']}");
+                }
+
+                $meta = json_decode($actorUser['metadata'] ?? '{}', true) ?: [];
+                $creditLimit = (float)($meta['credit_limit'] ?? 0.00);
+                $actorBalBefore = (float)$actorWallet['balance'];
+                $availableFunds = round($actorBalBefore + $creditLimit, 2);
+
+                if ($availableFunds < $actorDiffCost) {
+                    $limitText = $creditLimit > 0 ? " (Credit Limit: ৳" . number_format($creditLimit, 2) . ")" : "";
+                    $userLabel = !empty($actorUser['username']) ? $actorUser['username'] : "User #{$actorUserId}";
+                    throw new DomainException(
+                        "Insufficient balance for '{$userLabel}' to upgrade package ({$remainingDays} days remaining). Current balance: ৳" .
+                        number_format($actorBalBefore, 2) . $limitText . ", Required: ৳" . number_format($actorDiffCost, 2) . "."
+                    );
+                }
+
+                $actorBalAfter = round($actorBalBefore - $actorDiffCost, 2);
+                $db->prepare("UPDATE wallets SET balance = :bal, updated_at = NOW() WHERE wallet_id = :wid")
+                   ->execute(['bal' => $actorBalAfter, 'wid' => $actorWallet['wallet_id']]);
+
+                $desc = "Package upgrade charge for customer #{$customerId} ({$remainingDays} Days) -> {$pkgMap[$newPackageId]['profile_name']}";
+                $db->prepare("INSERT INTO wallet_transactions 
+                    (tenant_id, wallet_id, user_id, type, amount, balance_before, balance_after, reference_type, reference_id, description, created_by)
+                    VALUES (:tid, :wid, :uid, 'debit', :amt, :bb, :ba, 'CUSTOMER_RECHARGE', :ref, :desc, :cb)")
+                   ->execute([
+                       'tid' => $effectiveTenantId,
+                       'wid' => $actorWallet['wallet_id'],
+                       'uid' => $actorUserId,
+                       'amt' => $actorDiffCost,
+                       'bb' => $actorBalBefore,
+                       'ba' => $actorBalAfter,
+                       'ref' => $upgradeRef,
+                       'desc' => $desc,
+                       'cb' => $actorUserId,
+                   ]);
+
+                $db->prepare("INSERT INTO reseller_ledger 
+                    (tenant_id, user_id, debit, reference_type, reference_id, notes, created_by)
+                    VALUES (:tid, :uid, :amt, 'CUSTOMER_UPGRADE', :ref, :notes, :cb)")
+                   ->execute([
+                       'tid' => $effectiveTenantId,
+                       'uid' => $actorUserId,
+                       'amt' => $actorDiffCost,
+                       'ref' => $upgradeRef,
+                       'notes' => "Upgrade customer #{$customerId} [{$pkgMap[$newPackageId]['profile_name']}, {$remainingDays} Days]",
+                       'cb' => $actorUserId,
+                   ]);
+
+                try {
+                    $db->prepare("INSERT INTO wallet_ledger 
+                        (tenant_id, wallet_id, user_id, txn_group_id, type, amount, opening_balance, closing_balance, purpose, source_customer_id, description, created_at)
+                        VALUES (:tid, :wid, :uid, :tgid, 'debit', :amt, :bb, :ba, 'package_deduction', :cid, :desc, NOW())")
+                       ->execute([
+                           'tid' => $effectiveTenantId,
+                           'wid' => $actorWallet['wallet_id'],
+                           'uid' => $actorUserId,
+                           'tgid' => $upgradeRef,
+                           'amt' => $actorDiffCost,
+                           'bb' => $actorBalBefore,
+                           'ba' => $actorBalAfter,
+                           'cid' => $customerId,
+                           'desc' => $desc,
+                       ]);
+                } catch (Throwable $ignore) {}
+            }
+
+            // Upstream margin difference cascade
+            $currentChildDiffCost = $actorDiffCost;
+            $currentParentId = $actorUser['parent_id'] ? (int)$actorUser['parent_id'] : null;
+            $visitedAncestors = [$actorUserId => true];
+            $hops = 0;
+
+            while ($currentParentId !== null && $currentParentId > 0 && $hops < 15 && !isset($visitedAncestors[$currentParentId])) {
+                $visitedAncestors[$currentParentId] = true;
+                $hops++;
+                $parentUser = HierarchySecurityService::getUser($currentParentId);
+                if (!$parentUser || (int)($parentUser['tenant_id'] ?? 0) !== $effectiveTenantId) {
+                    break;
+                }
+                if (HierarchySecurityService::getHierarchyLevel($parentUser['role']) === 0) {
+                    break;
+                }
+
+                $pOldUnit = $oldPackageId > 0 ? self::resolveUserPackageUnitCost($db, $currentParentId, $oldPackageId, $oldRetail) : 0.0;
+                $pNewUnit = self::resolveUserPackageUnitCost($db, $currentParentId, $newPackageId, $newRetail);
+                $parentDiffCost = max(0.0, round(($pNewUnit - $pOldUnit) * $factor, 2));
+                $marginProfit = round($currentChildDiffCost - $parentDiffCost, 2);
+
+                if ($marginProfit > 0) {
+                    self::ensureWallet($currentParentId, $effectiveTenantId);
+                    $pWalletStmt = $db->prepare("SELECT wallet_id, balance, status FROM wallets WHERE user_id = :uid FOR UPDATE");
+                    $pWalletStmt->execute(['uid' => $currentParentId]);
+                    $pWallet = $pWalletStmt->fetch(PDO::FETCH_ASSOC);
+
+                    if ($pWallet && $pWallet['status'] === 'active') {
+                        $pBalBefore = (float)$pWallet['balance'];
+                        $pBalAfter = round($pBalBefore + $marginProfit, 2);
+
+                        $db->prepare("UPDATE wallets SET balance = :bal, updated_at = NOW() WHERE wallet_id = :wid")
+                           ->execute(['bal' => $pBalAfter, 'wid' => $pWallet['wallet_id']]);
+
+                        $db->prepare("INSERT INTO wallet_transactions 
+                            (tenant_id, wallet_id, user_id, type, amount, balance_before, balance_after, reference_type, reference_id, description, created_by)
+                            VALUES (:tid, :wid, :uid, 'credit', :amt, :bb, :ba, 'UPSTREAM_COMMISSION', :ref, :desc, :cb)")
+                           ->execute([
+                               'tid' => $effectiveTenantId,
+                               'wid' => $pWallet['wallet_id'],
+                               'uid' => $currentParentId,
+                               'amt' => $marginProfit,
+                               'bb' => $pBalBefore,
+                               'ba' => $pBalAfter,
+                               'ref' => $upgradeRef,
+                               'desc' => "Pass-through upgrade margin from downline {$actorUser['username']} on customer #{$customerId}",
+                               'cb' => $actorUserId,
+                           ]);
+
+                        $db->prepare("INSERT INTO reseller_ledger 
+                            (tenant_id, user_id, credit, reference_type, reference_id, notes, created_by)
+                            VALUES (:tid, :uid, :amt, 'UPSTREAM_COMMISSION', :ref, :notes, :cb)")
+                           ->execute([
+                               'tid' => $effectiveTenantId,
+                               'uid' => $currentParentId,
+                               'amt' => $marginProfit,
+                               'ref' => $upgradeRef,
+                               'notes' => "Upgrade margin (৳{$marginProfit}) from downline #{$actorUserId}",
+                               'cb' => $actorUserId,
+                           ]);
+
+                        $cascadedMargins[] = [
+                            'user_id' => $currentParentId,
+                            'username' => $parentUser['username'],
+                            'profit' => $marginProfit,
+                        ];
+                    }
+                }
+
+                $currentChildDiffCost = $parentDiffCost;
+                $currentParentId = $parentUser['parent_id'] ? (int)$parentUser['parent_id'] : null;
+            }
+
+            if (!$isNested) {
+                $db->commit();
+            }
+
+            return [
+                'success' => true,
+                'recharge_ref' => $upgradeRef,
+                'actor_deduction' => $actorDiffCost,
                 'cascaded_margins' => $cascadedMargins,
             ];
         } catch (Throwable $e) {

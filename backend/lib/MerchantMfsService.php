@@ -741,34 +741,8 @@ class MerchantMfsService {
                 null
             );
 
-            // Settle unpaid invoices + extend service expiry + activate customer
-            $stmtInv = $db->prepare("SELECT invoice_id FROM invoices WHERE customer_id = :cid AND tenant_id = :tid AND status IN ('pending', 'partially_paid', 'overdue') ORDER BY invoice_id ASC LIMIT 1");
-            $stmtInv->execute(['cid' => $customerId, 'tid' => $tenantId]);
-            $invId = $stmtInv->fetchColumn();
-            if ($invId) {
-                $db->prepare("UPDATE invoices SET status = 'paid', paid_amount = :amt, balance_due = 0.00, payment_method = :pm, paid_at = NOW(), updated_at = NOW() WHERE invoice_id = :id")
-                   ->execute(['amt' => $amount, 'pm' => $gateway, 'id' => $invId]);
-            } else {
-                $invNo = TenantSequenceService::generateNextCode($db, (string)$tenantId, 'invoice', 4);
-                $db->prepare("INSERT INTO invoices (tenant_id, customer_id, customer_service_id, invoice_number, invoice_no, invoice_date, due_date, subtotal, total_amount, paid_amount, balance_due, status, payment_method, paid_at, notes, created_at, updated_at)
-                    VALUES (:tid, :cid, :csid, :num, :num2, CURDATE(), DATE_ADD(CURDATE(), INTERVAL :days DAY), :sub, :tot, :paid, 0.00, 'paid', :pm, NOW(), :notes, NOW(), NOW())")
-                   ->execute([
-                       'tid' => $tenantId,
-                       'cid' => $customerId,
-                       'csid' => !empty($customer['customer_service_id']) ? (int)$customer['customer_service_id'] : null,
-                       'num' => $invNo,
-                       'num2' => $invNo,
-                       'days' => $months * 30,
-                       'sub' => $amount,
-                       'tot' => $amount,
-                       'paid' => $amount,
-                       'pm' => $gateway,
-                       'notes' => "Merchant App {$gateway} (Txn: {$trxId})",
-                   ]);
-                $invId = (int)$db->lastInsertId();
-            }
-
             require_once __DIR__ . '/BillingCronService.php';
+            $prevOnlineExpireDate = !empty($customer['expires_at']) ? $customer['expires_at'] : null;
             $baseExpTs = (!empty($customer['expires_at']) && strtotime($customer['expires_at']) > time())
                 ? strtotime($customer['expires_at'])
                 : time();
@@ -781,6 +755,37 @@ class MerchantMfsService {
                 (float)$amount
             );
             $newOnlineExpireDate = $calcOnline['newExpireDate'];
+
+            // Settle unpaid invoices + extend service expiry + activate customer
+            $stmtInv = $db->prepare("SELECT invoice_id FROM invoices WHERE customer_id = :cid AND tenant_id = :tid AND status IN ('pending', 'partially_paid', 'overdue') ORDER BY invoice_id ASC LIMIT 1");
+            $stmtInv->execute(['cid' => $customerId, 'tid' => $tenantId]);
+            $invId = $stmtInv->fetchColumn();
+            if ($invId) {
+                $db->prepare("UPDATE invoices SET status = 'paid', paid_amount = :amt, balance_due = 0.00, payment_method = :pm, paid_at = NOW(), collected_by = COALESCE(collected_by, :coll), charged_user_id = COALESCE(charged_user_id, :chg), previous_expire_date = COALESCE(previous_expire_date, :prev_exp), new_expire_date = :new_exp, updated_at = NOW() WHERE invoice_id = :id")
+                   ->execute(['amt' => $amount, 'pm' => $gateway, 'coll' => $receiverUid, 'chg' => $receiverUid, 'prev_exp' => $prevOnlineExpireDate, 'new_exp' => $newOnlineExpireDate, 'id' => $invId]);
+            } else {
+                $invNo = TenantSequenceService::generateNextCode($db, (string)$tenantId, 'invoice', 4);
+                $db->prepare("INSERT INTO invoices (tenant_id, customer_id, customer_service_id, invoice_number, invoice_no, invoice_date, due_date, subtotal, total_amount, paid_amount, balance_due, status, payment_method, paid_at, collected_by, charged_user_id, notes, previous_expire_date, new_expire_date, created_at, updated_at)
+                    VALUES (:tid, :cid, :csid, :num, :num2, CURDATE(), DATE_ADD(CURDATE(), INTERVAL :days DAY), :sub, :tot, :paid, 0.00, 'paid', :pm, NOW(), :coll, :chg, :notes, :prev_exp, :new_exp, NOW(), NOW())")
+                   ->execute([
+                       'tid' => $tenantId,
+                       'cid' => $customerId,
+                       'csid' => !empty($customer['customer_service_id']) ? (int)$customer['customer_service_id'] : null,
+                       'num' => $invNo,
+                       'num2' => $invNo,
+                       'days' => $months * 30,
+                       'sub' => $amount,
+                       'tot' => $amount,
+                       'paid' => $amount,
+                       'pm' => $gateway,
+                       'coll' => $receiverUid,
+                       'chg' => $receiverUid,
+                       'notes' => "Merchant App {$gateway} (Txn: {$trxId})",
+                       'prev_exp' => $prevOnlineExpireDate,
+                       'new_exp' => $newOnlineExpireDate,
+                   ]);
+                $invId = (int)$db->lastInsertId();
+            }
 
             $db->prepare("UPDATE customer_services
                 SET expires_at = :exp,

@@ -1604,27 +1604,18 @@ require_once __DIR__ . '/../lib/RedisClient.php';
             $stmtNet->execute($netParams);
         }
 
-        // 3. Handle Package / Access Profile update if passed
+        // 3. Handle Package / Access Profile update if passed (routes through prorated upgrade + MikroTik sync)
         $newPlanId = $data['planId'] ?? $data['plan_id'] ?? $data['access_profile_id'] ?? null;
         if (!empty($newPlanId) && (string)$newPlanId !== (string)($curSvc['access_profile_id'] ?? '')) {
             HierarchySecurityService::requirePermission($callerUid, 'can_change_package');
-            $chkPlan = $db->prepare("SELECT access_profile_id FROM access_profiles WHERE access_profile_id = :pid AND tenant_id = :tid LIMIT 1");
-            $chkPlan->execute(['pid' => (int)$newPlanId, 'tid' => $customerTenantId]);
-            if (!$chkPlan->fetchColumn()) {
-                Response::error('Selected package does not belong to this tenant', 400);
+            require_once __DIR__ . '/BillingController.php';
+            try {
+                BillingController::executePackageChange($db, $user, $customerTenantId, (int)$realCid, (int)$newPlanId);
+            } catch (DomainException | InvalidArgumentException $de) {
+                $code = str_contains($de->getMessage(), 'assigned to your account') ? 403 : 400;
+                Response::error($de->getMessage(), $code);
                 return;
             }
-            $callerRoleTmp = strtolower($user['role'] ?? '');
-            if (HierarchySecurityService::getHierarchyLevel($callerRoleTmp) > 0 && $callerRoleTmp !== 'saas_admin') {
-                $stmtAllow = $db->prepare("SELECT ((SELECT COUNT(*) FROM tier_packages WHERE user_id = :u1 AND package_id = :p1 AND is_allowed = 1) + (SELECT COUNT(*) FROM reseller_plan_permission WHERE user_id = :u2 AND access_profile_id = :p2 AND is_allowed = 1))");
-                $stmtAllow->execute(['u1' => $callerUid, 'p1' => (int)$newPlanId, 'u2' => $callerUid, 'p2' => (int)$newPlanId]);
-                if ((int)$stmtAllow->fetchColumn() <= 0) {
-                    Response::error('Selected package has not been assigned to your account', 403);
-                    return;
-                }
-            }
-            $stmtPlan = $db->prepare("UPDATE customer_services SET access_profile_id = :pid WHERE customer_id = :cid");
-            $stmtPlan->execute(['pid' => (int)$newPlanId, 'cid' => $realCid]);
         }
 
         // 4. Handle Server / Router change if passed (ONLY ISP Admin / Level 0 can change server!)
@@ -1748,8 +1739,8 @@ require_once __DIR__ . '/../lib/RedisClient.php';
 
                     $notes = "Expiry Extension: {$addedDays} Day(s) (Package: " . ($pkgRow['profile_name'] ?? 'Plan') . ")" . ($rechargeRef ? " • Ref: {$rechargeRef}" : '');
                     $db->prepare("INSERT INTO invoices
-                        (tenant_id, customer_id, invoice_number, invoice_no, invoice_date, due_date, status, subtotal, total_amount, paid_amount, balance_due, base_price, sell_price, collected_by, charged_user_id, renew_mode, notes, previous_expire_date, created_by)
-                        VALUES (:tid, :cid, :inv_num, :inv_no, CURDATE(), CURDATE(), 'paid', :sub, :tot, :paid, 0.00, :base, :sell, :coll, :chg, 'DAY_RENEW', :notes, :prev_exp, :uid)")
+                        (tenant_id, customer_id, invoice_number, invoice_no, invoice_date, due_date, status, subtotal, total_amount, paid_amount, balance_due, base_price, sell_price, collected_by, charged_user_id, renew_mode, notes, previous_expire_date, new_expire_date, created_by)
+                        VALUES (:tid, :cid, :inv_num, :inv_no, CURDATE(), CURDATE(), 'paid', :sub, :tot, :paid, 0.00, :base, :sell, :coll, :chg, 'DAY_RENEW', :notes, :prev_exp, :new_exp, :uid)")
                        ->execute([
                            'tid' => $customerTenantId,
                            'cid' => $realCid,
@@ -1764,6 +1755,7 @@ require_once __DIR__ . '/../lib/RedisClient.php';
                            'chg' => $callerUid,
                            'notes' => $notes,
                            'prev_exp' => $curSvc['expires_at'] ?? null,
+                           'new_exp' => $expDate,
                            'uid' => $callerUid,
                        ]);
 

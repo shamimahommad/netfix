@@ -12,6 +12,30 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
 require_once __DIR__ . '/../lib/RedisClient.php';
 
 class BillingController {
+    /**
+     * Returns true when the authenticated caller is a SaaS Platform operator
+     * (either directly logged in as SaaS Admin/Staff or impersonating a tenant).
+     */
+    private static function isSaasPlatformCaller(array $user): bool {
+        $role = strtolower(trim((string)($user['role'] ?? '')));
+        if (in_array($role, ['saas_admin', 'super_admin'], true)) {
+            return true;
+        }
+        if ($role === 'saas_staff' && empty($user['tenant_id'])) {
+            require_once __DIR__ . '/../lib/SaasPermissionService.php';
+            $db = Database::getConnection();
+            return SaasPermissionService::hasPermission($db, $user, 'saas_manage_tenants')
+                || SaasPermissionService::hasPermission($db, $user, 'saas_impersonate_tenant');
+        }
+        if (!empty($user['impersonated'])) {
+            $impRole = strtolower(trim((string)($user['impersonated_by_role'] ?? '')));
+            if (in_array($impRole, ['saas_admin', 'super_admin', 'saas_staff'], true)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static function accounts(string $filterType = 'all'): void {
         $user = AuthMiddleware::requireAuth();
         $tenantId = AuthMiddleware::getTenantId();
@@ -463,8 +487,8 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
             : $renewMode;
 
         $stmtInv = $db->prepare("INSERT INTO invoices 
-            (tenant_id, customer_id, customer_service_id, invoice_number, invoice_no, invoice_date, due_date, status, subtotal, total_amount, paid_amount, balance_due, base_price, sell_price, collected_by, charged_user_id, renew_mode, notes, previous_expire_date, created_by)
-            VALUES (:tid, :cid, :sid, :inv_num, :inv_no, CURDATE(), CURDATE(), :status, :sub, :tot, :paid, :due, :base, :sell, :coll, :chg, :renew_mode, :notes, :prev_exp, :uid)");
+            (tenant_id, customer_id, customer_service_id, invoice_number, invoice_no, invoice_date, due_date, status, subtotal, total_amount, paid_amount, balance_due, base_price, sell_price, collected_by, charged_user_id, renew_mode, notes, previous_expire_date, new_expire_date, created_by)
+            VALUES (:tid, :cid, :sid, :inv_num, :inv_no, CURDATE(), CURDATE(), :status, :sub, :tot, :paid, :due, :base, :sell, :coll, :chg, :renew_mode, :notes, :prev_exp, :new_exp, :uid)");
         $stmtInv->execute([
             'tid' => $effectiveTenantId,
             'cid' => $customerId,
@@ -483,6 +507,7 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
             'renew_mode' => $invRenewMode,
             'notes' => $finalNotes,
             'prev_exp' => $currentService['expires_at'] ?? null,
+            'new_exp' => $newExpireDate,
             'uid' => $user['user_id'],
         ]);
 
@@ -746,6 +771,236 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
         ]);
     }
 
+    /**
+     * Shared package migration / upgrade helper with mid-cycle prorated billing and MikroTik profile sync.
+     */
+    public static function executePackageChange(PDO $db, array $user, ?int $tenantId, int $customerId, int $planId): array {
+        $callerUid = (int)$user['user_id'];
+
+        $sqlCust = "SELECT customer_id, tenant_id, billing_status, status, customer_category FROM customers WHERE customer_id = :cid";
+        $paramsCust = ['cid' => $customerId];
+        if ($tenantId !== null) {
+            $sqlCust .= " AND tenant_id = :tid";
+            $paramsCust['tid'] = $tenantId;
+        }
+        $sqlCust .= " LIMIT 1";
+        $stmtCust = $db->prepare($sqlCust);
+        $stmtCust->execute($paramsCust);
+        $custRow = $stmtCust->fetch(PDO::FETCH_ASSOC);
+        if (!$custRow) {
+            throw new InvalidArgumentException('Customer not found');
+        }
+        $effectiveTenantId = (int)$custRow['tenant_id'];
+
+        HierarchySecurityService::canViewCustomer($callerUid, $customerId, $effectiveTenantId);
+
+        // Verify target plan belongs to the same tenant
+        $stmtPkg = $db->prepare("SELECT access_profile_id, profile_name, price FROM access_profiles WHERE access_profile_id = :pid AND tenant_id = :tid LIMIT 1");
+        $stmtPkg->execute(['pid' => $planId, 'tid' => $effectiveTenantId]);
+        $newPkg = $stmtPkg->fetch(PDO::FETCH_ASSOC);
+        if (!$newPkg) {
+            throw new InvalidArgumentException('Selected package does not belong to this tenant');
+        }
+
+        // Verify reseller has package permission when caller is below Level 0
+        $callerRole = strtolower($user['role'] ?? '');
+        $callerLevel = HierarchySecurityService::getHierarchyLevel($callerRole);
+        if ($callerRole !== 'saas_admin' && $callerLevel > 0) {
+            $stmtAllow = $db->prepare("SELECT ((SELECT COUNT(*) FROM tier_packages WHERE user_id = :u1 AND package_id = :p1 AND is_allowed = 1) + (SELECT COUNT(*) FROM reseller_plan_permission WHERE user_id = :u2 AND access_profile_id = :p2 AND is_allowed = 1))");
+            $stmtAllow->execute(['u1' => $callerUid, 'p1' => $planId, 'u2' => $callerUid, 'p2' => $planId]);
+            if ((int)$stmtAllow->fetchColumn() <= 0) {
+                throw new DomainException('Selected package has not been assigned to your account');
+            }
+        }
+
+        // Fetch current service & current package
+        $stmtSvc = $db->prepare("SELECT customer_service_id, access_profile_id, expires_at, status FROM customer_services WHERE customer_id = :cid AND tenant_id = :tid ORDER BY (status != 'cancelled') DESC, customer_service_id DESC LIMIT 1");
+        $stmtSvc->execute(['cid' => $customerId, 'tid' => $effectiveTenantId]);
+        $curSvc = $stmtSvc->fetch(PDO::FETCH_ASSOC);
+
+        $oldPlanId = !empty($curSvc['access_profile_id']) ? (int)$curSvc['access_profile_id'] : 0;
+        if ($oldPlanId === $planId) {
+            throw new InvalidArgumentException('Customer is already on the selected package');
+        }
+
+        $oldPkg = null;
+        if ($oldPlanId > 0) {
+            $stmtOldPkg = $db->prepare("SELECT access_profile_id, profile_name, price FROM access_profiles WHERE access_profile_id = :pid LIMIT 1");
+            $stmtOldPkg->execute(['pid' => $oldPlanId]);
+            $oldPkg = $stmtOldPkg->fetch(PDO::FETCH_ASSOC) ?: null;
+        }
+
+        $oldPrice = (float)($oldPkg['price'] ?? 0);
+        $newPrice = (float)($newPkg['price'] ?? 0);
+        $oldName = $oldPkg['profile_name'] ?? 'Previous Plan';
+        $newName = $newPkg['profile_name'] ?? "Plan #{$planId}";
+
+        // Determine active cycle remaining days & prorated upgrade charge (only when upgrading to a higher-priced plan mid-cycle)
+        require_once __DIR__ . '/../lib/BillingCronService.php';
+        $pricingMeta = BillingCronService::calculateExpiryAndPricing($effectiveTenantId, time(), true, 1, 1, $newPrice);
+        $daysInMonth = max(1, (int)($pricingMeta['daysInMonth'] ?? 30));
+
+        $nowTs = time();
+        $expiresAt = $curSvc['expires_at'] ?? null;
+        $expiresTs = !empty($expiresAt) ? strtotime((string)$expiresAt) : 0;
+        $isFreeClient = strtolower(trim((string)($custRow['customer_category'] ?? 'prepaid'))) === 'free';
+        $isActiveCycle = ($expiresTs > $nowTs) && (($custRow['billing_status'] ?? '') !== 'Left');
+        $remainingDays = $isActiveCycle ? max(1, min($daysInMonth, (int)ceil(($expiresTs - $nowTs) / 86400))) : 0;
+
+        $proratedCharge = 0.0;
+        if ($isActiveCycle && !$isFreeClient && $remainingDays > 0 && $newPrice > $oldPrice) {
+            $rawDiff = (($newPrice - $oldPrice) / (float)$daysInMonth) * $remainingDays;
+            $proratedCharge = ($rawDiff < 1) ? max(1.0, round($rawDiff, 2)) : (float)round($rawDiff);
+        }
+
+        $actorDeduction = $proratedCharge;
+        $upgradeRef = null;
+        $invNumber = null;
+
+        $db->beginTransaction();
+        try {
+            if ($curSvc) {
+                $db->prepare("UPDATE customer_services SET access_profile_id = :pid, updated_at = NOW() WHERE customer_service_id = :sid")
+                   ->execute(['pid' => $planId, 'sid' => $curSvc['customer_service_id']]);
+            } else {
+                $db->prepare("INSERT INTO customer_services (tenant_id, customer_id, access_profile_id, network_device_id, protocol, billing_cycle, status, starts_at, created_by)
+                    VALUES (:tid, :cid, :pid, 1, 'pppoe', 'monthly', 'active', NOW(), :uid)")
+                   ->execute(['tid' => $effectiveTenantId, 'cid' => $customerId, 'pid' => $planId, 'uid' => $callerUid]);
+            }
+
+            if ($proratedCharge > 0) {
+                require_once __DIR__ . '/../lib/WalletLedgerService.php';
+                $invNumber = TenantSequenceService::generateNextCode($db, (string)$effectiveTenantId, 'invoice', 4);
+
+                if ($callerLevel > 0) {
+                    $upgRes = WalletLedgerService::upgradeMarginCascade(
+                        $callerUid,
+                        $customerId,
+                        $oldPlanId,
+                        $planId,
+                        $remainingDays,
+                        $daysInMonth,
+                        $invNumber,
+                        $effectiveTenantId
+                    );
+                    $upgradeRef = $upgRes['recharge_ref'] ?? null;
+                    $actorDeduction = (float)($upgRes['actor_deduction'] ?? $proratedCharge);
+                } else {
+                    $actorDeduction = $proratedCharge;
+                }
+
+                $notes = "Package Upgrade: {$oldName} -> {$newName} ({$remainingDays} Day(s) remaining)" . ($upgradeRef ? " • Ref: {$upgradeRef}" : '');
+                $renewMode = $callerLevel > 0 ? 'RESELLER' : 'UPGRADE';
+
+                $stmtInv = $db->prepare("INSERT INTO invoices 
+                    (tenant_id, customer_id, customer_service_id, invoice_number, invoice_no, invoice_date, due_date, status, subtotal, total_amount, paid_amount, balance_due, base_price, sell_price, collected_by, charged_user_id, renew_mode, notes, previous_expire_date, new_expire_date, paid_at, created_by)
+                    VALUES (:tid, :cid, :sid, :inv_num, :inv_no, CURDATE(), CURDATE(), 'paid', :sub, :tot, :paid, 0.00, :base, :sell, :coll, :chg, :rmode, :notes, :prev_exp, :new_exp, NOW(), :uid)");
+                $stmtInv->execute([
+                    'tid' => $effectiveTenantId,
+                    'cid' => $customerId,
+                    'sid' => $curSvc['customer_service_id'] ?? null,
+                    'inv_num' => $invNumber,
+                    'inv_no' => $invNumber,
+                    'sub' => $proratedCharge,
+                    'tot' => $proratedCharge,
+                    'paid' => $proratedCharge,
+                    'base' => $actorDeduction,
+                    'sell' => $proratedCharge,
+                    'coll' => $callerUid,
+                    'chg' => $callerUid,
+                    'rmode' => $renewMode,
+                    'notes' => $notes,
+                    'prev_exp' => $expiresAt,
+                    'new_exp' => $expiresAt,
+                    'uid' => $callerUid,
+                ]);
+                $invId = (int)$db->lastInsertId();
+
+                $trxRef = 'TRX-UPG-' . strtoupper(bin2hex(random_bytes(4)));
+                $db->prepare("INSERT INTO transactions 
+                    (tenant_id, customer_id, transaction_ref, transaction_type, amount, method, initiator_user_id, initiator_role, collector_user_id, description, metadata)
+                    VALUES (:tid, :cid, :ref, 'RENEW_DEBIT', :amt, 'cash', :uid, :role, :coll, :descr, :meta)")
+                   ->execute([
+                       'tid' => $effectiveTenantId,
+                       'cid' => $customerId,
+                       'ref' => $trxRef,
+                       'amt' => $actorDeduction,
+                       'uid' => $callerUid,
+                       'role' => $user['role'] ?? 'admin',
+                       'coll' => $callerUid,
+                       'descr' => "Package upgrade ({$oldName} -> {$newName}, {$remainingDays} Days remaining)",
+                       'meta' => json_encode([
+                           'invoice_id' => $invId,
+                           'invoice_number' => $invNumber,
+                           'retail_amount' => $proratedCharge,
+                           'actor_deduction' => $actorDeduction,
+                           'remaining_days' => $remainingDays,
+                       ]),
+                   ]);
+            }
+
+            $db->commit();
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            throw $e;
+        }
+
+        // Sync MikroTik outside transaction so router latency never holds DB locks
+        $mtMsg = '';
+        try {
+            require_once __DIR__ . '/../lib/MikrotikSyncService.php';
+            if ($isActiveCycle) {
+                $mtRes = MikrotikSyncService::renewCustomer($db, $customerId, $planId);
+                if (!empty($mtRes['message'])) {
+                    $mtMsg = ' • ' . $mtRes['message'];
+                }
+            } else {
+                MikrotikSyncService::syncCustomer($db, $customerId, $effectiveTenantId);
+            }
+        } catch (\Throwable $mke) {
+            error_log("MikroTik changePackage sync notice: " . $mke->getMessage());
+        }
+
+        try {
+            require_once __DIR__ . '/../lib/ActivityLogger.php';
+            ActivityLogger::log([
+                'tenant_id' => $effectiveTenantId,
+                'user_id' => $user['user_id'] ?? null,
+                'log_type' => 'client_task',
+                'action' => 'change_package',
+                'module' => 'billing',
+                'target_id' => (string)$customerId,
+                'target_type' => 'customer',
+                'description' => "Migrated customer #{$customerId} from {$oldName} (৳{$oldPrice}) to {$newName} (৳{$newPrice})" .
+                    ($proratedCharge > 0 ? " [Prorated {$remainingDays} days: ৳{$proratedCharge}]" : ''),
+                'metadata' => [
+                    'customer_id' => $customerId,
+                    'old_plan_id' => $oldPlanId,
+                    'plan_id' => $planId,
+                    'remaining_days' => $remainingDays,
+                    'prorated_charge' => $proratedCharge,
+                    'actor_deduction' => $actorDeduction,
+                ],
+            ]);
+        } catch (\Throwable $actErr) {}
+
+        RedisClient::invalidateTenantScope($effectiveTenantId, ['dash', 'areas']);
+
+        return [
+            'effectiveTenantId' => $effectiveTenantId,
+            'oldPlanName' => $oldName,
+            'newPlanName' => $newName,
+            'remainingDays' => $remainingDays,
+            'proratedCharge' => $proratedCharge,
+            'actorDeduction' => $actorDeduction,
+            'expiresAt' => $expiresAt,
+            'invoiceNumber' => $invNumber,
+            'mikrotikMessage' => $mtMsg,
+        ];
+    }
+
     public static function changePackage(): void {
         $user = AuthMiddleware::requireAuth();
         if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
@@ -767,64 +1022,28 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
         }
 
         $db = Database::getConnection();
-        $sqlCust = "SELECT customer_id, tenant_id FROM customers WHERE customer_id = :cid";
-        $paramsCust = ['cid' => $customerId];
-        if ($tenantId !== null) {
-            $sqlCust .= " AND tenant_id = :tid";
-            $paramsCust['tid'] = $tenantId;
-        }
-        $sqlCust .= " LIMIT 1";
-        $stmtCust = $db->prepare($sqlCust);
-        $stmtCust->execute($paramsCust);
-        $custRow = $stmtCust->fetch(PDO::FETCH_ASSOC);
-        if (!$custRow) {
-            Response::error('Customer not found', 404);
-        }
-        $effectiveTenantId = (int)$custRow['tenant_id'];
-
-        HierarchySecurityService::canViewCustomer($callerUid, $customerId, $effectiveTenantId);
-
-        // Verify target plan belongs to the same tenant
-        $stmtPkg = $db->prepare("SELECT access_profile_id FROM access_profiles WHERE access_profile_id = :pid AND tenant_id = :tid LIMIT 1");
-        $stmtPkg->execute(['pid' => $planId, 'tid' => $effectiveTenantId]);
-        if (!$stmtPkg->fetchColumn()) {
-            Response::error('Selected package does not belong to this tenant', 400);
-        }
-
-        // Verify reseller has package permission when caller is below Level 0
-        $callerRole = strtolower($user['role'] ?? '');
-        if ($callerRole !== 'saas_admin' && HierarchySecurityService::getHierarchyLevel($callerRole) > 0) {
-            $stmtAllow = $db->prepare("SELECT ((SELECT COUNT(*) FROM tier_packages WHERE user_id = :u1 AND package_id = :p1 AND is_allowed = 1) + (SELECT COUNT(*) FROM reseller_plan_permission WHERE user_id = :u2 AND access_profile_id = :p2 AND is_allowed = 1))");
-            $stmtAllow->execute(['u1' => $callerUid, 'p1' => $planId, 'u2' => $callerUid, 'p2' => $planId]);
-            if ((int)$stmtAllow->fetchColumn() <= 0) {
-                Response::error('Selected package has not been assigned to your account', 403);
-            }
-        }
-
-        $stmt = $db->prepare("UPDATE customer_services SET access_profile_id = :pid WHERE customer_id = :cid AND tenant_id = :tid");
-        $stmt->execute(['pid' => $planId, 'cid' => $customerId, 'tid' => $effectiveTenantId]);
-
         try {
-            require_once __DIR__ . '/../lib/ActivityLogger.php';
-            ActivityLogger::log([
-                'tenant_id' => $effectiveTenantId,
-                'user_id' => $user['user_id'] ?? null,
-                'log_type' => 'client_task',
-                'action' => 'change_package',
-                'module' => 'billing',
-                'target_id' => (string)$customerId,
-                'target_type' => 'customer',
-                'description' => "Migrated customer #{$customerId} to Plan ID #{$planId}",
-                'metadata' => [
-                    'customer_id' => $customerId,
-                    'plan_id' => $planId,
-                ],
-            ]);
-        } catch (\Throwable $actErr) {}
+            $res = self::executePackageChange($db, $user, $tenantId ? (int)$tenantId : null, $customerId, $planId);
+        } catch (DomainException | InvalidArgumentException $de) {
+            $code = str_contains($de->getMessage(), 'not found') ? 404 : (str_contains($de->getMessage(), 'assigned to your account') ? 403 : 400);
+            Response::error($de->getMessage(), $code);
+            return;
+        } catch (\Throwable $e) {
+            error_log('Package change failed: ' . $e->getMessage());
+            Response::error('Failed to change package. Please try again later.', 500);
+            return;
+        }
+
+        $msg = "Package changed to {$res['newPlanName']}";
+        if ($res['proratedCharge'] > 0) {
+            $msg .= " (Prorated {$res['remainingDays']} days upgrade charge: ৳" . number_format((float)$res['proratedCharge'], 2) . ")";
+        }
+        $msg .= $res['mikrotikMessage'];
 
         Response::json([
             'success' => true,
-            'message' => 'Package changed successfully',
+            'message' => $msg,
+            'data' => $res,
         ]);
     }
 
@@ -929,6 +1148,8 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
             i.balance_due,
             i.sell_price,
             i.commission_amount,
+            i.previous_expire_date,
+            i.new_expire_date,
             i.created_at,
             c.customer_code,
             c.full_name as customer_name,
@@ -972,6 +1193,8 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
                 'packageName' => $r['package_name'],
                 'invoiceDate' => $r['invoice_date'],
                 'dueDate' => $r['due_date'],
+                'previousExpireDate' => $r['previous_expire_date'] ?? null,
+                'newExpireDate' => $r['new_expire_date'] ?? null,
                 'status' => $r['status'],
                 'subtotal' => (float)$r['subtotal'],
                 'totalAmount' => (float)$r['total_amount'],
@@ -1035,6 +1258,8 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
                 'address' => $inv['installation_address'],
                 'invoiceDate' => $inv['invoice_date'],
                 'dueDate' => $inv['due_date'],
+                'previousExpireDate' => $inv['previous_expire_date'] ?? null,
+                'newExpireDate' => $inv['new_expire_date'] ?? null,
                 'status' => $inv['status'],
                 'totalAmount' => (float)$inv['total_amount'],
                 'paidAmount' => (float)$inv['paid_amount'],
@@ -1091,6 +1316,10 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
 
         $whereSql = implode(' AND ', $where);
 
+        $stmtCurrCs = $db->prepare("SELECT expires_at FROM customer_services WHERE customer_id = :cid ORDER BY customer_service_id DESC LIMIT 1");
+        $stmtCurrCs->execute(['cid' => $resolvedCid]);
+        $currentCustomerExpiry = $stmtCurrCs->fetchColumn() ?: null;
+
         $query = "SELECT 
             i.invoice_id,
             i.invoice_number,
@@ -1102,8 +1331,13 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
             i.total_amount,
             i.paid_amount,
             i.balance_due,
+            i.payment_method,
             i.sell_price,
             i.commission_amount,
+            i.renew_mode,
+            i.notes,
+            i.previous_expire_date,
+            i.new_expire_date,
             i.created_at,
             c.customer_code,
             c.full_name as customer_name,
@@ -1118,7 +1352,7 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
             LEFT JOIN tenants t ON t.tenant_id = i.tenant_id
             LEFT JOIN customer_services cs ON cs.customer_service_id = i.customer_service_id
             LEFT JOIN access_profiles ap ON ap.access_profile_id = cs.access_profile_id
-            LEFT JOIN users u ON u.user_id = COALESCE(i.collected_by, i.created_by, i.creator_id)
+            LEFT JOIN users u ON u.user_id = COALESCE(i.collected_by, i.created_by, i.creator_id, i.charged_user_id)
             WHERE {$whereSql}
             ORDER BY i.invoice_id DESC";
 
@@ -1135,18 +1369,42 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
             }
         }
 
-        $items = array_map(function($r) use ($lastPaidInvoiceId) {
+        $items = array_map(function($r) use ($lastPaidInvoiceId, $currentCustomerExpiry) {
             $collector = trim(($r['collected_by_name'] ?? '') . ' ' . ($r['collected_by_last_name'] ?? ''));
             if ($collector === '' && !empty($r['collected_by_username'])) {
                 $collector = $r['collected_by_username'];
             }
-            $fallbackCompany = trim((string)($r['tenant_name'] ?? ''));
-            $doneByName = !empty($collector) ? $collector : ($fallbackCompany !== '' ? $fallbackCompany : 'System');
-            $invId = (string)$r['invoice_id'];
             $pmRaw = $r['payment_method'] ?? 'Cash';
+            $renewModeRaw = strtoupper((string)($r['renew_mode'] ?? ''));
+            $fallbackCompany = trim((string)($r['tenant_name'] ?? ''));
+            if (!empty($collector)) {
+                $doneByName = $collector;
+            } elseif ($renewModeRaw === 'CUSTOMER_WALLET_AUTO') {
+                $doneByName = 'Customer (Auto-Renew)';
+            } elseif (in_array(strtolower((string)$pmRaw), ['bkash', 'nagad', 'rocket', 'sslcommerz', 'shurjopay', 'aamarpay', 'online'], true)) {
+                $doneByName = 'Customer (Online Pay)';
+            } else {
+                $doneByName = $fallbackCompany !== '' ? $fallbackCompany : 'System';
+            }
+            $invId = (string)$r['invoice_id'];
             $pmDisplay = (strcasecmp((string)$pmRaw, 'import_zero') === 0 || strcasecmp((string)$pmRaw, 'buffer') === 0)
                 ? 'Buffer'
                 : $pmRaw;
+
+            $prevExp = !empty($r['previous_expire_date']) ? $r['previous_expire_date'] : null;
+            $newExp = !empty($r['new_expire_date']) ? $r['new_expire_date'] : null;
+            $statusLower = strtolower((string)($r['status'] ?? ''));
+            $isCreditDueRow = in_array(strtoupper((string)($r['renew_mode'] ?? '')), ['CREDIT_DUE', 'RESELLER_CREDIT_DUE'], true);
+            if ($newExp === null && ($statusLower === 'paid' || $isCreditDueRow)) {
+                if ($invId === $lastPaidInvoiceId && !empty($currentCustomerExpiry)) {
+                    $newExp = $currentCustomerExpiry;
+                } elseif ($prevExp !== null) {
+                    $durDays = self::parseInvoiceDurationDays($r);
+                    $baseTs = max((int)strtotime($prevExp), (int)strtotime((string)($r['created_at'] ?? 'now')));
+                    $newExp = date('Y-m-d H:i:s', strtotime("+{$durDays} days", $baseTs));
+                }
+            }
+
             return [
                 'invoiceId' => $invId,
                 'invoice_id' => $invId,
@@ -1173,6 +1431,10 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
                 'invoice_date' => $r['invoice_date'] ?? $r['created_at'],
                 'dueDate' => $r['due_date'] ?? null,
                 'due_date' => $r['due_date'] ?? null,
+                'previousExpireDate' => $prevExp,
+                'previous_expire_date' => $prevExp,
+                'newExpireDate' => $newExp,
+                'new_expire_date' => $newExp,
                 'notes' => $r['notes'] ?? '',
                 'renewMode' => $r['renew_mode'] ?? 'REGULAR',
                 'renew_mode' => $r['renew_mode'] ?? 'REGULAR',
@@ -1201,12 +1463,15 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
      */
     public static function cancelInvoice(string $id): void {
         $user = AuthMiddleware::requireAuth();
-        HierarchySecurityService::requirePermission((int)$user['user_id'], 'can_edit_invoice');
-        $role = strtolower(trim($user['role'] ?? ''));
-        $allowedRoles = ['admin', 'saas_admin', 'isp_admin', 'tenant_admin', 'manager', 'super_admin'];
-        if (!in_array($role, $allowedRoles, true)) {
-            Response::error('Access denied. Only ISP administrators and managers can cancel invoices.', 403);
-            return;
+        $isSaas = self::isSaasPlatformCaller($user);
+        if (!$isSaas) {
+            HierarchySecurityService::requirePermission((int)$user['user_id'], 'can_edit_invoice');
+            $role = strtolower(trim($user['role'] ?? ''));
+            $allowedRoles = ['admin', 'saas_admin', 'isp_admin', 'tenant_admin', 'manager', 'super_admin'];
+            if (!in_array($role, $allowedRoles, true)) {
+                Response::error('Access denied. Only ISP administrators and managers can cancel invoices.', 403);
+                return;
+            }
         }
 
         self::returnInvoice($id);
@@ -1216,18 +1481,21 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
      * POST /billing/invoices/{id}/return
      * Atomically reverses invoice, refunds the reseller wallet, claws back upstream margins,
      * and reverts customer service expiry.
-     * Allowed only for ISP admin and Manager roles.
+     * Allowed for ISP Admin/Manager (under Admin rules) and unconditionally for SaaS Platform on valid invoices.
      */
     public static function returnInvoice(string $id): void {
         $user = AuthMiddleware::requireAuth();
-        HierarchySecurityService::requirePermission((int)$user['user_id'], 'can_edit_invoice');
+        $isSaas = self::isSaasPlatformCaller($user);
         $tenantId = AuthMiddleware::getTenantId();
 
-        $role = strtolower(trim($user['role'] ?? ''));
-        $allowedRoles = ['admin', 'saas_admin', 'isp_admin', 'tenant_admin', 'manager', 'super_admin'];
-        if (!in_array($role, $allowedRoles, true)) {
-            Response::error('Access denied. Only ISP administrators and managers can process invoice returns.', 403);
-            return;
+        if (!$isSaas) {
+            HierarchySecurityService::requirePermission((int)$user['user_id'], 'can_edit_invoice');
+            $role = strtolower(trim($user['role'] ?? ''));
+            $allowedRoles = ['admin', 'saas_admin', 'isp_admin', 'tenant_admin', 'manager', 'super_admin'];
+            if (!in_array($role, $allowedRoles, true)) {
+                Response::error('Access denied. Only ISP administrators and managers can process invoice returns.', 403);
+                return;
+            }
         }
 
         $db = Database::getConnection();
@@ -1464,13 +1732,16 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
      */
     public static function transferInvoice(string $id): void {
         $user = AuthMiddleware::requireAuth();
+        $isSaas = self::isSaasPlatformCaller($user);
         $tenantId = AuthMiddleware::getTenantId();
 
-        $role = strtolower(trim($user['role'] ?? ''));
-        $allowedRoles = ['admin', 'saas_admin', 'isp_admin', 'tenant_admin', 'manager', 'super_admin'];
-        if (!in_array($role, $allowedRoles, true)) {
-            Response::error('Access denied. Only ISP administrators and managers can transfer invoices.', 403);
-            return;
+        if (!$isSaas) {
+            $role = strtolower(trim($user['role'] ?? ''));
+            $allowedRoles = ['admin', 'saas_admin', 'isp_admin', 'tenant_admin', 'manager', 'super_admin'];
+            if (!in_array($role, $allowedRoles, true)) {
+                Response::error('Access denied. Only ISP administrators and managers can transfer invoices.', 403);
+                return;
+            }
         }
 
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
@@ -1576,11 +1847,12 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
             $transferNote = " [Transferred from Customer #{$sourceIdentifier} to #{$targetIdentifier} by {$user['username']} on " . date('Y-m-d H:i') . "]";
 
             $db->prepare("UPDATE invoices 
-                SET customer_id = :targetCid, previous_expire_date = :prevExp, notes = CONCAT(COALESCE(notes, ''), :note), updated_at = NOW() 
+                SET customer_id = :targetCid, previous_expire_date = :prevExp, new_expire_date = :newExp, notes = CONCAT(COALESCE(notes, ''), :note), updated_at = NOW() 
                 WHERE invoice_id = :id")
                ->execute([
                    'targetCid' => $targetCustomerId,
                    'prevExp' => $targetPrevExp,
+                   'newExp' => $newTargetExp,
                    'note' => $transferNote,
                    'id' => $invId,
                ]);
@@ -1648,10 +1920,40 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
     public static function revertCustomerAfterInvoiceRemoval(PDO $db, int $customerId, array $inv): array {
         $invId = (int)($inv['invoice_id'] ?? 0);
         $revertDays = self::parseInvoiceDurationDays($inv);
+        $invStatus = strtolower((string)($inv['status'] ?? ''));
+        $invRenewMode = strtoupper((string)($inv['renew_mode'] ?? ''));
+        $didExtendExpiry = ($invStatus === 'paid')
+            || in_array($invRenewMode, ['CREDIT_DUE', 'RESELLER_CREDIT_DUE'], true)
+            || !empty($inv['new_expire_date'])
+            || !empty($inv['previous_expire_date']);
 
         $stmtCs = $db->prepare("SELECT * FROM customer_services WHERE customer_id = :cid ORDER BY customer_service_id DESC LIMIT 1");
         $stmtCs->execute(['cid' => $customerId]);
         $cs = $stmtCs->fetch(PDO::FETCH_ASSOC);
+
+        $isUpgradeInvoice = ($invRenewMode === 'UPGRADE')
+            || (!empty($inv['previous_expire_date']) && !empty($inv['new_expire_date']) && $inv['previous_expire_date'] === $inv['new_expire_date'])
+            || stripos((string)($inv['notes'] ?? ''), 'Package Upgrade:') !== false;
+
+        // If this unpaid/pending invoice never extended expiry, OR it is a mid-cycle upgrade invoice that preserved expiry, do not remove days
+        if (!$didExtendExpiry || $isUpgradeInvoice) {
+            $stmtDue = $db->prepare("SELECT COUNT(*) FROM invoices WHERE customer_id = :cid AND invoice_id != :id AND status IN ('pending', 'partially_paid', 'overdue') AND balance_due > 0");
+            $stmtDue->execute(['cid' => $customerId, 'id' => $invId]);
+            $hasDue = ((int)$stmtDue->fetchColumn() > 0);
+            $curExp = $cs['expires_at'] ?? null;
+            $isCurExpired = empty($curExp) || strtotime((string)$curExp) <= time();
+            if ($isCurExpired) {
+                $db->prepare("UPDATE customers SET billing_status = 'Expired', updated_at = NOW() WHERE customer_id = :cid AND status NOT IN ('cancelled', 'terminated')")
+                   ->execute(['cid' => $customerId]);
+            } else {
+                $db->prepare("UPDATE customers SET billing_status = :bs, updated_at = NOW() WHERE customer_id = :cid AND status NOT IN ('cancelled', 'terminated', 'suspended')")
+                   ->execute(['bs' => ($hasDue ? 'Due' : 'Paid'), 'cid' => $customerId]);
+            }
+            return [
+                'isExpired' => $isCurExpired,
+                'newExpiry' => $curExp,
+            ];
+        }
 
         // Check if customer still has any other valid paid or active credit-due invoice
         $stmtOtherActiveInv = $db->prepare("SELECT COUNT(*) FROM invoices
@@ -1661,11 +1963,19 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
         $stmtOtherActiveInv->execute(['cid' => $customerId, 'id' => $invId]);
         $hasOtherActiveInv = ((int)$stmtOtherActiveInv->fetchColumn() > 0);
 
+        // Check if a NEWER paid/credit-due invoice exists after this one (e.g. SaaS Platform removing an older invoice)
+        $stmtNewerActiveInv = $db->prepare("SELECT COUNT(*) FROM invoices
+            WHERE customer_id = :cid
+              AND invoice_id > :id
+              AND (status = 'paid' OR (status = 'pending' AND renew_mode IN ('CREDIT_DUE', 'RESELLER_CREDIT_DUE')))");
+        $stmtNewerActiveInv->execute(['cid' => $customerId, 'id' => $invId]);
+        $hasNewerActiveInv = ((int)$stmtNewerActiveInv->fetchColumn() > 0);
+
         $now = time();
         $expiredTimestampStr = date('Y-m-d H:i:s', $now - 1);
 
         if ($cs) {
-            if (!empty($inv['previous_expire_date'])) {
+            if (!$hasNewerActiveInv && !empty($inv['previous_expire_date'])) {
                 $newExp = $inv['previous_expire_date'];
             } elseif (!empty($cs['expires_at'])) {
                 $newExp = date('Y-m-d H:i:s', strtotime("-{$revertDays} days", strtotime($cs['expires_at'])));

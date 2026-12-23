@@ -538,6 +538,7 @@ class Database {
                     self::ensureColumn($pdo, 'invoices', 'charged_user_id', 'BIGINT UNSIGNED DEFAULT NULL');
                     self::ensureColumn($pdo, 'invoices', 'renew_mode', 'VARCHAR(30) DEFAULT NULL');
                     self::ensureColumn($pdo, 'invoices', 'previous_expire_date', 'DATETIME DEFAULT NULL');
+                    self::ensureColumn($pdo, 'invoices', 'new_expire_date', 'DATETIME DEFAULT NULL AFTER `previous_expire_date`');
                     self::ensureColumn($pdo, 'invoices', 'creator_id', 'BIGINT UNSIGNED DEFAULT NULL AFTER `created_by`');
                     self::ensureIndex($pdo, 'invoices', 'idx_invoices_invoice_no', '`invoice_no`');
                     self::ensureIndex($pdo, 'invoices', 'idx_invoices_creator_id', '`creator_id`');

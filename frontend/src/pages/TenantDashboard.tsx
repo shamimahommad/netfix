@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useFeatureAvailability } from '@/hooks/useTenantSettings';
 import {
@@ -1107,18 +1107,21 @@ export default function TenantDashboard() {
                             </button>
                           </td>
                           <td className="py-1.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (inv.customerId) {
-                                  navigate(`/dashboard/customers/view/${inv.customerId}`);
-                                }
-                              }}
-                              className="text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:underline truncate max-w-[120px] sm:max-w-[140px] block font-medium text-left"
-                              title={inv.username || inv.customerName || (inv as any).customerCode || ''}
-                            >
-                              {inv.username || inv.customerName || (inv as any).customerCode || '—'}
-                            </button>
+                            {inv.customerId ? (
+                              <Link
+                                to={`/dashboard/customers/view/${inv.customerId}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:underline truncate max-w-[120px] sm:max-w-[140px] block font-medium text-left"
+                                title={inv.username || inv.customerName || (inv as any).customerCode || ''}
+                              >
+                                {inv.username || inv.customerName || (inv as any).customerCode || '—'}
+                              </Link>
+                            ) : (
+                              <span className="text-slate-700 dark:text-slate-300 truncate max-w-[120px] sm:max-w-[140px] block font-medium">
+                                {inv.username || inv.customerName || (inv as any).customerCode || '—'}
+                              </span>
+                            )}
                           </td>
                           <td className="py-1.5 text-right font-semibold text-emerald-600 dark:text-emerald-400">
                             {fmtMoney(inv.totalAmount)}
@@ -1217,14 +1220,15 @@ export default function TenantDashboard() {
                           </td>
                           <td className="py-1.5 font-medium truncate max-w-[120px]">
                             {row.customer_id ? (
-                              <button
-                                type="button"
-                                onClick={() => navigate(`/dashboard/customers/view/${row.customer_id}`)}
+                              <Link
+                                to={`/dashboard/customers/view/${row.customer_id}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
                                 className="text-slate-800 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 hover:underline truncate block text-left"
                                 title={row.username ?? ''}
                               >
                                 {row.username ?? '—'}
-                              </button>
+                              </Link>
                             ) : (
                               <span className="text-slate-800 dark:text-slate-200">{row.username ?? '—'}</span>
                             )}
@@ -1331,14 +1335,15 @@ export default function TenantDashboard() {
                           </td>
                           <td className="py-1.5 font-medium truncate max-w-[120px]">
                             {row.customer_id ? (
-                              <button
-                                type="button"
-                                onClick={() => navigate(`/dashboard/customers/view/${row.customer_id}`)}
+                              <Link
+                                to={`/dashboard/customers/view/${row.customer_id}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
                                 className="text-slate-800 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 hover:underline truncate block text-left"
                                 title={row.username ?? ''}
                               >
                                 {row.username ?? '—'}
-                              </button>
+                              </Link>
                             ) : (
                               <span className="text-slate-800 dark:text-slate-200">{row.username ?? '—'}</span>
                             )}

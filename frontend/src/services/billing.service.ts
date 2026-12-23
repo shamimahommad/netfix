@@ -227,6 +227,8 @@ export interface InvoiceDto {
   invoiceNumber: string;
   invoiceDate: string;
   dueDate: string;
+  previousExpireDate?: string | null;
+  newExpireDate?: string | null;
   status: string;
   subtotal: number;
   taxAmount: number;

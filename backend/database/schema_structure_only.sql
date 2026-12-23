@@ -575,6 +575,7 @@ CREATE TABLE `invoices` (
   `charged_user_id` bigint(20) unsigned DEFAULT NULL,
   `notes` text DEFAULT NULL,
   `previous_expire_date` datetime DEFAULT NULL,
+  `new_expire_date` datetime DEFAULT NULL,
   `created_by` bigint(20) unsigned DEFAULT NULL,
   `creator_id` bigint(20) unsigned DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
