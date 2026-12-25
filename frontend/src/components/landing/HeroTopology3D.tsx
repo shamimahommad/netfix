@@ -30,7 +30,7 @@ const NODE_TELEMETRY: Record<TopologyNodeId, NodeTelemetry> = {
     rows: [
       { label: 'pppoe-demo-01 online', value: '180 ms', tone: 'emerald' },
       { label: 'VIP customer policy', value: 'Protected', tone: 'amber' },
-      { label: 'Session history archive', value: '365 days', tone: 'sky' },
+      { label: 'Monthly high-traffic rank', value: 'Top GB/TB', tone: 'sky' },
     ],
   },
   olt: {
@@ -38,11 +38,11 @@ const NODE_TELEMETRY: Record<TopologyNodeId, NodeTelemetry> = {
     title: 'OLT Telemetry',
     metricLabel: 'Average Optical Rx',
     metricValue: '-18.4 dBm',
-    statusText: '6 OLT vendors supported',
+    statusText: '7 OLT vendors + 15d History',
     rows: [
-      { label: 'Single-PON live check', value: 'Under 1s', tone: 'emerald' },
+      { label: '15-day laser trend', value: 'Good / Fair / Loss', tone: 'emerald' },
       { label: 'VSOL EPON PON-04', value: '61 / 64 ONUs', tone: 'sky' },
-      { label: 'PON2 ONU #09 warning', value: '-28.4 dBm', tone: 'amber' },
+      { label: 'Cross-PON auto-discovery', value: 'Auto-Matched', tone: 'amber' },
     ],
   },
   billing: {

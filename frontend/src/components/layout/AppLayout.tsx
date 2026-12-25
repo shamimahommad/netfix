@@ -38,7 +38,7 @@ export default function AppLayout({ sidebarItems, userType, children }: AppLayou
 
   useEffect(() => {
     refreshMe();
-  }, [refreshMe, location.pathname]);
+  }, [refreshMe]);
 
   // Auto-close mobile drawer on route navigation (including browser Back/Forward)
   useEffect(() => {

@@ -192,6 +192,9 @@ class Database {
             // Ensure company profile & sync policy columns on tenants
             self::ensureColumn($pdo, 'tenants', 'support_phone', 'VARCHAR(50) DEFAULT NULL');
             self::ensureColumn($pdo, 'tenants', 'logo_url', 'VARCHAR(255) DEFAULT NULL');
+            self::ensureColumn($pdo, 'tenants', 'logo_dark_url', 'VARCHAR(255) DEFAULT NULL');
+            self::ensureColumn($pdo, 'tenants', 'logo_invoice_url', 'VARCHAR(255) DEFAULT NULL');
+            self::ensureColumn($pdo, 'tenants', 'logo_hotspot_url', 'VARCHAR(255) DEFAULT NULL');
             self::ensureColumn($pdo, 'tenants', 'metadata', 'LONGTEXT DEFAULT NULL');
             self::ensureColumn($pdo, 'tenants', 'log_storage_mode', "ENUM('short_term_redis', 'long_term_victoria', 'disabled') NOT NULL DEFAULT 'short_term_redis'");
             self::ensureColumn($pdo, 'tenants', 'log_retention_days', 'INT UNSIGNED NOT NULL DEFAULT 365');
@@ -606,7 +609,105 @@ class Database {
                     self::ensureIndex($pdo, 'olt_onus', 'idx_olt_dev_status', '`network_device_id`, `status`');
                     self::ensureIndex($pdo, 'olt_onus', 'idx_olt_router_mac', '`router_mac`');
 
+                    $pdo->exec("CREATE TABLE IF NOT EXISTS `olt_onu_laser_history` (
+                        `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                        `tenant_id` BIGINT UNSIGNED NOT NULL,
+                        `network_device_id` BIGINT UNSIGNED NOT NULL,
+                        `pon_port` INT NOT NULL DEFAULT 1,
+                        `mac_address` VARCHAR(30) NOT NULL,
+                        `rx_power_dbm` DECIMAL(5,2) DEFAULT NULL,
+                        `status` VARCHAR(30) NOT NULL DEFAULT 'online',
+                        `recorded_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        PRIMARY KEY (`id`),
+                        KEY `idx_laser_hist_lookup` (`tenant_id`, `network_device_id`, `mac_address`, `recorded_at`),
+                        KEY `idx_laser_hist_mac_time` (`tenant_id`, `mac_address`, `recorded_at`),
+                        KEY `idx_laser_hist_recorded` (`recorded_at`)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+
+                    $pdo->exec("CREATE TABLE IF NOT EXISTS `customer_monthly_traffic` (
+                        `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                        `tenant_id` BIGINT UNSIGNED NOT NULL,
+                        `customer_id` BIGINT UNSIGNED NOT NULL,
+                        `network_account_id` BIGINT UNSIGNED DEFAULT NULL,
+                        `usage_month` CHAR(7) NOT NULL,
+                        `download_bytes` BIGINT UNSIGNED NOT NULL DEFAULT 0,
+                        `upload_bytes` BIGINT UNSIGNED NOT NULL DEFAULT 0,
+                        `total_bytes` BIGINT UNSIGNED NOT NULL DEFAULT 0,
+                        `last_seen_download` BIGINT UNSIGNED NOT NULL DEFAULT 0,
+                        `last_seen_upload` BIGINT UNSIGNED NOT NULL DEFAULT 0,
+                        `session_count` INT UNSIGNED NOT NULL DEFAULT 1,
+                        `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                        PRIMARY KEY (`id`),
+                        UNIQUE KEY `uq_cmt_tenant_cust_month` (`tenant_id`, `customer_id`, `usage_month`),
+                        KEY `idx_cmt_month_total` (`tenant_id`, `usage_month`, `total_bytes`),
+                        KEY `idx_cmt_month_dl` (`tenant_id`, `usage_month`, `download_bytes`),
+                        KEY `idx_cmt_month_ul` (`tenant_id`, `usage_month`, `upload_bytes`)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+
+                    $pdo->exec("CREATE TABLE IF NOT EXISTS `hotspot_vouchers` (
+                        `id` VARCHAR(40) NOT NULL,
+                        `tenant_id` BIGINT UNSIGNED NOT NULL,
+                        `network_device_id` BIGINT UNSIGNED DEFAULT NULL,
+                        `access_profile_id` BIGINT UNSIGNED DEFAULT NULL,
+                        `created_by_user_id` BIGINT UNSIGNED DEFAULT NULL,
+                        `created_by_role` VARCHAR(32) NOT NULL DEFAULT 'isp_admin',
+                        `batch_code` VARCHAR(64) NOT NULL,
+                        `voucher_code` VARCHAR(100) NOT NULL,
+                        `pin` VARCHAR(100) DEFAULT NULL,
+                        `mikrotik_profile` VARCHAR(150) DEFAULT NULL,
+                        `price` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+                        `validity_days` INT UNSIGNED NOT NULL DEFAULT 0,
+                        `validity_hours` INT UNSIGNED NOT NULL DEFAULT 0,
+                        `data_limit_mb` INT UNSIGNED NOT NULL DEFAULT 0,
+                        `status` ENUM('UNUSED','ACTIVE','EXPIRED','DISABLED') NOT NULL DEFAULT 'UNUSED',
+                        `first_login_at` DATETIME DEFAULT NULL,
+                        `expires_at` DATETIME DEFAULT NULL,
+                        `customer_phone` VARCHAR(32) DEFAULT NULL,
+                        `mac_address` VARCHAR(32) DEFAULT NULL,
+                        `current_ip` VARCHAR(45) DEFAULT NULL,
+                        `download_bytes` BIGINT UNSIGNED NOT NULL DEFAULT 0,
+                        `upload_bytes` BIGINT UNSIGNED NOT NULL DEFAULT 0,
+                        `uptime_seconds` INT UNSIGNED NOT NULL DEFAULT 0,
+                        `payment_method` VARCHAR(40) DEFAULT NULL,
+                        `payment_ref` VARCHAR(100) DEFAULT NULL,
+                        `mikrotik_user_id` VARCHAR(64) DEFAULT NULL,
+                        `notes` VARCHAR(255) DEFAULT NULL,
+                        `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                        PRIMARY KEY (`id`),
+                        UNIQUE KEY `uk_hs_tenant_router_code` (`tenant_id`, `network_device_id`, `voucher_code`),
+                        KEY `idx_hs_tenant_status` (`tenant_id`, `status`, `created_at`),
+                        KEY `idx_hs_batch` (`tenant_id`, `batch_code`),
+                        KEY `idx_hs_phone` (`tenant_id`, `customer_phone`),
+                        KEY `idx_hs_status_exp` (`status`, `expires_at`),
+                        KEY `idx_hs_creator` (`tenant_id`, `created_by_user_id`)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+
+                    $pdo->exec("CREATE TABLE IF NOT EXISTS `hotspot_portal_orders` (
+                        `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                        `tenant_id` BIGINT UNSIGNED NOT NULL,
+                        `network_device_id` BIGINT UNSIGNED NOT NULL,
+                        `access_profile_id` BIGINT UNSIGNED NOT NULL,
+                        `order_ref` VARCHAR(40) NOT NULL,
+                        `customer_phone` VARCHAR(32) NOT NULL,
+                        `mac_address` VARCHAR(32) DEFAULT NULL,
+                        `amount` DECIMAL(10,2) NOT NULL,
+                        `payment_method` VARCHAR(40) DEFAULT NULL,
+                        `payment_ref` VARCHAR(100) DEFAULT NULL,
+                        `voucher_id` VARCHAR(40) DEFAULT NULL,
+                        `voucher_code` VARCHAR(100) DEFAULT NULL,
+                        `status` ENUM('pending','paid','failed','expired') NOT NULL DEFAULT 'pending',
+                        `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        `paid_at` DATETIME DEFAULT NULL,
+                        `expires_at` DATETIME DEFAULT NULL,
+                        PRIMARY KEY (`id`),
+                        UNIQUE KEY `uk_hs_order_ref` (`order_ref`),
+                        KEY `idx_hs_order_lookup` (`tenant_id`, `status`, `customer_phone`),
+                        KEY `idx_hs_order_created` (`created_at`)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+
                     self::ensureIndex($pdo, 'network_devices', 'idx_nd_tenant_type_status', '`tenant_id`, `device_type`, `status`');
+                    self::ensureColumn($pdo, 'access_profiles', 'shared_users', 'INT UNSIGNED NOT NULL DEFAULT 1');
                     self::ensureIndex($pdo, 'access_profiles', 'idx_ap_tenant_proto_status', '`tenant_id`, `protocol`, `status`');
                     self::ensureIndex($pdo, 'activity_logs', 'idx_act_tenant_user_id', '`tenant_id`, `user_id`, `id`');
                 } catch (Throwable $t) {

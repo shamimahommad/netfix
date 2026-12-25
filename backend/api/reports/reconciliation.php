@@ -13,12 +13,17 @@ require_once __DIR__ . '/../../lib/AuthMiddleware.php';
 require_once __DIR__ . '/../../lib/HierarchySecurityService.php';
 
 try {
-    $authUser = AuthMiddleware::requireAuth();
+    $authUser = AuthMiddleware::requireStaffAuth();
     $db = Database::getConnection();
 
     $currentUserId = (int)$authUser['user_id'];
     $tenantId = (int)AuthMiddleware::getTenantId();
-    $userRole = (string)($authUser['role'] ?? '');
+    $userRole = strtolower(trim((string)($authUser['role'] ?? '')));
+
+    if ($userRole === 'saas_staff' && empty($authUser['tenant_id'])) {
+        require_once __DIR__ . '/../../lib/SaasPermissionService.php';
+        SaasPermissionService::requireAny(['saas_view_finance', 'saas_manage_finance', 'saas_view_billing']);
+    }
 
     $period = trim($_GET['period'] ?? 'this_month'); // 'today', 'this_week', 'this_month', 'last_month', 'this_year', 'custom'
     $startDate = !empty($_GET['start_date']) ? trim($_GET['start_date']) : null;
@@ -54,7 +59,7 @@ try {
     // Downward Scope Filter:
     // Determine which user IDs are in the authenticated user's descending branch
     $accessibleUserIds = [];
-    $isIspAdmin = in_array(strtolower($userRole), ['isp_admin', 'admin', 'manager', 'saas_admin'], true);
+    $isIspAdmin = in_array($userRole, ['isp_admin', 'admin', 'manager', 'tenant_admin', 'saas_admin', 'super_admin', 'saas_staff'], true);
 
     if (!$isIspAdmin) {
         http_response_code(403);

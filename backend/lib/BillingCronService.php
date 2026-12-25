@@ -587,9 +587,21 @@ class BillingCronService {
 
             foreach ($tenants as $tid) {
                 $tid = (int)$tid;
+
+                // Always sync Hotspot Voucher First-Login transitions & Time/Data Expiry regardless of PPPoE Auto-Cutoff toggle
+                try {
+                    require_once __DIR__ . '/../controllers/TenantsController.php';
+                    if (TenantsController::isFeatureEnabled($db, $tid, 'hotspot_enabled', false)) {
+                        require_once __DIR__ . '/HotspotService.php';
+                        HotspotService::syncRouterVouchersUsageAndExpiry($db, $tid);
+                    }
+                } catch (\Throwable $hsCronErr) {
+                    error_log("Hotspot voucher cron sync notice (tenant #{$tid}): " . $hsCronErr->getMessage());
+                }
+
                 $settings = self::getSettings($tid);
 
-                // If scheduled and auto-cutoff is turned off by tenant, skip
+                // If scheduled and PPPoE auto-cutoff is turned off by tenant, skip PPPoE cutoff below
                 if ($triggerType === 'scheduled' && !$settings['autoCutoffEnabled']) {
                     continue;
                 }
@@ -631,6 +643,7 @@ class BillingCronService {
                     cs.expires_at,
                         cs.access_profile_id,
                         na.username as pppoe_username,
+                        COALESCE(na.protocol, cs.protocol, 'pppoe') AS protocol,
                         nd.network_device_id,
                         nd.device_name,
                         nd.management_ip,
@@ -749,36 +762,43 @@ class BillingCronService {
                             error_log("Customer wallet auto-renew notice (#{$cid}): " . $arErr->getMessage());
                         }
 
-                        // 1. MikroTik Operation (supports both RouterOS binary API and REST API v7)
+                        // 1. MikroTik Operation (supports PPPoE & Hotspot, RouterOS binary API and REST API v7)
+                        $uProtocol = strtolower(trim((string)($u['protocol'] ?? 'pppoe')));
                         if ($apiClient && !empty($uname)) {
                             try {
-                                $secrets = $apiClient->comm('/ppp/secret/print', ['?name' => $uname]);
-                                if (!empty($secrets[0]['.id'])) {
-                                    $setParams = ['.id' => $secrets[0]['.id']];
-                                    if ($rCutoffAction === 'suspended_profile') {
-                                        $setParams['profile'] = $rSuspProfile;
-                                        $setParams['disabled'] = 'no';
-                                        $routerActionStatus = 'profile_suspended';
-                                    } else {
-                                        $setParams['disabled'] = 'yes';
-                                        $routerActionStatus = 'secret_disabled';
-                                    }
-                                    $apiClient->comm('/ppp/secret/set', $setParams);
+                                if ($uProtocol === 'hotspot') {
+                                    require_once __DIR__ . '/HotspotService.php';
+                                    HotspotService::kickAndUpdateHotspotUser($apiClient, $uname, 'disable');
+                                    $routerActionStatus = 'hotspot_disabled';
+                                } else {
+                                    $secrets = $apiClient->comm('/ppp/secret/print', ['?name' => $uname]);
+                                    if (!empty($secrets[0]['.id'])) {
+                                        $setParams = ['.id' => $secrets[0]['.id']];
+                                        if ($rCutoffAction === 'suspended_profile') {
+                                            $setParams['profile'] = $rSuspProfile;
+                                            $setParams['disabled'] = 'no';
+                                            $routerActionStatus = 'profile_suspended';
+                                        } else {
+                                            $setParams['disabled'] = 'yes';
+                                            $routerActionStatus = 'secret_disabled';
+                                        }
+                                        $apiClient->comm('/ppp/secret/set', $setParams);
 
-                                    $actives = $apiClient->comm('/ppp/active/print', ['?name' => $uname]);
-                                    if (is_array($actives)) {
-                                        foreach ($actives as $act) {
-                                            if (!empty($act['.id'])) {
-                                                $apiClient->comm('/ppp/active/remove', ['.id' => $act['.id']]);
+                                        $actives = $apiClient->comm('/ppp/active/print', ['?name' => $uname]);
+                                        if (is_array($actives)) {
+                                            foreach ($actives as $act) {
+                                                if (!empty($act['.id'])) {
+                                                    $apiClient->comm('/ppp/active/remove', ['.id' => $act['.id']]);
+                                                }
                                             }
                                         }
+                                    } else {
+                                        $routerActionStatus = 'not_found';
                                     }
-                                } else {
-                                    $routerActionStatus = 'not_found';
                                 }
                                 $mikrotikDisabledCount++;
                                 self::clearPendingCutoff($db, $cid);
-                                if ($routerActionStatus === 'secret_disabled') {
+                                if ($routerActionStatus === 'secret_disabled' || $routerActionStatus === 'hotspot_disabled') {
                                     $db->prepare("UPDATE customer_network_accounts SET status = 'disabled', is_online = 0 WHERE customer_id = :cid")
                                        ->execute(['cid' => $cid]);
                                 }
@@ -1004,7 +1024,7 @@ class BillingCronService {
                 JOIN customers c ON c.customer_id = prc.customer_id
                 LEFT JOIN customer_services cs ON cs.customer_id = c.customer_id AND cs.status != 'cancelled'
                 WHERE prc.tenant_id = :tid
-                  AND (c.billing_status != 'Expired' OR c.status IN ('cancelled', 'left') OR (cs.expires_at IS NOT NULL AND cs.expires_at > NOW()))")
+                  AND (c.billing_status != 'Expired' OR c.status IN ('cancelled', 'terminated') OR (cs.expires_at IS NOT NULL AND cs.expires_at > NOW()))")
                ->execute(['tid' => $tid]);
 
             // 2. Fetch pending queue + expired accounts still marked active on MikroTik
@@ -1030,7 +1050,10 @@ class BillingCronService {
                   AND c.status = 'active'
                   {$categoryFilter}
                   AND na.username IS NOT NULL AND na.username != ''
-                  AND (prc.id IS NOT NULL OR na.status = 'active')
+                  AND (
+                    (prc.id IS NOT NULL AND prc.attempts < 36 AND prc.updated_at <= DATE_SUB(NOW(), INTERVAL LEAST(60, prc.attempts * 2) MINUTE))
+                    OR (prc.id IS NULL AND na.status = 'active')
+                  )
                 ORDER BY network_device_id ASC
             ");
             $stmt->execute(['tid' => $tid]);
@@ -1086,40 +1109,44 @@ class BillingCronService {
                     continue;
                 }
 
-                foreach ($toProcess as $u) {
-                    $cid = (int)$u['customer_id'];
-                    $uname = trim((string)$u['pppoe_username']);
-                    try {
-                        $secrets = $apiClient->comm('/ppp/secret/print', ['?name' => $uname]);
-                        if (!empty($secrets[0]['.id'])) {
-                            $setParams = ['.id' => $secrets[0]['.id']];
-                            if ($rCutoffAction === 'suspended_profile') {
-                                $setParams['profile'] = $rSuspProfile;
-                                $setParams['disabled'] = 'no';
-                            } else {
-                                $setParams['disabled'] = 'yes';
-                            }
-                            $apiClient->comm('/ppp/secret/set', $setParams);
+                try {
+                    foreach ($toProcess as $u) {
+                        $cid = (int)$u['customer_id'];
+                        $uname = trim((string)$u['pppoe_username']);
+                        try {
+                            $secrets = $apiClient->comm('/ppp/secret/print', ['?name' => $uname]);
+                            if (!empty($secrets[0]['.id'])) {
+                                $setParams = ['.id' => $secrets[0]['.id']];
+                                if ($rCutoffAction === 'suspended_profile') {
+                                    $setParams['profile'] = $rSuspProfile;
+                                    $setParams['disabled'] = 'no';
+                                } else {
+                                    $setParams['disabled'] = 'yes';
+                                }
+                                $apiClient->comm('/ppp/secret/set', $setParams);
 
-                            $actives = $apiClient->comm('/ppp/active/print', ['?name' => $uname]);
-                            if (is_array($actives)) {
-                                foreach ($actives as $act) {
-                                    if (!empty($act['.id'])) {
-                                        $apiClient->comm('/ppp/active/remove', ['.id' => $act['.id']]);
+                                $actives = $apiClient->comm('/ppp/active/print', ['?name' => $uname]);
+                                if (is_array($actives)) {
+                                    foreach ($actives as $act) {
+                                        if (!empty($act['.id'])) {
+                                            $apiClient->comm('/ppp/active/remove', ['.id' => $act['.id']]);
+                                        }
                                     }
                                 }
                             }
+                            self::clearPendingCutoff($db, $cid);
+                            if ($rCutoffAction === 'disable_secret') {
+                                $db->prepare("UPDATE customer_network_accounts SET status = 'disabled', is_online = 0 WHERE customer_id = :cid")
+                                   ->execute(['cid' => $cid]);
+                            }
+                            $mikrotikDisabledCount++;
+                        } catch (\Throwable $mEx) {
+                            $errorCount++;
+                            self::recordPendingCutoff($db, $tid, $cid, $rId, $uname, $rCutoffAction, $rSuspProfile, 'Retry error: ' . $mEx->getMessage());
                         }
-                        self::clearPendingCutoff($db, $cid);
-                        if ($rCutoffAction === 'disable_secret') {
-                            $db->prepare("UPDATE customer_network_accounts SET status = 'disabled', is_online = 0 WHERE customer_id = :cid")
-                               ->execute(['cid' => $cid]);
-                        }
-                        $mikrotikDisabledCount++;
-                    } catch (\Throwable $mEx) {
-                        $errorCount++;
-                        self::recordPendingCutoff($db, $tid, $cid, $rId, $uname, $rCutoffAction, $rSuspProfile, 'Retry error: ' . $mEx->getMessage());
                     }
+                } finally {
+                    $apiClient->disconnect();
                 }
             }
         } catch (\Throwable $e) {
@@ -1225,7 +1252,7 @@ class BillingCronService {
                 SET rta.status = 'resolved', rta.resolved_at = NOW()
                 WHERE rta.tenant_id = :tid
                   AND rta.status = 'open'
-                  AND (c.billing_status != 'Expired' OR c.status IN ('cancelled', 'left') OR (cs.expires_at IS NOT NULL AND cs.expires_at > NOW()))")
+                  AND (c.billing_status != 'Expired' OR c.status IN ('cancelled', 'terminated') OR (cs.expires_at IS NOT NULL AND cs.expires_at > NOW()))")
                ->execute(['tid' => $tid]);
 
             $stmt = $db->prepare("
@@ -1408,10 +1435,20 @@ class BillingCronService {
             $db->prepare("UPDATE customers SET status = 'active' WHERE customer_id = :cid AND status = 'pending_activation'")
                ->execute(['cid' => $customerId]);
 
-            $db->prepare("INSERT IGNORE INTO activity_logs (tenant_id, customer_id, action, description, status, sync_status, created_at)
-                SELECT tenant_id, :cid, 'AUTO_EXPIRE', 'Customer subscription expired by auto-cutoff engine', 'completed', 1, NOW()
-                FROM customers WHERE customer_id = :cid2 LIMIT 1")
-               ->execute(['cid' => $customerId, 'cid2' => $customerId]);
+            $stTid = $db->prepare("SELECT tenant_id FROM customers WHERE customer_id = :cid LIMIT 1");
+            $stTid->execute(['cid' => $customerId]);
+            $cTid = (int)($stTid->fetchColumn() ?: 1);
+            require_once __DIR__ . '/ActivityLogger.php';
+            ActivityLogger::log([
+                'tenant_id' => $cTid,
+                'user_id' => null,
+                'log_type' => 'activity',
+                'action' => 'auto_expire',
+                'module' => 'billing',
+                'target_id' => (string)$customerId,
+                'target_type' => 'customer',
+                'description' => 'Customer subscription expired by auto-cutoff engine',
+            ]);
         } catch (\Throwable $e) {
             error_log("Failed to mark customer #{$customerId} expired: " . $e->getMessage());
         }

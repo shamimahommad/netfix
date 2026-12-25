@@ -58,28 +58,28 @@ export default function LandingPage() {
               </div>
             </a>
 
-            <nav className="hidden md:flex items-center gap-7 text-[13px] font-medium text-slate-600 dark:text-slate-300">
-              <a href="#features" className="hover:text-slate-900 dark:hover:text-white transition-colors">
+            <nav className="hidden md:flex items-center gap-5 lg:gap-7 text-[13px] font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap">
+              <a href="#features" className="hover:text-slate-900 dark:hover:text-white transition-colors shrink-0">
                 Capabilities
               </a>
-              <a href="#comparison" className="hover:text-slate-900 dark:hover:text-white transition-colors">
+              <a href="#comparison" className="hover:text-slate-900 dark:hover:text-white transition-colors shrink-0">
                 Why Mugdho
               </a>
-              <a href="#architecture" className="hover:text-slate-900 dark:hover:text-white transition-colors">
+              <a href="#architecture" className="hover:text-slate-900 dark:hover:text-white transition-colors shrink-0">
                 Architecture
               </a>
-              <a href="#mobile-app" className="hover:text-slate-900 dark:hover:text-white transition-colors">
+              <a href="#mobile-app" className="hover:text-slate-900 dark:hover:text-white transition-colors shrink-0">
                 Mobile Apps
               </a>
-              <a href="#pricing" className="hover:text-slate-900 dark:hover:text-white transition-colors">
+              <a href="#pricing" className="hover:text-slate-900 dark:hover:text-white transition-colors shrink-0">
                 Pricing
               </a>
-              <a href="#faq" className="hover:text-slate-900 dark:hover:text-white transition-colors">
+              <a href="#faq" className="hover:text-slate-900 dark:hover:text-white transition-colors shrink-0">
                 FAQ
               </a>
             </nav>
 
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 shrink-0">
               {/* Signature LoginPage 3D Sun / Moon Pill Toggle */}
               <button
                 type="button"
@@ -106,18 +106,18 @@ export default function LandingPage() {
 
               <a
                 href={payPortalUrl}
-                className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl text-[13px] font-medium bg-white dark:bg-[#161e2b] border border-slate-200/90 dark:border-white/[0.1] text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white shadow-[0_3px_10px_-3px_rgba(15,23,42,0.1),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_4px_12px_-3px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.08)] transition-colors"
+                className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl text-[13px] font-medium bg-white dark:bg-[#161e2b] border border-slate-200/90 dark:border-white/[0.1] text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white shadow-[0_3px_10px_-3px_rgba(15,23,42,0.1),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_4px_12px_-3px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.08)] transition-colors whitespace-nowrap shrink-0"
               >
-                <CreditCard className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" strokeWidth={1.8} />
+                <CreditCard className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" strokeWidth={1.8} />
                 <span>Pay Bill</span>
               </a>
 
               <a
                 href={appLoginUrl}
-                className="hidden sm:inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 font-semibold text-[13px] shadow-[0_3px_0_#047857,0_8px_16px_-5px_rgba(5,150,105,0.4),inset_0_1px_0_rgba(255,255,255,0.28)] dark:shadow-[0_3px_0_#059669,0_8px_18px_-5px_rgba(16,185,129,0.35),inset_0_1px_0_rgba(255,255,255,0.32)] active:translate-y-[1px] transition-[transform,background-color,box-shadow] duration-150"
+                className="hidden sm:inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 font-semibold text-[13px] shadow-[0_3px_0_#047857,0_8px_16px_-5px_rgba(5,150,105,0.4),inset_0_1px_0_rgba(255,255,255,0.28)] dark:shadow-[0_3px_0_#059669,0_8px_18px_-5px_rgba(16,185,129,0.35),inset_0_1px_0_rgba(255,255,255,0.32)] active:translate-y-[1px] transition-[transform,background-color,box-shadow] duration-150 whitespace-nowrap shrink-0"
               >
                 <span>Sign in</span>
-                <ArrowRight className="w-3.5 h-3.5" strokeWidth={2.2} />
+                <ArrowRight className="w-3.5 h-3.5 shrink-0" strokeWidth={2.2} />
               </a>
 
               <button
@@ -190,7 +190,7 @@ export default function LandingPage() {
               </h1>
 
               <p className="text-[15px] sm:text-base text-slate-600 dark:text-slate-400 leading-relaxed max-w-lg">
-                Automate PPPoE cutoffs with auto-opening Expiry Captive Portal notices, zero-ID bKash/Nagad/Card self-pay, 6-brand OLT monitoring, reseller margins, and 1-click area outage alerts from one workspace.
+                Automate PPPoE cutoffs with auto-opening Expiry Captive Portal notices, zero-ID bKash/Nagad/Card self-pay, 7-brand OLT 15-day laser history, monthly high-traffic user ranking, reseller margins, and 1-click area outage alerts from one workspace.
               </p>
 
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">

@@ -99,12 +99,11 @@ try {
     $intent = null;
     if (!empty($paymentId) || !empty($trxId)) {
         $stmtIntent = $db->prepare("SELECT * FROM payment_intents 
-            WHERE (gateway_payment_id = :gpid OR transaction_ref = :ref OR id = :iid) 
+            WHERE (gateway_payment_id = :gpid OR transaction_ref = :ref) 
             ORDER BY id DESC LIMIT 1");
         $stmtIntent->execute([
             'gpid' => $paymentId,
             'ref' => $trxId ?: $paymentId,
-            'iid' => is_numeric($paymentId) ? (int)$paymentId : 0,
         ]);
         $intent = $stmtIntent->fetch(PDO::FETCH_ASSOC);
         $stmtIntent->closeCursor();
@@ -296,9 +295,9 @@ try {
     }
 
     if (!$resolvedInvoiceId && $customerId) {
-        // Find most recent pending invoice
-        $stmtFindInv = $db->prepare("SELECT invoice_id, total_amount FROM invoices 
-            WHERE customer_id = :cid AND tenant_id = :tid 
+        // Find most recent pending/unpaid invoice
+        $stmtFindInv = $db->prepare("SELECT invoice_id, total_amount, balance_due FROM invoices 
+            WHERE customer_id = :cid AND tenant_id = :tid AND status IN ('pending', 'partially_paid', 'overdue')
             ORDER BY invoice_id DESC LIMIT 1");
         $stmtFindInv->execute(['cid' => $customerId, 'tid' => $tenantId]);
         $foundInv = $stmtFindInv->fetch(PDO::FETCH_ASSOC);
@@ -307,7 +306,7 @@ try {
         if ($foundInv) {
             $resolvedInvoiceId = (int)$foundInv['invoice_id'];
             if ($amount <= 0) {
-                $amount = (float)$foundInv['total_amount'];
+                $amount = (float)($foundInv['balance_due'] > 0 ? $foundInv['balance_due'] : $foundInv['total_amount']);
             }
         }
     }
@@ -365,59 +364,80 @@ try {
 
     $finalTrxId = $trxId ?: ('TRX-' . strtoupper($gateway ?: 'GW') . '-' . strtoupper(bin2hex(random_bytes(4))));
 
-    // 4b. Replay Protection: Reject if this gateway transaction reference has already been settled
-    $stmtReplay = $db->prepare("SELECT transaction_id FROM transactions WHERE transaction_ref = :ref AND tenant_id = :tid LIMIT 1");
-    $stmtReplay->execute(['ref' => $finalTrxId, 'tid' => $tenantId]);
-    if ($stmtReplay->fetch()) {
-        http_response_code(200);
-        echo json_encode([
-            'success' => true,
-            'already_processed' => true,
-            'message' => 'Transaction reference has already been processed.',
-            'trx_id' => $finalTrxId,
-            'invoice_id' => $resolvedInvoiceId,
-        ]);
-        exit;
-    }
+    $db->beginTransaction();
+    try {
+        if ($intent) {
+            $lockIntent = $db->prepare("SELECT status FROM payment_intents WHERE id = :id LIMIT 1 FOR UPDATE");
+            $lockIntent->execute(['id' => $intent['id']]);
+            $curIntentStatus = strtolower((string)$lockIntent->fetchColumn());
+            if ($curIntentStatus === 'completed') {
+                $db->commit();
+                http_response_code(200);
+                echo json_encode([
+                    'success' => true,
+                    'already_processed' => true,
+                    'message' => 'Payment intent has already been completed.',
+                    'invoice_id' => $intent['invoice_id'] ?? null,
+                ]);
+                exit;
+            }
+        }
 
-    // 4c. Validate paid amount against invoice due before settling
-    $stmtInvAmt = $db->prepare("SELECT total_amount, balance_due, status FROM invoices WHERE invoice_id = :id AND tenant_id = :tid LIMIT 1");
-    $stmtInvAmt->execute(['id' => $resolvedInvoiceId, 'tid' => $tenantId]);
-    $invDueRow = $stmtInvAmt->fetch(PDO::FETCH_ASSOC);
-    $stmtInvAmt->closeCursor();
-    if (!$invDueRow) {
-        http_response_code(404);
-        echo json_encode(['success' => false, 'message' => 'Invoice not found for tenant.']);
-        exit;
-    }
-    $expectedDue = (float)($invDueRow['balance_due'] > 0 ? $invDueRow['balance_due'] : $invDueRow['total_amount']);
-    if ($expectedDue > 0 && ($amount + 0.01) < $expectedDue) {
-        http_response_code(422);
-        echo json_encode([
-            'success' => false,
-            'message' => 'Payment amount is less than the invoice balance due.',
-            'invoice_id' => $resolvedInvoiceId,
-        ]);
-        exit;
-    }
+        // 4b. Replay Protection: Reject if this gateway transaction reference has already been settled
+        $stmtReplay = $db->prepare("SELECT transaction_id FROM transactions WHERE transaction_ref = :ref AND tenant_id = :tid LIMIT 1 FOR UPDATE");
+        $stmtReplay->execute(['ref' => $finalTrxId, 'tid' => $tenantId]);
+        if ($stmtReplay->fetch()) {
+            $db->commit();
+            http_response_code(200);
+            echo json_encode([
+                'success' => true,
+                'already_processed' => true,
+                'message' => 'Transaction reference has already been processed.',
+                'trx_id' => $finalTrxId,
+                'invoice_id' => $resolvedInvoiceId,
+            ]);
+            exit;
+        }
 
-    // 5. Invoke Multi-Tier Payment Split Engine
-    $splitService = new PaymentSplitService($db);
-    $splitResult = $splitService->processCustomerPayment(
-        $resolvedInvoiceId, 
-        $amount, 
-        $gateway, 
-        [
-            'payment_id' => $paymentId,
-            'trx_id' => $finalTrxId,
-            'tenant_id' => $tenantId,
-            'raw_webhook' => $payload,
-        ]
-    );
+        // 4c. Validate paid amount against invoice due before settling
+        $stmtInvAmt = $db->prepare("SELECT total_amount, balance_due, status FROM invoices WHERE invoice_id = :id AND tenant_id = :tid LIMIT 1 FOR UPDATE");
+        $stmtInvAmt->execute(['id' => $resolvedInvoiceId, 'tid' => $tenantId]);
+        $invDueRow = $stmtInvAmt->fetch(PDO::FETCH_ASSOC);
+        $stmtInvAmt->closeCursor();
+        if (!$invDueRow) {
+            $db->rollBack();
+            http_response_code(404);
+            echo json_encode(['success' => false, 'message' => 'Invoice not found for tenant.']);
+            exit;
+        }
+        $expectedDue = (float)($invDueRow['balance_due'] > 0 ? $invDueRow['balance_due'] : $invDueRow['total_amount']);
+        if ($expectedDue > 0 && ($amount + 0.01) < $expectedDue) {
+            $db->rollBack();
+            http_response_code(422);
+            echo json_encode([
+                'success' => false,
+                'message' => 'Payment amount is less than the invoice balance due.',
+                'invoice_id' => $resolvedInvoiceId,
+            ]);
+            exit;
+        }
 
-    // 5b. Record in transactions table as online payment (atomic with first settlement)
-    if (empty($splitResult['already_processed'])) {
-        try {
+        // 5. Invoke Multi-Tier Payment Split Engine
+        $splitService = new PaymentSplitService($db);
+        $splitResult = $splitService->processCustomerPayment(
+            $resolvedInvoiceId,
+            $amount,
+            $gateway,
+            [
+                'payment_id' => $paymentId,
+                'trx_id' => $finalTrxId,
+                'tenant_id' => $tenantId,
+                'raw_webhook' => $payload,
+            ]
+        );
+
+        // 5b. Record in transactions table as online payment (atomic with first settlement)
+        if (empty($splitResult['already_processed'])) {
             $stmtTrx = $db->prepare("INSERT INTO transactions 
                 (tenant_id, customer_id, transaction_ref, transaction_type, amount, method, initiator_user_id, initiator_role, description, metadata)
                 VALUES (:tid, :cid, :ref, 'GATEWAY_PAYMENT', :amt, :method, 0, 'webhook', :desc, :meta)");
@@ -430,43 +450,54 @@ try {
                 'desc' => strtoupper($gateway ?: 'ONLINE') . " Webhook / Paybill Payment (Ref: {$finalTrxId})",
                 'meta' => json_encode($payload),
             ]);
-        } catch (Throwable $txe) {
-            error_log("Webhook transaction insert note: " . $txe->getMessage());
         }
+
+        // 6. Extend Customer Subscription in DB atomically on first settlement
+        if ($customerId && empty($splitResult['already_processed'])) {
+            $stmtCs = $db->prepare("UPDATE customer_services 
+                SET expires_at = DATE_ADD(GREATEST(COALESCE(expires_at, NOW()), NOW()), INTERVAL 30 DAY),
+                    status = 'active',
+                    updated_at = NOW()
+                WHERE customer_id = :cid AND tenant_id = :tid");
+            $stmtCs->execute(['cid' => $customerId, 'tid' => $tenantId]);
+            $stmtCs->closeCursor();
+
+            $stmtCust = $db->prepare("UPDATE customers 
+                SET status = 'active', billing_status = 'Paid', updated_at = NOW() 
+                WHERE customer_id = :cid AND tenant_id = :tid");
+            $stmtCust->execute(['cid' => $customerId, 'tid' => $tenantId]);
+            $stmtCust->closeCursor();
+        }
+
+        // 7. Update Payment Intent if found
+        if ($intent) {
+            $db->prepare("UPDATE payment_intents SET status = 'completed', metadata = :meta WHERE id = :id")
+               ->execute([
+                   'meta' => json_encode($payload),
+                   'id' => $intent['id'],
+               ]);
+        }
+
+        $db->commit();
+    } catch (Throwable $whErr) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        error_log('Webhook atomic settlement error: ' . $whErr->getMessage());
+        http_response_code(500);
+        echo json_encode(['success' => false, 'message' => 'Payment settlement failed.']);
+        exit;
     }
 
-    // 6. Extend Customer Subscription & Reactivate on MikroTik ONLY on first settlement (idempotent)
+    // Post-commit MikroTik router sync (outside DB transaction)
     $mikrotikResult = null;
     if ($customerId && empty($splitResult['already_processed'])) {
-        $stmtCs = $db->prepare("UPDATE customer_services 
-            SET expires_at = DATE_ADD(GREATEST(COALESCE(expires_at, NOW()), NOW()), INTERVAL 30 DAY),
-                status = 'active',
-                updated_at = NOW()
-            WHERE customer_id = :cid AND tenant_id = :tid");
-        $stmtCs->execute(['cid' => $customerId, 'tid' => $tenantId]);
-        $stmtCs->closeCursor();
-
-        $stmtCust = $db->prepare("UPDATE customers 
-            SET status = 'active', billing_status = 'Paid', updated_at = NOW() 
-            WHERE customer_id = :cid AND tenant_id = :tid");
-        $stmtCust->execute(['cid' => $customerId, 'tid' => $tenantId]);
-        $stmtCust->closeCursor();
-
         try {
             $mikrotikResult = MikrotikSyncService::renewCustomer($db, $customerId);
         } catch (Throwable $mke) {
             error_log('Webhook MikroTik renew error: ' . $mke->getMessage());
             $mikrotikResult = ['success' => false, 'message' => 'Router synchronization queued.'];
         }
-    }
-
-    // 7. Update Payment Intent if found
-    if ($intent) {
-        $db->prepare("UPDATE payment_intents SET status = 'completed', metadata = :meta WHERE id = :id")
-           ->execute([
-               'meta' => json_encode($payload),
-               'id' => $intent['id'],
-           ]);
     }
 
     // 8. Return Webhook Response

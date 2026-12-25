@@ -1183,7 +1183,7 @@ export default function ISPProfilePage() {
       </div>
 
       {/* Tabs Navigation Header */}
-      <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-700/80 pb-px overflow-x-auto">
+      <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-700/80 pb-px overflow-x-auto no-scrollbar sm:flex-wrap">
         {[
           { id: 'network', label: 'Network Devices (MikroTik & OLT)', icon: Server, count: routers.length + olts.length },
           { id: 'limits', label: 'Plan Quotas & Limits', icon: Sliders },

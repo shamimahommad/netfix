@@ -396,11 +396,11 @@ class PaymentSplitService {
         $ownerId = (int)($customer['owner_id'] ?? 0);
         $ownerPath = trim((string)($customer['owner_path'] ?? ''));
 
-        // Identify tenant's ISP Admin user
+        // Identify tenant's ISP Admin user (prioritize isp_admin/admin/tenant_admin over manager, never saas_admin)
         $stmtIsp = $this->db->prepare("SELECT user_id, username, role, hierarchy_path, parent_id 
             FROM users 
-            WHERE tenant_id = :tid AND role IN ('isp_admin', 'admin', 'manager', 'saas_admin')
-            ORDER BY user_id ASC LIMIT 1");
+            WHERE tenant_id = :tid AND role IN ('isp_admin', 'admin', 'tenant_admin', 'manager')
+            ORDER BY FIELD(role, 'isp_admin', 'admin', 'tenant_admin', 'manager') ASC, user_id ASC LIMIT 1");
         $stmtIsp->execute(['tid' => $tenantId]);
         $ispUser = $stmtIsp->fetch(PDO::FETCH_ASSOC);
         $stmtIsp->closeCursor();
@@ -508,12 +508,17 @@ class PaymentSplitService {
             return $splits;
         }
 
-        // Fetch cost prices for each tier member
+        // Scale tier costs/margins proportionally when payment spans multiple months or discounted amount
+        $scaleFactor = ($retailPrice > 0 && abs($totalPaid - $retailPrice) > 0.01) ? ($totalPaid / $retailPrice) : 1.0;
+
+        // Fetch cost prices for each tier member (scaled to paid period)
         $tierCosts = [];
         foreach ($ancestors as $member) {
             $uid = (int)$member['user_id'];
-            $tierCosts[$uid] = $this->getTierPackageCost($tenantId, $uid, $packageId, $retailPrice, $member['tier_level']);
+            $baseCost = $this->getTierPackageCost($tenantId, $uid, $packageId, $retailPrice, $member['tier_level']);
+            $tierCosts[$uid] = round($baseCost * $scaleFactor, 2);
         }
+        $effectiveRetail = round($retailPrice * $scaleFactor, 2);
 
         // Iterate through chain:
         // Index 0 is ISP Root
@@ -521,10 +526,10 @@ class PaymentSplitService {
         $ispUser = $ancestors[0];
         $directSeller = $ancestors[$chainCount - 1];
 
-        // 1. Direct Seller Profit: Retail Price - Direct Seller Cost Price
+        // 1. Direct Seller Profit: Effective Retail - Direct Seller Cost Price
         $directSellerUid = (int)$directSeller['user_id'];
         $directSellerCost = $tierCosts[$directSellerUid];
-        $directSellerMargin = max(0.00, round($retailPrice - $directSellerCost, 2));
+        $directSellerMargin = max(0.00, round($effectiveRetail - $directSellerCost, 2));
 
         $splits[$directSellerUid] = [
             'user_id' => $directSellerUid,
@@ -534,7 +539,7 @@ class PaymentSplitService {
             'is_isp' => false,
             'amount' => $directSellerMargin,
             'cost_price' => $directSellerCost,
-            'description' => "Retail ৳{$retailPrice} - Cost ৳{$directSellerCost} = Margin ৳{$directSellerMargin}",
+            'description' => "Retail ৳{$effectiveRetail} - Cost ৳{$directSellerCost} = Margin ৳{$directSellerMargin}",
         ];
 
         // 2. Intermediate Parents: Child Cost - Current Tier Cost

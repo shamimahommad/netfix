@@ -19,8 +19,6 @@ import {
   ReportIcon,
   SupportIcon,
   MapIcon,
-  OnlineIcon,
-  OfflineIcon,
   CardIcon,
   HotspotIcon,
 } from '../icons/Icons';
@@ -96,6 +94,10 @@ export default function TenantLayout() {
     canSendSms,
     canUseMerchantApp,
     pppoeManage,
+    isLevel0,
+    hotspotManage,
+    hotspotGenerateCard,
+    hotspotPrint,
   } = usePermissions();
   const resellerLabels = getResellerMenuLabels(user?.role_code);
 
@@ -142,7 +144,7 @@ export default function TenantLayout() {
           { label: 'Offline Customers', path: '/dashboard/customers/offline' },
           { label: 'Expired Customers', path: '/dashboard/customers/expired' },
           { label: 'Suspended Customers', path: '/dashboard/customers/suspended' },
-          { label: 'Expiring Soon', path: '/dashboard/customers/expiring-soon' },
+          { label: 'High Traffic Users', path: '/dashboard/customers/high-traffic' },
         ],
       },
       {
@@ -190,17 +192,29 @@ export default function TenantLayout() {
         icon: <CardIcon />,
         path: '/dashboard/my-packages',
       },
-      ...(isHotspotEnabled
+      ...(isHotspotEnabled && (isLevel0 || hotspotManage || hotspotGenerateCard || hotspotPrint)
         ? [
             {
               label: 'Hotspot',
               icon: <HotspotIcon />,
               submenu: [
-                { label: 'Card Search', path: '/dashboard/hotspot/card-search', icon: <CardIcon /> },
-                { label: 'Card Generator', path: '/dashboard/hotspot/card-generator', icon: <CardIcon /> },
-                { label: 'Card Print', path: '/dashboard/hotspot/card-print', icon: <CardIcon /> },
-                { label: 'Online Customers', path: '/dashboard/hotspot/online', icon: <OnlineIcon /> },
-                { label: 'Offline Customers', path: '/dashboard/hotspot/offline', icon: <OfflineIcon /> },
+                ...(isLevel0 || hotspotManage || hotspotGenerateCard || hotspotPrint
+                  ? [{ label: 'Card Search', path: '/dashboard/hotspot/card-search' }]
+                  : []),
+                ...(isLevel0 || hotspotGenerateCard
+                  ? [{ label: 'Card Generator', path: '/dashboard/hotspot/card-generator' }]
+                  : []),
+                ...(isLevel0 || hotspotPrint || hotspotGenerateCard
+                  ? [{ label: 'Card Print', path: '/dashboard/hotspot/card-print' }]
+                  : []),
+                ...(isLevel0 || hotspotManage
+                  ? [
+                      { label: 'Online Customers', path: '/dashboard/hotspot/online' },
+                      { label: 'Offline Customers', path: '/dashboard/hotspot/offline' },
+                      { label: 'Hotspot Logs', path: '/dashboard/hotspot/logs' },
+                    ]
+                  : []),
+                ...(isLevel0 ? [{ label: 'Hotspot Setup', path: '/dashboard/hotspot/setup' }] : []),
               ],
             },
           ]
@@ -263,7 +277,7 @@ export default function TenantLayout() {
       submenu: [
         { label: 'Open Support Ticket', path: '/dashboard/support/ticket' },
         { label: 'Assigned to You', path: '/dashboard/support/assigned' },
-        { label: 'Support Numbers', path: '/dashboard/support/numbers' },
+        ...(canSeeAdminTabs ? [{ label: 'Support Numbers', path: '/dashboard/support/numbers' }] : []),
       ],
     });
 
@@ -301,7 +315,7 @@ export default function TenantLayout() {
     }
 
     return items;
-  }, [isTenantSuspended, isMapEnabled, isHotspotEnabled, isSmsEnabled, isResellerEnabled, resellerLabels.menu, resellerLabels.list, user?.role_code, (user as any)?.role, user?.user_type, canUseMerchantApp]);
+  }, [isTenantSuspended, isMapEnabled, isHotspotEnabled, isSmsEnabled, isResellerEnabled, resellerLabels.menu, resellerLabels.list, user?.role_code, (user as any)?.role, user?.user_type, canUseMerchantApp, isLevel0, hotspotManage, hotspotGenerateCard, hotspotPrint]);
 
   const userType = user?.user_type || 'isp';
 
@@ -331,8 +345,8 @@ export default function TenantLayout() {
         <header className="relative z-20 w-full max-w-6xl mx-auto px-4 sm:px-8 py-4 sm:py-5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-2xl bg-white dark:bg-[#171f2e] p-1 border border-slate-200/90 dark:border-white/[0.1] shadow-[0_8px_18px_-6px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_10px_22px_-6px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(255,255,255,0.1)] flex items-center justify-center shrink-0">
-              {user?.tenant_logo ? (
-                <img src={user.tenant_logo} alt={user?.tenant_name || 'ISP'} className="w-full h-full rounded-xl object-cover" />
+              {(isDark ? (user?.tenant_logo_dark || user?.tenant_logo) : user?.tenant_logo) ? (
+                <img src={(isDark ? (user?.tenant_logo_dark || user?.tenant_logo) : user?.tenant_logo) || ''} alt={user?.tenant_name || 'ISP'} className="w-full h-full rounded-xl object-contain" />
               ) : (
                 <img src="/logo-icon.svg" alt="ISP" className="w-full h-full rounded-xl" />
               )}

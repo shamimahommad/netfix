@@ -255,27 +255,60 @@ class PackageAssignmentService {
         $packages = $pkgStmt->fetchAll(PDO::FETCH_ASSOC);
         $pkgStmt->closeCursor();
 
+        if (empty($packages)) {
+            return [];
+        }
+
+        // Batch-fetch child tier_packages
+        $childTpMap = [];
+        $childTpStmt = $db->prepare("SELECT package_id, cost_price, commission_rate, is_allowed FROM tier_packages WHERE user_id = :uid");
+        $childTpStmt->execute(['uid' => $childUserId]);
+        while ($r = $childTpStmt->fetch(PDO::FETCH_ASSOC)) {
+            $childTpMap[(int)$r['package_id']] = $r;
+        }
+        $childTpStmt->closeCursor();
+
+        // Batch-fetch parent cost floor maps when parent is non-Level-0
+        $parentLevel = HierarchySecurityService::getHierarchyLevel($parent['role']);
+        $isParentRoot = ($parentLevel === 0 || $parent['role'] === 'saas_admin');
+        $parentTpMap = [];
+        $parentRppMap = [];
+        if (!$isParentRoot) {
+            $pTpStmt = $db->prepare("SELECT package_id, cost_price, commission_rate, is_allowed FROM tier_packages WHERE user_id = :uid");
+            $pTpStmt->execute(['uid' => $parentUserId]);
+            while ($r = $pTpStmt->fetch(PDO::FETCH_ASSOC)) {
+                $parentTpMap[(int)$r['package_id']] = $r;
+            }
+            $pTpStmt->closeCursor();
+
+            $pRppStmt = $db->prepare("SELECT access_profile_id as package_id, sell_price as cost_price, pop_profit_percent as commission_rate, is_allowed FROM reseller_plan_permission WHERE user_id = :uid");
+            $pRppStmt->execute(['uid' => $parentUserId]);
+            while ($r = $pRppStmt->fetch(PDO::FETCH_ASSOC)) {
+                $parentRppMap[(int)$r['package_id']] = $r;
+            }
+            $pRppStmt->closeCursor();
+        }
+
         $matrix = [];
         foreach ($packages as $pkg) {
             $pid = (int)$pkg['id'];
-            try {
-                $floor = self::getParentCostFloor($parentUserId, $pid, $effectiveTenantId);
-            } catch (Throwable) {
-                // If parent does not have access, skip or mark restricted
-                continue;
+            $retailPrice = (float)$pkg['price'];
+
+            if ($isParentRoot) {
+                $parentCost = 0.00;
+                $maxComm = 100.00;
+            } else {
+                $pTp = $parentTpMap[$pid] ?? ($parentRppMap[$pid] ?? null);
+                if (!$pTp || empty($pTp['is_allowed'])) {
+                    continue;
+                }
+                $parentCost = (float)$pTp['cost_price'];
+                $maxComm = $retailPrice > 0
+                    ? round((($retailPrice - $parentCost) / $retailPrice) * 100.0, 2)
+                    : 0.00;
             }
 
-            // Fetch child's current assignment if exists
-            $childTpStmt = $db->prepare("SELECT cost_price, commission_rate, is_allowed 
-                FROM tier_packages WHERE user_id = :uid AND package_id = :pid LIMIT 1");
-            $childTpStmt->execute(['uid' => $childUserId, 'pid' => $pid]);
-            $childTp = $childTpStmt->fetch(PDO::FETCH_ASSOC);
-            $childTpStmt->closeCursor();
-
-            $retailPrice = (float)$pkg['price'];
-            $parentCost = (float)$floor['parent_cost_floor'];
-            $maxComm = (float)$floor['max_allowed_commission'];
-
+            $childTp = $childTpMap[$pid] ?? null;
             $currentCost = $childTp ? (float)$childTp['cost_price'] : $retailPrice;
             $currentComm = $childTp ? (float)$childTp['commission_rate'] : 0.00;
             $isAllowed = $childTp ? (bool)$childTp['is_allowed'] : false;

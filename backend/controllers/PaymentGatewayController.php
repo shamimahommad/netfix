@@ -63,12 +63,11 @@ class PaymentGatewayController {
         $frontendEnv = getenv('FRONTEND_URL') ?: ($_ENV['FRONTEND_URL'] ?? '');
 
         $remoteAddr = (string)($_SERVER['REMOTE_ADDR'] ?? '');
-        $isTrustedProxy = $remoteAddr !== '' && (
-            in_array($remoteAddr, ['127.0.0.1', '::1'], true) ||
-            filter_var($remoteAddr, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false
-        );
-        $reqHost = $isTrustedProxy
-            ? trim((string)($_SERVER['HTTP_X_FORWARDED_HOST'] ?? $_SERVER['HTTP_HOST'] ?? ''))
+        $trustedProxiesEnv = getenv('TRUSTED_PROXIES') ?: ($_ENV['TRUSTED_PROXIES'] ?? '127.0.0.1,::1');
+        $trustedProxyList = array_values(array_filter(array_map('trim', explode(',', $trustedProxiesEnv))));
+        $isTrustedProxy = $remoteAddr !== '' && in_array($remoteAddr, $trustedProxyList, true);
+        $reqHost = ($isTrustedProxy && !empty($_SERVER['HTTP_X_FORWARDED_HOST']))
+            ? trim((string)$_SERVER['HTTP_X_FORWARDED_HOST'])
             : trim((string)($_SERVER['HTTP_HOST'] ?? ''));
         if (strpos($reqHost, ',') !== false) {
             $reqHost = trim(explode(',', $reqHost)[0]);
@@ -170,6 +169,11 @@ class PaymentGatewayController {
             $valId = trim((string)($extraParams['val_id'] ?? ($extraParams['valId'] ?? '')));
             if ($valId === '') {
                 return ['success' => false, 'message' => 'Missing SSLCommerz validation ID'];
+            }
+            $chkVal = $db->prepare("SELECT id FROM payment_intents WHERE status = 'completed' AND metadata LIKE :vid_like LIMIT 1");
+            $chkVal->execute(['vid_like' => '%"val_id":"' . $valId . '"%']);
+            if ($chkVal->fetchColumn()) {
+                return ['success' => false, 'message' => 'SSLCommerz validation ID has already been used'];
             }
             $res = PaymentGatewayService::sslValidatePayment($settings, $valId, $paymentId, $expectedAmount);
         } else {
@@ -726,8 +730,7 @@ class PaymentGatewayController {
                         null,
                         (string)$gateway,
                         (string)$trxId,
-                        $amount,
-                        $rawRes
+                        $amount
                     );
                 } catch (\Throwable $lge) {
                     error_log('Balance topup global ledger notice: ' . $lge->getMessage());
@@ -881,12 +884,11 @@ class PaymentGatewayController {
 
         // Locate intent
         $stmtIntent = $db->prepare("SELECT * FROM payment_intents 
-            WHERE (gateway_payment_id = :gpid OR transaction_ref = :ref OR id = :iid) 
+            WHERE (gateway_payment_id = :gpid OR transaction_ref = :ref) 
             ORDER BY id DESC LIMIT 1");
         $stmtIntent->execute([
             'gpid' => $paymentId,
             'ref' => $paymentId,
-            'iid' => is_numeric($paymentId) ? (int)$paymentId : 0,
         ]);
         $intent = $stmtIntent->fetch();
 
@@ -963,15 +965,9 @@ class PaymentGatewayController {
             Response::error('Payment simulator is disabled in production', 403);
         }
 
-        $user = AuthMiddleware::requireAuth();
-        $role = strtolower((string)($user['role'] ?? ''));
-        $isSaasAdmin = in_array($role, ['saas_admin', 'super_admin'], true);
-        $callerTenantId = (int)AuthMiddleware::getTenantId();
-
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
-        $tenantId = $isSaasAdmin && !empty($data['tenant_id']) ? (int)$data['tenant_id'] : $callerTenantId;
         $gateway = strtolower($data['gateway'] ?? 'bkash');
-        $paymentId = $data['paymentID'] ?? ('SIM-' . strtoupper($gateway) . '-' . random_int(10000, 99999));
+        $paymentId = trim((string)($data['paymentID'] ?? ''));
         $trxId = 'TRX-' . strtoupper($gateway) . '-' . strtoupper(substr(uniqid(), -6)) . date('His');
         $amount = (float)($data['amount'] ?? 10);
         $intentId = !empty($data['intent_id']) ? (int)$data['intent_id'] : null;
@@ -983,17 +979,38 @@ class PaymentGatewayController {
             $stmtI = $db->prepare("SELECT * FROM payment_intents WHERE id = :id LIMIT 1");
             $stmtI->execute(['id' => $intentId]);
             $intent = $stmtI->fetch();
+        }
+
+        $intentMeta = ($intent && !empty($intent['metadata']))
+            ? (json_decode((string)$intent['metadata'], true) ?: [])
+            : [];
+        $isPublicHotspotFlow = $intent
+            && ($intentMeta['flow'] ?? '') === 'hotspot_purchase'
+            && !empty($intentMeta['order_ref'])
+            && ($paymentId === '' || $paymentId === (string)($intent['gateway_payment_id'] ?? ''));
+
+        $user = null;
+        $isSaasAdmin = false;
+        $callerTenantId = 0;
+        if (!$isPublicHotspotFlow) {
+            $user = AuthMiddleware::requireAuth();
+            $role = strtolower((string)($user['role'] ?? ''));
+            $isSaasAdmin = in_array($role, ['saas_admin', 'super_admin'], true);
+            $callerTenantId = (int)AuthMiddleware::getTenantId();
             if ($intent && !$isSaasAdmin && (int)$intent['tenant_id'] !== $callerTenantId) {
                 Response::error('Forbidden', 403);
             }
+            if (!$isSaasAdmin && !$intent) {
+                Response::error('Valid payment intent is required', 400);
+            }
         }
 
-        if (!$isSaasAdmin && !$intent) {
-            Response::error('Valid payment intent is required', 400);
+        $tenantId = $isSaasAdmin && !empty($data['tenant_id']) ? (int)$data['tenant_id'] : $callerTenantId;
+        if ($paymentId === '') {
+            $paymentId = 'SIM-' . strtoupper($gateway) . '-' . random_int(10000, 99999);
         }
 
         if ($intent) {
-            $intentMeta = !empty($intent['metadata']) ? (json_decode((string)$intent['metadata'], true) ?: []) : [];
             if (($intent['status'] ?? '') === 'completed' || !empty($intentMeta['settled'])) {
                 Response::json([
                     'success' => true,

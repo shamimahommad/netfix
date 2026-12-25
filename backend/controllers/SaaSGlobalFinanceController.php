@@ -453,10 +453,11 @@ class SaaSGlobalFinanceController {
     }
 
     /**
-     * Settle pending global_gateway_ledger entries atomically up to payout amount
+     * Settle pending global_gateway_ledger entries atomically up to payout amount.
+     * Supports partial row splitting so no pending balance can ever remain unsettled after payout.
      */
     private static function settlePendingLedgerForPayout(PDO $db, int $tenantId, float $amount, int $payoutId, string $status = 'settled'): float {
-        $stmt = $db->prepare("SELECT id, net_isp_amount FROM global_gateway_ledger
+        $stmt = $db->prepare("SELECT * FROM global_gateway_ledger
             WHERE tenant_id = :tid AND settlement_status = 'pending'
             ORDER BY id ASC FOR UPDATE");
         $stmt->execute(['tid' => $tenantId]);
@@ -464,20 +465,86 @@ class SaaSGlobalFinanceController {
 
         $remaining = round($amount, 2);
         $settledTotal = 0.0;
-        $upd = $db->prepare("UPDATE global_gateway_ledger SET settlement_status = :st, payout_id = :pid, updated_at = NOW() WHERE id = :id");
+        $updFull = $db->prepare("UPDATE global_gateway_ledger SET settlement_status = :st, payout_id = :pid, updated_at = NOW() WHERE id = :id");
+        $updRemainder = $db->prepare("UPDATE global_gateway_ledger
+            SET gross_amount = :gross, gateway_fee_amount = :gw_amt, platform_fee_amount = :pf_amt, net_isp_amount = :net, updated_at = NOW()
+            WHERE id = :id");
+        $insSlice = $db->prepare("INSERT INTO global_gateway_ledger
+            (tenant_id, payment_intent_id, transaction_id, customer_id, invoice_id, gateway, gateway_trx_id, gross_amount, gateway_fee_pct, gateway_fee_amount, platform_fee_pct, platform_fee_amount, net_isp_amount, settlement_status, payout_id, billing_month, notes)
+            VALUES
+            (:tid, NULL, :tx, :cid, :inv, :gw, :trx, :gross, :gw_pct, :gw_amt, :pf_pct, :pf_amt, :net, :st, :pid, :month, :notes)");
 
         foreach ($rows as $row) {
             if ($remaining <= 0.009) {
                 break;
             }
-            $rowNet = (float)$row['net_isp_amount'];
+            $rowNet = round((float)$row['net_isp_amount'], 2);
+            if ($rowNet <= 0.0) {
+                continue;
+            }
+
             if ($rowNet <= $remaining + 0.01) {
-                $upd->execute(['st' => $status, 'pid' => $payoutId, 'id' => $row['id']]);
-                $remaining -= $rowNet;
-                $settledTotal += $rowNet;
+                $updFull->execute(['st' => $status, 'pid' => $payoutId, 'id' => $row['id']]);
+                $remaining = round($remaining - $rowNet, 2);
+                $settledTotal = round($settledTotal + $rowNet, 2);
+            } else {
+                // Split row proportionally: settle $remaining slice linked to $payoutId, leave remainder pending
+                $sliceNet = round($remaining, 2);
+                $remNet = round($rowNet - $sliceNet, 2);
+                $ratio = $rowNet > 0 ? ($sliceNet / $rowNet) : 0.0;
+
+                $rowGross = round((float)$row['gross_amount'], 2);
+                $rowGwAmt = round((float)$row['gateway_fee_amount'], 2);
+                $rowPfAmt = round((float)$row['platform_fee_amount'], 2);
+
+                $sliceGross = round($rowGross * $ratio, 2);
+                $sliceGwAmt = round($rowGwAmt * $ratio, 2);
+                $slicePfAmt = round($rowPfAmt * $ratio, 2);
+
+                $updRemainder->execute([
+                    'gross' => max(0.0, round($rowGross - $sliceGross, 2)),
+                    'gw_amt' => max(0.0, round($rowGwAmt - $sliceGwAmt, 2)),
+                    'pf_amt' => max(0.0, round($rowPfAmt - $slicePfAmt, 2)),
+                    'net' => $remNet,
+                    'id' => $row['id'],
+                ]);
+
+                $insSlice->execute([
+                    'tid' => (int)$row['tenant_id'],
+                    'tx' => $row['transaction_id'] ?: null,
+                    'cid' => $row['customer_id'] ?: null,
+                    'inv' => $row['invoice_id'] ?: null,
+                    'gw' => (string)$row['gateway'],
+                    'trx' => (string)$row['gateway_trx_id'] . '#S' . $payoutId . '-' . $row['id'],
+                    'gross' => $sliceGross,
+                    'gw_pct' => (float)$row['gateway_fee_pct'],
+                    'gw_amt' => $sliceGwAmt,
+                    'pf_pct' => (float)$row['platform_fee_pct'],
+                    'pf_amt' => $slicePfAmt,
+                    'net' => $sliceNet,
+                    'st' => $status,
+                    'pid' => $payoutId,
+                    'month' => (string)$row['billing_month'],
+                    'notes' => trim(((string)($row['notes'] ?? '')) . " [Partial split for payout #{$payoutId}]"),
+                ]);
+
+                $settledTotal = round($settledTotal + $sliceNet, 2);
+                $remaining = 0.0;
             }
         }
         return round($settledTotal, 2);
+    }
+
+    private static function getAvailablePendingBalance(PDO $db, int $tenantId, int $excludePayoutId = 0): float {
+        $stmtPend = $db->prepare("SELECT COALESCE(SUM(net_isp_amount), 0) FROM global_gateway_ledger WHERE tenant_id = :tid AND settlement_status = 'pending' FOR UPDATE");
+        $stmtPend->execute(['tid' => $tenantId]);
+        $pending = (float)$stmtPend->fetchColumn();
+
+        $stmtReq = $db->prepare("SELECT COALESCE(SUM(amount), 0) FROM global_gateway_payouts WHERE tenant_id = :tid AND status IN ('requested', 'approved') AND id != :ex_pid FOR UPDATE");
+        $stmtReq->execute(['tid' => $tenantId, 'ex_pid' => $excludePayoutId]);
+        $reserved = (float)$stmtReq->fetchColumn();
+
+        return max(0.0, round($pending - $reserved, 2));
     }
 
     public static function createPayout(): void {
@@ -510,9 +577,7 @@ class SaaSGlobalFinanceController {
                 $amt = (float)$pRow['amount'];
                 $trxRef = trim((string)($data['transactionRef'] ?? $pRow['transaction_ref'] ?? ''));
 
-                $stmtPend = $db->prepare("SELECT COALESCE(SUM(net_isp_amount), 0) FROM global_gateway_ledger WHERE tenant_id = :tid AND settlement_status = 'pending' FOR UPDATE");
-                $stmtPend->execute(['tid' => $tid]);
-                $avail = (float)$stmtPend->fetchColumn();
+                $avail = self::getAvailablePendingBalance($db, $tid, $payoutId);
                 if ($amt > $avail + 0.01) {
                     $db->rollBack();
                     Response::error('Insufficient pending balance for this payout', 400);
@@ -521,7 +586,12 @@ class SaaSGlobalFinanceController {
 
                 $db->prepare("UPDATE global_gateway_payouts SET status = 'paid', processed_by_user_id = :aid, transaction_ref = :ref, notes = COALESCE(:notes, notes), paid_at = NOW() WHERE id = :id")
                    ->execute(['aid' => $admin['user_id'] ?? null, 'ref' => $trxRef, 'notes' => $data['notes'] ?? null, 'id' => $payoutId]);
-                self::settlePendingLedgerForPayout($db, $tid, $amt, $payoutId, 'settled');
+                $settledAmt = self::settlePendingLedgerForPayout($db, $tid, $amt, $payoutId, 'settled');
+                if ($settledAmt + 0.01 < $amt) {
+                    $db->rollBack();
+                    Response::error('Unable to settle full payout amount against pending ledger', 409);
+                    return;
+                }
                 $db->commit();
                 Response::json(['success' => true, 'message' => 'Payout approved and settled successfully']);
                 return;
@@ -540,9 +610,7 @@ class SaaSGlobalFinanceController {
                 return;
             }
 
-            $stmtPend = $db->prepare("SELECT COALESCE(SUM(net_isp_amount), 0) FROM global_gateway_ledger WHERE tenant_id = :tid AND settlement_status = 'pending' FOR UPDATE");
-            $stmtPend->execute(['tid' => $tid]);
-            $avail = (float)$stmtPend->fetchColumn();
+            $avail = self::getAvailablePendingBalance($db, $tid);
             if ($amount > $avail + 0.01) {
                 $db->rollBack();
                 Response::error("Payout amount exceeds available pending balance ({$avail})", 400);
@@ -565,7 +633,12 @@ class SaaSGlobalFinanceController {
                    'notes' => $notes,
                ]);
             $newPayoutId = (int)$db->lastInsertId();
-            self::settlePendingLedgerForPayout($db, $tid, $amount, $newPayoutId, 'settled');
+            $settledAmt = self::settlePendingLedgerForPayout($db, $tid, $amount, $newPayoutId, 'settled');
+            if ($settledAmt + 0.01 < $amount) {
+                $db->rollBack();
+                Response::error('Unable to settle full payout amount against pending ledger', 409);
+                return;
+            }
             $db->commit();
 
             // Send email notification if SMTP configured
@@ -1160,9 +1233,7 @@ class SaaSGlobalFinanceController {
             }
             $amt = (float)$inv['balance_due'];
 
-            $stmtPend = $db->prepare("SELECT COALESCE(SUM(net_isp_amount), 0) FROM global_gateway_ledger WHERE tenant_id = :tid AND settlement_status = 'pending' FOR UPDATE");
-            $stmtPend->execute(['tid' => $tenantId]);
-            $avail = (float)$stmtPend->fetchColumn();
+            $avail = self::getAvailablePendingBalance($db, $tenantId);
             if ($amt > $avail + 0.01) {
                 $db->rollBack();
                 Response::error('Insufficient Global Gateway pending balance', 400);
@@ -1184,7 +1255,12 @@ class SaaSGlobalFinanceController {
                    'notes' => "Paid SaaS Invoice {$inv['invoice_no']} from Global Gateway balance",
                ]);
             $payoutId = (int)$db->lastInsertId();
-            self::settlePendingLedgerForPayout($db, $tenantId, $amt, $payoutId, 'adjusted');
+            $settledAmt = self::settlePendingLedgerForPayout($db, $tenantId, $amt, $payoutId, 'adjusted');
+            if ($settledAmt + 0.01 < $amt) {
+                $db->rollBack();
+                Response::error('Unable to settle full invoice adjustment against pending balance', 409);
+                return;
+            }
 
             $db->prepare("UPDATE saas_invoices SET paid_amount = amount, balance_due = 0, status = 'paid', paid_at = NOW(), payment_method = 'global_balance', transaction_ref = :ref WHERE id = :id")
                ->execute(['ref' => $ref, 'id' => $invoiceId]);
@@ -1260,9 +1336,7 @@ class SaaSGlobalFinanceController {
         $db = Database::getConnection();
         $db->beginTransaction();
         try {
-            $stmtPend = $db->prepare("SELECT COALESCE(SUM(net_isp_amount), 0) FROM global_gateway_ledger WHERE tenant_id = :tid AND settlement_status = 'pending' FOR UPDATE");
-            $stmtPend->execute(['tid' => $tenantId]);
-            $avail = (float)$stmtPend->fetchColumn();
+            $avail = self::getAvailablePendingBalance($db, $tenantId);
             if ($amount > $avail + 0.01) {
                 $db->rollBack();
                 Response::error('Insufficient Global Gateway pending balance', 400);
@@ -1275,7 +1349,12 @@ class SaaSGlobalFinanceController {
                 VALUES (:ref, :tid, :uid, :uid2, :amt, 'sms_credit_adjust', :trx, 'paid', :mon, 'Converted Global Gateway balance to SMS credit', NOW())")
                ->execute(['ref' => $ref, 'tid' => $tenantId, 'uid' => $user['user_id'] ?? null, 'uid2' => $user['user_id'] ?? null, 'amt' => $amount, 'trx' => $ref, 'mon' => date('Y-m')]);
             $payoutId = (int)$db->lastInsertId();
-            self::settlePendingLedgerForPayout($db, $tenantId, $amount, $payoutId, 'adjusted');
+            $settledAmt = self::settlePendingLedgerForPayout($db, $tenantId, $amount, $payoutId, 'adjusted');
+            if ($settledAmt + 0.01 < $amount) {
+                $db->rollBack();
+                Response::error('Unable to settle full SMS credit conversion against pending balance', 409);
+                return;
+            }
 
             $stmtT = $db->prepare("SELECT sms_balance, sms_rate_per_sms FROM tenants WHERE tenant_id = :tid LIMIT 1 FOR UPDATE");
             $stmtT->execute(['tid' => $tenantId]);
@@ -1333,28 +1412,35 @@ class SaaSGlobalFinanceController {
             return;
         }
 
-        $stmtPend = $db->prepare("SELECT COALESCE(SUM(net_isp_amount), 0) FROM global_gateway_ledger WHERE tenant_id = :tid AND settlement_status = 'pending'");
-        $stmtPend->execute(['tid' => $tenantId]);
-        $avail = (float)$stmtPend->fetchColumn();
-        if ($amount > $avail + 0.01) {
-            Response::error('Requested amount exceeds available pending balance', 400);
+        $db->beginTransaction();
+        try {
+            $avail = self::getAvailablePendingBalance($db, $tenantId);
+            if ($amount > $avail + 0.01) {
+                $db->rollBack();
+                Response::error('Requested amount exceeds available pending balance', 400);
+                return;
+            }
+
+            $payoutRef = 'REQ-' . date('ymd') . '-' . strtoupper(substr(uniqid(), -5));
+            $db->prepare("INSERT INTO global_gateway_payouts
+                (payout_ref, tenant_id, requested_by_user_id, amount, payout_method, account_number, status, period_month, notes, requested_at)
+                VALUES (:ref, :tid, :uid, :amt, :pm, :acc, 'requested', :mon, :notes, NOW())")
+               ->execute([
+                   'ref' => $payoutRef,
+                   'tid' => $tenantId,
+                   'uid' => $user['user_id'] ?? null,
+                   'amt' => $amount,
+                   'pm' => in_array($method, ['bkash', 'nagad', 'bank'], true) ? $method : 'bkash',
+                   'acc' => $accountNo,
+                   'mon' => date('Y-m'),
+                   'notes' => $notes,
+               ]);
+            $db->commit();
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) $db->rollBack();
+            Response::error('Failed to submit payout request', 500);
             return;
         }
-
-        $payoutRef = 'REQ-' . date('ymd') . '-' . strtoupper(substr(uniqid(), -5));
-        $db->prepare("INSERT INTO global_gateway_payouts
-            (payout_ref, tenant_id, requested_by_user_id, amount, payout_method, account_number, status, period_month, notes, requested_at)
-            VALUES (:ref, :tid, :uid, :amt, :pm, :acc, 'requested', :mon, :notes, NOW())")
-           ->execute([
-               'ref' => $payoutRef,
-               'tid' => $tenantId,
-               'uid' => $user['user_id'] ?? null,
-               'amt' => $amount,
-               'pm' => in_array($method, ['bkash', 'nagad', 'bank'], true) ? $method : 'bkash',
-               'acc' => $accountNo,
-               'mon' => date('Y-m'),
-               'notes' => $notes,
-           ]);
 
         Response::json(['success' => true, 'message' => 'Payout request submitted for settlement', 'payoutRef' => $payoutRef]);
     }

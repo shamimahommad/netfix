@@ -271,18 +271,24 @@ class PaybillController {
         $finalTrxId = !empty($trxId) ? $trxId : ('TRX-PB-' . strtoupper(bin2hex(random_bytes(5))));
         $db = Database::getConnection();
 
-        // 1. Resolve Tenant & Customer
+        // 1. Resolve Tenant & Customer (tenant hint required to prevent cross-tenant collision)
         $tenant = self::resolveTenant($db, $data, $accountNo);
-        $tenantClause = $tenant ? "AND c.tenant_id = :tid" : "";
+        if (!$tenant) {
+            http_response_code(400);
+            echo json_encode([
+                'status' => '1002',
+                'message' => 'Biller / ISP identifier is required for payment settlement',
+            ]);
+            return;
+        }
+        $tenantClause = "AND c.tenant_id = :tid";
         $params = [
             'q1' => $accountNo,
             'q2' => is_numeric($accountNo) ? (int)$accountNo : 0,
             'q3' => $accountNo,
             'q4' => $accountNo,
+            'tid' => (int)$tenant['tenant_id'],
         ];
-        if ($tenant) {
-            $params['tid'] = (int)$tenant['tenant_id'];
-        }
 
         $stmtCust = $db->prepare("SELECT c.*, t.tenant_name, t.tenant_code,
             cs.customer_service_id, cs.expires_at, cs.access_profile_id,
@@ -314,9 +320,9 @@ class PaybillController {
             $db->beginTransaction();
         }
         try {
-            // 2. Transactional Idempotency Check with Row Lock
-            $stmtCheck = $db->prepare("SELECT transaction_id, amount FROM transactions WHERE transaction_ref = :ref LIMIT 1 FOR UPDATE");
-            $stmtCheck->execute(['ref' => $finalTrxId]);
+            // 2. Transactional Idempotency Check with Row Lock (tenant-scoped)
+            $stmtCheck = $db->prepare("SELECT transaction_id, amount FROM transactions WHERE tenant_id = :tid AND transaction_ref = :ref LIMIT 1 FOR UPDATE");
+            $stmtCheck->execute(['tid' => $tenantId, 'ref' => $finalTrxId]);
             $existingTx = $stmtCheck->fetch(PDO::FETCH_ASSOC);
             if ($existingTx) {
                 if (!$isNested) {
@@ -332,17 +338,40 @@ class PaybillController {
                 return;
             }
 
-            // 3. Find pending invoice
-            $stmtInv = $db->prepare("SELECT invoice_id FROM invoices 
-                WHERE customer_id = :cid AND tenant_id = :tid AND status IN ('pending', 'partially_paid') 
-                ORDER BY invoice_id ASC LIMIT 1");
+            // 3. Find pending invoice with lock & validate payable amount
+            $stmtInv = $db->prepare("SELECT invoice_id, balance_due, total_amount FROM invoices 
+                WHERE customer_id = :cid AND tenant_id = :tid AND status IN ('pending', 'partially_paid', 'overdue') 
+                ORDER BY invoice_id ASC LIMIT 1 FOR UPDATE");
             $stmtInv->execute(['cid' => $customerId, 'tid' => $tenantId]);
-            $invId = (int)$stmtInv->fetchColumn();
+            $invRow = $stmtInv->fetch(PDO::FETCH_ASSOC);
+            $invId = $invRow ? (int)$invRow['invoice_id'] : 0;
+
+            $expectedDue = 0.0;
+            if ($invRow) {
+                $expectedDue = (float)($invRow['balance_due'] > 0 ? $invRow['balance_due'] : $invRow['total_amount']);
+            } elseif (!empty($cust['access_profile_id'])) {
+                $stPkg = $db->prepare("SELECT price FROM access_profiles WHERE access_profile_id = :pid AND tenant_id = :tid LIMIT 1");
+                $stPkg->execute(['pid' => (int)$cust['access_profile_id'], 'tid' => $tenantId]);
+                $expectedDue = (float)($stPkg->fetchColumn() ?: 0.0);
+            }
+
+            if ($expectedDue > 0 && ($amount + 0.01) < $expectedDue) {
+                if (!$isNested && $db->inTransaction()) {
+                    $db->rollBack();
+                }
+                http_response_code(422);
+                echo json_encode([
+                    'status' => '1003',
+                    'message' => 'Payment amount is less than the required bill amount.',
+                    'expected_amount' => round($expectedDue, 2),
+                ]);
+                return;
+            }
 
             // Settle invoice if exists
             if ($invId > 0) {
-                $db->prepare("UPDATE invoices SET status = 'paid', paid_amount = :amt, balance_due = 0.00, payment_method = :pm, paid_at = NOW(), updated_at = NOW() WHERE invoice_id = :id")
-                   ->execute(['amt' => $amount, 'pm' => $gateway, 'id' => $invId]);
+                $db->prepare("UPDATE invoices SET status = 'paid', paid_amount = total_amount, balance_due = 0.00, payment_method = :pm, paid_at = NOW(), updated_at = NOW() WHERE invoice_id = :id")
+                   ->execute(['pm' => $gateway, 'id' => $invId]);
             }
 
             // Extend customer subscription by 30 days
@@ -373,14 +402,10 @@ class PaybillController {
                    'meta' => json_encode($data),
                ]);
 
-            // Execute Multi-Tier Split if invoice exists
+            // Execute Multi-Tier Split atomically if invoice exists
             if ($invId > 0) {
-                try {
-                    $splitService = new PaymentSplitService($db);
-                    $splitService->processCustomerPayment($invId, $amount, $gateway, ['trx_id' => $finalTrxId]);
-                } catch (\Throwable $se) {
-                    error_log("Paybill Split Service Note: " . $se->getMessage());
-                }
+                $splitService = new PaymentSplitService($db);
+                $splitService->processCustomerPayment($invId, $amount, $gateway, ['trx_id' => $finalTrxId]);
             }
 
             if (!$isNested) {

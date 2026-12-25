@@ -249,16 +249,17 @@ export default function FeatureShowcase3D() {
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
                 <div className="lg:col-span-5 space-y-4">
                   <h3 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-white">
-                    Real-time MikroTik telemetry &amp; 6-brand OLT sync
+                    Real-time MikroTik telemetry, 15-day OLT laser history &amp; traffic ranking
                   </h3>
                   <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                    Track RouterOS session events in real time while monitoring PON optical power cleanly.
+                    Track RouterOS session events in real time, inspect 15-day ONU laser trends from customer profiles, and spot top monthly bandwidth users cleanly.
                   </p>
                   <ul className="space-y-2.5 text-[13px] text-slate-700 dark:text-slate-300">
                     {[
                       'No Real/Public IP needed: Private Cloud Tunnel across RouterOS v6 & v7 + Auto MAC Bind',
-                      'Router Tamper Guard detects manual unauthorized reactivations & missing software users',
-                      '6-brand OLT sync + Interactive FTTH Fiber Map (TJ boxes, splitters & feasibility)',
+                      '7-brand OLT 15-Day Optical Laser History (Good/Fair/High Loss) + Cross-PON Auto-Discovery',
+                      'Monthly High Traffic User Ranking (Download + Upload GB/TB, Last Month %) + 1-click SMS & Cutoff',
+                      'Router Tamper Guard & Interactive FTTH Fiber Map (TJ boxes, splitters & feasibility)',
                     ].map((point) => (
                       <li key={point} className="flex items-start gap-2.5">
                         <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" strokeWidth={1.9} />
@@ -299,12 +300,12 @@ export default function FeatureShowcase3D() {
                       <span className="font-mono">Zero-lag stream</span>
                     </div>
                     <div className="flex items-center justify-between gap-2 text-slate-700 dark:text-slate-300">
-                      <span>pppoe-demo-02 connected · PON3</span>
-                      <span className="font-mono font-medium text-emerald-600 dark:text-emerald-400">-17.9 dBm</span>
+                      <span>ONU 15-Day Laser History · PON3 · Cross-PON synced</span>
+                      <span className="font-mono font-medium text-emerald-600 dark:text-emerald-400">Good (-17.9 dBm)</span>
                     </div>
                     <div className="flex items-center justify-between gap-2 text-slate-700 dark:text-slate-300">
-                      <span>NOC Tamper Check · Router audit &amp; MAC bind</span>
-                      <span className="font-mono font-medium text-amber-600 dark:text-amber-400">Protected</span>
+                      <span>High Traffic #1 · Monthly DL+UL ranking (+18% MoM)</span>
+                      <span className="font-mono font-medium text-blue-600 dark:text-blue-400">1.42 TB</span>
                     </div>
                     <div className="flex items-center justify-between gap-2 text-slate-700 dark:text-slate-300">
                       <span>Area Alert: Fiber cut banner &amp; SMS sent to Block A</span>

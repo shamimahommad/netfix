@@ -19,6 +19,18 @@ class TenantsController {
         return ($val !== null && $val !== '') ? '********' : '';
     }
 
+    private static function ensureTenantLimitsOltColumn(PDO $db): void {
+        static $checked = false;
+        if ($checked) return;
+        $checked = true;
+        try {
+            $hasCol = (bool)$db->query("SHOW COLUMNS FROM `tenant_limits` LIKE 'max_olts'")->fetchColumn();
+            if (!$hasCol) {
+                $db->exec("ALTER TABLE `tenant_limits` ADD COLUMN `max_olts` INT(11) NULL DEFAULT NULL AFTER `max_routers`");
+            }
+        } catch (\Throwable $ignored) {}
+    }
+
     public static function isFeatureEnabled(PDO $db, ?int $tenantId, string $settingKey, bool $default = false): bool {
         if (!$tenantId) return $default;
         try {
@@ -145,6 +157,7 @@ class TenantsController {
     public static function index(): void {
         $user = self::requireSaasAdmin(['saas_view_tenants', 'saas_manage_tenants', 'saas_view_network', 'saas_manage_network', 'saas_view_billing', 'saas_manage_billing', 'saas_view_finance', 'saas_manage_finance', 'saas_view_sms', 'saas_manage_sms']);
         $db = Database::getConnection();
+        self::ensureTenantLimitsOltColumn($db);
 
         require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
         TenantBillingGuardService::ensureDefaultTenantExpiries($db);
@@ -156,6 +169,7 @@ class TenantsController {
             t.*,
             tl.max_customers,
             tl.max_routers,
+            tl.max_olts,
             tl.max_resellers,
             p.max_olts as pkg_max_olts,
             p.name as saas_package_name,
@@ -194,7 +208,7 @@ class TenantsController {
 
             $limits = [
                 'maxRouters'            => (int)($r['max_routers'] ?? 10),
-                'maxOlts'               => (int)($r['pkg_max_olts'] ?? 5),
+                'maxOlts'               => (int)($r['max_olts'] ?? $r['pkg_max_olts'] ?? 5),
                 'maxUsers'              => (int)($r['max_resellers'] ?? 50),
                 'maxCustomers'          => (int)($r['max_customers'] ?? 5000),
                 'mapEnabled'            => $fVal('map_enabled', true),
@@ -275,6 +289,7 @@ class TenantsController {
     public static function show(string $id): void {
         $user = self::requireSaasAdmin(['saas_view_tenants', 'saas_manage_tenants']);
         $db = Database::getConnection();
+        self::ensureTenantLimitsOltColumn($db);
 
         require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
         if (is_numeric($id)) {
@@ -288,6 +303,7 @@ class TenantsController {
             t.*,
             tl.max_customers,
             tl.max_routers,
+            tl.max_olts,
             tl.max_resellers,
             p.max_olts as pkg_max_olts,
             p.name as saas_package_name,
@@ -308,7 +324,7 @@ class TenantsController {
         $flags = self::getTenantFeatureFlags($db, (int)$tenant['tenant_id']);
         $limits = array_merge([
             'maxRouters'   => (int)($tenant['max_routers'] ?? 10),
-            'maxOlts'      => (int)($tenant['pkg_max_olts'] ?? 5),
+            'maxOlts'      => (int)($tenant['max_olts'] ?? $tenant['pkg_max_olts'] ?? 5),
             'maxUsers'     => (int)($tenant['max_resellers'] ?? 50),
             'maxCustomers' => (int)($tenant['max_customers'] ?? 5000),
         ], $flags);
@@ -369,6 +385,7 @@ class TenantsController {
     public static function profile(string $id): void {
         $user = self::requireSaasAdmin(['saas_view_tenants', 'saas_manage_tenants', 'saas_view_network', 'saas_manage_network']);
         $db = Database::getConnection();
+        self::ensureTenantLimitsOltColumn($db);
 
         require_once __DIR__ . '/../lib/SaaSPackageAutoUpgradeService.php';
         $activeCustomersSub = SaaSPackageAutoUpgradeService::activeCustomersSubquery('t.tenant_id');
@@ -377,6 +394,7 @@ class TenantsController {
             t.*,
             tl.max_customers,
             tl.max_routers,
+            tl.max_olts,
             tl.max_resellers,
             p.max_olts as pkg_max_olts,
             p.name as saas_package_name,
@@ -397,7 +415,7 @@ class TenantsController {
         $flags = self::getTenantFeatureFlags($db, (int)$tenant['tenant_id']);
         $limits = array_merge([
             'maxRouters'   => (int)($tenant['max_routers'] ?? 10),
-            'maxOlts'      => (int)($tenant['pkg_max_olts'] ?? 5),
+            'maxOlts'      => (int)($tenant['max_olts'] ?? $tenant['pkg_max_olts'] ?? 5),
             'maxUsers'     => (int)($tenant['max_resellers'] ?? 50),
             'maxCustomers' => (int)($tenant['max_customers'] ?? 5000),
         ], $flags);
@@ -573,7 +591,10 @@ class TenantsController {
             ORDER BY nd.network_device_id DESC");
         $stmtRouters->execute(['tid' => $id]);
         $routersRows = $stmtRouters->fetchAll() ?: [];
-        $routers = array_map(function($r) {
+        $canViewNetworkCreds = strtolower((string)($user['role'] ?? '')) === 'saas_admin'
+            || SaasPermissionService::hasPermission($db, $user, 'saas_manage_network')
+            || SaasPermissionService::hasPermission($db, $user, 'saas_manage_tenants');
+        $routers = array_map(function($r) use ($canViewNetworkCreds) {
             return [
                 'networkDeviceId' => (string)$r['network_device_id'],
                 'deviceCode' => $r['device_code'],
@@ -590,7 +611,7 @@ class TenantsController {
                 'webPort' => (int)($r['web_port'] ?? 80),
                 'apiType' => $r['api_type'] ?? 'api',
                 'apiUsername' => $r['api_username'] ?? '',
-                'apiPassword' => $r['api_password'] ?? '',
+                'apiPassword' => $canViewNetworkCreds ? ($r['api_password'] ?? '') : (!empty($r['api_password']) ? '••••••••' : ''),
                 'status' => $r['status'],
                 'lastSyncAt' => $r['last_sync_at'],
                 'totalCustomers' => (int)($r['total_customers'] ?? 0),
@@ -611,7 +632,7 @@ class TenantsController {
             ORDER BY nd.network_device_id DESC");
         $stmtOlts->execute(['tid' => $id]);
         $oltsRows = $stmtOlts->fetchAll() ?: [];
-        $olts = array_map(function($o) {
+        $olts = array_map(function($o) use ($canViewNetworkCreds) {
             return [
                 'networkDeviceId' => (string)$o['network_device_id'],
                 'deviceCode' => $o['device_code'],
@@ -623,8 +644,8 @@ class TenantsController {
                 'managementPort' => (int)$o['management_port'],
                 'webPort' => (int)($o['web_port'] ?? 80),
                 'apiUsername' => $o['api_username'] ?? '',
-                'apiPassword' => $o['api_password'] ?? '',
-                'snmpCommunity' => $o['snmp_community'] ?? 'public',
+                'apiPassword' => $canViewNetworkCreds ? ($o['api_password'] ?? '') : (!empty($o['api_password']) ? '••••••••' : ''),
+                'snmpCommunity' => $canViewNetworkCreds ? ($o['snmp_community'] ?? 'public') : (!empty($o['snmp_community']) ? '••••••••' : ''),
                 'snmpPort' => (int)($o['snmp_port'] ?? 161),
                 'ponType' => $o['pon_type'] ?? 'gpon',
                 'totalPonPorts' => (int)($o['total_pon_ports'] ?? 8),
@@ -763,6 +784,7 @@ class TenantsController {
     }
 
     public static function smsProviders(): void {
+        AuthMiddleware::requireStaffAuth();
         Response::json([
             'success' => true,
             'data' => [
@@ -1241,14 +1263,24 @@ class TenantsController {
         $user = self::requireSaasAdmin();
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
         $db = Database::getConnection();
+        self::ensureTenantLimitsOltColumn($db);
 
-        $stmt = $db->prepare("INSERT INTO tenant_limits (tenant_id, max_customers, max_routers, max_resellers)
-            VALUES (:id, :mc, :mr, :mres)
-            ON DUPLICATE KEY UPDATE max_customers = VALUES(max_customers), max_routers = VALUES(max_routers), max_resellers = VALUES(max_resellers)");
+        $maxOlts = isset($data['max_olts']) || isset($data['maxOlts'])
+            ? (int)($data['max_olts'] ?? $data['maxOlts'])
+            : null;
+
+        $stmt = $db->prepare("INSERT INTO tenant_limits (tenant_id, max_customers, max_routers, max_olts, max_resellers)
+            VALUES (:id, :mc, :mr, :mo, :mres)
+            ON DUPLICATE KEY UPDATE
+                max_customers = VALUES(max_customers),
+                max_routers = VALUES(max_routers),
+                max_olts = COALESCE(VALUES(max_olts), max_olts),
+                max_resellers = VALUES(max_resellers)");
         $stmt->execute([
             'id' => $id,
             'mc' => (int)($data['max_customers'] ?? $data['maxCustomers'] ?? 5000),
             'mr' => (int)($data['max_routers'] ?? $data['maxRouters'] ?? 10),
+            'mo' => $maxOlts,
             'mres' => (int)($data['max_resellers'] ?? $data['maxUsers'] ?? 50),
         ]);
 
@@ -1643,7 +1675,9 @@ class TenantsController {
             return;
         }
 
-        $tStmt = $db->prepare("SELECT tenant_id, tenant_name, logo_url FROM tenants WHERE tenant_id = :id LIMIT 1");
+        require_once __DIR__ . '/CompanyProfileController.php';
+        CompanyProfileController::ensureLogoColumns($db);
+        $tStmt = $db->prepare("SELECT tenant_id, tenant_name, logo_url, logo_dark_url, logo_invoice_url, logo_hotspot_url FROM tenants WHERE tenant_id = :id LIMIT 1");
         $tStmt->execute(['id' => $tid]);
         $tenant = $tStmt->fetch(PDO::FETCH_ASSOC);
 
@@ -1757,12 +1791,14 @@ class TenantsController {
             return;
         }
 
-        // Clean up local uploaded logo file if present
-        $logoUrl = trim((string)($tenant['logo_url'] ?? ''));
-        if ($logoUrl !== '' && str_contains($logoUrl, '/uploads/logos/')) {
-            $logoFile = __DIR__ . '/../uploads/logos/' . basename($logoUrl);
-            if (is_file($logoFile)) {
-                @unlink($logoFile);
+        // Clean up local uploaded logo files if present
+        foreach (['logo_url', 'logo_dark_url', 'logo_invoice_url', 'logo_hotspot_url'] as $logoCol) {
+            $logoUrl = trim((string)($tenant[$logoCol] ?? ''));
+            if ($logoUrl !== '' && str_contains($logoUrl, '/uploads/logos/')) {
+                $logoFile = __DIR__ . '/../uploads/logos/' . basename($logoUrl);
+                if (is_file($logoFile)) {
+                    @unlink($logoFile);
+                }
             }
         }
 

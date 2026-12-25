@@ -339,8 +339,11 @@ export default function SaaSDashboard() {
         const redisCheck = telemetry?.checks?.redis;
         const vlogsCheck = telemetry?.checks?.victorialogs;
 
+        const hasDegradedCheck = telemetry?.checks
+          ? Object.values(telemetry.checks).some((c: any) => c?.status && !['healthy', 'connected', 'ok', 'skipped'].includes(String(c.status).toLowerCase()))
+          : false;
         const isOverallHealthy = telemetry
-          ? telemetry.overall === 'healthy'
+          ? telemetry.overall === 'healthy' && !hasDegradedCheck
           : health?.dbStatus === 'connected';
         const storageUsedPct = Math.min(100, Math.max(0, Number(storageCheck?.used_percentage ?? 0)));
         const hasSystemRam = typeof memCheck?.system_total_mb === 'number' && memCheck.system_total_mb > 0;

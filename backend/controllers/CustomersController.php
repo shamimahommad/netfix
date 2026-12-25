@@ -511,6 +511,7 @@ class CustomersController {
 
         // Resolve ONU Information by matching Customer's Router MAC or PPPoE Username with stored OLT Connected ONUs (Option 2)
         $onuData = [
+            'hasOltDevice' => false,
             'oltId' => null,
             'olt' => null,
             'onuMac' => null,
@@ -556,7 +557,12 @@ class CustomersController {
 
                 if ($matchedOnu) {
                     $onuIdFormatted = str_contains($matchedOnu['onu_id'], ':') ? explode(':', $matchedOnu['onu_id'])[1] : $matchedOnu['onu_id'];
+                    require_once __DIR__ . '/../lib/OltLaserHistoryService.php';
+                    OltLaserHistoryService::seedInitialPointIfMissing($db, $matchedOnu);
+                    $laserHistory = OltLaserHistoryService::getCustomerHistory($db, (int)$tenantId, (int)$customerTenantId, $matchedOnu, 15);
+
                     $onuData = [
+                        'hasOltDevice' => true,
                         'oltId' => isset($matchedOnu['network_device_id']) ? (int)$matchedOnu['network_device_id'] : null,
                         'olt' => $matchedOnu['device_name'],
                         'onuMac' => $matchedOnu['mac_address'],
@@ -569,6 +575,7 @@ class CustomersController {
                         'uptime' => (!empty($matchedOnu['uptime']) && $matchedOnu['uptime'] !== '00:00:00') ? (string)$matchedOnu['uptime'] : null,
                         'distance' => ucfirst($matchedOnu['status']),
                         'lastUpdate' => $matchedOnu['last_sync_at'],
+                        'laserHistory' => $laserHistory,
                     ];
 
                     // If customer network account was missing router_mac, backfill it
@@ -581,6 +588,11 @@ class CustomersController {
                     }
                 }
             }
+            if (empty($onuData['oltId'])) {
+                $oltCheck = $db->prepare("SELECT 1 FROM network_devices WHERE tenant_id = :tid AND device_type = 'olt' AND status != 'decommissioned' LIMIT 1");
+                $oltCheck->execute(['tid' => (int)$customerTenantId]);
+                $onuData['hasOltDevice'] = (bool)$oltCheck->fetchColumn();
+            }
         } catch (\Throwable $e) {}
 
         // Resolve Device / Router Vendor via MACVendors.com API with local DB caching (re-resolves automatically if MAC changed)
@@ -588,14 +600,14 @@ class CustomersController {
         $storedVendor = !empty($net['device_vendor']) ? $net['device_vendor'] : null;
         $vendorSource = !empty($net['vendor_source']) ? $net['vendor_source'] : 'macvendors.com';
         $effectiveMac = $net['mac_address'] ?? $targetMac ?: ($onuData['routerMac'] ?? null);
-        $deviceVendor = MacVendorService::resolveForCustomer($effectiveMac, $storedVendor, (int)$realCid, $db);
+        $deviceVendor = MacVendorService::resolveForCustomer($effectiveMac, $storedVendor, (int)$realCid, $db, false);
         if ($deviceVendor && $deviceVendor !== 'Unknown' && $deviceVendor !== $storedVendor) {
             $vendorSource = 'macvendors.com';
         }
 
-        // Also resolve physical ONU hardware vendor if ONU MAC is present
+        // Also resolve physical ONU hardware vendor if ONU MAC is present (Redis/DB only on page view)
         if (!empty($onuData['onuMac'])) {
-            $onuData['onuVendor'] = MacVendorService::resolveVendor($onuData['onuMac'], $db);
+            $onuData['onuVendor'] = MacVendorService::resolveVendor($onuData['onuMac'], $db, false);
         }
 
         // Resolve Connected By: Strictly show the lowest/last reseller or agent under whom this customer is
@@ -802,6 +814,10 @@ class CustomersController {
                     'downloadBytes' => (float)($net['download_bytes'] ?? 0),
                     'totalDataUsed' => (float)(($net['upload_bytes'] ?? 0) + ($net['download_bytes'] ?? 0)),
                     'isSuspended' => ($customer['status'] === 'suspended' && !$isExpired),
+                    'macBinding' => isset($net['has_caller_id']) ? [
+                        'hasCallerId' => (bool)$net['has_caller_id'],
+                        'callerId' => $net['caller_id'] ?? null,
+                    ] : null,
                 ],
                 'billing' => [
                     'balance' => $totalCustomerDue > 0 ? -$totalCustomerDue : 0.0,
@@ -1118,13 +1134,18 @@ require_once __DIR__ . '/../lib/RedisClient.php';
                     }
                 }
 
-                $ownerId = $data['ownerId'] ?? $user['user_id'];
-                if (!empty($ownerId) && (string)$ownerId !== (string)$user['user_id']) {
+                $ownerId = (int)($data['ownerId'] ?? $user['user_id']);
+                if ($ownerId > 0 && $ownerId !== (int)$user['user_id']) {
                     $ownerCheck = $db->prepare("SELECT user_id FROM users WHERE user_id = :oid AND tenant_id = :tid LIMIT 1");
                     $ownerCheck->execute(['oid' => $ownerId, 'tid' => $tenantId]);
                     if (!$ownerCheck->fetch()) {
                         $db->rollBack();
                         Response::error('Invalid reseller: The selected user does not belong to your network.', 403);
+                        return;
+                    }
+                    if (!$isLevel0 && !HierarchySecurityService::canAccessUser((int)$user['user_id'], $ownerId)) {
+                        $db->rollBack();
+                        Response::error('Access Denied: Cannot assign customer ownership outside your downline hierarchy.', 403);
                         return;
                     }
                 }
@@ -1179,8 +1200,8 @@ require_once __DIR__ . '/../lib/RedisClient.php';
                 'lng' => isset($data['longitude']) && $data['longitude'] !== '' ? (float)$data['longitude'] : null,
                 'bstat' => $initialBillingStatus,
                 'oid' => $ownerId,
-                'orole' => $user['role'] ?? 'admin',
-                'olevel' => $user['role_level'] ?? 100,
+                'orole' => $ownerRole,
+                'olevel' => $ownerLevel,
                 'opath' => $ownerPath,
                 'meta' => json_encode([
                     'service_area_id' => $data['areaId'] ?? null,
@@ -1200,37 +1221,46 @@ require_once __DIR__ . '/../lib/RedisClient.php';
             $customerId = $db->lastInsertId();
 
             // 2. Insert Customer Service (Free stays active without expiry; others await Recharge/Renew)
+            $rawProto = strtolower(trim((string)($data['protocol'] ?? ($data['protocolType'] ?? 'pppoe'))));
+            $protocol = in_array($rawProto, ['pppoe', 'hotspot', 'static', 'ovpn', 'pptp'], true) ? $rawProto : 'pppoe';
+            if ($protocol === 'hotspot') {
+                require_once __DIR__ . '/TenantsController.php';
+                TenantsController::requireFeature($db, (int)$tenantId, 'hotspot_enabled', false, 'Hotspot');
+            }
+
             if ($isFreeCategory) {
                 $stmtService = $db->prepare("INSERT INTO customer_services 
                     (tenant_id, customer_id, access_profile_id, network_device_id, protocol, billing_cycle, status, starts_at, expires_at, created_by)
-                    VALUES (:tid, :cid, :pid, :did, 'pppoe', 'monthly', 'active', NOW(), NULL, :uid)");
+                    VALUES (:tid, :cid, :pid, :did, :proto, 'monthly', 'active', NOW(), NULL, :uid)");
             } else {
                 $stmtService = $db->prepare("INSERT INTO customer_services 
                     (tenant_id, customer_id, access_profile_id, network_device_id, protocol, billing_cycle, status, starts_at, expires_at, created_by)
-                    VALUES (:tid, :cid, :pid, :did, 'pppoe', 'monthly', 'inactive', NOW(), DATE_SUB(NOW(), INTERVAL 1 SECOND), :uid)");
+                    VALUES (:tid, :cid, :pid, :did, :proto, 'monthly', 'inactive', NOW(), DATE_SUB(NOW(), INTERVAL 1 SECOND), :uid)");
             }
             $stmtService->execute([
                 'tid' => $tenantId,
                 'cid' => $customerId,
                 'pid' => $packageId,
                 'did' => $deviceId,
+                'proto' => $protocol,
                 'uid' => $user['user_id'],
             ]);
             $serviceId = $db->lastInsertId();
 
-            // 3. Insert Network Account (PPPoE Secret):
+            // 3. Insert Network Account (PPPoE Secret / Hotspot User):
             // Free stays active; Paid awaits Recharge/Renew (or Suspended Pool if configured).
             require_once __DIR__ . '/../lib/MikrotikSyncService.php';
             $cutoffPolicy = MikrotikSyncService::resolveCutoffPolicy((int)$tenantId, null, $deviceId ? (int)$deviceId : null);
-            $initialNetStatus = ($isFreeCategory || $cutoffPolicy['hasPool']) ? 'active' : 'disabled';
+            $initialNetStatus = ($isFreeCategory || ($protocol === 'pppoe' && $cutoffPolicy['hasPool'])) ? 'active' : 'disabled';
 
             $stmtNet = $db->prepare("INSERT INTO customer_network_accounts 
                 (tenant_id, customer_id, network_device_id, protocol, username, password, status, is_online)
-                VALUES (:tid, :cid, :did, 'pppoe', :uname, :pwd, :nst, 0)");
+                VALUES (:tid, :cid, :did, :proto, :uname, :pwd, :nst, 0)");
             $stmtNet->execute([
                 'tid' => $tenantId,
                 'cid' => $customerId,
                 'did' => $deviceId,
+                'proto' => $protocol,
                 'uname' => $username,
                 'pwd' => $password,
                 'nst' => $initialNetStatus,
@@ -1242,9 +1272,14 @@ require_once __DIR__ . '/../lib/RedisClient.php';
             $leaseToken = trim($data['leaseToken'] ?? $data['lease_token'] ?? $data['session_token'] ?? '');
             CustomerIdReservationService::markUsed($db, $customerCode, $leaseToken ?: null);
 
-            // Auto-provision PPPoE secret on MikroTik Router only if caller has pppoe_create permission
+            // Auto-provision account on MikroTik Router when permitted
             $provisionRes = ['success' => false, 'message' => ''];
-            if (HierarchySecurityService::hasPermission((int)$user['user_id'], 'pppoe_create')) {
+            $canProvision = HierarchySecurityService::hasPermission((int)$user['user_id'], 'pppoe_create')
+                || ($protocol === 'hotspot' && (
+                    HierarchySecurityService::hasPermission((int)$user['user_id'], 'hotspot_manage') ||
+                    HierarchySecurityService::hasPermission((int)$user['user_id'], 'hotspot_generate_card')
+                ));
+            if ($canProvision) {
                 try {
                     $provisionRes = MikrotikSyncService::provisionCustomerSecret($db, (int)$customerId, (int)$tenantId);
                 } catch (\Throwable $mkErr) {
@@ -2017,17 +2052,21 @@ require_once __DIR__ . '/../lib/RedisClient.php';
                 if (!$router) continue;
                 $api = MikrotikSyncService::connect($router, 2);
                 if (!$api) continue;
-                foreach (array_unique($usernames) as $uname) {
-                    try {
-                        $actives = $api->comm('/ppp/active/print', ['?name' => $uname]);
-                        if (!empty($actives[0]['.id'])) {
-                            $api->comm('/ppp/active/remove', ['.id' => $actives[0]['.id']]);
-                        }
-                        $secrets = $api->comm('/ppp/secret/print', ['?name' => $uname]);
-                        if (!empty($secrets[0]['.id'])) {
-                            $api->comm('/ppp/secret/remove', ['.id' => $secrets[0]['.id']]);
-                        }
-                    } catch (\Throwable $ignore) {}
+                try {
+                    foreach (array_unique($usernames) as $uname) {
+                        try {
+                            $actives = $api->comm('/ppp/active/print', ['?name' => $uname]);
+                            if (!empty($actives[0]['.id'])) {
+                                $api->comm('/ppp/active/remove', ['.id' => $actives[0]['.id']]);
+                            }
+                            $secrets = $api->comm('/ppp/secret/print', ['?name' => $uname]);
+                            if (!empty($secrets[0]['.id'])) {
+                                $api->comm('/ppp/secret/remove', ['.id' => $secrets[0]['.id']]);
+                            }
+                        } catch (\Throwable $ignore) {}
+                    }
+                } finally {
+                    $api->disconnect();
                 }
             }
         } catch (\Throwable $mtErr) {
@@ -2548,8 +2587,8 @@ require_once __DIR__ . '/../lib/RedisClient.php';
     }
 
     public static function refreshOnu(string $id): void {
-        $user = AuthMiddleware::requireAuth();
-        HierarchySecurityService::requirePermission((int)$user['user_id'], 'customer_view');
+        $user = AuthMiddleware::requireStaffAuth();
+        HierarchySecurityService::requirePermission((int)$user['user_id'], 'pppoe_manage');
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
@@ -2572,6 +2611,92 @@ require_once __DIR__ . '/../lib/RedisClient.php';
         }
 
         Response::json($res);
+    }
+
+    public static function onuHistory(string $id): void {
+        $user = AuthMiddleware::requireStaffAuth();
+        HierarchySecurityService::requirePermission((int)$user['user_id'], 'pppoe_manage');
+        $tenantId = AuthMiddleware::getTenantId();
+        $db = Database::getConnection();
+
+        $realCid = self::getRealCustomerId($db, $id, $tenantId, ($user['role'] ?? '') === 'saas_admin', (int)$user['user_id']);
+        if (!$realCid) {
+            Response::error('Customer not found', 404);
+            return;
+        }
+
+        $days = isset($_GET['days']) ? max(1, min(30, (int)$_GET['days'])) : 15;
+
+        $cStmt = $db->prepare("SELECT c.tenant_id AS c_tid, na.username, na.mac_address
+            FROM customers c
+            LEFT JOIN customer_network_accounts na ON na.customer_id = c.customer_id
+            WHERE c.customer_id = :cid LIMIT 1");
+        $cStmt->execute(['cid' => $realCid]);
+        $cust = $cStmt->fetch(PDO::FETCH_ASSOC);
+        $custTenant = (int)($cust['c_tid'] ?? $tenantId ?? 0);
+        $effTid = (int)($tenantId ?: $custTenant);
+
+        $targetMac = !empty($cust['mac_address']) ? strtoupper(str_replace(['-', '.', ' '], ':', trim((string)$cust['mac_address']))) : '';
+        $targetUser = trim((string)($cust['username'] ?? ''));
+
+        $clauses = [];
+        $params = ['tid' => $effTid, 'ctid' => $custTenant];
+        if ($targetMac !== '') {
+            $clauses[] = "(o.router_mac = :rmac OR o.mac_address = :mmac)";
+            $params['rmac'] = $targetMac;
+            $params['mmac'] = $targetMac;
+        }
+        if ($targetUser !== '') {
+            $clauses[] = "(o.pppoe_username IS NOT NULL AND LOWER(o.pppoe_username) = LOWER(:uname))";
+            $params['uname'] = $targetUser;
+        }
+
+        require_once __DIR__ . '/../lib/OltLaserHistoryService.php';
+
+        $matchedOnu = [];
+        if (!empty($clauses)) {
+            $sql = "SELECT o.* FROM olt_onus o
+                    WHERE (o.tenant_id = :tid OR o.tenant_id = :ctid)
+                      AND (" . implode(' OR ', $clauses) . ")
+                    LIMIT 1";
+            $st = $db->prepare($sql);
+            $st->execute($params);
+            $matchedOnu = $st->fetch(PDO::FETCH_ASSOC) ?: [];
+        }
+
+        if (!empty($matchedOnu)) {
+            OltLaserHistoryService::seedInitialPointIfMissing($db, $matchedOnu);
+        }
+
+        $history = OltLaserHistoryService::getCustomerHistory($db, $effTid, $custTenant, $matchedOnu, $days);
+
+        Response::json([
+            'success' => true,
+            'data' => $history,
+        ]);
+    }
+
+    public static function highTraffic(): void {
+        $user = AuthMiddleware::requireStaffAuth();
+        $tenantId = AuthMiddleware::getTenantId();
+        $db = Database::getConnection();
+
+        require_once __DIR__ . '/../lib/MonthlyTrafficService.php';
+        $effTid = ($tenantId !== null && (int)$tenantId > 0) ? (int)$tenantId : null;
+
+        $report = MonthlyTrafficService::getHighTrafficReport($db, $user, $effTid, [
+            'month' => $_GET['month'] ?? null,
+            'serverId' => $_GET['serverId'] ?? 'all',
+            'minGb' => $_GET['minGb'] ?? 0,
+            'sort' => $_GET['sort'] ?? 'total',
+            'limit' => $_GET['limit'] ?? 50,
+            'search' => $_GET['search'] ?? '',
+        ]);
+
+        Response::json([
+            'success' => true,
+            'data' => $report,
+        ]);
     }
 
     public static function provisionSecret(string $id): void {
@@ -3410,18 +3535,6 @@ require_once __DIR__ . '/../lib/RedisClient.php';
         $rows = $stmt->fetchAll();
 
         $customers = array_map(function($r) {
-            $uLookup = strtolower(trim((string)($row['username'] ?? '')));
-            $mLookup = strtoupper(str_replace(['-', '.', ' '], ':', trim((string)($row['mac_address'] ?? ''))));
-            $matchedOnu = ($uLookup !== '' && isset($onuByUser[$uLookup]))
-                ? $onuByUser[$uLookup]
-                : (($mLookup !== '' && isset($onuByMac[$mLookup])) ? $onuByMac[$mLookup] : null);
-            $onuIdShort = $matchedOnu
-                ? (str_contains((string)($matchedOnu['onu_id'] ?? ''), ':') ? explode(':', (string)$matchedOnu['onu_id'])[1] : (string)($matchedOnu['onu_id'] ?? ''))
-                : null;
-            $ponLabel = $matchedOnu
-                ? trim((string)($matchedOnu['pon_port_name'] ?: ('PON ' . ($matchedOnu['pon_port'] ?? '')))) . ($onuIdShort ? " (#{$onuIdShort})" : '')
-                : null;
-
             return [
                 'customerId' => (string)$r['customer_id'],
                 'tenantId' => (string)$r['tenant_id'],

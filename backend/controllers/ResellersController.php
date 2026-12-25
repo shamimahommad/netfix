@@ -20,7 +20,7 @@ class ResellersController {
     }
 
     public static function index(): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = AuthMiddleware::requireStaffAuth();
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
         self::requireResellerModule($tenantId ? (string)$tenantId : null, $db);
@@ -446,12 +446,22 @@ class ResellersController {
         $callerRole = strtolower((string)($currentUser['role'] ?? ''));
         $targetRole = strtolower((string)($targetUser['role'] ?? ''));
         $isSuperAdmin = ($callerRole === 'saas_admin');
+        $isPrimaryIspAdmin = in_array($callerRole, ['admin', 'isp_admin', 'tenant_admin'], true);
         $isTenantAdmin = in_array($callerRole, ['admin', 'isp_admin', 'manager', 'tenant_admin'], true);
 
-        // Security check: enforce tenant isolation and block touching saas_admin by non-saas_admin
+        // Security check: enforce tenant isolation, permission check, and strict privilege dominance
         if (!$isSuperAdmin) {
             if ($targetRole === 'saas_admin' || empty($targetUser['tenant_id']) || (string)$targetUser['tenant_id'] !== (string)$tenantId) {
                 Response::error('Access denied for this user', 403);
+            }
+            if (!$isTenantAdmin && !HierarchySecurityService::hasPermission((int)$currentUser['user_id'], 'can_manage_sub_tier')) {
+                Response::error('Permission denied: sub-tier management permission required', 403);
+            }
+            if (!$isPrimaryIspAdmin && in_array($targetRole, ['admin', 'isp_admin', 'tenant_admin'], true)) {
+                Response::error('Forbidden: cannot modify an administrator account', 403);
+            }
+            if ($callerRole === 'manager' && $targetRole === 'manager' && (int)$currentUser['user_id'] !== (int)$targetUser['user_id']) {
+                Response::error('Forbidden: cannot modify a peer manager account', 403);
             }
             if (!$isTenantAdmin && !HierarchySecurityService::canAccessUser((int)$currentUser['user_id'], (int)$targetUser['user_id'])) {
                 Response::error('Permission denied to update this user', 403);
@@ -532,15 +542,17 @@ class ResellersController {
             $params['status'] = $reqStatus;
         }
 
-        // Role & Role Level (strictly enforce hierarchy dominance; never elevate to admin)
-        $roleLevels = ($isSuperAdmin || $isTenantAdmin)
+        // Role & Role Level (strictly enforce hierarchy dominance; never elevate to admin/peer)
+        $roleLevels = ($isSuperAdmin || $isPrimaryIspAdmin)
             ? ['isp_admin' => 90, 'manager' => 85, 'reseller' => 80, 'sub_reseller' => 60, 'dealer' => 40, 'agent' => 20]
-            : ['sub_reseller' => 60, 'dealer' => 40, 'agent' => 20];
+            : ($callerRole === 'manager'
+                ? ['reseller' => 80, 'sub_reseller' => 60, 'dealer' => 40, 'agent' => 20]
+                : ['sub_reseller' => 60, 'dealer' => 40, 'agent' => 20]);
         if (!empty($data['role'])) {
             $reqRole = strtolower(trim((string)$data['role']));
             $callerLvl = HierarchySecurityService::getHierarchyLevel($callerRole);
             $targetHierarchyLvl = HierarchySecurityService::getHierarchyLevel($reqRole);
-            if (!isset($roleLevels[$reqRole]) || (!$isSuperAdmin && !$isTenantAdmin && $targetHierarchyLvl <= $callerLvl)) {
+            if (!isset($roleLevels[$reqRole]) || (!$isSuperAdmin && !$isPrimaryIspAdmin && $targetHierarchyLvl <= $callerLvl)) {
                 Response::error('Forbidden role assignment', 403);
             }
             $fields[] = "role = :role";
@@ -632,10 +644,27 @@ class ResellersController {
             Response::error('User not found', 404);
         }
 
-        $callerRole = $currentUser['role'] ?? '';
+        $callerRole = strtolower((string)($currentUser['role'] ?? ''));
+        $targetRole = strtolower((string)($targetUser['role'] ?? ''));
         $isSuperAdmin = ($callerRole === 'saas_admin');
-        if (!$isSuperAdmin && !HierarchySecurityService::canAccessUser((int)$currentUser['user_id'], (int)$targetUser['user_id'])) {
-            Response::error('Permission denied to reset password for this user', 403);
+        $isPrimaryIspAdmin = in_array($callerRole, ['admin', 'isp_admin', 'tenant_admin'], true);
+        $isTenantAdmin = in_array($callerRole, ['admin', 'isp_admin', 'manager', 'tenant_admin'], true);
+        if (!$isSuperAdmin) {
+            if ($targetRole === 'saas_admin' || empty($targetUser['tenant_id']) || (string)$targetUser['tenant_id'] !== (string)$tenantId) {
+                Response::error('Permission denied to reset password for this user', 403);
+            }
+            if (!$isTenantAdmin && !HierarchySecurityService::hasPermission((int)$currentUser['user_id'], 'can_manage_sub_tier')) {
+                Response::error('Permission denied: sub-tier management permission required', 403);
+            }
+            if (!$isPrimaryIspAdmin && in_array($targetRole, ['admin', 'isp_admin', 'tenant_admin'], true)) {
+                Response::error('Forbidden: cannot reset administrator password', 403);
+            }
+            if ($callerRole === 'manager' && $targetRole === 'manager' && (int)$currentUser['user_id'] !== (int)$targetUser['user_id']) {
+                Response::error('Forbidden: cannot reset peer manager password', 403);
+            }
+            if (!HierarchySecurityService::canAccessUser((int)$currentUser['user_id'], (int)$targetUser['user_id'])) {
+                Response::error('Permission denied to reset password for this user', 403);
+            }
         }
 
         $newHash = password_hash($password, PASSWORD_BCRYPT);
@@ -687,9 +716,17 @@ class ResellersController {
 
         $callerRole = strtolower((string)($currentUser['role'] ?? ''));
         $targetRole = strtolower((string)($targetUser['role'] ?? ''));
+        $isPrimaryIspAdmin = in_array($callerRole, ['admin', 'isp_admin', 'tenant_admin'], true);
+        $isTenantAdmin = in_array($callerRole, ['admin', 'isp_admin', 'manager', 'tenant_admin'], true);
         if ($callerRole !== 'saas_admin') {
             if ($targetRole === 'saas_admin' || empty($targetUser['tenant_id']) || (string)$targetUser['tenant_id'] !== (string)$tenantId) {
                 Response::error('Access denied', 403);
+            }
+            if (!$isTenantAdmin && !HierarchySecurityService::hasPermission((int)$currentUser['user_id'], 'can_manage_sub_tier')) {
+                Response::error('Permission denied: sub-tier management permission required', 403);
+            }
+            if (!$isPrimaryIspAdmin && in_array($targetRole, ['admin', 'isp_admin', 'tenant_admin', 'manager'], true)) {
+                Response::error('Forbidden: cannot change administrator status', 403);
             }
             if ((int)$currentUser['user_id'] === (int)$targetUser['user_id'] || !HierarchySecurityService::canAccessUser((int)$currentUser['user_id'], (int)$targetUser['user_id'])) {
                 Response::error('Access denied', 403);
@@ -742,9 +779,13 @@ class ResellersController {
         }
 
         $callerRole = strtolower((string)($currentUser['role'] ?? ''));
+        $isTenantAdmin = in_array($callerRole, ['admin', 'isp_admin', 'manager', 'tenant_admin'], true);
         if ($callerRole !== 'saas_admin') {
             if (empty($targetUser['tenant_id']) || (string)$targetUser['tenant_id'] !== (string)$tenantId) {
                 Response::error('Access denied', 403);
+            }
+            if (!$isTenantAdmin && !HierarchySecurityService::hasPermission((int)$currentUser['user_id'], 'can_manage_sub_tier')) {
+                Response::error('Permission denied: sub-tier management permission required', 403);
             }
             if ((int)$currentUser['user_id'] === (int)$targetUser['user_id'] || !HierarchySecurityService::canAccessUser((int)$currentUser['user_id'], (int)$targetUser['user_id'])) {
                 Response::error('Access denied', 403);
@@ -781,28 +822,41 @@ class ResellersController {
                    'id' => $userId,
                ]);
 
-            // 3. Delete user-specific child records
+            // 2. Check immutable financial history before deciding soft-archive vs hard delete
+            $chkHist = $db->prepare("SELECT
+                (SELECT COUNT(*) FROM wallet_ledger WHERE user_id = :u1) +
+                (SELECT COUNT(*) FROM wallet_transactions WHERE user_id = :u2) +
+                (SELECT COUNT(*) FROM reseller_ledger WHERE user_id = :u3) +
+                (SELECT COUNT(*) FROM commission_logs WHERE user_id = :u4) +
+                (SELECT COUNT(*) FROM wallets WHERE user_id = :u5 AND ABS(balance) > 0.001)");
+            $chkHist->execute(['u1' => $userId, 'u2' => $userId, 'u3' => $userId, 'u4' => $userId, 'u5' => $userId]);
+            $hasFinancialHistory = ((int)$chkHist->fetchColumn()) > 0;
+
+            // 3. Remove active permissions & tier assignments
             $db->prepare("DELETE FROM user_permissions WHERE user_id = :id")->execute(['id' => $userId]);
             $db->prepare("DELETE FROM tier_packages WHERE user_id = :id")->execute(['id' => $userId]);
             $db->prepare("DELETE FROM reseller_plan_permission WHERE user_id = :id")->execute(['id' => $userId]);
             try {
                 $db->prepare("DELETE FROM reseller_zone_permission WHERE user_id = :id")->execute(['id' => $userId]);
             } catch (Throwable $ignored) {}
-            $db->prepare("DELETE FROM wallets WHERE user_id = :id")->execute(['id' => $userId]);
-            $db->prepare("DELETE FROM wallet_ledger WHERE user_id = :id")->execute(['id' => $userId]);
-            $db->prepare("DELETE FROM wallet_transactions WHERE user_id = :id")->execute(['id' => $userId]);
-            $db->prepare("DELETE FROM reseller_ledger WHERE user_id = :id")->execute(['id' => $userId]);
-            $db->prepare("DELETE FROM commission_logs WHERE user_id = :id")->execute(['id' => $userId]);
-            $db->prepare("DELETE FROM login_logs WHERE user_id = :id")->execute(['id' => $userId]);
 
-            // 4. Nullify historical references in invoices and transactions
-            $db->prepare("UPDATE invoices SET charged_user_id = NULL WHERE charged_user_id = :id")->execute(['id' => $userId]);
-            $db->prepare("UPDATE invoices SET collected_by = NULL WHERE collected_by = :id")->execute(['id' => $userId]);
-            $db->prepare("UPDATE transactions SET initiator_user_id = NULL WHERE initiator_user_id = :id")->execute(['id' => $userId]);
-            $db->prepare("UPDATE transactions SET collector_user_id = NULL WHERE collector_user_id = :id")->execute(['id' => $userId]);
-
-            // 5. Permanently delete user from users table
-            $db->prepare("DELETE FROM users WHERE user_id = :id")->execute(['id' => $userId]);
+            if ($hasFinancialHistory) {
+                // Soft-archive user to preserve immutable double-entry ledger & audit trails
+                $archSuffix = '_archived_' . $userId . '_' . time();
+                $db->prepare("UPDATE users
+                    SET status = 'inactive',
+                        username = CONCAT(LEFT(username, 60), :suf),
+                        email = CONCAT('archived_', user_id, '_', UNIX_TIMESTAMP(), '@archived.local'),
+                        password_hash = '',
+                        password_changed_at = NOW(),
+                        updated_at = NOW()
+                    WHERE user_id = :id")
+                   ->execute(['suf' => $archSuffix, 'id' => $userId]);
+            } else {
+                $db->prepare("DELETE FROM wallets WHERE user_id = :id")->execute(['id' => $userId]);
+                $db->prepare("DELETE FROM login_logs WHERE user_id = :id")->execute(['id' => $userId]);
+                $db->prepare("DELETE FROM users WHERE user_id = :id")->execute(['id' => $userId]);
+            }
 
             $db->commit();
         } catch (\Throwable $e) {
@@ -1333,7 +1387,8 @@ class ResellersController {
         } catch (DomainException $de) {
             Response::error($de->getMessage(), 400);
         } catch (Throwable $e) {
-            Response::error("Failed to update permissions: " . $e->getMessage(), 500);
+            error_log('updatePlanPermissions error: ' . $e->getMessage());
+            Response::error('Failed to update permissions. Please try again later.', 500);
         }
     }
 
@@ -1416,6 +1471,8 @@ class ResellersController {
         }
 
         $callerRole = strtolower($currentUser['role'] ?? '');
+        $targetRole = strtolower((string)($targetUser['role'] ?? ''));
+        $isPrimaryIspAdmin = in_array($callerRole, ['admin', 'isp_admin', 'tenant_admin', 'saas_admin', 'super_admin'], true);
         $isLevel0 = in_array($callerRole, ['admin', 'isp_admin', 'manager', 'tenant_admin', 'saas_admin', 'super_admin'], true);
         if (!$isLevel0) {
             HierarchySecurityService::requirePermission((int)$currentUser['user_id'], 'can_manage_permissions');
@@ -1424,8 +1481,16 @@ class ResellersController {
             }
         }
 
-        if ($callerRole !== 'saas_admin' && (empty($targetUser['tenant_id']) || (string)$targetUser['tenant_id'] !== (string)$tenantId || strtolower((string)($targetUser['role'] ?? '')) === 'saas_admin')) {
-            Response::error('Access denied', 403);
+        if ($callerRole !== 'saas_admin' && $callerRole !== 'super_admin') {
+            if (empty($targetUser['tenant_id']) || (string)$targetUser['tenant_id'] !== (string)$tenantId || in_array($targetRole, ['saas_admin', 'super_admin'], true)) {
+                Response::error('Access denied', 403);
+            }
+            if ((int)$currentUser['user_id'] === $targetUserId) {
+                Response::error('Access denied: Cannot modify your own permissions', 403);
+            }
+            if (!$isPrimaryIspAdmin && in_array($targetRole, ['admin', 'isp_admin', 'tenant_admin', 'manager'], true)) {
+                Response::error('Forbidden: Only primary ISP administrator can modify administrator or manager permissions', 403);
+            }
         }
 
         $input = json_decode(file_get_contents('php://input'), true) ?: [];

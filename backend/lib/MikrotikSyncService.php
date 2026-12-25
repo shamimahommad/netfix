@@ -8,6 +8,7 @@
 require_once __DIR__ . '/RouterosAPI.php';
 require_once __DIR__ . '/MikrotikRestClient.php';
 require_once __DIR__ . '/PppoeLogStore.php';
+require_once __DIR__ . '/MonthlyTrafficService.php';
 
 class MikrotikSyncService {
     /**
@@ -154,7 +155,41 @@ class MikrotikSyncService {
         return $detected ?? ($currentPort > 0 ? $currentPort : null);
     }
 
+    private static function markRouterReachability(int $routerId, bool $online, ?string $prevStatus = null): void {
+        if ($routerId <= 0) {
+            return;
+        }
+        require_once __DIR__ . '/RedisClient.php';
+        $offlineKey = "router:unreachable:{$routerId}";
+        $offlineFile = __DIR__ . '/../cache/router_' . $routerId . '_unreachable.txt';
+
+        if ($online) {
+            RedisClient::cacheDel($offlineKey, $offlineFile);
+            if ($prevStatus === 'offline') {
+                try {
+                    require_once __DIR__ . '/../config/database.php';
+                    $db = Database::getConnection();
+                    $db->prepare("UPDATE network_devices SET status = 'active', last_sync_at = NOW() WHERE network_device_id = :id AND status = 'offline'")
+                        ->execute(['id' => $routerId]);
+                } catch (\Throwable $ignored) {}
+            }
+            return;
+        }
+
+        RedisClient::cacheSet($offlineKey, (string)time(), 120, $offlineFile);
+        if ($prevStatus === null || $prevStatus === 'active') {
+            try {
+                require_once __DIR__ . '/../config/database.php';
+                $db = Database::getConnection();
+                $db->prepare("UPDATE network_devices SET status = 'offline', last_sync_at = NOW() WHERE network_device_id = :id AND status = 'active'")
+                    ->execute(['id' => $routerId]);
+            } catch (\Throwable $ignored) {}
+        }
+    }
+
     private static function finalizeConnectedClient(object $client, array $router, bool $force = false): object {
+        $routerId = (int)($router['network_device_id'] ?? $router['id'] ?? 0);
+        self::markRouterReachability($routerId, true, $router['status'] ?? null);
         self::syncWinboxPort($client, $router, $force);
         return $client;
     }
@@ -171,9 +206,11 @@ class MikrotikSyncService {
         $offlineKey = "router:unreachable:{$routerId}";
         $offlineFile = __DIR__ . '/../cache/router_' . $routerId . '_unreachable.txt';
 
-        // 1. Fast path: If recently verified offline (< 15 seconds) and not forced, return immediately
-        if (!$force && $routerId > 0 && RedisClient::cacheGet($offlineKey, $offlineFile, 15) !== null) {
-            return null;
+        // 1. Fast path: If recently verified offline (< 120 seconds) or DB already offline and not forced, return immediately
+        if (!$force && $routerId > 0) {
+            if (($router['status'] ?? '') === 'offline' || RedisClient::cacheGet($offlineKey, $offlineFile, 120) !== null) {
+                return null;
+            }
         }
 
         $user = $router['api_username'] ?: 'admin';
@@ -195,7 +232,7 @@ class MikrotikSyncService {
                 : ((in_array($port, [80, 443, 8080, 50000], true)) ? $port : 80);
             $fp = @fsockopen($ip, $restPort, $errno, $errstr, $preflightTimeout);
             if (!$fp) {
-                if ($routerId > 0) RedisClient::cacheSet($offlineKey, (string)time(), 15, $offlineFile);
+                self::markRouterReachability($routerId, false, $router['status'] ?? null);
                 return null;
             }
             fclose($fp);
@@ -212,7 +249,7 @@ class MikrotikSyncService {
             $apiPort = $port > 0 ? $port : ($explicitApiType === 'api-ssl' ? 8729 : 8728);
             $fp = @fsockopen($ip, $apiPort, $errno, $errstr, $preflightTimeout);
             if (!$fp) {
-                if ($routerId > 0) RedisClient::cacheSet($offlineKey, (string)time(), 15, $offlineFile);
+                self::markRouterReachability($routerId, false, $router['status'] ?? null);
                 return null;
             }
             fclose($fp);
@@ -246,9 +283,7 @@ class MikrotikSyncService {
         $reachable = $portReachable || $webPortReachable;
 
         if (!$reachable) {
-            if ($routerId > 0) {
-                RedisClient::cacheSet($offlineKey, (string)time(), 15, $offlineFile);
-            }
+            self::markRouterReachability($routerId, false, $router['status'] ?? null);
             return null;
         }
 
@@ -330,15 +365,69 @@ class MikrotikSyncService {
         $router = self::getRouter($db, $customerId, $tenantId);
         if (!$router) return;
 
-        // Fast bail-out: If router is known offline in DB, skip live socket check immediately
+        // Fast bail-out: If router is offline/unreachable, mark customer offline immediately without waiting
         if (($router['status'] ?? '') === 'offline') {
+            $net['is_online'] = 0;
+            $net['uptime_seconds'] = 0;
             return;
         }
 
         $api = self::connect($router, 1);
-        if (!$api) return;
+        if (!$api) {
+            $net['is_online'] = 0;
+            $net['uptime_seconds'] = 0;
+            return;
+        }
 
+        $isHotspot = (strtolower(trim((string)($net['protocol'] ?? 'pppoe'))) === 'hotspot');
         try {
+            if ($isHotspot) {
+                $activeList = $api->comm('/ip/hotspot/active/print', ['?user' => $username]);
+                if (!empty($activeList[0]['address'])) {
+                    $act = $activeList[0];
+                    $net['is_online'] = 1;
+                    $net['current_ip'] = $act['address'];
+                    $net['mac_address'] = $act['mac-address'] ?? $net['mac_address'];
+                    $net['uptime_seconds'] = self::parseUptime($act['uptime'] ?? '');
+                    $net['download_bytes'] = (float)($act['bytes-out'] ?? 0);
+                    $net['upload_bytes'] = (float)($act['bytes-in'] ?? 0);
+
+                    $db->prepare("UPDATE customer_network_accounts 
+                        SET is_online = 1, current_ip = :ip, mac_address = :mac, uptime_seconds = :uptime,
+                            upload_bytes = COALESCE(:up, upload_bytes),
+                            download_bytes = COALESCE(:down, download_bytes),
+                            last_online_at = NOW()
+                        WHERE customer_id = :cid")
+                       ->execute([
+                           'ip' => $net['current_ip'],
+                           'mac' => $net['mac_address'],
+                           'uptime' => $net['uptime_seconds'],
+                           'up' => $net['upload_bytes'],
+                           'down' => $net['download_bytes'],
+                           'cid' => $customerId,
+                       ]);
+                    if (!empty($net['tenant_id']) && (!empty($net['download_bytes']) || !empty($net['upload_bytes']))) {
+                        MonthlyTrafficService::recordSamples($db, [[
+                            'tenant_id' => (int)$net['tenant_id'],
+                            'customer_id' => (int)$customerId,
+                            'network_account_id' => !empty($net['network_account_id']) ? (int)$net['network_account_id'] : null,
+                            'download_bytes' => $net['download_bytes'] ?? 0,
+                            'upload_bytes' => $net['upload_bytes'] ?? 0,
+                        ]]);
+                    }
+                } else {
+                    $net['is_online'] = 0;
+                    $net['uptime_seconds'] = 0;
+                    $hsUsers = $api->comm('/ip/hotspot/user/print', ['?name' => $username]);
+                    if (!empty($hsUsers[0]) && empty($net['mac_address']) && !empty($hsUsers[0]['mac-address'])) {
+                        $net['mac_address'] = $hsUsers[0]['mac-address'];
+                    }
+                    $db->prepare("UPDATE customer_network_accounts SET is_online = 0, uptime_seconds = 0, mac_address = COALESCE(:mac, mac_address) WHERE customer_id = :cid")
+                       ->execute(['mac' => $net['mac_address'] ?? null, 'cid' => $customerId]);
+                }
+                return;
+            }
+
             $activeList = $api->comm('/ppp/active/print', ['?name' => $username]);
             if (!empty($activeList) && isset($activeList[0]['address'])) {
                 $act = $activeList[0];
@@ -360,10 +449,13 @@ class MikrotikSyncService {
                     $net['upload_bytes'] = (float)($iface[0]['rx-byte'] ?? 0);
                 }
 
-                // Query secret to get last logout time and disconnect reason even while currently online
+                // Query secret to get last logout time, disconnect reason, and MAC binding (caller-id)
                 $secList = $api->comm('/ppp/secret/print', ['?name' => $username]);
                 if (!empty($secList[0])) {
                     $sec = $secList[0];
+                    $boundCaller = trim((string)($sec['caller-id'] ?? ''));
+                    $net['has_caller_id'] = ($boundCaller !== '');
+                    $net['caller_id'] = ($boundCaller !== '') ? $boundCaller : null;
                     if (!empty($sec['last-logged-out'])) {
                         $parsedOff = self::parseRouterDate($sec['last-logged-out']);
                         if ($parsedOff) {
@@ -394,6 +486,15 @@ class MikrotikSyncService {
                     'reason' => $net['last_disconnect_reason'] ?? null,
                     'cid' => $customerId,
                 ]);
+                if (!empty($net['tenant_id']) && (!empty($net['download_bytes']) || !empty($net['upload_bytes']))) {
+                    MonthlyTrafficService::recordSamples($db, [[
+                        'tenant_id' => (int)$net['tenant_id'],
+                        'customer_id' => (int)$customerId,
+                        'network_account_id' => !empty($net['network_account_id']) ? (int)$net['network_account_id'] : null,
+                        'download_bytes' => $net['download_bytes'] ?? 0,
+                        'upload_bytes' => $net['upload_bytes'] ?? 0,
+                    ]]);
+                }
             } else {
                 $net['is_online'] = 0;
                 $net['uptime_seconds'] = 0; // Strictly 0 when offline
@@ -402,6 +503,9 @@ class MikrotikSyncService {
                 $secList = $api->comm('/ppp/secret/print', ['?name' => $username]);
                 if (!empty($secList[0])) {
                     $sec = $secList[0];
+                    $boundCaller = trim((string)($sec['caller-id'] ?? ''));
+                    $net['has_caller_id'] = ($boundCaller !== '');
+                    $net['caller_id'] = ($boundCaller !== '') ? $boundCaller : null;
                     if (!empty($sec['last-logged-out'])) {
                         $parsedOff = self::parseRouterDate($sec['last-logged-out']);
                         if ($parsedOff) {
@@ -433,8 +537,8 @@ class MikrotikSyncService {
                    ]);
             }
 
-            // If last_offline_at is still empty or invalid, populate from secret
-            if (empty($net['last_offline_at']) || str_starts_with($net['last_offline_at'], '1970') || str_starts_with($net['last_offline_at'], '0000')) {
+            // If last_offline_at is still empty or invalid, only reuse already-queried secret (avoid duplicate login/query)
+            if (empty($secList) && (empty($net['last_offline_at']) || str_starts_with($net['last_offline_at'], '1970') || str_starts_with($net['last_offline_at'], '0000'))) {
                 $secList = $api->comm('/ppp/secret/print', ['?name' => $username]);
                 if (!empty($secList[0])) {
                     if (!empty($secList[0]['last-logged-out'])) {
@@ -501,6 +605,7 @@ class MikrotikSyncService {
     public static function syncCustomer(PDO $db, $customerId, ?int $tenantId = null, bool $allowProvision = false): array {
         // Fetch customer and network account
         $stmt = $db->prepare("SELECT c.*, na.username, na.password, na.mac_address, na.current_ip, na.network_device_id, na.protocol, cs.access_profile_id, cs.expires_at, cs.status as service_status, COALESCE(ap.mikrotik_profile_name, ap.profile_name) as profile_name,
+                ap.download_speed_kbps, ap.upload_speed_kbps, ap.validity_days, ap.validity_hours, ap.data_volume_type, ap.data_volume_gb,
                 sa.name as area_name, sub.name as sub_area_name
             FROM customers c
             LEFT JOIN customer_network_accounts na ON na.customer_id = c.customer_id
@@ -548,9 +653,10 @@ class MikrotikSyncService {
             ];
         }
 
+        $isHotspot = (strtolower(trim((string)($cust['protocol'] ?? 'pppoe'))) === 'hotspot');
         $lines = [];
         $lines[] = "Router: {$router['device_name']} ({$router['management_ip']})";
-        $lines[] = "Target User: {$username}";
+        $lines[] = "Target User: {$username} (" . ($isHotspot ? 'Hotspot' : 'PPPoE') . ")";
         $lines[] = "---------------------------------------------";
 
         $isOnline = false;
@@ -559,6 +665,144 @@ class MikrotikSyncService {
         $uptime = null;
 
         try {
+            // 1. Hotspot Protocol Sync Branch
+            if ($isHotspot) {
+                require_once __DIR__ . '/HotspotService.php';
+                $actualTenantId = (int)($tenantId ?: $cust['tenant_id']);
+                $custMeta = json_decode((string)($cust['metadata'] ?? '{}'), true) ?: [];
+                $custCat = strtolower(trim((string)($cust['customer_category'] ?? ($custMeta['clientCategory'] ?? 'prepaid'))));
+                $isFreeCat = ($custCat === 'free');
+                $cStatus = strtolower((string)($cust['status'] ?? 'active'));
+                $sStatus = strtolower((string)($cust['service_status'] ?? 'active'));
+                $isLeft = in_array($cStatus, ['cancelled', 'terminated'], true) || $sStatus === 'cancelled';
+                $isSuspended = ($cStatus === 'suspended' || $sStatus === 'suspended');
+                $isExpired = !$isFreeCat && (
+                    strcasecmp((string)($cust['billing_status'] ?? ''), 'Expired') === 0 ||
+                    (!empty($cust['expires_at']) && strtotime($cust['expires_at']) < time())
+                );
+                $isEligibleActive = (!$isLeft && !$isSuspended && !$isExpired);
+
+                $activeList = $api->comm('/ip/hotspot/active/print', ['?user' => $username]);
+                $txBytes = null;
+                $rxBytes = null;
+                if (!empty($activeList[0])) {
+                    $act = $activeList[0];
+                    $isOnline = true;
+                    $currentIp = $act['address'] ?? null;
+                    $callerId = $act['mac-address'] ?? null;
+                    $uptime = $act['uptime'] ?? null;
+                    $txBytes = isset($act['bytes-out']) ? (float)$act['bytes-out'] : null;
+                    $rxBytes = isset($act['bytes-in']) ? (float)$act['bytes-in'] : null;
+                    $lines[] = "Session Status: ONLINE (Hotspot)";
+                    $lines[] = "IP Address: " . ($currentIp ?: 'N/A');
+                    $lines[] = "MAC Address: " . ($callerId ?: 'N/A');
+                    $lines[] = "Active Uptime: " . ($uptime ?: 'N/A');
+                } else {
+                    $lines[] = "Session Status: OFFLINE (No active Hotspot session)";
+                }
+
+                $hsUsers = $api->comm('/ip/hotspot/user/print', ['?name' => $username]);
+                $secretExists = false;
+                $netStatusSync = null;
+                if (!empty($hsUsers[0])) {
+                    $hu = $hsUsers[0];
+                    $secretExists = true;
+                    $isDisabled = ($hu['disabled'] ?? 'false') === 'true';
+                    $hsProf = HotspotService::ensureHotspotProfileOnRouter($api, $cust);
+                    $curProf = trim((string)($hu['profile'] ?? 'default'));
+
+                    if ($isEligibleActive) {
+                        if ($isDisabled || ($hsProf !== '' && strcasecmp($curProf, $hsProf) !== 0)) {
+                            $api->comm('/ip/hotspot/user/set', [
+                                '=.id=' . $hu['.id'],
+                                '=disabled=no',
+                                '=profile=' . $hsProf,
+                            ]);
+                            $isDisabled = false;
+                            $lines[] = "Auto-Restored Hotspot User: ENABLED (Profile: '{$hsProf}')";
+                        }
+                    } else {
+                        if (!$isDisabled) {
+                            HotspotService::kickAndUpdateHotspotUser($api, $username, 'disable');
+                            $isDisabled = true;
+                            $isOnline = false;
+                            $lines[] = "Auto-Disabled Hotspot User: " . ($isLeft ? 'Cancelled' : 'Expired/Suspended');
+                        }
+                    }
+
+                    $netStatusSync = $isDisabled ? 'disabled' : 'active';
+                    $lines[] = "Hotspot User: Found on Router";
+                    $lines[] = "Profile: " . ($hu['profile'] ?? 'default');
+                    $lines[] = "Account State: " . ($isDisabled ? 'DISABLED / SUSPENDED' : 'ENABLED / ACTIVE');
+                    if ($txBytes === null && isset($hu['bytes-out'])) {
+                        $txBytes = (float)$hu['bytes-out'];
+                        $rxBytes = (float)($hu['bytes-in'] ?? 0);
+                    }
+                    if (!$callerId && !empty($hu['mac-address'])) {
+                        $callerId = $hu['mac-address'];
+                    }
+                } elseif ($allowProvision) {
+                    $hsProf = HotspotService::ensureHotspotProfileOnRouter($api, $cust);
+                    $pwd = trim((string)($cust['password'] ?: $username));
+                    $disabledVal = !$isEligibleActive;
+                    HotspotService::upsertHotspotUserOnRouter(
+                        $api,
+                        $username,
+                        $pwd,
+                        $hsProf,
+                        null,
+                        null,
+                        $disabledVal,
+                        self::formatSecretComment($cust)
+                    );
+                    $secretExists = true;
+                    $netStatusSync = $disabledVal ? 'disabled' : 'active';
+                    $lines[] = "Hotspot User: Provisioned on router (profile '{$hsProf}')";
+                } else {
+                    $lines[] = "Hotspot User: NOT FOUND on Router";
+                }
+
+                $db->prepare("UPDATE customer_network_accounts SET
+                    status = COALESCE(:net_status, status),
+                    is_online = :online,
+                    current_ip = :ip,
+                    mac_address = COALESCE(:mac, mac_address),
+                    uptime_seconds = :uptime,
+                    upload_bytes = COALESCE(:up, upload_bytes),
+                    download_bytes = COALESCE(:down, download_bytes),
+                    last_online_at = CASE WHEN :online1 = 1 THEN NOW() ELSE last_online_at END
+                    WHERE customer_id = :cid")
+                   ->execute([
+                       'net_status' => $netStatusSync,
+                       'online' => $isOnline ? 1 : 0,
+                       'ip' => $currentIp,
+                       'mac' => $callerId,
+                       'uptime' => $isOnline ? self::parseUptime($uptime) : 0,
+                       'up' => $rxBytes,
+                       'down' => $txBytes,
+                       'online1' => $isOnline ? 1 : 0,
+                       'cid' => $customerId,
+                   ]);
+
+                return [
+                    'success' => true,
+                    'message' => $secretExists
+                        ? 'MikroTik Hotspot session synchronized successfully'
+                        : "Hotspot user '{$username}' is not provisioned on router {$router['device_name']}",
+                    'data' => [
+                        'username' => $username,
+                        'protocol' => 'hotspot',
+                        'isOnline' => $isOnline,
+                        'secretExists' => $secretExists,
+                        'currentIp' => $currentIp,
+                        'macAddress' => $callerId,
+                        'uptime' => $uptime,
+                        'macBindingStatus' => null,
+                        'mikrotikDetailLines' => $lines,
+                    ],
+                ];
+            }
+
             // 1. Check Active Session
             $activeList = $api->comm('/ppp/active/print', ['?name' => $username]);
             if (!empty($activeList)) {
@@ -866,7 +1110,7 @@ class MikrotikSyncService {
      * Force Disconnect an active PPPoE session from MikroTik
      */
     public static function disconnect(PDO $db, $customerId, ?int $tenantId = null): array {
-        $stmt = $db->prepare("SELECT na.username, c.tenant_id 
+        $stmt = $db->prepare("SELECT na.username, na.protocol, c.tenant_id 
             FROM customer_network_accounts na 
             JOIN customers c ON c.customer_id = na.customer_id 
             WHERE na.customer_id = :cid LIMIT 1");
@@ -874,10 +1118,11 @@ class MikrotikSyncService {
         $row = $stmt->fetch();
 
         if (!$row || empty($row['username'])) {
-            return ['success' => false, 'message' => 'Customer PPPoE account not found'];
+            return ['success' => false, 'message' => 'Customer network account not found'];
         }
 
         $username = trim($row['username']);
+        $isHotspot = (strtolower(trim((string)($row['protocol'] ?? 'pppoe'))) === 'hotspot');
         $router = self::getRouter($db, $customerId, $tenantId ?: (int)$row['tenant_id']);
         if (!$router) {
             return ['success' => false, 'message' => 'No active router configured for this customer'];
@@ -890,29 +1135,49 @@ class MikrotikSyncService {
 
         $disconnected = false;
         try {
-            $activeList = $api->comm('/ppp/active/print', ['?name' => $username]);
-            if (!empty($activeList)) {
-                // Capture final session traffic before terminating session
-                $iface = $api->comm('/interface/print', ['?name' => '<pppoe-' . $username . '>']);
-                if (empty($iface)) {
-                    $iface = $api->comm('/interface/print', ['?name' => 'pppoe-' . $username]);
+            if ($isHotspot) {
+                $activeList = $api->comm('/ip/hotspot/active/print', ['?user' => $username]);
+                if (!empty($activeList)) {
+                    $lastDown = !empty($activeList[0]['bytes-out']) ? (float)$activeList[0]['bytes-out'] : null;
+                    $lastUp = !empty($activeList[0]['bytes-in']) ? (float)$activeList[0]['bytes-in'] : null;
+                    if ($lastDown !== null || $lastUp !== null) {
+                        try {
+                            $db->prepare("UPDATE customer_network_accounts SET upload_bytes = COALESCE(:up, upload_bytes), download_bytes = COALESCE(:down, download_bytes) WHERE customer_id = :cid")
+                               ->execute(['up' => $lastUp, 'down' => $lastDown, 'cid' => $customerId]);
+                        } catch (\Throwable $e) {}
+                    }
+                    foreach ($activeList as $session) {
+                        if (isset($session['.id'])) {
+                            $api->comm('/ip/hotspot/active/remove', ['=.id=' . $session['.id']]);
+                            $disconnected = true;
+                        }
+                    }
                 }
-                $lastDown = !empty($iface[0]['tx-byte']) ? (float)$iface[0]['tx-byte'] : null;
-                $lastUp = !empty($iface[0]['rx-byte']) ? (float)$iface[0]['rx-byte'] : null;
-                if ($lastDown !== null || $lastUp !== null) {
-                    try {
-                        $db->prepare("UPDATE customer_network_accounts SET 
-                            upload_bytes = COALESCE(:up, upload_bytes),
-                            download_bytes = COALESCE(:down, download_bytes)
-                            WHERE customer_id = :cid")
-                           ->execute(['up' => $lastUp, 'down' => $lastDown, 'cid' => $customerId]);
-                    } catch (\Throwable $e) {}
-                }
+            } else {
+                $activeList = $api->comm('/ppp/active/print', ['?name' => $username]);
+                if (!empty($activeList)) {
+                    // Capture final session traffic before terminating session
+                    $iface = $api->comm('/interface/print', ['?name' => '<pppoe-' . $username . '>']);
+                    if (empty($iface)) {
+                        $iface = $api->comm('/interface/print', ['?name' => 'pppoe-' . $username]);
+                    }
+                    $lastDown = !empty($iface[0]['tx-byte']) ? (float)$iface[0]['tx-byte'] : null;
+                    $lastUp = !empty($iface[0]['rx-byte']) ? (float)$iface[0]['rx-byte'] : null;
+                    if ($lastDown !== null || $lastUp !== null) {
+                        try {
+                            $db->prepare("UPDATE customer_network_accounts SET 
+                                upload_bytes = COALESCE(:up, upload_bytes),
+                                download_bytes = COALESCE(:down, download_bytes)
+                                WHERE customer_id = :cid")
+                               ->execute(['up' => $lastUp, 'down' => $lastDown, 'cid' => $customerId]);
+                        } catch (\Throwable $e) {}
+                    }
 
-                foreach ($activeList as $session) {
-                    if (isset($session['.id'])) {
-                        $api->comm('/ppp/active/remove', ['=.id=' . $session['.id']]);
-                        $disconnected = true;
+                    foreach ($activeList as $session) {
+                        if (isset($session['.id'])) {
+                            $api->comm('/ppp/active/remove', ['=.id=' . $session['.id']]);
+                            $disconnected = true;
+                        }
                     }
                 }
             }
@@ -940,7 +1205,7 @@ class MikrotikSyncService {
      * Respects tenant's cutoff action: 'disable_secret' vs 'suspended_profile' (pool)
      */
     public static function toggleSuspend(PDO $db, $customerId, ?int $tenantId = null): array {
-        $stmt = $db->prepare("SELECT c.status, c.billing_status, na.username, c.tenant_id, cs.expires_at,
+        $stmt = $db->prepare("SELECT c.status, c.billing_status, na.username, na.protocol, c.tenant_id, cs.expires_at,
                 COALESCE(ap.mikrotik_profile_name, ap.profile_name) as original_profile_name
             FROM customers c 
             LEFT JOIN customer_network_accounts na ON na.customer_id = c.customer_id 
@@ -961,61 +1226,71 @@ class MikrotikSyncService {
 
         $newStatus = ($cust['status'] === 'suspended') ? 'active' : 'suspended';
         $username = trim($cust['username'] ?? '');
+        $isHotspot = (strtolower(trim((string)($cust['protocol'] ?? 'pppoe'))) === 'hotspot');
 
-        // Update MikroTik Secret if router is accessible
+        // Update MikroTik Secret / Hotspot User if router is accessible
         $router = self::getRouter($db, $customerId, $actualTenantId);
         $routerId = (int)($router['network_device_id'] ?? 0);
         $policy = self::resolveCutoffPolicy($actualTenantId, null, $routerId > 0 ? $routerId : null);
-        $cutoffAction = $policy['cutoffAction'];
+        $cutoffAction = $isHotspot ? 'disable_secret' : $policy['cutoffAction'];
         $suspendedProfile = !empty($policy['suspendedProfile']) ? $policy['suspendedProfile'] : 'MUGDHO_EXPIRED';
 
         if ($router && !empty($username)) {
             $api = self::connect($router, 4);
             if ($api) {
                 try {
-                    $routerProfiles = $api->comm('/ppp/profile/print');
-                    $profileSet = [];
-                    if (is_array($routerProfiles)) {
-                        foreach ($routerProfiles as $rp) {
-                            if (!empty($rp['name'])) {
-                                $profileSet[strtolower(trim($rp['name']))] = $rp['name'];
+                    if ($isHotspot) {
+                        require_once __DIR__ . '/HotspotService.php';
+                        HotspotService::kickAndUpdateHotspotUser(
+                            $api,
+                            $username,
+                            $newStatus === 'suspended' ? 'disable' : 'enable'
+                        );
+                    } else {
+                        $routerProfiles = $api->comm('/ppp/profile/print');
+                        $profileSet = [];
+                        if (is_array($routerProfiles)) {
+                            foreach ($routerProfiles as $rp) {
+                                if (!empty($rp['name'])) {
+                                    $profileSet[strtolower(trim($rp['name']))] = $rp['name'];
+                                }
                             }
                         }
-                    }
-                    $policy = self::resolveCutoffPolicy($actualTenantId, $profileSet, $routerId > 0 ? $routerId : null);
-                    $cutoffAction = $policy['cutoffAction'];
-                    $suspendedProfile = !empty($policy['suspendedProfile']) ? $policy['suspendedProfile'] : 'MUGDHO_EXPIRED';
+                        $policy = self::resolveCutoffPolicy($actualTenantId, $profileSet, $routerId > 0 ? $routerId : null);
+                        $cutoffAction = $policy['cutoffAction'];
+                        $suspendedProfile = !empty($policy['suspendedProfile']) ? $policy['suspendedProfile'] : 'MUGDHO_EXPIRED';
 
-                    $secList = $api->comm('/ppp/secret/print', ['?name' => $username]);
-                    if (!empty($secList)) {
-                        $secId = $secList[0]['.id'];
-                        $setParams = ['=.id=' . $secId];
+                        $secList = $api->comm('/ppp/secret/print', ['?name' => $username]);
+                        if (!empty($secList)) {
+                            $secId = $secList[0]['.id'];
+                            $setParams = ['=.id=' . $secId];
 
-                        if ($newStatus === 'suspended') {
-                            if ($cutoffAction === 'suspended_profile') {
-                                // Transfer to suspended profile / pool
-                                $setParams[] = '=profile=' . $suspendedProfile;
-                                $setParams[] = '=disabled=no';
+                            if ($newStatus === 'suspended') {
+                                if ($cutoffAction === 'suspended_profile') {
+                                    // Transfer to suspended profile / pool
+                                    $setParams[] = '=profile=' . $suspendedProfile;
+                                    $setParams[] = '=disabled=no';
+                                } else {
+                                    // Default: disable secret
+                                    $setParams[] = '=disabled=yes';
+                                }
                             } else {
-                                // Default: disable secret
-                                $setParams[] = '=disabled=yes';
+                                // Unsuspending / Restoring original package profile & enabling secret
+                                $setParams[] = '=disabled=no';
+                                if (!empty($originalProfile)) {
+                                    $setParams[] = '=profile=' . $originalProfile;
+                                }
                             }
-                        } else {
-                            // Unsuspending / Restoring original package profile & enabling secret
-                            $setParams[] = '=disabled=no';
-                            if (!empty($originalProfile)) {
-                                $setParams[] = '=profile=' . $originalProfile;
-                            }
+
+                            $api->comm('/ppp/secret/set', $setParams);
                         }
 
-                        $api->comm('/ppp/secret/set', $setParams);
-                    }
-
-                    // Kick active session so suspension or restoration takes effect immediately
-                    $activeList = $api->comm('/ppp/active/print', ['?name' => $username]);
-                    foreach ($activeList as $s) {
-                        if (isset($s['.id'])) {
-                            $api->comm('/ppp/active/remove', ['=.id=' . $s['.id']]);
+                        // Kick active session so suspension or restoration takes effect immediately
+                        $activeList = $api->comm('/ppp/active/print', ['?name' => $username]);
+                        foreach ($activeList as $s) {
+                            if (isset($s['.id'])) {
+                                $api->comm('/ppp/active/remove', ['=.id=' . $s['.id']]);
+                            }
                         }
                     }
                 } finally {
@@ -1176,7 +1451,9 @@ class MikrotikSyncService {
      * Automatic MikroTik renewal: Unblock, apply profile, refresh session
      */
     public static function renewCustomer(PDO $db, $customerId, ?int $planId = null): array {
-        $stmt = $db->prepare("SELECT c.*, na.username, na.password, cs.access_profile_id, cs.expires_at, COALESCE(ap.mikrotik_profile_name, ap.profile_name) as profile_name,
+        $stmt = $db->prepare("SELECT c.*, na.username, na.password, na.protocol, cs.access_profile_id, cs.expires_at,
+                COALESCE(ap.mikrotik_profile_name, ap.profile_name) as profile_name,
+                ap.download_speed_kbps, ap.upload_speed_kbps, ap.validity_days, ap.validity_hours, ap.data_volume_type, ap.data_volume_gb,
                 sa.name as area_name, sub.name as sub_area_name
             FROM customers c
             LEFT JOIN customer_network_accounts na ON na.customer_id = c.customer_id
@@ -1218,66 +1495,91 @@ class MikrotikSyncService {
         }
 
         $profileName = $cust['profile_name'] ?: 'default';
+        $isHotspot = (strtolower(trim((string)($cust['protocol'] ?? 'pppoe'))) === 'hotspot');
 
         try {
-            // 1. Verify profile on router, resolve exact casing or auto-create with rate limit if missing
-            if (!empty($profileName) && strtolower($profileName) !== 'default') {
-                $allProfs = $api->comm('/ppp/profile/print');
-                $matchedProf = null;
-                foreach ($allProfs as $p) {
-                    if (isset($p['name']) && strcasecmp($p['name'], $profileName) === 0) {
-                        $matchedProf = $p['name'];
-                        break;
+            if ($isHotspot) {
+                require_once __DIR__ . '/HotspotService.php';
+                $hsProf = HotspotService::ensureHotspotProfileOnRouter($api, $cust);
+                $pwd = trim((string)($cust['password'] ?: $username));
+                HotspotService::upsertHotspotUserOnRouter(
+                    $api,
+                    $username,
+                    $pwd,
+                    $hsProf,
+                    null,
+                    null,
+                    false,
+                    self::formatSecretComment($cust)
+                );
+                HotspotService::kickAndUpdateHotspotUser($api, $username, 'kick_only');
+                $db->prepare("UPDATE customer_network_accounts SET status = 'active' WHERE customer_id = :cid")
+                   ->execute(['cid' => $customerId]);
+            } else {
+                // 1. Verify profile on router, resolve exact casing or auto-create with rate limit if missing
+                if (!empty($profileName) && strtolower($profileName) !== 'default') {
+                    $allProfs = $api->comm('/ppp/profile/print');
+                    $matchedProf = null;
+                    foreach ($allProfs as $p) {
+                        if (isset($p['name']) && strcasecmp($p['name'], $profileName) === 0) {
+                            $matchedProf = $p['name'];
+                            break;
+                        }
+                    }
+                    if ($matchedProf) {
+                        $profileName = $matchedProf;
+                    } else {
+                        $dlKbps = (int)($cust['download_speed_kbps'] ?? 0);
+                        $ulKbps = (int)($cust['upload_speed_kbps'] ?? 0);
+                        $computedRate = ($dlKbps > 0 && $ulKbps > 0)
+                            ? (($ulKbps >= 1024 ? round($ulKbps / 1024) . 'M' : $ulKbps . 'k') . '/' . ($dlKbps >= 1024 ? round($dlKbps / 1024) . 'M' : $dlKbps . 'k'))
+                            : '10M/10M';
+                        $rateLimit = $cust['rate_limit'] ?? ($cust['bandwidth_limit'] ?? $computedRate);
+                        $api->comm('/ppp/profile/add', [
+                            '=name=' . $profileName,
+                            '=rate-limit=' . $rateLimit,
+                        ]);
                     }
                 }
-                if ($matchedProf) {
-                    $profileName = $matchedProf;
+
+                // 2. Secret check and set/add with disabled=no and updated standard comment
+                $secList = $api->comm('/ppp/secret/print', ['?name' => $username]);
+                $comment = self::formatSecretComment($cust);
+                if (!empty($secList)) {
+                    $sec = $secList[0];
+                    $setParams = [
+                        '=.id=' . $sec['.id'],
+                        '=disabled=no',
+                        '=comment=' . $comment,
+                    ];
+                    if (!empty($profileName)) {
+                        $setParams[] = '=profile=' . $profileName;
+                    }
+                    $api->comm('/ppp/secret/set', $setParams);
                 } else {
-                    $rateLimit = $cust['rate_limit'] ?? ($cust['bandwidth_limit'] ?? '10M/10M');
-                    $api->comm('/ppp/profile/add', [
-                        '=name=' => $profileName,
-                        '=rate-limit=' => $rateLimit,
+                    // Create secret if missing
+                    $api->comm('/ppp/secret/add', [
+                        '=name=' . $username,
+                        '=password=' . ($cust['password'] ?: '123456'),
+                        '=profile=' . $profileName,
+                        '=service=pppoe',
+                        '=disabled=no',
+                        '=comment=' . $comment,
                     ]);
                 }
-            }
 
-            // 2. Secret check and set/add with disabled=no and updated standard comment
-            $secList = $api->comm('/ppp/secret/print', ['?name' => $username]);
-            $comment = self::formatSecretComment($cust);
-            if (!empty($secList)) {
-                $sec = $secList[0];
-                $setParams = [
-                    '=.id=' . $sec['.id'],
-                    '=disabled=no',
-                    '=comment=' . $comment,
-                ];
-                if (!empty($profileName)) {
-                    $setParams[] = '=profile=' . $profileName;
+                // Disconnect active session so client reconnects with new renewed profile / resets counters
+                $activeList = $api->comm('/ppp/active/print', ['?name' => $username]);
+                foreach ($activeList as $s) {
+                    if (isset($s['.id'])) {
+                        $api->comm('/ppp/active/remove', ['=.id=' . $s['.id']]);
+                    }
                 }
-                $api->comm('/ppp/secret/set', $setParams);
-            } else {
-                // Create secret if missing
-                $api->comm('/ppp/secret/add', [
-                    '=name=' . $username,
-                    '=password=' . ($cust['password'] ?: '123456'),
-                    '=profile=' . $profileName,
-                    '=service=pppoe',
-                    '=disabled=no',
-                    '=comment=' . $comment,
-                ]);
-            }
 
-            // Disconnect active session so client reconnects with new renewed profile / resets counters
-            $activeList = $api->comm('/ppp/active/print', ['?name' => $username]);
-            foreach ($activeList as $s) {
-                if (isset($s['.id'])) {
-                    $api->comm('/ppp/active/remove', ['=.id=' . $s['.id']]);
-                }
+                // Update database network account status
+                $db->prepare("UPDATE customer_network_accounts SET status = 'active' WHERE customer_id = :cid")
+                   ->execute(['cid' => $customerId]);
             }
-
-            // Update database network account status
-            $db->prepare("UPDATE customer_network_accounts SET status = 'active' WHERE customer_id = :cid")
-               ->execute(['cid' => $customerId]);
 
         } finally {
             $api->disconnect();
@@ -1543,7 +1845,7 @@ class MikrotikSyncService {
             $rId = (int)$router['network_device_id'];
 
             // Fetch existing network accounts for this router; skip router completely if none exist in software
-            $acctStmt = $db->prepare("SELECT network_account_id, username, is_online FROM customer_network_accounts WHERE network_device_id = :did");
+            $acctStmt = $db->prepare("SELECT network_account_id, tenant_id, customer_id, username, is_online FROM customer_network_accounts WHERE network_device_id = :did");
             $acctStmt->execute(['did' => $rId]);
             $accts = $acctStmt->fetchAll(PDO::FETCH_ASSOC);
             if (empty($accts)) {
@@ -1631,6 +1933,9 @@ class MikrotikSyncService {
                         last_disconnect_reason = COALESCE(:reason, last_disconnect_reason)
                     WHERE network_account_id = :nid");
 
+                $monthlySamples = [];
+                $monthlyDisconnectResets = [];
+
                 foreach ($accts as $acct) {
                     $lowerU = strtolower(trim($acct['username']));
                     $offData = $offlineMap[$lowerU] ?? null;
@@ -1674,6 +1979,16 @@ class MikrotikSyncService {
                             'nid' => $acct['network_account_id'],
                         ]);
                         $totalOnlineUpdated++;
+
+                        if ($tf['tx'] > 0 || $tf['rx'] > 0) {
+                            $monthlySamples[] = [
+                                'tenant_id' => (int)($acct['tenant_id'] ?: ($router['tenant_id'] ?? 0)),
+                                'customer_id' => (int)$acct['customer_id'],
+                                'network_account_id' => (int)$acct['network_account_id'],
+                                'download_bytes' => $tf['tx'],
+                                'upload_bytes' => $tf['rx'],
+                            ];
+                        }
                     } else {
                         $upOffline->execute([
                             'off' => $lastOff,
@@ -1681,10 +1996,19 @@ class MikrotikSyncService {
                             'nid' => $acct['network_account_id'],
                         ]);
                         $totalOfflineUpdated++;
+                        if ((int)($acct['is_online'] ?? 0) === 1) {
+                            $monthlyDisconnectResets[] = [
+                                'tenant_id' => (int)($acct['tenant_id'] ?: ($router['tenant_id'] ?? 0)),
+                                'customer_id' => (int)$acct['customer_id'],
+                            ];
+                        }
                     }
                 }
 
                 $db->commit();
+
+                MonthlyTrafficService::recordSamples($db, $monthlySamples);
+                MonthlyTrafficService::resetLastSeenForDisconnected($db, $monthlyDisconnectResets);
 
                 // Automatically mark router active and stamp last_sync_at on successful sync
                 try {
@@ -2300,7 +2624,12 @@ class MikrotikSyncService {
                 }
                 $api->comm('/ppp/secret/set', $setParams);
             } else {
-                return self::provisionCustomerSecret($db, $customerId, $actualTenantId);
+                $db->prepare("UPDATE customer_network_accounts SET status = 'disabled', is_online = 0, uptime_seconds = 0, updated_at = NOW() WHERE customer_id = :cid")
+                   ->execute(['cid' => $customerId]);
+                return [
+                    'success' => true,
+                    'message' => 'Customer PPPoE secret not present on router; marked disabled in database.',
+                ];
             }
 
             // Drop active session so policy (pool switch or secret disable) takes effect immediately
@@ -2555,7 +2884,7 @@ class MikrotikSyncService {
 
                 // Fetch existing network accounts for this router with customer billing and expiry status for auto-reconciliation
                 $acctStmt = $db->prepare("SELECT na.network_account_id, na.tenant_id, na.customer_id, na.username, na.is_online, na.current_ip, na.mac_address, na.uptime_seconds, na.upload_bytes, na.download_bytes, na.last_online_at, na.last_offline_at,
-                        c.status as customer_status, c.billing_status, cs.expires_at,
+                        c.status as customer_status, c.billing_status, c.customer_category, cs.expires_at,
                         COALESCE(ap.mikrotik_profile_name, ap.profile_name, 'default') as profile_name
                     FROM customer_network_accounts na
                     JOIN customers c ON c.customer_id = na.customer_id
@@ -2585,8 +2914,11 @@ class MikrotikSyncService {
                     WHERE network_account_id = :nid");
 
                 $logEventsByTenant = [];
+                $monthlyPollSamples = [];
+                $monthlyPollDisconnects = [];
                 $now = date('Y-m-d H:i:s');
                 $bulkOfflineNoReasonIds = [];
+                $pendingRouterOps = [];
 
                 foreach ($accts as $acct) {
                     $lowerU = strtolower(trim($acct['username']));
@@ -2603,21 +2935,16 @@ class MikrotikSyncService {
                         $mac = $act['caller-id'] ?? null;
                         $uptime = self::parseUptime($act['uptime'] ?? '');
 
-                        // Per-Router Auto MAC Bind: bind first connected MAC to MikroTik caller-id when unbound
+                        // Per-Router Auto MAC Bind: queue RouterOS update to execute after DB commit
                         if (!empty($router['auto_mac_bind']) && $mac !== null) {
                             $cleanMac = strtoupper(trim((string)$mac));
                             if (preg_match('/^([0-9A-F]{2}[:\-]){5}[0-9A-F]{2}$/', $cleanMac)) {
                                 $secRaw = $secretRawMap[$lowerU] ?? null;
                                 $existingCallerId = trim((string)($secRaw['caller-id'] ?? ''));
                                 if ($existingCallerId === '' && !empty($secRaw['.id'])) {
-                                    try {
-                                        $api->comm('/ppp/secret/set', [
-                                            '.id' => $secRaw['.id'],
-                                            'caller-id' => $cleanMac,
-                                        ]);
-                                        $secretRawMap[$lowerU]['caller-id'] = $cleanMac;
-                                        $mac = $cleanMac;
-                                    } catch (\Throwable $ambErr) {}
+                                    $pendingRouterOps[] = ['/ppp/secret/set', ['.id' => $secRaw['.id'], 'caller-id' => $cleanMac]];
+                                    $secretRawMap[$lowerU]['caller-id'] = $cleanMac;
+                                    $mac = $cleanMac;
                                 }
                             }
                         }
@@ -2646,6 +2973,16 @@ class MikrotikSyncService {
                                 'nid' => $acct['network_account_id'],
                             ]);
                             $totalOnlineUpdated++;
+                        }
+
+                        if ($tf['tx'] > 0 || $tf['rx'] > 0) {
+                            $monthlyPollSamples[] = [
+                                'tenant_id' => $acctTid,
+                                'customer_id' => (int)$acct['customer_id'],
+                                'network_account_id' => (int)$acct['network_account_id'],
+                                'download_bytes' => $tf['tx'],
+                                'upload_bytes' => $tf['rx'],
+                            ];
                         }
 
                         // Record new session connect into Redis + VictoriaLogs (zero MySQL pppoe_connection_logs writes)
@@ -2685,6 +3022,10 @@ class MikrotikSyncService {
 
                         // If user was previously online and just went offline (or missed UDP disconnect), log to Redis + VictoriaLogs
                         if ($wasOnline) {
+                            $monthlyPollDisconnects[] = [
+                                'tenant_id' => $acctTid,
+                                'customer_id' => (int)$acct['customer_id'],
+                            ];
                             $disconnectTime = $lastOff ?: $now;
                             $disconnectReason = $reason ?: ($isReconcile ? 'Reconciled Offline' : 'Session Terminated');
                             $logEventsByTenant[$acctTid][] = [
@@ -2706,13 +3047,13 @@ class MikrotikSyncService {
                         }
                     }
 
-                    // Automatic Desired-State Reconciliation:
-                    // Guarantees sync if router was offline when customer expired or renewed
+                    // Automatic Desired-State Reconciliation (respecting Free/VIP/BillingCronService cutoff state; executed after DB commit)
                     if ($rawSec = ($secretRawMap[$lowerU] ?? null)) {
                         $secDisabled = ($rawSec['disabled'] ?? '') === 'true' || ($rawSec['disabled'] ?? '') === 'yes' || ($rawSec['disabled'] ?? '') === true;
                         $secId = $rawSec['.id'] ?? null;
                         $currSecProfile = trim((string)($rawSec['profile'] ?? ''));
-                        $isExp = (strcasecmp($acct['billing_status'] ?? '', 'Expired') === 0 || (!empty($acct['expires_at']) && strtotime($acct['expires_at']) < time()));
+                        $isFreeCat = strtolower((string)($acct['customer_category'] ?? '')) === 'free';
+                        $isExp = !$isFreeCat && (strcasecmp($acct['billing_status'] ?? '', 'Expired') === 0);
                         $isSusp = ($acct['customer_status'] === 'suspended');
 
                         $acctTid = (int)($acct['tenant_id'] ?: $rTenantId);
@@ -2726,35 +3067,28 @@ class MikrotikSyncService {
                             if ($acctPolicy['hasPool'] && !empty($acctPolicy['suspendedProfile'])) {
                                 $poolName = $acctPolicy['suspendedProfile'];
                                 if ($secDisabled || strcasecmp($currSecProfile, $poolName) !== 0) {
-                                    try {
-                                        $api->comm('/ppp/secret/set', ['=.id=' . $secId, '=disabled=no', '=profile=' . $poolName]);
-                                        if (isset($activeMap[$lowerU]['.id'])) {
-                                            $api->comm('/ppp/active/remove', ['=.id=' . $activeMap[$lowerU]['.id']]);
-                                        }
-                                    } catch (\Throwable $ignored) {}
+                                    $pendingRouterOps[] = ['/ppp/secret/set', ['=.id=' . $secId, '=disabled=no', '=profile=' . $poolName]];
+                                    if (isset($activeMap[$lowerU]['.id'])) {
+                                        $pendingRouterOps[] = ['/ppp/active/remove', ['=.id=' . $activeMap[$lowerU]['.id']]];
+                                    }
                                 }
                             } elseif (!$secDisabled) {
-                                try {
-                                    $api->comm('/ppp/secret/set', ['=.id=' . $secId, '=disabled=yes']);
-                                    if (isset($activeMap[$lowerU]['.id'])) {
-                                        $api->comm('/ppp/active/remove', ['=.id=' . $activeMap[$lowerU]['.id']]);
-                                    }
-                                } catch (\Throwable $ignored) {}
+                                $pendingRouterOps[] = ['/ppp/secret/set', ['=.id=' . $secId, '=disabled=yes']];
+                                if (isset($activeMap[$lowerU]['.id'])) {
+                                    $pendingRouterOps[] = ['/ppp/active/remove', ['=.id=' . $activeMap[$lowerU]['.id']]];
+                                }
                             }
                         } elseif (!$isExp && !$isSusp && $secId) {
                             $inSuspPool = ($acctPolicy['hasPool'] && !empty($acctPolicy['suspendedProfile']) && strcasecmp($currSecProfile, $acctPolicy['suspendedProfile']) === 0);
                             if ($secDisabled || $inSuspPool) {
-                                // Router was offline when customer renewed/recharged: auto-restore line now!
-                                try {
-                                    $setParams = ['=.id=' . $secId, '=disabled=no'];
-                                    if (!empty($acct['profile_name']) && strtolower($acct['profile_name']) !== 'default') {
-                                        $setParams[] = '=profile=' . $acct['profile_name'];
-                                    }
-                                    $api->comm('/ppp/secret/set', $setParams);
-                                    if ($inSuspPool && isset($activeMap[$lowerU]['.id'])) {
-                                        $api->comm('/ppp/active/remove', ['=.id=' . $activeMap[$lowerU]['.id']]);
-                                    }
-                                } catch (\Throwable $ignored) {}
+                                $setParams = ['=.id=' . $secId, '=disabled=no'];
+                                if (!empty($acct['profile_name']) && strtolower($acct['profile_name']) !== 'default') {
+                                    $setParams[] = '=profile=' . $acct['profile_name'];
+                                }
+                                $pendingRouterOps[] = ['/ppp/secret/set', $setParams];
+                                if ($inSuspPool && isset($activeMap[$lowerU]['.id'])) {
+                                    $pendingRouterOps[] = ['/ppp/active/remove', ['=.id=' . $activeMap[$lowerU]['.id']]];
+                                }
                             }
                         }
                     }
@@ -2770,6 +3104,16 @@ class MikrotikSyncService {
                 }
 
                 $db->commit();
+
+                // Execute queued MikroTik API state reconciliations strictly outside DB transaction
+                foreach ($pendingRouterOps as [$cmd, $cmdArgs]) {
+                    try {
+                        $api->comm($cmd, $cmdArgs);
+                    } catch (\Throwable $ignored) {}
+                }
+
+                MonthlyTrafficService::recordSamples($db, $monthlyPollSamples);
+                MonthlyTrafficService::resetLastSeenForDisconnected($db, $monthlyPollDisconnects);
 
                 if ($totalOnlineUpdated > 0 || $totalOfflineUpdated > 0) {
                     try {

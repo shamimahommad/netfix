@@ -30,11 +30,14 @@ require_once __DIR__ . '/../lib/ActivityLogger.php';
 class BtrcReportController {
 
     public static function getReportData(): void {
-        $user = AuthMiddleware::requireAuth();
-        if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
-            Response::error('Forbidden', 403);
+        $user = AuthMiddleware::requireStaffAuth();
+        if (!HierarchySecurityService::isIspAdmin($user)) {
+            Response::error('Forbidden: Administrator permission required', 403);
         }
         $tenantId = (int)AuthMiddleware::getTenantId();
+        if ($tenantId <= 0) {
+            Response::error('Please select an ISP workspace first.', 400);
+        }
         $db = Database::getConnection();
 
         $year = isset($_GET['year']) && is_numeric($_GET['year']) ? (int)$_GET['year'] : (int)date('Y');
@@ -46,6 +49,9 @@ class BtrcReportController {
         $page = max(1, (int)($_GET['page'] ?? 1));
         $limit = min(500, max(10, (int)($_GET['limit'] ?? 50)));
         if ($export === 'all') {
+            if (!HierarchySecurityService::hasPermission((int)$user['user_id'], 'can_export_data')) {
+                Response::error('Permission denied: Export permission required', 403);
+            }
             $limit = 20000;
             $page = 1;
         }
@@ -273,6 +279,9 @@ class BtrcReportController {
             Response::error('Forbidden: Administrator permission required', 403);
         }
         $tenantId = (int)AuthMiddleware::getTenantId();
+        if ($tenantId <= 0) {
+            Response::error('Please select an ISP workspace first.', 400);
+        }
         $db = Database::getConnection();
 
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
@@ -299,7 +308,16 @@ class BtrcReportController {
             }
         }
 
-        ActivityLogger::log($tenantId, (int)$user['user_id'], 'Updated BTRC ISPbills Report Settings', 'btrc_settings', $tenantId);
+        ActivityLogger::log([
+            'tenant_id' => $tenantId,
+            'user_id' => (int)$user['user_id'],
+            'log_type' => 'activity',
+            'action' => 'btrc_settings_update',
+            'module' => 'reports',
+            'target_id' => (string)$tenantId,
+            'target_type' => 'btrc_settings',
+            'description' => 'Updated BTRC ISPbills Report Settings',
+        ]);
 
         Response::json([
             'success' => true,
@@ -393,7 +411,15 @@ class BtrcReportController {
         $stmt->execute($execParams);
         $affected = $stmt->rowCount();
 
-        ActivityLogger::log($tenantId, (int)$user['user_id'], "Bulk updated {$affected} customers for BTRC report", 'customers', 0);
+        ActivityLogger::log([
+            'tenant_id' => $tenantId,
+            'user_id' => (int)$user['user_id'],
+            'log_type' => 'client_task',
+            'action' => 'btrc_bulk_categorize',
+            'module' => 'reports',
+            'target_type' => 'customers',
+            'description' => "Bulk updated {$affected} customers for BTRC report",
+        ]);
 
         Response::json([
             'success' => true,

@@ -4,8 +4,8 @@
  */
 export function formatInvoiceIdDisplay(value: string | null | undefined): string {
   if (value == null || value === '') return '—';
-  const digitsOnly = value.replace(/^[^0-9]+/i, '').trim();
-  return digitsOnly !== '' ? digitsOnly : value;
+  const stripped = value.replace(/^(?:INV(?:OICE)?[-_]?)+/i, '').trim();
+  return stripped !== '' ? stripped : value;
 }
 
 /**
@@ -16,6 +16,11 @@ export function formatRealTrxId(value: string | null | undefined): string {
   if (/^TXG-\d{8}-/i.test(value)) {
     return value.replace(/^TXG-\d{8}-/i, '');
   }
-  const cleaned = value.replace(/^(TRX[-_]RENEW|TRX[-_]BKASH|TEST[-_]UNMATCHED|BKASH|TRX|TXN|RCH|TOPUP|DBT|TRF|CRD|WT|TXG|TX)[-_]/i, '').trim();
+  const cleaned = value
+    .replace(
+      /^(TRX[-_](?:RENEW|BKASH|NAGAD|ROCKET|UPAY|SSLCOMMERZ|SSL|SURJOPAY|SHURJOPAY|AAMARPAY|PGW|ONLINE|PB|EXT|UPG|IMP)|TEST[-_]UNMATCHED|BKASH|NAGAD|ROCKET|UPAY|SSLCOMMERZ|SSL|SURJOPAY|SHURJOPAY|TRX|TXN|RCH|TOPUP|DBT|TRF|CRD|WT|TXG|TX)[-_]/i,
+      ''
+    )
+    .trim();
   return cleaned !== '' ? cleaned : value;
 }

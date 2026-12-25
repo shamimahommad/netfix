@@ -360,7 +360,7 @@ export default function PromoReelPage() {
   return (
     <div
       style={{ fontFamily: "'Noto Sans Bengali', 'Inter', sans-serif" }}
-      className="min-h-screen w-full bg-[#040711] text-slate-100 flex flex-col items-center justify-center p-2 sm:p-5 select-none overflow-x-hidden overflow-y-auto"
+      className="min-h-screen w-full bg-[#040711] text-slate-100 flex flex-col items-center justify-start sm:justify-center p-2.5 sm:p-5 select-none overflow-x-hidden overflow-y-auto"
     >
       <style>{`@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;500;600;700;800&display=swap');`}</style>
 
@@ -369,9 +369,9 @@ export default function PromoReelPage() {
         onDoubleClick={() => {
           if (cleanRecordMode) setCleanRecordMode(false);
         }}
-        className={`relative overflow-x-hidden overflow-y-auto md:overflow-hidden bg-[#070B14] border border-slate-800/80 shadow-[0_35px_120px_-20px_rgba(37,99,235,0.28)] flex flex-col justify-between transition-all duration-300 ${
+        className={`relative overflow-x-hidden overflow-y-visible md:overflow-hidden bg-[#070B14] border border-slate-800/80 shadow-[0_35px_120px_-20px_rgba(37,99,235,0.28)] flex flex-col justify-between transition-all duration-300 ${
           studio16x9
-            ? 'w-full max-w-[1320px] min-h-[460px] md:min-h-0 md:aspect-video rounded-2xl sm:rounded-3xl'
+            ? 'w-full max-w-[1320px] min-h-[540px] md:min-h-0 md:aspect-video rounded-2xl sm:rounded-3xl'
             : 'w-full min-h-[calc(100vh-1rem)] md:h-[calc(100vh-1rem)] rounded-2xl'
         }`}
       >
@@ -416,10 +416,27 @@ export default function PromoReelPage() {
               {currentScene.headline}
             </motion.h1>
           </AnimatePresence>
+
+          {/* One-Click Browser Audio Unlock Pill positioned cleanly without overlapping headline */}
+          {!audioUnlocked && !isMuted && !cleanRecordMode && (
+            <div className="flex justify-center pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  ensureAudioEngine();
+                  handleRestart();
+                }}
+                className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-blue-600/95 hover:bg-blue-500 text-white text-xs font-bold shadow-lg shadow-blue-600/35 border border-blue-400/50"
+              >
+                <Volume2 className="w-4 h-4 shrink-0" />
+                বাংলা ভয়েসওভার ও সাউন্ডসহ প্লে করুন
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Center Interactive Animated Scene */}
-        <div className="relative z-10 flex-1 min-h-0 flex items-center justify-center py-2">
+        <div className="relative z-10 flex-1 md:min-h-0 flex items-center justify-center py-3 px-2 sm:px-4">
           <AnimatePresence mode="wait">
             <motion.div
               key={currentScene.id}
@@ -435,7 +452,7 @@ export default function PromoReelPage() {
         </div>
 
         {/* Bottom Broadcast Synced Subtitle Strip */}
-        <div className="relative z-10 px-6 pb-5 sm:pb-7 min-h-[68px] flex items-end justify-center shrink-0">
+        <div className="relative z-10 px-3 sm:px-6 pb-4 sm:pb-7 pt-2 min-h-[56px] sm:min-h-[68px] flex items-end justify-center shrink-0">
           <AnimatePresence mode="wait">
             {showSubtitles && currentSubtitle && (
               <motion.div
@@ -444,7 +461,7 @@ export default function PromoReelPage() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
                 transition={{ duration: 0.22 }}
-                className="px-5 py-2.5 rounded-2xl bg-slate-950/90 border border-slate-700/70 backdrop-blur-md shadow-xl max-w-3xl text-center"
+                className="px-4 sm:px-5 py-2 sm:py-2.5 rounded-2xl bg-slate-950/90 border border-slate-700/70 backdrop-blur-md shadow-xl max-w-3xl text-center"
               >
                 <p className="text-xs sm:text-base font-semibold text-slate-100 leading-relaxed">
                   {currentSubtitle.text}
@@ -462,21 +479,6 @@ export default function PromoReelPage() {
               style={{ width: `${progressPct}%` }}
             />
           </div>
-        )}
-
-        {/* One-Click Browser Audio Unlock Pill (Hidden when Clean Record Mode or already unlocked) */}
-        {!audioUnlocked && !isMuted && !cleanRecordMode && (
-          <button
-            type="button"
-            onClick={() => {
-              ensureAudioEngine();
-              handleRestart();
-            }}
-            className="absolute top-16 right-6 z-30 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-blue-600/95 hover:bg-blue-500 text-white text-xs font-bold shadow-lg shadow-blue-600/35 border border-blue-400/50 animate-pulse"
-          >
-            <Volume2 className="w-4 h-4" />
-            বাংলা ভয়েসওভার ও সাউন্ডসহ প্লে করুন
-          </button>
         )}
       </div>
 

@@ -290,7 +290,10 @@ export default function PackagePlansPage() {
           upload_speed: Number(formData.upload_speed) || 10,
           downloadSpeedKbps: (Number(formData.download_speed) || 10) * 1024,
           uploadSpeedKbps: (Number(formData.upload_speed) || 10) * 1024,
-          validityDays: Number(formData.validityDays) || 30,
+          validityDays:
+            formData.validityDays !== undefined && formData.validityDays !== null && String(formData.validityDays) !== ''
+              ? Math.max(0, Number(formData.validityDays))
+              : 30,
           validityHours: Number(formData.validityHours) || 0,
           volumeType: formData.volumeType,
           volumeGb: formData.volumeType === 'gb' && formData.volumeGb ? Number(formData.volumeGb) : undefined,
@@ -311,7 +314,10 @@ export default function PackagePlansPage() {
           upload_speed: Number(formData.upload_speed) || 10,
           downloadSpeedKbps: (Number(formData.download_speed) || 10) * 1024,
           uploadSpeedKbps: (Number(formData.upload_speed) || 10) * 1024,
-          validityDays: Number(formData.validityDays) || 30,
+          validityDays:
+            formData.validityDays !== undefined && formData.validityDays !== null && String(formData.validityDays) !== ''
+              ? Math.max(0, Number(formData.validityDays))
+              : 30,
           validityHours: Number(formData.validityHours) || 0,
           volumeGb: formData.volumeType === 'gb' && formData.volumeGb ? Number(formData.volumeGb) : undefined,
           mikrotik_profile_id: formData.mikrotik_profile_id || formData.mikrotik_profile_name || 'default',

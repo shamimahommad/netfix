@@ -21,6 +21,18 @@ const SETTINGS_ALLOWED_ROLES = new Set([
   'manager',
 ]);
 
+interface CachedSettingsEntry {
+  key: string;
+  fetchedAt: number;
+  settings: TenantSettings | null;
+  paymentGateways: PaymentGatewaySettings[];
+  smsGateways: SmsGatewaySettings[];
+}
+
+const SETTINGS_CACHE_TTL_MS = 30_000;
+let sharedSettingsCache: CachedSettingsEntry | null = null;
+let inFlightSettingsPromise: { key: string; promise: Promise<CachedSettingsEntry> } | null = null;
+
 export function useTenantSettings(): TenantSettingsData {
   const userRole = useAuthStore((s) => s.user?.role_code);
   const userType = useAuthStore((s) => s.user?.user_type);
@@ -33,13 +45,27 @@ export function useTenantSettings(): TenantSettingsData {
       (userType !== 'saas' || Boolean(tenantId))
   );
 
-  const [settings, setSettings] = useState<TenantSettings | null>(null);
-  const [paymentGateways, setPaymentGateways] = useState<PaymentGatewaySettings[]>([]);
-  const [smsGateways, setSmsGateways] = useState<SmsGatewaySettings[]>([]);
-  const [isLoading, setIsLoading] = useState(canFetchTenantSettings);
+  const cacheKey = `${tenantId ?? 'none'}:${userRole ?? ''}:${userType ?? ''}`;
+  const hasFreshCache = Boolean(
+    canFetchTenantSettings &&
+      sharedSettingsCache &&
+      sharedSettingsCache.key === cacheKey &&
+      Date.now() - sharedSettingsCache.fetchedAt < SETTINGS_CACHE_TTL_MS
+  );
+
+  const [settings, setSettings] = useState<TenantSettings | null>(
+    hasFreshCache ? sharedSettingsCache!.settings : null
+  );
+  const [paymentGateways, setPaymentGateways] = useState<PaymentGatewaySettings[]>(
+    hasFreshCache ? sharedSettingsCache!.paymentGateways : []
+  );
+  const [smsGateways, setSmsGateways] = useState<SmsGatewaySettings[]>(
+    hasFreshCache ? sharedSettingsCache!.smsGateways : []
+  );
+  const [isLoading, setIsLoading] = useState(canFetchTenantSettings && !hasFreshCache);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchSettings = async () => {
+  const fetchSettings = async (forceRefresh = false) => {
     if (!canFetchTenantSettings) {
       setSettings(null);
       setPaymentGateways([]);
@@ -49,13 +75,42 @@ export function useTenantSettings(): TenantSettingsData {
       return;
     }
 
+    if (
+      !forceRefresh &&
+      sharedSettingsCache &&
+      sharedSettingsCache.key === cacheKey &&
+      Date.now() - sharedSettingsCache.fetchedAt < SETTINGS_CACHE_TTL_MS
+    ) {
+      setSettings(sharedSettingsCache.settings);
+      setPaymentGateways(sharedSettingsCache.paymentGateways);
+      setSmsGateways(sharedSettingsCache.smsGateways);
+      setIsLoading(false);
+      setError(null);
+      return;
+    }
+
     setIsLoading(true);
     setError(null);
     try {
-      const response = await tenantSettingsService.getMyTenantSettings();
-      setSettings(response.data.settings);
-      setPaymentGateways(response.data.paymentGateways || []);
-      setSmsGateways(response.data.smsGateways || []);
+      if (forceRefresh || !inFlightSettingsPromise || inFlightSettingsPromise.key !== cacheKey) {
+        const promise = tenantSettingsService.getMyTenantSettings().then((response) => {
+          const entry: CachedSettingsEntry = {
+            key: cacheKey,
+            fetchedAt: Date.now(),
+            settings: response.data.settings,
+            paymentGateways: response.data.paymentGateways || [],
+            smsGateways: response.data.smsGateways || [],
+          };
+          sharedSettingsCache = entry;
+          return entry;
+        });
+        inFlightSettingsPromise = { key: cacheKey, promise };
+      }
+
+      const entry = await inFlightSettingsPromise.promise;
+      setSettings(entry.settings);
+      setPaymentGateways(entry.paymentGateways);
+      setSmsGateways(entry.smsGateways);
     } catch (err: any) {
       // Don't set error for 403 (role restriction) or 404 (settings not configured yet)
       if (err.response?.status === 403 || err.response?.status === 404) {
@@ -67,13 +122,16 @@ export function useTenantSettings(): TenantSettingsData {
         setError(err.response?.data?.message || err.message || 'Failed to load tenant settings');
       }
     } finally {
+      if (inFlightSettingsPromise?.key === cacheKey) {
+        inFlightSettingsPromise = null;
+      }
       setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchSettings();
-  }, [canFetchTenantSettings, tenantId]);
+    void fetchSettings(false);
+  }, [canFetchTenantSettings, cacheKey]);
 
   return {
     settings,
@@ -81,7 +139,7 @@ export function useTenantSettings(): TenantSettingsData {
     smsGateways,
     isLoading,
     error,
-    refetch: fetchSettings,
+    refetch: () => fetchSettings(true),
   };
 }
 

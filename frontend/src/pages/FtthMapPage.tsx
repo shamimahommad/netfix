@@ -29,6 +29,7 @@ import NocDetailModal from '@/components/ftth/NocDetailModal';
 import AddCableModal from '@/components/ftth/AddCableModal';
 import AddDeviceModal from '@/components/ftth/AddDeviceModal';
 import { useToastContext } from '@/contexts/ToastContext';
+import { usePermissions } from '@/hooks/usePermissions';
 
 const DEFAULT_CENTER: [number, number] = [24.8967, 89.6521];
 const DEFAULT_ZOOM = 14;
@@ -203,6 +204,7 @@ function MapResizeHandler({ trigger }: { trigger?: boolean }) {
 export default function FtthMapPage() {
   const navigate = useNavigate();
   const toast = useToastContext();
+  const { isLevel0 } = usePermissions();
 
   const [boxes, setBoxes] = useState<FtthBox[]>([]);
   const [cables, setCables] = useState<FtthCable[]>([]);
@@ -350,54 +352,58 @@ export default function FtthMapPage() {
 
           {/* Action Buttons (Single horizontal scroll row on mobile, wrapping on desktop) */}
           <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-0.5 lg:pb-0 lg:overflow-visible lg:flex-wrap">
-            {/* + Deploy Box Button (prioritized first on mobile) */}
-            <button
-              type="button"
-              onClick={() => setIsAddBoxOpen(true)}
-              className="px-3 sm:px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm hover:shadow transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 min-h-[34px]"
-            >
-              <Plus className="w-3.5 h-3.5 shrink-0" />
-              Deploy Box
-            </button>
+            {isLevel0 && (
+              <>
+                {/* + Deploy Box Button (prioritized first on mobile) */}
+                <button
+                  type="button"
+                  onClick={() => setIsAddBoxOpen(true)}
+                  className="px-3 sm:px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm hover:shadow transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 min-h-[34px]"
+                >
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                  Deploy Box
+                </button>
 
-            {/* + Add Office / POP Station */}
-            <button
-              type="button"
-              onClick={() => {
-                setEditingNocStation(null);
-                setIsNocModalOpen(true);
-              }}
-              className="px-3 sm:px-3.5 py-1.5 rounded-xl border border-indigo-300 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 text-xs font-bold hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs whitespace-nowrap shrink-0 min-h-[34px]"
-            >
-              <Building2 className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-              + Office / POP
-            </button>
+                {/* + Add Office / POP Station */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingNocStation(null);
+                    setIsNocModalOpen(true);
+                  }}
+                  className="px-3 sm:px-3.5 py-1.5 rounded-xl border border-indigo-300 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 text-xs font-bold hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs whitespace-nowrap shrink-0 min-h-[34px]"
+                >
+                  <Building2 className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                  + Office / POP
+                </button>
 
-            {/* + Add Device (OLT / Router) */}
-            <button
-              type="button"
-              onClick={() => {
-                setDevicePreselectedNocId(nocStations[0]?.id || null);
-                setIsAddDeviceOpen(true);
-              }}
-              className="px-3 sm:px-3.5 py-1.5 rounded-xl border border-purple-300 dark:border-purple-800 bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 text-xs font-bold hover:bg-purple-100 dark:hover:bg-purple-900/60 transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs whitespace-nowrap shrink-0 min-h-[34px]"
-            >
-              <Server className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
-              + Device
-            </button>
+                {/* + Add Device (OLT / Router) */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDevicePreselectedNocId(nocStations[0]?.id || null);
+                    setIsAddDeviceOpen(true);
+                  }}
+                  className="px-3 sm:px-3.5 py-1.5 rounded-xl border border-purple-300 dark:border-purple-800 bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 text-xs font-bold hover:bg-purple-100 dark:hover:bg-purple-900/60 transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs whitespace-nowrap shrink-0 min-h-[34px]"
+                >
+                  <Server className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
+                  + Device
+                </button>
 
-            {/* Run Fiber Cable Button */}
-            <button
-              type="button"
-              onClick={() => {
-                setCablePreselectedNoc(nocStations[0] || null);
-                setIsAddCableOpen(true);
-              }}
-              className="px-3 sm:px-3.5 py-1.5 rounded-xl border border-blue-300 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 text-xs font-bold hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs whitespace-nowrap shrink-0 min-h-[34px]"
-            >
-              <Cable className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-              Run Fiber Cable
-            </button>
+                {/* Run Fiber Cable Button */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCablePreselectedNoc(nocStations[0] || null);
+                    setIsAddCableOpen(true);
+                  }}
+                  className="px-3 sm:px-3.5 py-1.5 rounded-xl border border-blue-300 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 text-xs font-bold hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs whitespace-nowrap shrink-0 min-h-[34px]"
+                >
+                  <Cable className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                  Run Fiber Cable
+                </button>
+              </>
+            )}
 
             {/* Feasibility Check */}
             <button
@@ -539,19 +545,23 @@ export default function FtthMapPage() {
                   opacity: 0.85,
                   dashArray: cable.status === 'cut' ? '6, 8' : undefined,
                 }}
-                eventHandlers={{
-                  click: async () => {
-                    if (window.confirm(`Are you sure you want to delete fiber cable "${cable.cableName}"?`)) {
-                      try {
-                        await ftthService.deleteCable(cable.id);
-                        toast.success('Fiber cable removed');
-                        loadData();
-                      } catch {
-                        toast.error('Failed to remove fiber cable');
+                eventHandlers={
+                  isLevel0
+                    ? {
+                        click: async () => {
+                          if (window.confirm(`Are you sure you want to delete fiber cable "${cable.cableName}"?`)) {
+                            try {
+                              await ftthService.deleteCable(cable.id);
+                              toast.success('Fiber cable removed');
+                              loadData();
+                            } catch {
+                              toast.error('Failed to remove fiber cable');
+                            }
+                          }
+                        },
                       }
-                    }
-                  },
-                }}
+                    : undefined
+                }
               >
                 <Tooltip sticky direction="top" className="ftth-cable-tooltip">
                   <div className="text-xs font-sans">
@@ -562,21 +572,23 @@ export default function FtthMapPage() {
                     <div className="text-[10px] text-blue-600 font-mono">
                       {cable.coreCount}-Core Optical Fiber
                     </div>
-                    <div className="text-[9px] text-slate-400 font-semibold pt-0.5">
-                      (Click line to delete)
-                    </div>
+                    {isLevel0 && (
+                      <div className="text-[9px] text-slate-400 font-semibold pt-0.5">
+                        (Click line to delete)
+                      </div>
+                    )}
                   </div>
                 </Tooltip>
               </Polyline>
             ))}
 
-            {/* Office / Central NOC Markers (Fully Draggable) */}
+            {/* Office / Central NOC Markers (Fully Draggable for Level 0) */}
             {showNocs && nocStations.map((station) => (
               <Marker
                 key={`noc-${station.id}`}
                 position={[station.latitude, station.longitude]}
                 icon={createNocMarkerIcon(station)}
-                draggable={true}
+                draggable={isLevel0}
                 eventHandlers={{
                   click: () => setInspectingNocStation(station),
                   dragend: async (e) => {
@@ -647,29 +659,31 @@ export default function FtthMapPage() {
                       >
                         Inspect NOC
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCablePreselectedNoc(station);
-                          setIsAddCableOpen(true);
-                        }}
-                        className="w-full py-1.5 bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 font-semibold text-xs rounded-xl transition-all cursor-pointer text-center"
-                      >
-                        Run Cable
-                      </button>
+                      {isLevel0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCablePreselectedNoc(station);
+                            setIsAddCableOpen(true);
+                          }}
+                          className="w-full py-1.5 bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 font-semibold text-xs rounded-xl transition-all cursor-pointer text-center"
+                        >
+                          Run Cable
+                        </button>
+                      )}
                     </div>
                   </div>
                 </Popup>
               </Marker>
             ))}
 
-            {/* FTTH Box Markers (Fully Draggable) */}
+            {/* FTTH Box Markers (Fully Draggable for Level 0) */}
             {showBoxes && boxes.map((box) => (
               <Marker
                 key={`box-${box.id}`}
                 position={[box.latitude, box.longitude]}
                 icon={createBoxMarkerIcon(box)}
-                draggable={true}
+                draggable={isLevel0}
                 eventHandlers={{
                   dragend: async (e) => {
                     const marker = e.target;

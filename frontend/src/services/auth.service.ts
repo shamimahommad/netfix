@@ -27,6 +27,9 @@ export interface LoginResponse {
     tenant_id: string | null;
     tenant_name?: string | null;
     tenant_logo?: string | null;
+    tenant_logo_dark?: string | null;
+    tenant_logo_invoice?: string | null;
+    tenant_logo_hotspot?: string | null;
     user_type: 'saas' | 'isp' | 'customer';
     role_code: string;
     assigned_server_id?: string | null;
@@ -45,6 +48,9 @@ export interface MeResponse {
   tenant_id: string | null;
   tenant_name?: string | null;
   tenant_logo?: string | null;
+  tenant_logo_dark?: string | null;
+  tenant_logo_invoice?: string | null;
+  tenant_logo_hotspot?: string | null;
   user_type: 'saas' | 'isp' | 'customer';
   role_code: string;
   assigned_server_id?: string | null;

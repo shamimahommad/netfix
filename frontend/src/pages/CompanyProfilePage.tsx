@@ -25,6 +25,58 @@ import { CompanyProfile } from '@/types/company.types';
 import { useAuthStore } from '@/stores/authStore';
 import { authService, MeResponse } from '@/services/auth.service';
 
+type LogoSlotKey = 'logo' | 'logo_dark' | 'logo_invoice' | 'logo_hotspot';
+
+const LOGO_SLOTS: {
+  key: LogoSlotKey;
+  urlField: keyof CompanyProfile;
+  title: string;
+  hint: string;
+  previewBg: string;
+  sampleSrc: string;
+  sampleBadge: string;
+  isDarkPreview?: boolean;
+}[] = [
+  {
+    key: 'logo',
+    urlField: 'logo_url',
+    title: 'Primary / Light Logo',
+    hint: 'Light headers, sidebar & default fallback (e.g. 512×512 PNG)',
+    previewBg: 'bg-slate-50 border-slate-200',
+    sampleSrc: '/logo-icon.svg',
+    sampleBadge: '1:1 Square',
+  },
+  {
+    key: 'logo_dark',
+    urlField: 'logo_dark_url',
+    title: 'Dark Mode Logo',
+    hint: 'Light/white logo for dark cards & portals (PNG)',
+    previewBg: 'bg-[#0b0f17] border-slate-800',
+    sampleSrc: '/logo-dark.svg',
+    sampleBadge: 'White / Dark BG',
+    isDarkPreview: true,
+  },
+  {
+    key: 'logo_invoice',
+    urlField: 'logo_invoice_url',
+    title: 'Invoice & Print Logo',
+    hint: 'Wide horizontal wordmark for invoices (e.g. 400×120 PNG)',
+    previewBg: 'bg-white border-slate-200',
+    sampleSrc: '/logo-light.svg',
+    sampleBadge: 'Wide 3:1',
+  },
+  {
+    key: 'logo_hotspot',
+    urlField: 'logo_hotspot_url',
+    title: 'Hotspot Captive Portal Logo',
+    hint: 'Bright square emblem for Wi-Fi login & cards (e.g. 256×256)',
+    previewBg: 'bg-gradient-to-br from-[#0f172a] via-[#13222e] to-[#0b0f17] border-slate-800',
+    sampleSrc: '/logo-icon.svg',
+    sampleBadge: 'Portal 1:1',
+    isDarkPreview: true,
+  },
+];
+
 const getUserTypeLabel = (userType: string | undefined): string => {
   if (!userType) return '—';
   const t = userType.toLowerCase();
@@ -58,22 +110,31 @@ export default function CompanyProfilePage() {
   const [adminEmail, setAdminEmail] = useState('');
   const [adminPhone, setAdminPhone] = useState('');
 
-  // Logo Upload State
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [filePreview, setFilePreview] = useState<string | null>(null);
-  const [fileError, setFileError] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  // Multi-variant Logo Upload State
+  const [logoFiles, setLogoFiles] = useState<Partial<Record<LogoSlotKey, File>>>({});
+  const [logoPreviews, setLogoPreviews] = useState<Partial<Record<LogoSlotKey, string>>>({});
+  const [logoRemovals, setLogoRemovals] = useState<Partial<Record<LogoSlotKey, boolean>>>({});
+  const [logoErrors, setLogoErrors] = useState<Partial<Record<LogoSlotKey, string>>>({});
+  const fileInputRefs = useRef<Partial<Record<LogoSlotKey, HTMLInputElement | null>>>({});
 
   useEffect(() => {
     loadAllData();
   }, []);
 
+  const clearPendingLogos = () => {
+    setLogoFiles({});
+    setLogoPreviews({});
+    setLogoRemovals({});
+    setLogoErrors({});
+    LOGO_SLOTS.forEach(({ key }) => {
+      const el = fileInputRefs.current[key];
+      if (el) el.value = '';
+    });
+  };
+
   const loadAllData = async () => {
     setLoading(true);
-    setFileError(null);
-    setSelectedFile(null);
-    setFilePreview(null);
-    if (fileInputRef.current) fileInputRef.current.value = '';
+    clearPendingLogos();
 
     try {
       // 1. Fetch Company Profile
@@ -108,80 +169,91 @@ export default function CompanyProfilePage() {
     }
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setFileError(null);
+  const handleSlotFileChange = (slotKey: LogoSlotKey, e: React.ChangeEvent<HTMLInputElement>) => {
+    setLogoErrors((prev) => ({ ...prev, [slotKey]: undefined }));
     const file = e.target.files?.[0];
-    if (!file) {
-      setSelectedFile(null);
-      setFilePreview(null);
-      return;
-    }
+    if (!file) return;
 
-    // Strict 300 KB validation (300 * 1024 = 307200 bytes)
     const maxBytes = 300 * 1024;
     if (file.size > maxBytes) {
       const currentKb = (file.size / 1024).toFixed(1);
-      setFileError(`Logo size (${currentKb} KB) exceeds the 300 KB limit. Please choose an image under 300 KB.`);
-      setSelectedFile(null);
-      setFilePreview(null);
-      if (fileInputRef.current) fileInputRef.current.value = '';
+      setLogoErrors((prev) => ({
+        ...prev,
+        [slotKey]: `Size (${currentKb} KB) exceeds 300 KB limit.`,
+      }));
+      if (fileInputRefs.current[slotKey]) fileInputRefs.current[slotKey]!.value = '';
       return;
     }
 
-    const validTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/svg+xml', 'image/gif'];
+    const validTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif'];
     if (!validTypes.includes(file.type)) {
-      setFileError('Invalid format. Allowed formats: PNG, JPG, JPEG, WEBP, SVG.');
-      setSelectedFile(null);
-      setFilePreview(null);
-      if (fileInputRef.current) fileInputRef.current.value = '';
+      setLogoErrors((prev) => ({
+        ...prev,
+        [slotKey]: 'Allowed formats: PNG, JPG, WEBP, GIF.',
+      }));
+      if (fileInputRefs.current[slotKey]) fileInputRefs.current[slotKey]!.value = '';
       return;
     }
 
-    setSelectedFile(file);
+    setLogoFiles((prev) => ({ ...prev, [slotKey]: file }));
+    setLogoRemovals((prev) => ({ ...prev, [slotKey]: false }));
     const reader = new FileReader();
     reader.onload = () => {
-      setFilePreview(reader.result as string);
+      setLogoPreviews((prev) => ({ ...prev, [slotKey]: reader.result as string }));
     };
     reader.readAsDataURL(file);
   };
 
-  const handleRemoveSelectedFile = () => {
-    setSelectedFile(null);
-    setFilePreview(null);
-    setFileError(null);
-    if (fileInputRef.current) fileInputRef.current.value = '';
+  const handleClearSlot = (slotKey: LogoSlotKey) => {
+    const hasPending = Boolean(logoFiles[slotKey]);
+    if (hasPending) {
+      setLogoFiles((prev) => ({ ...prev, [slotKey]: undefined }));
+      setLogoPreviews((prev) => ({ ...prev, [slotKey]: undefined }));
+      setLogoErrors((prev) => ({ ...prev, [slotKey]: undefined }));
+      if (fileInputRefs.current[slotKey]) fileInputRefs.current[slotKey]!.value = '';
+      return;
+    }
+    setLogoRemovals((prev) => ({ ...prev, [slotKey]: true }));
   };
+
+  const hasAnyLogoError = LOGO_SLOTS.some(({ key }) => Boolean(logoErrors[key]));
 
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (fileError) return;
+    if (hasAnyLogoError) return;
 
     setSaving(true);
     try {
-      // 1. Update Company Profile
       const compRes = await companyService.updateProfile({
         company_name: canEditName ? companyName : undefined,
         company_email: companyEmail,
         owner_phone: ownerPhone,
         support_phone: supportPhone,
         address: address,
-        logo: selectedFile,
+        logo: logoFiles.logo ?? null,
+        logo_dark: logoFiles.logo_dark ?? null,
+        logo_invoice: logoFiles.logo_invoice ?? null,
+        logo_hotspot: logoFiles.logo_hotspot ?? null,
+        remove_logo: Boolean(logoRemovals.logo),
+        remove_logo_dark: Boolean(logoRemovals.logo_dark),
+        remove_logo_invoice: Boolean(logoRemovals.logo_invoice),
+        remove_logo_hotspot: Boolean(logoRemovals.logo_hotspot),
       });
 
       if (compRes.success && compRes.data) {
         setCompanyProfile(compRes.data);
-        setSelectedFile(null);
-        setFilePreview(null);
-        if (fileInputRef.current) fileInputRef.current.value = '';
+        clearPendingLogos();
 
-        // Immediately update global auth store so sidebar header logo updates live
+        // Immediately update global auth store so sidebar/topbar/portals update live
         updateBranding({
           tenant_name: compRes.data.company_name,
           tenant_logo: compRes.data.logo_url,
+          tenant_logo_dark: compRes.data.logo_dark_url ?? null,
+          tenant_logo_invoice: compRes.data.logo_invoice_url ?? null,
+          tenant_logo_hotspot: compRes.data.logo_hotspot_url ?? null,
         });
       }
 
-      // 2. Update Admin Personal Details (if populated)
       if (adminFirstName.trim()) {
         try {
           const authRes = await authService.updateProfile({
@@ -213,7 +285,7 @@ export default function CompanyProfilePage() {
     }
   };
 
-  const currentDisplayLogo = filePreview || companyProfile?.logo_url;
+  const currentDisplayLogo = logoPreviews.logo || (logoRemovals.logo ? null : companyProfile?.logo_url);
   const fullName = [user?.first_name, user?.last_name].filter(Boolean).join(' ') || companyName || 'Admin';
   const userTypeLabel = getUserTypeLabel(user?.user_type);
 
@@ -246,7 +318,7 @@ export default function CompanyProfilePage() {
             <button
               type="button"
               onClick={() => handleSubmit()}
-              disabled={saving || Boolean(fileError)}
+              disabled={saving || hasAnyLogoError}
               className="inline-flex items-center gap-2 px-6 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-sm hover:shadow transition-all active:scale-95 disabled:opacity-50"
             >
               {saving ? (
@@ -550,96 +622,132 @@ export default function CompanyProfilePage() {
             {/* Right 1 Column: Company Logo & Security Actions */}
             <div className="space-y-6">
               
-              {/* Card 3: Company Logo */}
+              {/* Card 3: Brand Logos & Context Variants */}
               <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-sm space-y-4">
                 <div className="border-b border-slate-100 dark:border-slate-800 pb-3">
-                  <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                    <ImageIcon className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                    Logo
-                  </h2>
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                      <ImageIcon className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                      Brand Logos
+                    </h2>
+                    <span className="px-2 py-0.5 text-[10px] font-semibold rounded-md bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400">
+                      Max 300 KB
+                    </span>
+                  </div>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Display brand logo on system header and invoices
+                    Upload tailored logos for light UI, dark mode, invoices &amp; Wi-Fi portal
                   </p>
                 </div>
 
-                {/* Logo Preview Area */}
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    Company Logo
-                  </label>
-                  <div className="w-full h-36 rounded-xl border-2 border-dashed border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950 flex flex-col items-center justify-center p-3 relative overflow-hidden">
-                    {currentDisplayLogo ? (
-                      <div className="flex flex-col items-center justify-center w-full h-full">
-                        <img
-                          src={currentDisplayLogo}
-                          alt="Company Logo Preview"
-                          className="max-h-24 max-w-full object-contain"
-                        />
-                      </div>
-                    ) : (
-                      <div className="text-center space-y-1 text-slate-400">
-                        <ImageIcon className="w-8 h-8 mx-auto stroke-1" />
-                        <p className="text-xs text-slate-500 dark:text-slate-400">No logo chosen</p>
-                      </div>
-                    )}
-                  </div>
-                </div>
+                <div className="space-y-4">
+                  {LOGO_SLOTS.map((slot) => {
+                    const savedVal = (companyProfile?.[slot.urlField] as string | null | undefined) || null;
+                    const displaySrc =
+                      logoPreviews[slot.key] || (logoRemovals[slot.key] ? null : savedVal);
+                    const pendingFile = logoFiles[slot.key];
+                    const errMsg = logoErrors[slot.key];
 
-                {/* File Input Controls */}
-                <div className="space-y-2">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/png,image/jpeg,image/jpg,image/webp,image/svg+xml"
-                    onChange={handleFileChange}
-                    className="hidden"
-                    id="company-logo-file"
-                  />
-
-                  <div className="flex items-center gap-2">
-                    <label
-                      htmlFor="company-logo-file"
-                      className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5 shadow-xs transition-colors shrink-0"
-                    >
-                      <Upload className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                      <span>Choose File</span>
-                    </label>
-
-                    <span
-                      className="text-xs text-slate-500 dark:text-slate-400 truncate flex-1"
-                      title={selectedFile ? selectedFile.name : 'No file chosen'}
-                    >
-                      {selectedFile ? selectedFile.name : 'No file chosen'}
-                    </span>
-
-                    {selectedFile && (
-                      <button
-                        type="button"
-                        onClick={handleRemoveSelectedFile}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20 transition-colors"
-                        title="Remove chosen file"
+                    return (
+                      <div
+                        key={slot.key}
+                        className="rounded-xl border border-slate-200/80 dark:border-slate-800 p-3 space-y-2.5 bg-slate-50/40 dark:bg-slate-950/40"
                       >
-                        <X className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                                {slot.title}
+                              </p>
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                                {slot.sampleBadge}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                              {slot.hint}
+                            </p>
+                          </div>
+                          {(displaySrc || pendingFile) && (
+                            <button
+                              type="button"
+                              onClick={() => handleClearSlot(slot.key)}
+                              className="p-1 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors shrink-0"
+                              title={pendingFile ? 'Cancel selection' : 'Remove logo'}
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
 
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Upload a new image to replace the current logo.
-                  </p>
+                        <div
+                          className={`relative w-full h-24 rounded-xl border border-dashed flex items-center justify-center p-2.5 overflow-hidden ${slot.previewBg}`}
+                        >
+                          {displaySrc ? (
+                            <img
+                              src={displaySrc}
+                              alt={`${slot.title} preview`}
+                              className="max-h-14 max-w-full object-contain"
+                            />
+                          ) : (
+                            <div className="flex flex-col items-center justify-center gap-1.5 w-full">
+                              <span
+                                className={`absolute top-1.5 right-2 px-1.5 py-0.5 rounded text-[9px] font-semibold tracking-wide uppercase border ${
+                                  slot.isDarkPreview
+                                    ? 'bg-white/10 text-slate-200 border-white/15'
+                                    : 'bg-slate-200/80 text-slate-600 border-slate-300/70'
+                                }`}
+                              >
+                                Sample
+                              </span>
+                              <img
+                                src={slot.sampleSrc}
+                                alt={`${slot.title} sample`}
+                                className="max-h-11 max-w-[170px] object-contain opacity-80"
+                              />
+                              <span
+                                className={`text-[10px] font-medium ${
+                                  slot.isDarkPreview ? 'text-slate-400' : 'text-slate-500'
+                                }`}
+                              >
+                                {slot.key === 'logo'
+                                  ? 'Example style — upload your own'
+                                  : 'Sample guide — uses Primary if empty'}
+                              </span>
+                            </div>
+                          )}
+                        </div>
 
-                  <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-100 dark:border-slate-800/80">
-                    <span className="text-slate-500 dark:text-slate-400">Max size:</span>
-                    <span className="px-2 py-0.5 text-[11px] font-semibold rounded-md bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400">
-                      300 KB
-                    </span>
-                  </div>
+                        <input
+                          ref={(el) => {
+                            fileInputRefs.current[slot.key] = el;
+                          }}
+                          type="file"
+                          accept="image/png,image/jpeg,image/jpg,image/webp,image/gif"
+                          onChange={(e) => handleSlotFileChange(slot.key, e)}
+                          className="hidden"
+                          id={`company-${slot.key}-file`}
+                        />
 
-                  {fileError && (
-                    <p className="text-xs font-medium text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/30 p-2.5 rounded-xl border border-rose-200 dark:border-rose-900/40">
-                      {fileError}
-                    </p>
-                  )}
+                        <div className="flex items-center gap-2">
+                          <label
+                            htmlFor={`company-${slot.key}-file`}
+                            className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5 transition-colors shrink-0"
+                          >
+                            <Upload className="w-3 h-3 text-blue-600 dark:text-blue-400" />
+                            <span>{displaySrc ? 'Replace' : 'Upload'}</span>
+                          </label>
+                          <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate flex-1">
+                            {pendingFile ? pendingFile.name : logoRemovals[slot.key] ? 'Marked for removal' : 'PNG, JPG, WEBP'}
+                          </span>
+                        </div>
+
+                        {errMsg && (
+                          <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                            {errMsg}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -685,7 +793,7 @@ export default function CompanyProfilePage() {
             </button>
             <button
               type="submit"
-              disabled={saving || Boolean(fileError)}
+              disabled={saving || hasAnyLogoError}
               className="inline-flex items-center gap-2 px-6 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-sm transition-all active:scale-95 disabled:opacity-50"
             >
               {saving ? (

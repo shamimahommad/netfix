@@ -24,9 +24,14 @@ const COMPARISON_ROWS = [
     mugdho: '365-day high-compression cloud log retention',
   },
   {
-    feature: 'OLT & ONU Monitoring',
-    legacy: 'Paid extra or full-OLT slow scrapes only',
-    mugdho: 'Native 6-vendor OLT sync + fast single-PON live checks',
+    feature: 'OLT & 15-Day Laser History',
+    legacy: 'Paid extra, slow full-OLT scrapes, no history when customer moves PON',
+    mugdho: 'Native 7-vendor OLT sync, 15-day Good/Fair/High Loss graph & Cross-PON auto-discovery',
+  },
+  {
+    feature: 'High Traffic User Monitoring',
+    legacy: 'No monthly GB/TB usage leaderboard; heavy users go unnoticed until router slows',
+    mugdho: 'Monthly Download/Upload leaderboard, Last Month % trend & 1-click Live Monitor, SMS or Cutoff',
   },
   {
     feature: 'Expired Customer Self-Pay',

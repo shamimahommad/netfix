@@ -114,6 +114,10 @@ class ActivityLogsController {
      */
     public static function stats(): void {
         $user = AuthMiddleware::requireStaffAuth();
+        if (strtolower((string)($user['role'] ?? '')) === 'saas_staff' && empty($user['tenant_id'])) {
+            require_once __DIR__ . '/../lib/SaasPermissionService.php';
+            SaasPermissionService::requireAny(['saas_view_tenants', 'saas_manage_settings', 'saas_view_overview']);
+        }
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
@@ -188,6 +192,10 @@ class ActivityLogsController {
      */
     public static function filters(): void {
         $user = AuthMiddleware::requireStaffAuth();
+        if (strtolower((string)($user['role'] ?? '')) === 'saas_staff' && empty($user['tenant_id'])) {
+            require_once __DIR__ . '/../lib/SaasPermissionService.php';
+            SaasPermissionService::requireAny(['saas_view_tenants', 'saas_manage_settings', 'saas_view_overview']);
+        }
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
@@ -251,6 +259,10 @@ class ActivityLogsController {
      */
     public static function list(): void {
         $user = AuthMiddleware::requireStaffAuth();
+        if (strtolower((string)($user['role'] ?? '')) === 'saas_staff' && empty($user['tenant_id'])) {
+            require_once __DIR__ . '/../lib/SaasPermissionService.php';
+            SaasPermissionService::requireAny(['saas_view_tenants', 'saas_manage_settings', 'saas_view_overview']);
+        }
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
@@ -418,9 +430,10 @@ class ActivityLogsController {
      * GET /activity-logs/detail/{id}
      */
     public static function detail(string $id): void {
-        $user = AuthMiddleware::requireAuth();
-        if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
-            Response::error('Forbidden', 403);
+        $user = AuthMiddleware::requireStaffAuth();
+        if (strtolower((string)($user['role'] ?? '')) === 'saas_staff' && empty($user['tenant_id'])) {
+            require_once __DIR__ . '/../lib/SaasPermissionService.php';
+            SaasPermissionService::requireAny(['saas_view_tenants', 'saas_manage_settings', 'saas_view_overview']);
         }
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();

@@ -20,12 +20,6 @@ class PublicTopupController {
         $db = Database::getConnection();
         require_once __DIR__ . '/../lib/CustomerWalletService.php';
         CustomerWalletService::ensureSchema($db);
-
-        require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
-        $ts = TenantBillingGuardService::syncTenantExpiryState($db, (int)$tenantId);
-        if (!empty($ts['isSuspended'])) {
-            Response::error('Online payment portal is temporarily unavailable for this provider.', 403);
-        }
         try {
             require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
             TenantBillingGuardService::ensureDefaultTenantExpiries($db);
@@ -290,6 +284,21 @@ class PublicTopupController {
             if (!$chkC->fetchColumn()) {
                 Response::error('Invalid customer target for selected ISP', 400);
             }
+
+            if ($type === 'customer') {
+                $stmtDue = $db->prepare("SELECT COALESCE(SUM(balance_due), 0) FROM invoices WHERE customer_id = :cid AND tenant_id = :tid AND status IN ('pending', 'partially_paid', 'overdue')");
+                $stmtDue->execute(['cid' => $customerId, 'tid' => $tenantId]);
+                $dueAmount = (float)$stmtDue->fetchColumn();
+
+                $stmtPkg = $db->prepare("SELECT ap.price FROM customer_services cs LEFT JOIN access_profiles ap ON ap.access_profile_id = cs.access_profile_id WHERE cs.customer_id = :cid AND cs.tenant_id = :tid ORDER BY cs.customer_service_id DESC LIMIT 1");
+                $stmtPkg->execute(['cid' => $customerId, 'tid' => $tenantId]);
+                $pkgPrice = (float)($stmtPkg->fetchColumn() ?: 0);
+
+                $minPayable = $dueAmount > 0 ? $dueAmount : $pkgPrice;
+                if ($minPayable > 0 && ($amount + 0.01) < $minPayable) {
+                    Response::error('Minimum payable amount for full bill settlement and renewal is BDT ' . number_format($minPayable, 2, '.', ''), 400);
+                }
+            }
         } elseif ($userId) {
             $chkU = $db->prepare("SELECT 1 FROM users WHERE user_id = :uid AND tenant_id = :tid AND status = 'active' LIMIT 1");
             $chkU->execute(['uid' => $userId, 'tid' => $tenantId]);
@@ -340,18 +349,12 @@ class PublicTopupController {
         require_once __DIR__ . '/../lib/CustomerWalletService.php';
         CustomerWalletService::ensureSchema($db);
 
-        require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
-        $ts = TenantBillingGuardService::syncTenantExpiryState($db, (int)$tenantId);
-        if (!empty($ts['isSuspended'])) {
-            Response::error('Online payment portal is temporarily unavailable for this provider.', 403);
-        }
         $stmtIntent = $db->prepare("SELECT * FROM payment_intents 
-            WHERE (gateway_payment_id = :gpid OR transaction_ref = :ref OR id = :iid) 
+            WHERE (gateway_payment_id = :gpid OR transaction_ref = :ref) 
             ORDER BY id DESC LIMIT 1");
         $stmtIntent->execute([
             'gpid' => $paymentId,
             'ref' => $paymentId,
-            'iid' => is_numeric($paymentId) ? (int)$paymentId : 0,
         ]);
         $intent = $stmtIntent->fetch();
         if (!$intent) {
@@ -364,6 +367,11 @@ class PublicTopupController {
         }
 
         $tenantId = (int)$intent['tenant_id'];
+        require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
+        $ts = TenantBillingGuardService::syncTenantExpiryState($db, $tenantId);
+        if (!empty($ts['isSuspended'])) {
+            Response::error('Online payment portal is temporarily unavailable for this provider.', 403);
+        }
         $customerId = $intent['customer_id'] ? (int)$intent['customer_id'] : null;
         $amount = (float)$intent['amount'];
         $gateway = (string)$intent['gateway'];

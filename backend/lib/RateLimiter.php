@@ -8,9 +8,10 @@ require_once __DIR__ . '/Response.php';
 class RateLimiter {
     public static function getClientIp(): string {
         $remote = trim((string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'));
-        // Only trust forwarded headers when the direct TCP peer is a local/private reverse proxy
-        $isTrustedProxy = $remote !== '' && filter_var($remote, FILTER_VALIDATE_IP) !== false
-            && filter_var($remote, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false;
+        // Only trust forwarded headers when the direct TCP peer is an explicitly configured trusted proxy
+        $trustedProxiesEnv = getenv('TRUSTED_PROXIES') ?: ($_ENV['TRUSTED_PROXIES'] ?? '127.0.0.1,::1');
+        $trustedProxyList = array_values(array_filter(array_map('trim', explode(',', $trustedProxiesEnv))));
+        $isTrustedProxy = $remote !== '' && in_array($remote, $trustedProxyList, true);
 
         if ($isTrustedProxy) {
             // 1. Prefer Cloudflare / CDN real client IP headers when present

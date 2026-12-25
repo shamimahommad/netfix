@@ -37,7 +37,11 @@ class BillingController {
     }
 
     public static function accounts(string $filterType = 'all'): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = AuthMiddleware::requireStaffAuth();
+        if (strtolower((string)($user['role'] ?? '')) === 'saas_staff' && empty($user['tenant_id'])) {
+            require_once __DIR__ . '/../lib/SaasPermissionService.php';
+            SaasPermissionService::requireAny(['saas_view_tenants', 'saas_manage_tenants', 'saas_view_billing']);
+        }
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
@@ -55,7 +59,7 @@ class BillingController {
         // Apply filterType
         switch ($filterType) {
             case 'active':
-                $where[] = "c.status = 'active'";
+                $where[] = "c.status = 'active' AND (c.billing_status IS NULL OR c.billing_status != 'Expired') AND (cs.expires_at IS NULL OR cs.expires_at >= NOW())";
                 break;
             case 'new-customers':
                 $where[] = "c.status NOT IN ('cancelled', 'terminated')";
@@ -164,8 +168,9 @@ class BillingController {
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         QueryHelper::enrichCustomerBillingMeta($db, $rows);
 
+        $hidePassword = HierarchySecurityService::hasPermission((int)$user['user_id'], 'hide_customer_password');
         $now = time();
-        $data = array_map(function($r) use ($now) {
+        $data = array_map(function($r) use ($now, $hidePassword) {
             $expiresAtTs = !empty($r['expiry_date']) ? strtotime($r['expiry_date']) : null;
             $dueAmount = (float)($r['balance_due'] ?? 0);
 
@@ -207,7 +212,8 @@ class BillingController {
                 'phone' => $r['phone'],
                 'mobile' => $r['phone'],
                 'username' => $r['username'],
-                'password' => $r['password'] ?? '',
+                'password' => $hidePassword ? '••••••••' : ($r['password'] ?? ''),
+                'isPasswordHidden' => $hidePassword,
                 'packageName' => $r['package_name'],
                 'package_name' => $r['package_name'],
                 'protocol' => strtoupper($r['protocol'] ?: 'PPPoE'),
@@ -1641,6 +1647,23 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
                                    'cb' => $user['user_id'],
                                ]);
 
+                            try {
+                                $db->prepare("INSERT INTO wallet_ledger
+                                    (tenant_id, wallet_id, user_id, txn_group_id, type, amount, opening_balance, closing_balance, purpose, invoice_id, description, created_at)
+                                    VALUES (:tid, :wid, :uid, :tgid, 'debit', :amt, :bb, :ba, 'refund', :inv, :desc, NOW())")
+                                   ->execute([
+                                       'tid' => $effectiveTenantId,
+                                       'wid' => $pWallet['wallet_id'],
+                                       'uid' => $pUid,
+                                       'tgid' => "RET-{$invNum}",
+                                       'amt' => $commAmt,
+                                       'bb' => $pBalBefore,
+                                       'ba' => $pBalAfter,
+                                       'inv' => $invId,
+                                       'desc' => "Reversal of margin commission on returned invoice #{$invNum}",
+                                   ]);
+                            } catch (\Throwable $ignore) {}
+
                             $db->prepare("INSERT INTO reseller_ledger 
                                 (tenant_id, user_id, debit, credit, reference_type, reference_id, notes, created_by)
                                 VALUES (:tid, :uid, :amt, 0.00, 'COMMISSION_REVERSAL', :ref, :notes, :cb)")
@@ -1656,6 +1679,15 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
                     }
                 }
             }
+            // Also reverse any PaymentSplitService credits (wallet_ledger + global_gateway_ledger) linked to this invoice
+            self::reverseSplitLedgerForInvoice(
+                $db,
+                $effectiveTenantId,
+                $invId,
+                "RET-{$invNum}",
+                "Reversal of payment split for returned invoice #{$invNum}",
+                (int)$user['user_id']
+            );
             // If no CUSTOMER_RECHARGE wallet debit existed (e.g. Admin normal recharge), never credit any wallet on cancel.
 
             // 2. Record in transactions table (as REFUND)
@@ -1811,8 +1843,25 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
         }
 
         $sourceRevertResult = ['isExpired' => false];
+        $sourceOwnerId = (int)($sourceCust['owner_id'] ?? 0);
+        $targetOwnerId = (int)($targetCust['owner_id'] ?? 0);
+        $ownerChanged = ($sourceOwnerId !== $targetOwnerId);
+
         $db->beginTransaction();
         try {
+            $isInvPaid = strtolower((string)($inv['status'] ?? '')) === 'paid' && (float)($inv['balance_due'] ?? 0) <= 0;
+            $hadSplitLedger = false;
+            if ($ownerChanged && $isInvPaid) {
+                $hadSplitLedger = self::reverseSplitLedgerForInvoice(
+                    $db,
+                    $effectiveTenantId,
+                    $invId,
+                    "XFER-{$invNum}",
+                    "Reversal prior to invoice #{$invNum} ownership transfer",
+                    (int)$user['user_id']
+                );
+            }
+
             // A. Revert Source Customer Service Expiry & Enforce Expired / Pool / Disabled Policy
             $sourceRevertResult = self::revertCustomerAfterInvoiceRemoval($db, $sourceCustomerId, $inv);
 
@@ -1870,6 +1919,18 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
                    'invTime' => $inv['created_at'],
                ]);
 
+            if ($hadSplitLedger && $isInvPaid) {
+                require_once __DIR__ . '/../services/PaymentSplitService.php';
+                $splitEngine = new PaymentSplitService($db);
+                $splitAmt = (float)($inv['paid_amount'] > 0 ? $inv['paid_amount'] : $inv['total_amount']);
+                if ($splitAmt > 0) {
+                    $splitEngine->processCustomerPayment($invId, $splitAmt, (string)($inv['payment_method'] ?: 'transfer'), [
+                        'trx_id' => 'XFER-RESPLIT-' . $invId . '-' . time(),
+                        'tenant_id' => $effectiveTenantId,
+                    ]);
+                }
+            }
+
             $db->commit();
         } catch (\Throwable $e) {
             $db->rollBack();
@@ -1904,6 +1965,102 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
                 'newTargetExpiry' => $newTargetExp,
             ],
         ]);
+    }
+
+    public static function reverseSplitLedgerForInvoice(
+        PDO $db,
+        int $tenantId,
+        int $invoiceId,
+        string $refLabel,
+        string $reason,
+        int $actorUserId
+    ): bool {
+        if ($invoiceId <= 0 || $tenantId <= 0) {
+            return false;
+        }
+        $stmtChk = $db->prepare("SELECT COUNT(*) FROM wallet_ledger WHERE invoice_id = :inv AND tenant_id = :tid AND purpose = 'refund' AND txn_group_id LIKE 'REV-%'");
+        $stmtChk->execute(['inv' => $invoiceId, 'tid' => $tenantId]);
+        if ((int)$stmtChk->fetchColumn() > 0) {
+            return false;
+        }
+
+        $stmtLed = $db->prepare("SELECT * FROM wallet_ledger
+            WHERE invoice_id = :inv AND tenant_id = :tid AND purpose IN ('customer_payment', 'commission_margin') AND type = 'credit'
+            ORDER BY wallet_id ASC FOR UPDATE");
+        $stmtLed->execute(['inv' => $invoiceId, 'tid' => $tenantId]);
+        $rows = $stmtLed->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+        $reversedAny = false;
+        $revGroupId = 'REV-' . $refLabel . '-' . substr(bin2hex(random_bytes(3)), 0, 6);
+        foreach ($rows as $row) {
+            $wid = (int)$row['wallet_id'];
+            $uid = (int)$row['user_id'];
+            $amt = round((float)$row['amount'], 2);
+            if ($amt <= 0) continue;
+
+            $wStmt = $db->prepare("SELECT wallet_id, balance FROM wallets WHERE wallet_id = :wid FOR UPDATE");
+            $wStmt->execute(['wid' => $wid]);
+            $w = $wStmt->fetch(PDO::FETCH_ASSOC);
+            if (!$w) continue;
+
+            $balBefore = round((float)$w['balance'], 2);
+            $balAfter = round($balBefore - $amt, 2);
+
+            $db->prepare("UPDATE wallets SET balance = :bal, updated_at = NOW() WHERE wallet_id = :wid")
+               ->execute(['bal' => $balAfter, 'wid' => $wid]);
+
+            $db->prepare("INSERT INTO wallet_ledger
+                (tenant_id, wallet_id, user_id, txn_group_id, type, amount, opening_balance, closing_balance, purpose, invoice_id, description, created_at)
+                VALUES (:tid, :wid, :uid, :tgid, 'debit', :amt, :bb, :ba, 'refund', :inv, :desc, NOW())")
+               ->execute([
+                   'tid' => $tenantId,
+                   'wid' => $wid,
+                   'uid' => $uid,
+                   'tgid' => $revGroupId,
+                   'amt' => $amt,
+                   'bb' => $balBefore,
+                   'ba' => $balAfter,
+                   'inv' => $invoiceId,
+                   'desc' => $reason,
+               ]);
+
+            $db->prepare("INSERT INTO wallet_transactions
+                (tenant_id, wallet_id, user_id, type, amount, balance_before, balance_after, reference_type, reference_id, description, created_by)
+                VALUES (:tid, :wid, :uid, 'debit', :amt, :bb, :ba, 'SPLIT_REVERSAL', :ref, :desc, :cb)")
+               ->execute([
+                   'tid' => $tenantId,
+                   'wid' => $wid,
+                   'uid' => $uid,
+                   'amt' => $amt,
+                   'bb' => $balBefore,
+                   'ba' => $balAfter,
+                   'ref' => $refLabel,
+                   'desc' => $reason,
+                   'cb' => $actorUserId,
+               ]);
+
+            $db->prepare("INSERT INTO reseller_ledger
+                (tenant_id, user_id, debit, credit, reference_type, reference_id, notes, created_by)
+                VALUES (:tid, :uid, :amt, 0.00, 'SPLIT_REVERSAL', :ref, :notes, :cb)")
+               ->execute([
+                   'tid' => $tenantId,
+                   'uid' => $uid,
+                   'amt' => $amt,
+                   'ref' => $refLabel,
+                   'notes' => $reason,
+                   'cb' => $actorUserId,
+               ]);
+
+            $reversedAny = true;
+        }
+
+        try {
+            $db->prepare("UPDATE global_gateway_ledger SET settlement_status = 'refunded', updated_at = NOW()
+                WHERE invoice_id = :inv AND tenant_id = :tid AND settlement_status = 'pending'")
+               ->execute(['inv' => $invoiceId, 'tid' => $tenantId]);
+        } catch (\Throwable $ignore) {}
+
+        return $reversedAny;
     }
 
     public static function parseInvoiceDurationDays(array $inv): int {

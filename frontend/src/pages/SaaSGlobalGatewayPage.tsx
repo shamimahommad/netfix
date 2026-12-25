@@ -170,7 +170,12 @@ export default function SaaSGlobalGatewayPage() {
   };
 
   const handlePayoutRequestAction = async (p: GlobalPayoutItem, action: 'approve' | 'reject') => {
-    const trxRef = action === 'approve' ? window.prompt('Enter Bank / bKash / Nagad TrxID (optional):', '') ?? '' : '';
+    let trxRef = '';
+    if (action === 'approve') {
+      const entered = window.prompt('Enter Bank / bKash / Nagad TrxID (optional):', '');
+      if (entered === null) return;
+      trxRef = entered;
+    }
     try {
       await saasFinanceService.createPayout({
         action,

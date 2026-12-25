@@ -349,6 +349,10 @@ export default function MikroTikPage() {
     }
   };
 
+  useEffect(() => {
+    return () => stopLiveStream();
+  }, []);
+
   const formatCountdown = (totalSeconds: number): string => {
     const mins = Math.floor(totalSeconds / 60);
     const secs = totalSeconds % 60;

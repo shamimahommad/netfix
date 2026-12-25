@@ -73,7 +73,6 @@ class OutageBroadcastController {
                 c.`owner_path`,
                 c.`metadata`,
                 cs.`network_device_id` AS cs_device_id,
-                cs.`pppoe_username` AS cs_username,
                 na.`network_device_id` AS na_device_id,
                 na.`username` AS na_username
             FROM `customers` c
@@ -123,7 +122,7 @@ class OutageBroadcastController {
                 continue;
             }
 
-            $username = trim((string)($r['cs_username'] ?? $r['na_username'] ?? ''));
+            $username = trim((string)($r['na_username'] ?? ''));
             $matched[$cid] = [
                 'customerId' => $cid,
                 'customerCode' => (string)$r['customer_code'],

@@ -353,7 +353,7 @@ class PaymentsController {
                 MAX(collector_user_id) AS collector_user_id,
                 MAX(initiator_user_id) AS initiator_user_id
             FROM transactions
-            WHERE transaction_type NOT IN ('REFUND', 'VOID')
+            WHERE tenant_id = " . (int)$tenantId . " AND transaction_type NOT IN ('REFUND', 'VOID')
             GROUP BY tenant_id, transaction_ref";
 
         // Count total matching (deduplicated per payment_intent row)
@@ -1287,18 +1287,7 @@ class PaymentsController {
     }
 
     public static function bkashCallback(): void {
-        // Instant reconnection webhook
-        $data = json_decode(file_get_contents('php://input'), true) ?: [];
-        $paymentId = $data['paymentID'] ?? null;
-        $trxId = $data['trxID'] ?? ('TRX-' . bin2hex(random_bytes(4)));
-
-        Response::json([
-            'statusCode' => '0000',
-            'statusMessage' => 'Successful',
-            'paymentID' => $paymentId,
-            'trxID' => $trxId,
-            'message' => 'bKash instant webhook reconnect processed successfully',
-        ]);
+        Response::error('Legacy bKash callback endpoint is disabled; use signed gateway callback.', 410);
     }
 
     /**
@@ -1306,22 +1295,39 @@ class PaymentsController {
      * List all unmatched / suspense payments in this tenant
      */
     public static function unmatchedPayments(): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = AuthMiddleware::requireStaffAuth();
         require_once __DIR__ . '/../lib/MerchantMfsService.php';
         $db = Database::getConnection();
         MerchantMfsService::ensureTables($db);
 
-        if (!MerchantMfsService::canUseMerchantApp($user)) {
+        $role = strtolower(trim((string)($user['role'] ?? '')));
+        $isSaasUser = in_array($role, ['saas_admin', 'super_admin'], true);
+        if ($role === 'saas_staff' && empty($user['tenant_id'])) {
+            require_once __DIR__ . '/../lib/SaasPermissionService.php';
+            SaasPermissionService::requireAny(['saas_view_finance', 'saas_manage_finance', 'saas_view_tenants']);
+            $isSaasUser = true;
+        }
+        if (!$isSaasUser && !MerchantMfsService::canUseMerchantApp($user)) {
             Response::error('Forbidden: Access denied', 403);
         }
         $tenantId = (int)AuthMiddleware::getTenantId();
+        if (!$isSaasUser && $tenantId <= 0) {
+            Response::error('No ISP tenant context selected.', 400);
+        }
         $callerId = (int)$user['user_id'];
         $isLevel0 = HierarchySecurityService::isIspAdmin($user);
 
         $scopeSql = $isLevel0
             ? "LOWER(COALESCE(e.receiver_role, u.role, t.initiator_role, 'isp_admin')) NOT IN ('reseller', 'sub_reseller', 'dealer', 'agent')"
             : 'COALESCE(e.receiver_user_id, t.collector_user_id) = :cuid';
-        $params = ['tid' => $tenantId, 'tid2' => $tenantId];
+        $params = [];
+        $tenantSql = '';
+        if ($tenantId > 0) {
+            $tenantSql = "t.tenant_id = :tid";
+            $params['tid'] = $tenantId;
+        } elseif ($isSaasUser) {
+            $tenantSql = "1=1";
+        }
         if (!$isLevel0) {
             $params['cuid'] = $callerId;
         }
@@ -1347,7 +1353,7 @@ class PaymentsController {
             FROM transactions t
             LEFT JOIN merchant_mfs_events e ON e.transaction_id = t.transaction_id
             LEFT JOIN users u ON u.user_id = COALESCE(e.receiver_user_id, t.collector_user_id)
-            WHERE (t.tenant_id = :tid OR :tid2 = 0)
+            WHERE {$tenantSql}
               AND (t.transaction_type = 'UNMATCHED_PAYMENT' OR (t.customer_id IS NULL AND t.description LIKE '%Unmatched%'))
               AND {$scopeSql}
             ORDER BY t.transaction_id DESC
@@ -1518,10 +1524,29 @@ class PaymentsController {
 
         $sourceRevert = ['isExpired' => false];
         $newTargetExp = null;
+        $sourceOwnerId = 0;
+        if ($sourceCid > 0) {
+            $stSrcO = $db->prepare("SELECT owner_id FROM customers WHERE customer_id = :cid LIMIT 1");
+            $stSrcO->execute(['cid' => $sourceCid]);
+            $sourceOwnerId = (int)$stSrcO->fetchColumn();
+        }
+        $targetOwnerId = (int)($targetCust['owner_id'] ?? 0);
+        $ownerChanged = ($sourceOwnerId !== $targetOwnerId);
 
         $db->beginTransaction();
         try {
             $inv = self::findLinkedInvoiceForIntent($db, $pi);
+            $hadSplitLedger = false;
+            if ($inv && $ownerChanged) {
+                $hadSplitLedger = BillingController::reverseSplitLedgerForInvoice(
+                    $db,
+                    $effectiveTid,
+                    (int)$inv['invoice_id'],
+                    "XFER-PI-{$pi['id']}",
+                    "Reversal prior to online payment #{$pi['id']} ownership transfer",
+                    (int)$user['user_id']
+                );
+            }
             if ($sourceCid > 0) {
                 $sourceRevert = BillingController::revertCustomerAfterInvoiceRemoval(
                     $db,
@@ -1591,6 +1616,18 @@ class PaymentsController {
                     $db->prepare("UPDATE merchant_mfs_events SET matched_customer_id = :tcid, sender_name = :sname WHERE tenant_id = :tid AND trx_id = :trx")
                        ->execute(['tcid' => $targetCid, 'sname' => $targetDisplay, 'tid' => $effectiveTid, 'trx' => $ref]);
                 } catch (\Throwable $ignore) {}
+            }
+
+            if ($hadSplitLedger && $inv) {
+                require_once __DIR__ . '/../services/PaymentSplitService.php';
+                $splitEngine = new PaymentSplitService($db);
+                $splitAmt = (float)($pi['amount'] ?? $inv['paid_amount'] ?? $inv['total_amount']);
+                if ($splitAmt > 0) {
+                    $splitEngine->processCustomerPayment((int)$inv['invoice_id'], $splitAmt, (string)($pi['gateway'] ?: 'online_gateway'), [
+                        'trx_id' => 'XFER-PI-RESPLIT-' . $pi['id'] . '-' . time(),
+                        'tenant_id' => $effectiveTid,
+                    ]);
+                }
             }
 
             $db->commit();
@@ -1673,6 +1710,14 @@ class PaymentsController {
             }
 
             if ($inv) {
+                BillingController::reverseSplitLedgerForInvoice(
+                    $db,
+                    $effectiveTid,
+                    (int)$inv['invoice_id'],
+                    "CANCEL-PI-{$pi['id']}",
+                    "Reversal for cancelled online payment #{$pi['id']}",
+                    (int)$user['user_id']
+                );
                 $db->prepare("UPDATE invoices SET status = 'cancelled', paid_amount = 0.00, balance_due = 0.00, notes = CONCAT(COALESCE(notes, ''), :note), updated_at = NOW() WHERE invoice_id = :iid")
                    ->execute([
                        'note' => " [Reversed via Payments by {$user['username']} on " . date('Y-m-d H:i') . "]",
@@ -1684,6 +1729,12 @@ class PaymentsController {
 
             $ref = trim((string)($pi['transaction_ref'] ?: $pi['gateway_payment_id'] ?: ''));
             if ($ref !== '') {
+                try {
+                    $db->prepare("UPDATE global_gateway_ledger SET settlement_status = 'refunded', updated_at = NOW()
+                        WHERE tenant_id = :tid AND gateway_trx_id = :trx AND settlement_status = 'pending'")
+                       ->execute(['tid' => $effectiveTid, 'trx' => $ref]);
+                } catch (\Throwable $ignore) {}
+
                 $txWhere = $sourceCid > 0 ? "customer_id = :scid" : "customer_id IS NULL";
                 $txDel = $db->prepare("DELETE FROM transactions
                     WHERE tenant_id = :tid AND transaction_ref = :ref AND transaction_type = 'GATEWAY_PAYMENT' AND {$txWhere}

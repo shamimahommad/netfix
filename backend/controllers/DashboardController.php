@@ -12,9 +12,10 @@ require_once __DIR__ . '/HealthController.php';
 
 class DashboardController {
     public static function stats(): void {
-        $user = AuthMiddleware::requireAuth();
-        if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
-            Response::error('Forbidden', 403);
+        $user = AuthMiddleware::requireStaffAuth();
+        if (strtolower((string)($user['role'] ?? '')) === 'saas_staff' && empty($user['tenant_id'])) {
+            require_once __DIR__ . '/../lib/SaasPermissionService.php';
+            SaasPermissionService::requireAny(['saas_view_overview', 'saas_view_tenants', 'saas_impersonate_tenant']);
         }
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
@@ -98,6 +99,51 @@ class DashboardController {
             $dueStmt->execute($custParams);
             $dueData = $dueStmt->fetch() ?: [];
 
+            // 4. Hotspot voucher metrics scoped downward to user's branch
+            $hotspotStats = [
+                'total' => 0,
+                'unused' => 0,
+                'active' => 0,
+                'expired' => 0,
+                'today_sales' => 0.0,
+                'month_sales' => 0.0,
+            ];
+            try {
+                require_once __DIR__ . '/../lib/HotspotService.php';
+                HotspotService::ensureSchema($db);
+
+                if ($isLevel0) {
+                    $hsWhere = "WHERE v.tenant_id = :tid";
+                    $hsParams = ['tid' => $tenantId];
+                } else {
+                    $rawPath = $user['hierarchy_path'] ?? "/{$callerId}/";
+                    $userPath = '/' . trim($rawPath, '/') . '/';
+                    $hsWhere = "WHERE v.tenant_id = :tid AND (v.created_by_user_id = :uid OR u.hierarchy_path LIKE :hp)";
+                    $hsParams = ['tid' => $tenantId, 'uid' => $callerId, 'hp' => $userPath . '%'];
+                }
+
+                $hsStmt = $db->prepare("SELECT
+                    COUNT(*) AS total,
+                    COALESCE(SUM(CASE WHEN v.status = 'UNUSED' THEN 1 ELSE 0 END), 0) AS unused,
+                    COALESCE(SUM(CASE WHEN v.status = 'ACTIVE' AND (v.expires_at IS NULL OR v.expires_at > NOW()) THEN 1 ELSE 0 END), 0) AS active_cnt,
+                    COALESCE(SUM(CASE WHEN v.status = 'EXPIRED' OR (v.status = 'ACTIVE' AND v.expires_at IS NOT NULL AND v.expires_at <= NOW()) THEN 1 ELSE 0 END), 0) AS expired_cnt,
+                    COALESCE(SUM(CASE WHEN v.first_login_at >= CURDATE() AND v.first_login_at < DATE_ADD(CURDATE(), INTERVAL 1 DAY) AND v.status IN ('ACTIVE','EXPIRED') THEN v.price ELSE 0 END), 0) AS today_sales,
+                    COALESCE(SUM(CASE WHEN v.first_login_at >= DATE_FORMAT(NOW(), '%Y-%m-01') AND v.status IN ('ACTIVE','EXPIRED') THEN v.price ELSE 0 END), 0) AS month_sales
+                    FROM hotspot_vouchers v
+                    LEFT JOIN users u ON u.user_id = v.created_by_user_id
+                    {$hsWhere}");
+                $hsStmt->execute($hsParams);
+                $hsRow = $hsStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+                $hotspotStats = [
+                    'total' => (int)($hsRow['total'] ?? 0),
+                    'unused' => (int)($hsRow['unused'] ?? 0),
+                    'active' => (int)($hsRow['active_cnt'] ?? 0),
+                    'expired' => (int)($hsRow['expired_cnt'] ?? 0),
+                    'today_sales' => (float)($hsRow['today_sales'] ?? 0),
+                    'month_sales' => (float)($hsRow['month_sales'] ?? 0),
+                ];
+            } catch (\Throwable $ignore) {}
+
             return [
                 'totalCustomers' => (int)($c['total_customers'] ?? 0),
                 'totalActive' => (int)($c['active_customers'] ?? 0),
@@ -113,9 +159,12 @@ class DashboardController {
                 'todayCollection' => $hideSales ? 0.0 : (float)($t['today_collection'] ?? 0),
                 'thisMonthCollection' => $hideSales ? 0.0 : (float)($t['this_month_collection'] ?? 0),
                 'lastMonthCollection' => $hideSales ? 0.0 : (float)($t['last_month_collection'] ?? 0),
-                'hotspotTotal' => 0,
-                'hotspotActive' => 0,
-                'hotspotExpired' => 0,
+                'hotspotTotal' => $hotspotStats['total'],
+                'hotspotUnused' => $hotspotStats['unused'],
+                'hotspotActive' => $hotspotStats['active'],
+                'hotspotExpired' => $hotspotStats['expired'],
+                'hotspotTodaySales' => $hideSales ? 0.0 : $hotspotStats['today_sales'],
+                'hotspotMonthSales' => $hideSales ? 0.0 : $hotspotStats['month_sales'],
                 'onlinePaymentToday' => $hideSales ? 0.0 : (float)($t['online_today'] ?? 0),
                 'onlinePaymentThisMonth' => $hideSales ? 0.0 : (float)($t['online_this_month'] ?? 0),
                 'onlinePaymentLastMonth' => $hideSales ? 0.0 : (float)($t['online_last_month'] ?? 0),
@@ -128,6 +177,10 @@ class DashboardController {
 
     public static function charts(): void {
         $user = AuthMiddleware::requireStaffAuth();
+        if (strtolower((string)($user['role'] ?? '')) === 'saas_staff' && empty($user['tenant_id'])) {
+            require_once __DIR__ . '/../lib/SaasPermissionService.php';
+            SaasPermissionService::requireAny(['saas_view_overview', 'saas_view_tenants', 'saas_impersonate_tenant']);
+        }
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 
@@ -335,8 +388,12 @@ class DashboardController {
 
     public static function recentActivity(): void {
         $user = AuthMiddleware::requireStaffAuth();
+        if (strtolower((string)($user['role'] ?? '')) === 'saas_staff' && empty($user['tenant_id'])) {
+            require_once __DIR__ . '/../lib/SaasPermissionService.php';
+            SaasPermissionService::requireAny(['saas_view_overview', 'saas_view_tenants', 'saas_impersonate_tenant', 'saas_manage_settings']);
+        }
         $tenantId = AuthMiddleware::getTenantId();
-        $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : 15;
+        $limit = isset($_GET['limit']) ? max(1, min(100, (int)$_GET['limit'])) : 15;
         $db = Database::getConnection();
 
         try {

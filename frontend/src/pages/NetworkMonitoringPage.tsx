@@ -1056,7 +1056,7 @@ export default function NetworkMonitoringPage() {
                     </p>
                   </div>
                 ) : (
-                  <div className="border border-rose-200 dark:border-rose-900/60 rounded-xl overflow-hidden">
+                  <div className="border border-rose-200 dark:border-rose-900/60 rounded-xl overflow-x-auto">
                     <table className="w-full text-left text-xs">
                       <thead className="bg-rose-50 dark:bg-rose-950/50 border-b border-rose-200 dark:border-rose-900/60 text-[11px] font-semibold uppercase text-rose-700 dark:text-rose-300">
                         <tr>
@@ -1112,7 +1112,7 @@ export default function NetworkMonitoringPage() {
                       className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-blue-500/20"
                     />
                   </div>
-                  <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                  <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto">
                     <table className="w-full text-left text-xs">
                       <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold uppercase text-slate-500">
                         <tr>

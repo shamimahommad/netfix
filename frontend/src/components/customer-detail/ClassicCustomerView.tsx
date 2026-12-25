@@ -5,6 +5,7 @@ import { isLifetimeExpiry } from '@/lib/formatExpiry';
 import { formatOnuUptimeText } from '@/lib/formatOnuUptime';
 import { formatOfflineAgo } from '@/lib/formatOfflineAgo';
 import { LayoutGrid, Sparkles, ChevronUp, ChevronDown, Server, MessageSquare, PhoneCall, ClipboardList, Activity, CreditCard as LucideCreditCard, Wifi, Copy, Check, Clock, RefreshCw } from 'lucide-react';
+import OnuLaserHistorySection from './OnuLaserHistorySection';
 
 export interface CustomerViewProps {
   id: string;
@@ -223,6 +224,7 @@ function InfoRow({ label, value }: { label: string; value: string | React.ReactN
 
 export default function ClassicCustomerView(props: CustomerViewProps) {
   const {
+    id,
     customerData,
     displayId,
     isSuspended,
@@ -889,7 +891,8 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
           </div>
         </div>
 
-        {/* BOTTOM: Optical Fiber & ONU Hardware (Matches Modern View OLT Card) */}
+        {/* BOTTOM: Optical Fiber & ONU Hardware (Hidden when ISP has no OLT device added) */}
+        {Boolean(onu?.hasOltDevice ?? (onu?.olt || onu?.onuMac)) && (
         <div className="bg-white dark:bg-slate-900 border border-slate-200/95 dark:border-slate-800 rounded-2xl p-4 sm:p-6 shadow-[0_12px_30px_-12px_rgba(15,23,42,0.14),0_2px_8px_-2px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[0_16px_36px_-14px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.05)] space-y-4">
           <div className="border-b border-slate-200/80 dark:border-slate-800 pb-3 flex items-center justify-between flex-wrap gap-2">
             <div className="flex items-center gap-2.5">
@@ -992,7 +995,7 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
                   {onu?.power || (onu?.rxPower != null ? `${onu.rxPower} dBm` : '—')}
                 </span>
                 <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                  {isOptimalPower ? 'Good' : isFairPower ? 'Fair' : isCriticalPower ? 'Low' : ''}
+                  {isOptimalPower ? 'Good' : isFairPower ? 'Fair' : isCriticalPower ? 'High Loss' : ''}
                 </span>
               </div>
             </div>
@@ -1064,7 +1067,16 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
               </p>
             </div>
           </div>
+
+          <OnuLaserHistorySection
+            customerId={id}
+            initialHistory={onu?.laserHistory ?? null}
+            hasOnu={Boolean(onu?.olt || onu?.onuMac)}
+            onRefreshOnu={onRefreshOnu}
+            isRefreshingOnu={isRefreshingOnu}
+          />
         </div>
+        )}
       </div>
     </div>
   );

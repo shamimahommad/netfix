@@ -14,8 +14,11 @@ export interface DashboardStats {
   thisMonthCollection: number;
   lastMonthCollection: number;
   hotspotTotal: number;
+  hotspotUnused?: number;
   hotspotActive: number;
   hotspotExpired: number;
+  hotspotTodaySales?: number;
+  hotspotMonthSales?: number;
   onlinePaymentToday: number;
   onlinePaymentThisMonth: number;
   onlinePaymentLastMonth: number;

@@ -48,7 +48,6 @@ const CUSTOMER_TYPES: Record<string, { title: string; description: string; statu
   due: { title: 'Due Customers', description: 'View all customers with pending due / credit renewals.', statusFilter: 'Due' },
   expired: { title: 'Expired Customers', description: 'View all expired customers whose subscription validity ended.', statusFilter: 'Expired' },
   suspended: { title: 'Suspended Customers', description: 'View all suspended customers.', statusFilter: 'suspended' },
-  'expiring-soon': { title: 'Expiring Soon', description: 'View customers whose subscriptions are expiring soon.' },
   online: { title: 'Online Customers', description: 'View all currently online customers.' },
   offline: { title: 'Offline Customers', description: 'View all currently offline customers.' },
 };
@@ -716,7 +715,7 @@ export default function CustomersPage() {
 
     // Update position on scroll/resize
     const handleScrollResize = () => {
-      if (openActionMenu && actionMenuPosition && moreMenuButtonRef.current) {
+      if (openActionMenu && actionMenuPosition) {
         const button = actionButtonRefs.current.get(openActionMenu);
         if (button) {
           const newPosition = calculateDropdownPosition(button, 192, 200);
@@ -785,10 +784,6 @@ export default function CustomersPage() {
         filters.serverId = urlServerId;
       }
 
-      if (type === 'expiring-soon') {
-        filters.status = 'active';
-      }
-
       const response = await customersService.getCustomers(
         {
           ...filters,
@@ -807,12 +802,12 @@ export default function CustomersPage() {
         fetchedCustomers = fetchedCustomers.filter(c => c.online_status === false);
       }
 
-      if (type === 'expiring-soon') {
-        fetchedCustomers = fetchedCustomers.filter(c => c.status === 'active');
-      }
-
       setCustomers(fetchedCustomers);
-      setTotal(response.meta?.total ?? fetchedCustomers.length);
+      setTotal(
+        type === 'online' || type === 'offline'
+          ? fetchedCustomers.length
+          : (response.meta?.total ?? fetchedCustomers.length)
+      );
     } catch (err: any) {
       if (err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError' || err?.name === 'AbortError' || controller.signal.aborted) {
         return;
@@ -2206,7 +2201,7 @@ export default function CustomersPage() {
                         </>
                       )}
                       <th 
-                        className="px-2 py-2 text-center text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider sticky right-0 z-20 bg-gradient-to-r from-slate-50 via-blue-50/70 to-sky-50/70 dark:from-slate-700/50 dark:via-slate-800/50 dark:to-slate-800/50" 
+                        className="px-2 py-2 text-center text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider sticky right-0 z-30 bg-slate-100 dark:bg-slate-800 border-l border-slate-200 dark:border-slate-700" 
                         style={{ 
                           width: '64px', 
                           minWidth: '64px', 
@@ -2563,7 +2558,7 @@ export default function CustomersPage() {
                           </>
                         )}
                         <td 
-                          className="px-2 py-2 whitespace-nowrap sticky right-0 z-20 bg-white dark:bg-slate-800"
+                          className="px-2 py-2 whitespace-nowrap sticky right-0 z-20 bg-white dark:bg-slate-800 border-l border-slate-200/80 dark:border-slate-700/80"
                           style={{ 
                             width: '64px', 
                             minWidth: '64px', 
@@ -2829,7 +2824,7 @@ export default function CustomersPage() {
                           </>
                         )}
                         <th 
-                          className="px-2 py-2 text-center text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider sticky right-0 z-20 bg-gradient-to-r from-slate-50 via-blue-50/70 to-sky-50/70 dark:from-slate-700/50 dark:via-slate-800/50 dark:to-slate-800/50" 
+                          className="px-2 py-2 text-center text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider sticky right-0 z-30 bg-slate-100 dark:bg-slate-800 border-l border-slate-200 dark:border-slate-700" 
                           style={{ 
                             width: '64px', 
                             minWidth: '64px', 
@@ -3139,7 +3134,7 @@ export default function CustomersPage() {
                               </>
                             )}
                             <td 
-                              className="px-2 py-2 whitespace-nowrap sticky right-0 z-20 bg-white dark:bg-slate-800"
+                              className="px-2 py-2 whitespace-nowrap sticky right-0 z-20 bg-white dark:bg-slate-800 border-l border-slate-200/80 dark:border-slate-700/80"
                               style={{ 
                                 width: '64px', 
                                 minWidth: '64px', 

@@ -8,7 +8,10 @@
 class MacVendorService {
     private const API_BASE_URL = 'https://api.macvendors.com/';
     private const TIMEOUT_SECONDS = 3;
+    private const REDIS_TTL_KNOWN = 2592000; // 30 days
+    private const REDIS_TTL_UNKNOWN = 86400; // 24 hours negative cache
     private static array $missedOuiInRequest = [];
+    private static array $memOuiCache = [];
 
     // Popular ISP router and ONU vendor OUI offline dictionary (instant fallback)
     private static array $knownOui = [
@@ -47,11 +50,41 @@ class MacVendorService {
         '28:28:5D' => 'Totolink / Zioncom',
     ];
 
+    private static function getRedisCachedVendor(string $oui): ?string {
+        if (isset(self::$memOuiCache[$oui])) {
+            return self::$memOuiCache[$oui];
+        }
+        try {
+            require_once __DIR__ . '/RedisClient.php';
+            $r = RedisClient::getInstance();
+            if ($r && $r->isConnected()) {
+                $val = $r->get("mac:oui:{$oui}");
+                if ($val !== null && $val !== '') {
+                    self::$memOuiCache[$oui] = $val;
+                    return $val;
+                }
+            }
+        } catch (\Throwable $ignored) {}
+        return null;
+    }
+
+    private static function setRedisCachedVendor(string $oui, string $vendor, int $ttl): void {
+        self::$memOuiCache[$oui] = $vendor;
+        try {
+            require_once __DIR__ . '/RedisClient.php';
+            $r = RedisClient::getInstance();
+            if ($r && $r->isConnected()) {
+                $r->set("mac:oui:{$oui}", $vendor, max(60, $ttl));
+            }
+        } catch (\Throwable $ignored) {}
+    }
+
     /**
      * Resolve vendor name for a given MAC address.
-     * Checks DB cache first, then calls macvendors.com API, falls back to offline OUI dictionary.
+     * Checks Redis OUI cache first (<1ms), then offline dictionary, then DB cache.
+     * External macvendors.com lookup runs ONLY when $allowExternalLookup is true (background/sync paths).
      */
-    public static function resolveVendor(?string $mac, ?PDO $db = null): ?string {
+    public static function resolveVendor(?string $mac, ?PDO $db = null, bool $allowExternalLookup = true): ?string {
         if (empty($mac)) {
             return null;
         }
@@ -65,53 +98,82 @@ class MacVendorService {
         // Standard 3-byte OUI prefix e.g. "50:0F:F5"
         $oui = substr($clean, 0, 2) . ':' . substr($clean, 2, 2) . ':' . substr($clean, 4, 2);
 
-        // Step 1: Check database cache if DB is available
+        // Step 1: Check in-memory + Redis OUI cache first (avoids both DB & external HTTP)
+        $redisHit = self::getRedisCachedVendor($oui);
+        if ($redisHit !== null) {
+            return $redisHit;
+        }
+
+        // Step 2: Check instant offline OUI dictionary
+        if (isset(self::$knownOui[$oui])) {
+            $vendor = self::$knownOui[$oui];
+            self::setRedisCachedVendor($oui, $vendor, self::REDIS_TTL_KNOWN);
+            if ($db) {
+                try {
+                    $db->prepare("INSERT INTO mac_vendor_cache (oui, vendor_name, created_at) VALUES (:oui, :vendor, NOW()) ON DUPLICATE KEY UPDATE vendor_name = VALUES(vendor_name)")
+                       ->execute(['oui' => $oui, 'vendor' => $vendor]);
+                } catch (\Throwable $ignored) {}
+            }
+            return $vendor;
+        }
+
+        // Step 3: Check database cache if DB is available (and warm Redis)
         if ($db) {
             try {
                 $stmt = $db->prepare("SELECT vendor_name FROM mac_vendor_cache WHERE oui = :oui LIMIT 1");
                 $stmt->execute(['oui' => $oui]);
                 $cached = $stmt->fetchColumn();
                 if ($cached && $cached !== 'Unknown') {
+                    self::setRedisCachedVendor($oui, $cached, self::REDIS_TTL_KNOWN);
                     return $cached;
+                }
+                if ($cached === 'Unknown' && !$allowExternalLookup) {
+                    self::setRedisCachedVendor($oui, 'Unknown', self::REDIS_TTL_UNKNOWN);
+                    return 'Unknown';
                 }
             } catch (\Throwable $e) {}
         }
 
-        // Step 2: Check instant offline OUI dictionary before external API call
-        if (isset(self::$knownOui[$oui])) {
-            $vendor = self::$knownOui[$oui];
-        } else {
-            // Step 3: Call macvendors.com API immediately when not in cache
-            $vendor = self::fetchFromApi($mac, $oui);
+        // Step 4: On read-only page loads, never block on external macvendors.com HTTP request
+        if (!$allowExternalLookup) {
+            return 'Unknown';
         }
 
-        // Step 4: Save to database cache
-        if ($vendor && $db) {
-            try {
-                $ins = $db->prepare("INSERT INTO mac_vendor_cache (oui, vendor_name, created_at) 
-                    VALUES (:oui, :vendor, NOW()) 
-                    ON DUPLICATE KEY UPDATE vendor_name = VALUES(vendor_name)");
-                $ins->execute([
-                    'oui' => $oui,
-                    'vendor' => $vendor,
-                ]);
-            } catch (\Throwable $e) {}
+        // Step 5: Background / sync path calls macvendors.com API
+        $vendor = self::fetchFromApi($mac, $oui);
+
+        if ($vendor) {
+            self::setRedisCachedVendor($oui, $vendor, self::REDIS_TTL_KNOWN);
+            if ($db) {
+                try {
+                    $ins = $db->prepare("INSERT INTO mac_vendor_cache (oui, vendor_name, created_at) 
+                        VALUES (:oui, :vendor, NOW()) 
+                        ON DUPLICATE KEY UPDATE vendor_name = VALUES(vendor_name)");
+                    $ins->execute([
+                        'oui' => $oui,
+                        'vendor' => $vendor,
+                    ]);
+                } catch (\Throwable $e) {}
+            }
+            return $vendor;
         }
 
-        return $vendor ?: 'Unknown';
+        // Cache negative lookup in Redis for 24h so unknown OUIs don't repeatedly hit external API
+        self::setRedisCachedVendor($oui, 'Unknown', self::REDIS_TTL_UNKNOWN);
+        return 'Unknown';
     }
 
     /**
      * Resolve vendor from current MAC and keep customer_network_accounts.device_vendor in sync
      * whenever a customer changes router/MAC address.
      */
-    public static function resolveForCustomer(?string $mac, ?string $storedVendor, int $customerId, PDO $db): ?string {
+    public static function resolveForCustomer(?string $mac, ?string $storedVendor, int $customerId, PDO $db, bool $allowExternalLookup = true): ?string {
         $stored = ($storedVendor && $storedVendor !== 'Unknown') ? $storedVendor : null;
         if (empty($mac)) {
             return $stored;
         }
 
-        $resolved = self::resolveVendor($mac, $db);
+        $resolved = self::resolveVendor($mac, $db, $allowExternalLookup);
         if ($resolved && $resolved !== 'Unknown') {
             if ($resolved !== $stored) {
                 try {

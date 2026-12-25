@@ -1,5 +1,5 @@
 import { useState, FormEvent, useEffect } from 'react';
-import { useNavigate, Link, Navigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   User,
@@ -27,7 +27,7 @@ const EASE_OUT: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 export default function CustomerLoginPage() {
   const navigate = useNavigate();
-  const { setUser, user, isAuthenticated } = useAuthStore();
+  const { setUser } = useAuthStore();
   const { theme, toggleTheme } = useTheme();
   const isDark = theme === 'dark';
 
@@ -40,7 +40,7 @@ export default function CustomerLoginPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showHelpModal, setShowHelpModal] = useState(false);
-  const [company, setCompany] = useState<{ name: string; logoUrl: string | null } | null>(null);
+  const [company, setCompany] = useState<{ name: string; logoUrl: string | null; logoDarkUrl?: string | null } | null>(null);
 
   // Load remembered customer login and company branding on mount
   useEffect(() => {
@@ -56,14 +56,6 @@ export default function CustomerLoginPage() {
       } catch {}
     }
   }, []);
-
-  if (isAuthenticated && user) {
-    const target =
-      user.role_code === 'customer' || user.user_type === 'customer'
-        ? '/customer/dashboard'
-        : '/dashboard';
-    return <Navigate to={target} replace />;
-  }
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -142,7 +134,7 @@ export default function CustomerLoginPage() {
         <Link to="/customer/login" className="flex items-center gap-2.5 focus:outline-none min-w-0">
           <div className="w-10 h-10 rounded-2xl bg-white dark:bg-[#171f2e] p-1 border border-slate-200/90 dark:border-white/[0.1] shadow-[0_8px_18px_-6px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_10px_22px_-6px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(255,255,255,0.1)] flex items-center justify-center shrink-0">
             <img
-              src={company?.logoUrl || '/logo-icon.svg'}
+              src={(isDark ? (company?.logoDarkUrl || company?.logoUrl) : company?.logoUrl) || '/logo-icon.svg'}
               alt={company?.name || 'Mugdho'}
               className="w-full h-full rounded-xl object-contain"
             />
@@ -207,7 +199,7 @@ export default function CustomerLoginPage() {
         <div className="sm:hidden px-5 pt-2 pb-5 flex flex-col items-center text-center">
           <div className="w-16 h-16 rounded-[20px] bg-white dark:bg-[#171f2e] p-2 border border-slate-200/90 dark:border-white/[0.1] shadow-[0_16px_30px_-10px_rgba(15,23,42,0.22),0_4px_10px_-2px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-[0_20px_36px_-10px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.12)] mb-3.5">
             <img
-              src={company?.logoUrl || '/logo-icon.svg'}
+              src={(isDark ? (company?.logoDarkUrl || company?.logoUrl) : company?.logoUrl) || '/logo-icon.svg'}
               alt={company?.name || 'Mugdho'}
               className="w-full h-full rounded-xl object-contain"
             />

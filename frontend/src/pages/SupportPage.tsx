@@ -23,6 +23,7 @@ import { PageHeader, SortableTableHeader } from '@/components/common';
 import { useTableSort } from '@/hooks/useTableSort';
 import { useToastContext } from '@/contexts/ToastContext';
 import { useAuthStore } from '@/stores/authStore';
+import { usePermissions } from '@/hooks/usePermissions';
 import api from '@/lib/api';
 import {
   supportService,
@@ -38,13 +39,21 @@ export default function SupportPage() {
 
   // Current logged in user context
   const { user: currentUser } = useAuthStore();
+  const { isLevel0 } = usePermissions();
   const currentUserId = currentUser?.user_id;
 
   // Active Tab
   const activeTab = useMemo(() => {
-    if (['ticket', 'assigned', 'numbers'].includes(type)) return type;
+    if (type === 'numbers' && isLevel0) return 'numbers';
+    if (['ticket', 'assigned'].includes(type)) return type;
     return 'ticket';
-  }, [type]);
+  }, [type, isLevel0]);
+
+  useEffect(() => {
+    if (type === 'numbers' && !isLevel0) {
+      navigate('/dashboard/support/ticket', { replace: true });
+    }
+  }, [type, isLevel0, navigate]);
 
   // =========================================================================
   // TAB 1: SUPPORT TICKETS STATE
@@ -444,18 +453,20 @@ export default function SupportPage() {
           )}
         </button>
 
-        <button
-          type="button"
-          onClick={() => navigate('/dashboard/support/numbers')}
-          className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-xl transition-all ${
-            activeTab === 'numbers'
-              ? 'bg-blue-600 text-white shadow-xs'
-              : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/50'
-          }`}
-        >
-          <PhoneCall className="w-4 h-4" />
-          <span>Support Numbers</span>
-        </button>
+        {isLevel0 && (
+          <button
+            type="button"
+            onClick={() => navigate('/dashboard/support/numbers')}
+            className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-xl transition-all ${
+              activeTab === 'numbers'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/50'
+            }`}
+          >
+            <PhoneCall className="w-4 h-4" />
+            <span>Support Numbers</span>
+          </button>
+        )}
       </div>
 
       {/* =========================================================================

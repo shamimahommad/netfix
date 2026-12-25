@@ -56,12 +56,20 @@ export function useCustomerIdReservation(options: UseCustomerIdReservationOption
       beaconSent = false;
     }
 
-    // 2. Fallback to keepalive fetch
+    // 2. Fallback to keepalive fetch with credentials and tenant context
     if (!beaconSent) {
       try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        try {
+          const rawTenant = localStorage.getItem('tenant-storage');
+          const parsedTenant = rawTenant ? JSON.parse(rawTenant) : null;
+          const tid = parsedTenant?.state?.selectedTenant?.tenantId;
+          if (tid) headers['X-Tenant-Id'] = String(tid);
+        } catch {}
         fetch('/api/customers/release-id', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          headers,
           body: payload,
           keepalive: true,
         }).catch(() => {});

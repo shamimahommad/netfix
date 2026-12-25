@@ -129,10 +129,6 @@ export default function AddClientPage() {
   const [resellersList, setResellersList] = useState<Reseller[]>([]);
   const [resellersLoading, setResellersLoading] = useState(false);
 
-  const [uploadDocuments, setUploadDocuments] = useState(false);
-  const [documentType, setDocumentType] = useState<'driving_license' | 'nid' | 'passport' | ''>('');
-  const [documentFile, setDocumentFile] = useState<File | null>(null);
-
   const [passwordRevealed, setPasswordRevealed] = useState(false);
   const [credentialsUnlocked, setCredentialsUnlocked] = useState(false);
   const [isMapModalOpen, setIsMapModalOpen] = useState(false);
@@ -725,68 +721,6 @@ export default function AddClientPage() {
                   />
                 </div>
               </div>
-            </div>
-
-            {/* Document Upload Section */}
-            <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
-              <label className="flex items-center gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer transition-colors w-fit">
-                <input
-                  type="checkbox"
-                  checked={uploadDocuments}
-                  onChange={(e) => {
-                    setUploadDocuments(e.target.checked);
-                    if (!e.target.checked) {
-                      setDocumentType('');
-                      setDocumentFile(null);
-                    }
-                  }}
-                  className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                />
-                <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                  Attach KYC Verification Document?
-                </span>
-              </label>
-
-              {uploadDocuments && (
-                <div className="mt-4 p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/30 grid grid-cols-1 md:grid-cols-2 gap-4 animate-in fade-in duration-150">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                      Document Type
-                    </label>
-                    <select
-                      value={documentType}
-                      onChange={(e) =>
-                        setDocumentType(e.target.value as 'driving_license' | 'nid' | 'passport' | '')
-                      }
-                      className="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                    >
-                      <option value="">Select document type</option>
-                      <option value="nid">National ID Card (NID)</option>
-                      <option value="driving_license">Driving License</option>
-                      <option value="passport">Passport</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                      Upload File (.pdf, .jpg, .png)
-                    </label>
-                    <div className="flex items-center gap-3">
-                      <input
-                        type="file"
-                        accept=".pdf,.jpg,.jpeg,.png"
-                        onChange={(e) => setDocumentFile(e.target.files?.[0] ?? null)}
-                        className="block w-full text-xs text-slate-600 dark:text-slate-400 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-blue-50 file:text-blue-700 dark:file:bg-blue-900/40 dark:file:text-blue-300 file:font-semibold file:cursor-pointer hover:file:bg-blue-100"
-                      />
-                      {documentFile && (
-                        <span className="text-xs text-slate-500 dark:text-slate-400 font-mono truncate max-w-[150px]">
-                          {documentFile.name}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )}
             </div>
           </div>
         )}
@@ -1514,13 +1448,9 @@ export default function AddClientPage() {
                     <span className="text-slate-500">Email:</span>
                     <span>{form.email || '—'}</span>
                   </div>
-                  <div className="flex justify-between py-1 border-b border-slate-200/60 dark:border-slate-700/60">
+                  <div className="flex justify-between py-1">
                     <span className="text-slate-500">NID / Smart Card:</span>
                     <span className="font-mono">{form.nidNo || '—'}</span>
-                  </div>
-                  <div className="flex justify-between py-1">
-                    <span className="text-slate-500">KYC Document:</span>
-                    <span>{uploadDocuments && documentFile ? `${documentType.toUpperCase()} (${documentFile.name})` : 'None'}</span>
                   </div>
                 </div>
               </div>

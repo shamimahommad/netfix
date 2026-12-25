@@ -11,6 +11,7 @@ require_once __DIR__ . '/BdcomOltClient.php';
 require_once __DIR__ . '/BdcomWebOltClient.php';
 require_once __DIR__ . '/AtopOltClient.php';
 require_once __DIR__ . '/CdataOltClient.php';
+require_once __DIR__ . '/OltLaserHistoryService.php';
 
 class OltSyncService {
     public const DEFAULT_SYNC_INTERVAL_SECONDS = 7200; // 2 Hours
@@ -352,6 +353,9 @@ class OltSyncService {
                 }
             }
             unset($custMap, $macTable);
+
+            // Record deduplicated 15-day optical laser history snapshots
+            OltLaserHistoryService::recordBatch($db, $tenantId, $deviceId, $onus, 30, 0.40, true);
         }
 
         // Auto-reconciliation: Purge any ONUs from the database that were removed/deleted on the physical OLT
@@ -1032,6 +1036,57 @@ class OltSyncService {
     }
 
     /**
+     * Upsert basic ONU telemetry rows into olt_onus and return normalized MACs found.
+     */
+    private static function upsertOnusBasicBatch(PDO $db, int $tenantId, int $deviceId, array $onus, int $fallbackPon = 1): array {
+        self::ensureOltSchema($db);
+        $sql = "INSERT INTO olt_onus (tenant_id, network_device_id, pon_port, pon_port_name, onu_id, mac_address, rx_power_dbm, status, uptime, last_sync_at)
+                VALUES (:tid, :did, :pon, :pname, :onuid, :mac, :rx, :status, :uptime, NOW())
+                ON DUPLICATE KEY UPDATE
+                    pon_port = VALUES(pon_port),
+                    pon_port_name = VALUES(pon_port_name),
+                    onu_id = VALUES(onu_id),
+                    rx_power_dbm = VALUES(rx_power_dbm),
+                    status = VALUES(status),
+                    uptime = VALUES(uptime),
+                    last_sync_at = NOW()";
+        $stmt = $db->prepare($sql);
+
+        $matchedMacs = [];
+        $db->beginTransaction();
+        try {
+            foreach ($onus as $onu) {
+                $mac = trim((string)($onu['macAddress'] ?? ($onu['mac'] ?? '')));
+                if ($mac === '') {
+                    continue;
+                }
+                $ponNum = max(1, (int)($onu['ponPort'] ?? $fallbackPon));
+                $pName = !empty($onu['ponPortName']) ? (string)$onu['ponPortName'] : (!empty($onu['portName']) ? (string)$onu['portName'] : ("EPON 0/{$ponNum}"));
+                $rawRx = $onu['rxPowerDbm'] ?? null;
+                $rxDbm = ($rawRx !== null && is_numeric($rawRx)) ? round((float)$rawRx, 2) : null;
+                $stmt->execute([
+                    'tid' => $tenantId,
+                    'did' => $deviceId,
+                    'pon' => $ponNum,
+                    'pname' => substr($pName, 0, 20),
+                    'onuid' => (string)($onu['onuId'] ?? 1),
+                    'mac' => substr($mac, 0, 30),
+                    'rx' => $rxDbm,
+                    'status' => substr((string)($onu['status'] ?? 'online'), 0, 30),
+                    'uptime' => !empty($onu['aliveTime']) ? substr((string)$onu['aliveTime'], 0, 60) : (!empty($onu['uptime']) ? substr((string)$onu['uptime'], 0, 60) : null),
+                ]);
+                $matchedMacs[] = OltLaserHistoryService::normalizeMac($mac);
+            }
+            $db->commit();
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) $db->rollBack();
+            throw $e;
+        }
+
+        return array_values(array_unique(array_filter($matchedMacs)));
+    }
+
+    /**
      * Ultra-fast single-PON live refresh (~400-900ms for VSOL Web OLTs).
      * Updates status, rx_power_dbm, uptime and last_sync_at ONLY for ONUs on $ponPort.
      */
@@ -1049,55 +1104,24 @@ class OltSyncService {
         $client = $built['client'];
         $onus = $client->getOnus($ponPort, true);
         if (empty($onus)) {
-            return ['success' => false, 'message' => "Unable to fetch live telemetry for PON {$ponPort}"];
+            return ['success' => false, 'matchedMacs' => [], 'message' => "Unable to fetch live telemetry for PON {$ponPort}"];
         }
 
-        self::ensureOltSchema($db);
-        $sql = "INSERT INTO olt_onus (tenant_id, network_device_id, pon_port, pon_port_name, onu_id, mac_address, rx_power_dbm, status, uptime, last_sync_at)
-                VALUES (:tid, :did, :pon, :pname, :onuid, :mac, :rx, :status, :uptime, NOW())
-                ON DUPLICATE KEY UPDATE
-                    pon_port = VALUES(pon_port),
-                    pon_port_name = VALUES(pon_port_name),
-                    onu_id = VALUES(onu_id),
-                    rx_power_dbm = VALUES(rx_power_dbm),
-                    status = VALUES(status),
-                    uptime = VALUES(uptime),
-                    last_sync_at = NOW()";
-        $stmt = $db->prepare($sql);
-
-        $db->beginTransaction();
         try {
-            foreach ($onus as $onu) {
-                $mac = trim((string)($onu['macAddress'] ?? ($onu['mac'] ?? '')));
-                if ($mac === '') {
-                    continue;
-                }
-                $pName = !empty($onu['ponPortName']) ? (string)$onu['ponPortName'] : (!empty($onu['portName']) ? (string)$onu['portName'] : ("EPON 0/{$ponPort}"));
-                $rawRx = $onu['rxPowerDbm'] ?? null;
-                $rxDbm = ($rawRx !== null && is_numeric($rawRx)) ? round((float)$rawRx, 2) : null;
-                $stmt->execute([
-                    'tid' => $tenantId,
-                    'did' => $deviceId,
-                    'pon' => (int)($onu['ponPort'] ?? $ponPort),
-                    'pname' => substr($pName, 0, 20),
-                    'onuid' => (string)($onu['onuId'] ?? 1),
-                    'mac' => substr($mac, 0, 30),
-                    'rx' => $rxDbm,
-                    'status' => substr((string)($onu['status'] ?? 'online'), 0, 30),
-                    'uptime' => !empty($onu['aliveTime']) ? substr((string)$onu['aliveTime'], 0, 60) : (!empty($onu['uptime']) ? substr((string)$onu['uptime'], 0, 60) : null),
-                ]);
-            }
-            $db->commit();
+            $matchedMacs = self::upsertOnusBasicBatch($db, $tenantId, $deviceId, $onus, $ponPort);
         } catch (\Throwable $e) {
-            if ($db->inTransaction()) $db->rollBack();
             error_log('OLT syncSinglePon DB error: ' . $e->getMessage());
             return ['success' => false, 'message' => 'Service temporarily unavailable.'];
         }
+
+        // Record immediate optical laser snapshot for this PON refresh
+        OltLaserHistoryService::recordBatch($db, $tenantId, $deviceId, $onus, 1, 0.15, false);
 
         return [
             'success' => true,
             'ponPort' => $ponPort,
             'count' => count($onus),
+            'matchedMacs' => $matchedMacs,
             'durationMs' => (int)round((microtime(true) - $t0) * 1000),
         ];
     }
@@ -1135,7 +1159,7 @@ class OltSyncService {
             return ['success' => false, 'message' => 'No MAC or PPPoE mapping found for this subscriber.'];
         }
 
-        $sql = "SELECT o.onu_record_id AS row_id, o.pon_port, nd.*
+        $sql = "SELECT o.onu_record_id AS row_id, o.pon_port, o.mac_address AS matched_onu_mac, nd.*
                 FROM olt_onus o
                 JOIN network_devices nd ON nd.network_device_id = o.network_device_id
                 WHERE (o.tenant_id = :tid OR o.tenant_id = :ctid)
@@ -1149,7 +1173,39 @@ class OltSyncService {
         }
 
         $pon = (int)($matched['pon_port'] ?? 1);
+        $expectedOnuMac = OltLaserHistoryService::normalizeMac($matched['matched_onu_mac'] ?? '');
         $syncRes = self::syncSinglePon($db, $matched, $pon);
+
+        // Cross-PON Auto-Discovery: if ONU was moved from PON $pon to another PON port on the same OLT,
+        // scan all PONs on this OLT once (rate-limited to 60s) so the new PON port is detected immediately.
+        $foundOnCachedPon = !empty($syncRes['success'])
+            && $expectedOnuMac !== ''
+            && in_array($expectedOnuMac, $syncRes['matchedMacs'] ?? [], true);
+
+        if (!$foundOnCachedPon) {
+            require_once __DIR__ . '/RedisClient.php';
+            $did = (int)$matched['network_device_id'];
+            $devTid = (int)$matched['tenant_id'];
+            $scanCoolKey = "olt:relocate_scan:{$did}";
+            $scanCoolFile = __DIR__ . "/../cache/olt_relocate_{$did}.txt";
+            if (!RedisClient::cacheGet($scanCoolKey, $scanCoolFile)) {
+                RedisClient::cacheSet($scanCoolKey, (string)time(), 60, $scanCoolFile);
+                $builtAll = self::buildVendorClient($db, $matched, 20);
+                if (empty($builtAll['error']) && !empty($builtAll['client'])) {
+                    try {
+                        $allOnus = $builtAll['client']->getOnus(null, true);
+                        if (!empty($allOnus)) {
+                            self::upsertOnusBasicBatch($db, $devTid, $did, $allOnus, $pon);
+                            OltLaserHistoryService::recordBatch($db, $devTid, $did, $allOnus, 1, 0.15, false);
+                            $syncRes['success'] = true;
+                        }
+                    } catch (\Throwable $e) {
+                        error_log('OLT cross-PON relocation scan warning: ' . $e->getMessage());
+                    }
+                }
+            }
+        }
+
         if (empty($syncRes['success'])) {
             return $syncRes;
         }
@@ -1157,6 +1213,7 @@ class OltSyncService {
         $reStmt = $db->prepare("SELECT o.*, nd.device_name FROM olt_onus o JOIN network_devices nd ON nd.network_device_id = o.network_device_id WHERE o.onu_record_id = :rid LIMIT 1");
         $reStmt->execute(['rid' => (int)$matched['row_id']]);
         $fresh = $reStmt->fetch(PDO::FETCH_ASSOC) ?: $matched;
+        $pon = max(1, (int)($fresh['pon_port'] ?? $pon));
 
         $onuIdFormatted = str_contains((string)$fresh['onu_id'], ':') ? explode(':', (string)$fresh['onu_id'])[1] : $fresh['onu_id'];
         require_once __DIR__ . '/MacVendorService.php';
@@ -1179,6 +1236,8 @@ class OltSyncService {
 
         $statusText = strtoupper((string)($fresh['status'] ?? 'unknown'));
         $rxText = $fresh['rx_power_dbm'] !== null ? ($fresh['rx_power_dbm'] . ' dBm') : 'N/A';
+
+        $onuObj['laserHistory'] = OltLaserHistoryService::getCustomerHistory($db, $tenantId, $ctid, $fresh, 15);
 
         return [
             'success' => true,

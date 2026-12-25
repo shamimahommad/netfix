@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useFeatureAvailability } from '@/hooks/useTenantSettings';
@@ -61,10 +61,11 @@ type BillingAccountRow = {
 
 export default function TenantDashboard() {
   const { user } = useAuthStore();
-  const { hideDashboardSales } = usePermissions();
+  const { hideDashboardSales, canSendSms, hotspotManage, hotspotGenerateCard, hotspotPrint, isLevel0 } = usePermissions();
   const { isHotspotEnabled, isSmsEnabled, isResellerEnabled } = useFeatureAvailability();
   const role = (user?.role_code || (user as any)?.role || '').toLowerCase();
   const isIspAdmin = user?.user_type === 'saas' || ['admin', 'manager', 'isp_admin', 'tenant_admin', 'saas_admin', 'super_admin'].includes(role);
+  const canUseHotspotCard = isHotspotEnabled && (isLevel0 || hotspotManage || hotspotGenerateCard || hotspotPrint);
 
   const [stats, setStats] = useState<DashboardStats>({
     totalCustomers: 0,
@@ -82,8 +83,11 @@ export default function TenantDashboard() {
     thisMonthCollection: 0,
     lastMonthCollection: 0,
     hotspotTotal: 0,
+    hotspotUnused: 0,
     hotspotActive: 0,
     hotspotExpired: 0,
+    hotspotTodaySales: 0,
+    hotspotMonthSales: 0,
     onlinePaymentToday: 0,
     onlinePaymentThisMonth: 0,
     onlinePaymentLastMonth: 0,
@@ -142,20 +146,28 @@ export default function TenantDashboard() {
   const { selectedTenant } = useTenantStore();
   const navigate = useNavigate();
 
+  const invoicePageRef = useRef(1);
+  const upcomingPageRef = useRef(1);
+  const expiredPageRef = useRef(1);
+  invoicePageRef.current = invoicePage;
+  upcomingPageRef.current = upcomingPage;
+  expiredPageRef.current = expiredPage;
+
   useEffect(() => {
     loadDashboard();
   }, [selectedTenant?.tenantId]);
 
-  // Load card data on mount and auto-refresh every 30 seconds
+  // Load card data on mount and auto-refresh every 30 seconds (pauses when hidden or paginated > 1)
   useEffect(() => {
     loadUpdateInvoices(1, INITIAL_PAGE_SIZE);
     loadUpcomingExpire(1, INITIAL_PAGE_SIZE);
     loadExpiredList(1, INITIAL_PAGE_SIZE);
 
     const interval = setInterval(() => {
-      loadUpdateInvoices(1, INITIAL_PAGE_SIZE);
-      loadUpcomingExpire(1, INITIAL_PAGE_SIZE);
-      loadExpiredList(1, INITIAL_PAGE_SIZE);
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (invoicePageRef.current <= 1) loadUpdateInvoices(1, INITIAL_PAGE_SIZE);
+      if (upcomingPageRef.current <= 1) loadUpcomingExpire(1, INITIAL_PAGE_SIZE);
+      if (expiredPageRef.current <= 1) loadExpiredList(1, INITIAL_PAGE_SIZE);
     }, 30_000);
 
     return () => clearInterval(interval);
@@ -420,8 +432,8 @@ export default function TenantDashboard() {
         }
         icon={<Activity />}
         subtitle={
-          <span className="flex items-center gap-2">
-            <span>Welcome back! Network & operations overview for</span>
+          <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+            <span>Welcome back! Network &amp; operations overview for </span>
             <span className="font-semibold text-slate-800 dark:text-slate-200">
               {selectedTenant?.tenantName || 'Main Network'}
             </span>
@@ -452,7 +464,7 @@ export default function TenantDashboard() {
               <Wallet className="w-4 h-4" />
               <span>Collect Bill</span>
             </button>
-            {isSmsEnabled && (
+            {isSmsEnabled && canSendSms && (
               <button
                 type="button"
                 onClick={() => navigate('/dashboard/sms/send')}
@@ -646,11 +658,11 @@ export default function TenantDashboard() {
               <AlertTriangle className="w-6 h-6" />
             </div>
           </div>
-          <div className="mt-4 flex items-center justify-between text-xs border-t border-slate-100 dark:border-slate-800/80 pt-3">
+          <div className="mt-4 flex items-center justify-between gap-2 text-xs border-t border-slate-100 dark:border-slate-800/80 pt-3">
             <span className="text-slate-500 dark:text-slate-400">
               Expired: <strong>{stats.expiredCustomers}</strong> · Suspended: <strong>{stats.suspendedCustomers}</strong>
             </span>
-            <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-semibold group-hover:underline">
+            <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-semibold group-hover:underline shrink-0">
               Review <ArrowUpRight className="w-3.5 h-3.5" />
             </span>
           </div>
@@ -667,7 +679,7 @@ export default function TenantDashboard() {
           <span className="text-xs text-slate-400">Auto-calculated live metrics</span>
         </div>
 
-        <div className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 ${isHotspotEnabled ? 'xl:grid-cols-6' : 'xl:grid-cols-5'} gap-3 sm:gap-4`}>
+        <div className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 ${canUseHotspotCard ? 'xl:grid-cols-6' : 'xl:grid-cols-5'} gap-3 sm:gap-4`}>
           {/* Card 1: Customer Overview */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-4 shadow-sm hover:shadow transition-all">
             <div className="flex items-center justify-between mb-3">
@@ -864,13 +876,20 @@ export default function TenantDashboard() {
             </div>
           </div>
 
-          {/* Card 6: Hotspot (only rendered when Hotspot module is enabled) */}
-          {isHotspotEnabled && (
+          {/* Card 6: Hotspot (only rendered when Hotspot module is enabled and caller has Hotspot permission) */}
+          {canUseHotspotCard && (
             <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-4 shadow-sm hover:shadow transition-all">
               <div className="flex items-center justify-between mb-3">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                  Hotspot
-                </span>
+                <div>
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 block">
+                    Hotspot
+                  </span>
+                  {!hideDashboardSales && (stats.hotspotMonthSales ?? 0) > 0 && (
+                    <span className="text-[10px] font-semibold text-purple-600 dark:text-purple-400">
+                      Month: {fmtMoney(stats.hotspotMonthSales ?? 0)}
+                    </span>
+                  )}
+                </div>
                 <div className="w-7 h-7 rounded-lg bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 flex items-center justify-center">
                   <Wifi className="w-4 h-4" />
                 </div>
@@ -880,7 +899,9 @@ export default function TenantDashboard() {
                   onClick={() => navigate('/dashboard/hotspot/card-search')}
                   className="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
                 >
-                  <span className="text-xs text-slate-600 dark:text-slate-400">Total Customer</span>
+                  <span className="text-xs text-slate-600 dark:text-slate-400">
+                    Total Cards {(stats.hotspotUnused ?? 0) > 0 ? `(${stats.hotspotUnused} ready)` : ''}
+                  </span>
                   <span className="text-xs font-bold text-purple-600 dark:text-purple-400 tabular-nums">
                     {stats.hotspotTotal.toLocaleString()}
                   </span>
@@ -1730,6 +1751,68 @@ export default function TenantDashboard() {
                 <p className="text-[11px] text-slate-400 truncate">Sub-networks</p>
               </div>
             </button>
+          )}
+
+          {isHotspotEnabled && (
+            <>
+              <button
+                type="button"
+                onClick={() => navigate('/dashboard/hotspot/online')}
+                className="flex items-center gap-3 p-3 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 hover:bg-emerald-50/50 dark:hover:bg-emerald-900/20 hover:border-emerald-200 dark:hover:border-emerald-800 transition-all text-left"
+              >
+                <div className="w-8 h-8 rounded-lg bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <Wifi className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-900 dark:text-white truncate">Hotspot Online</p>
+                  <p className="text-[11px] text-slate-400 truncate">{stats.hotspotActive.toLocaleString()} active</p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate('/dashboard/hotspot/card-generator')}
+                className="flex items-center gap-3 p-3 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 hover:bg-purple-50/50 dark:hover:bg-purple-900/20 hover:border-purple-200 dark:hover:border-purple-800 transition-all text-left"
+              >
+                <div className="w-8 h-8 rounded-lg bg-purple-100 dark:bg-purple-900/40 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
+                  <CreditCard className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-900 dark:text-white truncate">Hotspot Cards</p>
+                  <p className="text-[11px] text-slate-400 truncate">Generate &amp; search</p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate('/dashboard/hotspot/logs')}
+                className="flex items-center gap-3 p-3 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 hover:bg-cyan-50/50 dark:hover:bg-cyan-900/20 hover:border-cyan-200 dark:hover:border-cyan-800 transition-all text-left"
+              >
+                <div className="w-8 h-8 rounded-lg bg-cyan-100 dark:bg-cyan-900/40 text-cyan-600 dark:text-cyan-400 flex items-center justify-center shrink-0">
+                  <Activity className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-900 dark:text-white truncate">Hotspot Logs</p>
+                  <p className="text-[11px] text-slate-400 truncate">Login &amp; portal events</p>
+                </div>
+              </button>
+
+              {isIspAdmin && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/dashboard/hotspot/setup')}
+                  className="flex items-center gap-3 p-3 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 hover:bg-blue-50/50 dark:hover:bg-blue-900/20 hover:border-blue-200 dark:hover:border-blue-800 transition-all text-left"
+                >
+                  <div className="w-8 h-8 rounded-lg bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                    <Server className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-slate-900 dark:text-white truncate">Hotspot Setup</p>
+                    <p className="text-[11px] text-slate-400 truncate">Portal &amp; packages</p>
+                  </div>
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>

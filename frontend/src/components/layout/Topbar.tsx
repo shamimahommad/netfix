@@ -30,7 +30,8 @@ const getPageTitle = (pathname: string): string => {
     'dashboard/customers/online': 'Online Customers',
     'dashboard/customers/offline': 'Offline Customers',
     'dashboard/customers/suspended': 'Suspended Customers',
-    'dashboard/customers/expiring-soon': 'Expiring Soon Customers',
+    'dashboard/customers/high-traffic': 'High Traffic Users',
+    'dashboard/customers/view': 'Customer Profile',
     'dashboard/customers': 'Customers',
     'dashboard/billing/auto-cutoff': 'Expiry Control',
     'dashboard/billing/all': 'Billing - All Accounts',
@@ -41,7 +42,9 @@ const getPageTitle = (pathname: string): string => {
     'dashboard/topup-balance': 'Topup Balance',
     'dashboard/billing/topup-balance': 'Topup Balance',
     'dashboard/sms/send': 'Send SMS',
+    'dashboard/sms/template': 'SMS Templates',
     'dashboard/sms/templates': 'SMS Templates',
+    'dashboard/sms/log': 'SMS Logs',
     'dashboard/sms/logs': 'SMS Logs',
     'dashboard/sms': 'SMS Gateway',
     'dashboard/reseller': 'Reseller Management',
@@ -113,7 +116,7 @@ const getPageTitle = (pathname: string): string => {
     return routeMap[clean];
   }
 
-  for (const [key, title] of Object.entries(routeMap)) {
+  for (const [key, title] of Object.entries(routeMap).sort((a, b) => b[0].length - a[0].length)) {
     if (clean === key || clean.startsWith(key + '/')) {
       return title;
     }
@@ -132,6 +135,10 @@ const getBackToAdminLabel = (_roleCode: string | undefined): string => {
   return 'Back to Previous Account';
 };
 
+// Coalesce duplicate in-flight & short-lived cache for Topbar SMS balance
+let cachedSmsBalanceEntry: { key: string; val: number | null; at: number } | null = null;
+let inFlightSmsBalancePromise: { key: string; promise: Promise<number | null> } | null = null;
+
 export default function Topbar({ onMenuClick, userType }: TopbarProps) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -145,7 +152,7 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
     }
   }, [pageTitle]);
   const { user, balance, refreshMe, logout } = useAuthStore();
-  const { hideDashboardBalance, canSendSms } = usePermissions();
+  const { hideDashboardBalance, canSendSms, isLevel0 } = usePermissions();
   const { isSmsEnabled, isFeaturesLoading } = useFeatureAvailability();
   const [balanceLoading, setBalanceLoading] = useState(false);
   const [smsBalance, setSmsBalance] = useState<number | null>(null);
@@ -167,7 +174,16 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchDropdownRef = useRef<HTMLDivElement>(null);
   const cancelTokenRef = useRef<CancelTokenSource | null>(null);
+  const searchAbortRef = useRef<AbortController | null>(null);
   const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+      if (searchAbortRef.current) searchAbortRef.current.abort();
+      if (cancelTokenRef.current) cancelTokenRef.current.cancel('Unmounted');
+    };
+  }, []);
   
   const userName = user 
     ? `${user.first_name} ${user.last_name}`.trim() || user.email
@@ -179,6 +195,9 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
   // Global search function with debouncing and cancellation
   const performSearch = useCallback(async (query: string) => {
     // Cancel previous request if exists
+    if (searchAbortRef.current) {
+      searchAbortRef.current.abort();
+    }
     if (cancelTokenRef.current) {
       cancelTokenRef.current.cancel('New search initiated');
     }
@@ -196,9 +215,8 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
       return;
     }
 
-    // Create new cancel token
-    const cancelToken = axios.CancelToken.source();
-    cancelTokenRef.current = cancelToken;
+    const abortController = new AbortController();
+    searchAbortRef.current = abortController;
 
     // Debounce search by 300ms
     searchTimeoutRef.current = setTimeout(async () => {
@@ -206,7 +224,7 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
       setShowSearchDropdown(true);
 
       try {
-        const response = await searchService.searchCustomers(query.trim());
+        const response = await searchService.searchCustomers(query.trim(), abortController.signal);
         if (response.success) {
           setSearchResults(response.data);
         } else {
@@ -214,12 +232,13 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
         }
       } catch (error: any) {
         // Ignore cancellation errors
-        if (!axios.isCancel(error)) {
+        if (!axios.isCancel(error) && error?.name !== 'CanceledError' && error?.name !== 'AbortError') {
           console.error('Search error:', error);
           setSearchResults([]);
         }
       } finally {
         setIsSearching(false);
+        searchAbortRef.current = null;
         cancelTokenRef.current = null;
       }
     }, 300);
@@ -348,19 +367,42 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
       setSmsBalance(null);
       return;
     }
-    smsService.getBalance().then((val) => setSmsBalance(val)).catch(() => setSmsBalance(null));
-  }, [user?.user_id, userType, isSmsEnabled, isFeaturesLoading]);
+    const key = `${user.tenant_id ?? '0'}:${user.user_id}`;
+    if (cachedSmsBalanceEntry && cachedSmsBalanceEntry.key === key && Date.now() - cachedSmsBalanceEntry.at < 30_000) {
+      setSmsBalance(cachedSmsBalanceEntry.val);
+      return;
+    }
+    if (!inFlightSmsBalancePromise || inFlightSmsBalancePromise.key !== key) {
+      const promise = smsService
+        .getBalance()
+        .then((val) => {
+          cachedSmsBalanceEntry = { key, val, at: Date.now() };
+          return val;
+        })
+        .catch(() => null)
+        .finally(() => {
+          if (inFlightSmsBalancePromise?.key === key) {
+            inFlightSmsBalancePromise = null;
+          }
+        });
+      inFlightSmsBalancePromise = { key, promise };
+    }
+    inFlightSmsBalancePromise.promise.then((val) => setSmsBalance(val));
+  }, [user?.user_id, user?.tenant_id, userType, isSmsEnabled, isFeaturesLoading]);
 
-  const handleRefreshBalance = () => {
+  const handleRefreshBalance = async () => {
     if (userType !== 'isp' && userType !== 'tenant') return;
     setBalanceLoading(true);
-    // Go to dashboard and reload page so balance and context refresh
-    window.location.href = '/dashboard';
+    try {
+      await refreshMe();
+    } finally {
+      setBalanceLoading(false);
+    }
   };
 
   // Load tenants for dropdown (only for SaaS admin)
   useEffect(() => {
-    if (userType === 'saas' && isDropdownOpen && availableTenants.length === 0) {
+    if (userType === 'saas' && isDropdownOpen && availableTenants.length === 0 && !isLoadingTenants) {
       loadTenants();
     }
   }, [userType, isDropdownOpen]);
@@ -386,10 +428,8 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
     setIsLoadingTenants(true);
     try {
       const response = await tenantsService.getTenants();
-      setAvailableTenants(response.data);
+      setAvailableTenants(response.data || []);
     } catch (error: any) {
-      // Silently handle 403 Forbidden - expected if not SaaS admin
-      // Only log unexpected errors (not 403)
       if (error?.response?.status !== 403) {
         console.error('Failed to load tenants:', error);
       }
@@ -473,7 +513,10 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
             <div className="relative">
               <input
                 ref={searchInputRef}
+                id="global-customer-search"
+                name="customer_search"
                 type="text"
+                autoComplete="off"
                 value={searchQuery}
                 onChange={handleSearchChange}
                 onFocus={handleSearchFocus}
@@ -732,12 +775,13 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
             )}
             {(userType === 'isp' || userType === 'tenant') && !user?.tenant_suspended && !hideDashboardBalance && (
               <>
-                <span className={`inline-flex items-center px-2 sm:px-3 py-1 sm:py-1.5 rounded-full text-xs sm:text-sm font-bold border ${
+                <span className={`inline-flex items-center gap-1 px-2 sm:px-3 py-1 sm:py-1.5 rounded-full text-xs sm:text-sm font-bold border ${
                   balance != null && balance < 0
                     ? 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800'
                     : 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
                 }`}>
-                  <span className="hidden sm:inline">Balance: </span>৳{balance != null ? Number(balance).toLocaleString('en-BD', { minimumFractionDigits: 0, maximumFractionDigits: 0 }) : '—'}
+                  <span className="hidden sm:inline">Balance:</span>
+                  <span>৳{balance != null ? Number(balance).toLocaleString('en-BD', { minimumFractionDigits: 0, maximumFractionDigits: 0 }) : '—'}</span>
                 </span>
                 <button
                   type="button"
@@ -829,34 +873,38 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
                   {exitingImpersonation ? 'Exiting...' : getBackToAdminLabel(impersonatedBy?.role_code)}
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => {
-                  navigate(userType === 'saas' ? '/saas/profile' : '/dashboard/settings/company-profile');
-                  setIsAvatarDropdownOpen(false);
-                }}
-                className="w-full flex items-center gap-3 px-4 py-2.5 text-left text-sm text-slate-700 dark:text-slate-200 hover:bg-sky-50 dark:hover:bg-sky-900/20 transition-colors"
-              >
-                <span className="flex items-center justify-center w-8 h-8 rounded-lg bg-sky-100 dark:bg-sky-900/50 text-sky-600 dark:text-sky-400 shrink-0">
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
-                  </svg>
-                </span>
-                {userType === 'saas' ? 'SaaS Admin Profile' : 'Company Profile'}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  navigate(userType === 'saas' ? '/saas/settings' : '/dashboard/settings');
-                  setIsAvatarDropdownOpen(false);
-                }}
-                className="w-full flex items-center gap-3 px-4 py-2.5 text-left text-sm text-slate-700 dark:text-slate-200 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-colors"
-              >
-                <span className="flex items-center justify-center w-8 h-8 rounded-lg bg-amber-100 dark:bg-amber-900/50 text-amber-600 dark:text-amber-400 shrink-0">
-                  <SettingsIcon />
-                </span>
-                {userType === 'saas' ? 'Platform Settings' : 'Settings'}
-              </button>
+              {(userType === 'saas' || isLevel0) && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigate(userType === 'saas' ? '/saas/profile' : '/dashboard/settings/company-profile');
+                      setIsAvatarDropdownOpen(false);
+                    }}
+                    className="w-full flex items-center gap-3 px-4 py-2.5 text-left text-sm text-slate-700 dark:text-slate-200 hover:bg-sky-50 dark:hover:bg-sky-900/20 transition-colors"
+                  >
+                    <span className="flex items-center justify-center w-8 h-8 rounded-lg bg-sky-100 dark:bg-sky-900/50 text-sky-600 dark:text-sky-400 shrink-0">
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+                      </svg>
+                    </span>
+                    {userType === 'saas' ? 'SaaS Admin Profile' : 'Company Profile'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigate(userType === 'saas' ? '/saas/settings' : '/dashboard/settings');
+                      setIsAvatarDropdownOpen(false);
+                    }}
+                    className="w-full flex items-center gap-3 px-4 py-2.5 text-left text-sm text-slate-700 dark:text-slate-200 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-colors"
+                  >
+                    <span className="flex items-center justify-center w-8 h-8 rounded-lg bg-amber-100 dark:bg-amber-900/50 text-amber-600 dark:text-amber-400 shrink-0">
+                      <SettingsIcon />
+                    </span>
+                    {userType === 'saas' ? 'Platform Settings' : 'Settings'}
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -936,34 +984,38 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
                   {exitingImpersonation ? 'Exiting...' : getBackToAdminLabel(impersonatedBy?.role_code)}
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => {
-                  navigate(userType === 'saas' ? '/saas/profile' : '/dashboard/settings/company-profile');
-                  setIsAvatarDropdownOpen(false);
-                }}
-                className="w-full flex items-center gap-3 px-4 py-2.5 text-left text-sm text-slate-700 dark:text-slate-200 hover:bg-sky-50 dark:hover:bg-sky-900/20"
-              >
-                <span className="flex items-center justify-center w-8 h-8 rounded-lg bg-sky-100 dark:bg-sky-900/50 text-sky-600 dark:text-sky-400 shrink-0">
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
-                  </svg>
-                </span>
-                {userType === 'saas' ? 'SaaS Admin Profile' : 'Company Profile'}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  navigate(userType === 'saas' ? '/saas/settings' : '/dashboard/settings');
-                  setIsAvatarDropdownOpen(false);
-                }}
-                className="w-full flex items-center gap-3 px-4 py-2.5 text-left text-sm text-slate-700 dark:text-slate-200 hover:bg-amber-50 dark:hover:bg-amber-900/20"
-              >
-                <span className="flex items-center justify-center w-8 h-8 rounded-lg bg-amber-100 dark:bg-amber-900/50 text-amber-600 dark:text-amber-400 shrink-0">
-                  <SettingsIcon />
-                </span>
-                {userType === 'saas' ? 'Platform Settings' : 'Settings'}
-              </button>
+              {(userType === 'saas' || isLevel0) && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigate(userType === 'saas' ? '/saas/profile' : '/dashboard/settings/company-profile');
+                      setIsAvatarDropdownOpen(false);
+                    }}
+                    className="w-full flex items-center gap-3 px-4 py-2.5 text-left text-sm text-slate-700 dark:text-slate-200 hover:bg-sky-50 dark:hover:bg-sky-900/20"
+                  >
+                    <span className="flex items-center justify-center w-8 h-8 rounded-lg bg-sky-100 dark:bg-sky-900/50 text-sky-600 dark:text-sky-400 shrink-0">
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+                      </svg>
+                    </span>
+                    {userType === 'saas' ? 'SaaS Admin Profile' : 'Company Profile'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigate(userType === 'saas' ? '/saas/settings' : '/dashboard/settings');
+                      setIsAvatarDropdownOpen(false);
+                    }}
+                    className="w-full flex items-center gap-3 px-4 py-2.5 text-left text-sm text-slate-700 dark:text-slate-200 hover:bg-amber-50 dark:hover:bg-amber-900/20"
+                  >
+                    <span className="flex items-center justify-center w-8 h-8 rounded-lg bg-amber-100 dark:bg-amber-900/50 text-amber-600 dark:text-amber-400 shrink-0">
+                      <SettingsIcon />
+                    </span>
+                    {userType === 'saas' ? 'Platform Settings' : 'Settings'}
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => {

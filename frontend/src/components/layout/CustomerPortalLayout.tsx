@@ -397,6 +397,7 @@ export default function CustomerPortalLayout() {
   };
 
   useEffect(() => {
+    if (location.pathname === '/customer/dashboard') return;
     customerPortalService
       .getDashboard()
       .then((res) => {
@@ -447,7 +448,11 @@ export default function CustomerPortalLayout() {
             <div className="flex items-center gap-2.5 shrink-0 min-w-0">
               <div className="w-9 h-9 rounded-2xl bg-white dark:bg-[#171f2e] p-1 border border-slate-200/90 dark:border-white/[0.1] shadow-[0_6px_14px_-5px_rgba(15,23,42,0.16),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_8px_18px_-5px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(255,255,255,0.1)] flex items-center justify-center shrink-0">
                 <img
-                  src={profile?.company?.logoUrl || '/logo-icon.svg'}
+                  src={
+                    (isDark
+                      ? profile?.company?.logoDarkUrl || profile?.company?.logoUrl
+                      : profile?.company?.logoUrl) || '/logo-icon.svg'
+                  }
                   alt={profile?.company?.name || 'Mugdho'}
                   className="w-full h-full rounded-xl object-contain"
                 />

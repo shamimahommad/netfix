@@ -322,6 +322,13 @@ const formatTraffic = (bytes: number | string | null | undefined): string => {
 };
 
 
+const DETAIL_PREFETCH_TTL_MS = 30_000;
+let cachedExpiryMode: { val: '30_days' | 'calendar_month'; at: number } | null = null;
+let inFlightExpiryModePromise: Promise<'30_days' | 'calendar_month'> | null = null;
+let cachedAreasEntry: { data: ServiceArea[]; at: number } | null = null;
+let inFlightAreasPromise: Promise<ServiceArea[]> | null = null;
+const inFlightDetailSkipLiveMap = new Map<string, Promise<any>>();
+
 export default function CustomerDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -364,6 +371,7 @@ export default function CustomerDetailPage() {
   const [isSavingRouter, setIsSavingRouter] = useState(false);
   const [macBindingStatus, setMacBindingStatus] = useState<{ hasCallerId: boolean; callerId: string | null } | null>(null);
   const macStatusFetchedForRef = useRef<string | null>(null);
+  const liveBgCheckedForRef = useRef<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
   const [isRefreshingOnu, setIsRefreshingOnu] = useState(false);
   const autoOnuCheckedRef = useRef<string | null>(null);
@@ -395,14 +403,25 @@ export default function CustomerDetailPage() {
   const [expiryMode, setExpiryMode] = useState<'30_days' | 'calendar_month'>('30_days');
 
   useEffect(() => {
-    billingCronService
-      .getStatus()
-      .then((res) => {
-        if (res?.settings?.expiryMode === 'calendar_month') {
-          setExpiryMode('calendar_month');
-        }
-      })
-      .catch(() => {});
+    if (cachedExpiryMode && Date.now() - cachedExpiryMode.at < DETAIL_PREFETCH_TTL_MS) {
+      setExpiryMode(cachedExpiryMode.val);
+      return;
+    }
+    if (!inFlightExpiryModePromise) {
+      inFlightExpiryModePromise = billingCronService
+        .getStatus()
+        .then((res) => {
+          const mode: '30_days' | 'calendar_month' =
+            res?.settings?.expiryMode === 'calendar_month' ? 'calendar_month' : '30_days';
+          cachedExpiryMode = { val: mode, at: Date.now() };
+          return mode;
+        })
+        .catch(() => '30_days' as const)
+        .finally(() => {
+          inFlightExpiryModePromise = null;
+        });
+    }
+    inFlightExpiryModePromise.then((mode) => setExpiryMode(mode));
   }, []);
   const [renewForm, setRenewForm] = useState({
     billing_cycle: 'Monthly' as 'Monthly' | 'Day-based',
@@ -456,8 +475,10 @@ export default function CustomerDetailPage() {
 
   useEffect(() => {
     if (id) {
-      loadCustomerDetail();
-      loadAreas();
+      liveBgCheckedForRef.current = null;
+      macStatusFetchedForRef.current = null;
+      void loadCustomerDetail(true);
+      void loadAreas();
     }
   }, [id]);
 
@@ -471,12 +492,51 @@ export default function CustomerDetailPage() {
     if (!isLoading) setSlowLoad(false);
   }, [isLoading]);
 
+  // After instant DB-first paint, run ONE silent live MikroTik check in background
+  // (also populates MAC binding status from the single MikroTik login, avoiding a 2nd login).
   useEffect(() => {
-    if (id && customerData?.network?.protocolType === 'pppoe' && macStatusFetchedForRef.current !== id) {
-      macStatusFetchedForRef.current = id;
-      loadMacStatus();
-    }
-  }, [id, customerData?.network?.protocolType]);
+    if (!id || !customerData || liveBgCheckedForRef.current === id) return;
+    liveBgCheckedForRef.current = id;
+    if (customerData.network?.protocolType !== 'pppoe') return;
+
+    let cancelled = false;
+    customersService
+      .getCustomerDetail(id, { skipLiveCheck: false })
+      .then((data) => {
+        if (cancelled) return;
+        const detail =
+          data && typeof data === 'object' && 'customer' in data
+            ? data
+            : (data as { data?: { customer?: unknown } })?.data;
+        if (detail && typeof detail === 'object' && (detail as any).customer) {
+          const typedDetail = detail as CustomerDetailResponse['data'];
+          setCustomerData(typedDetail);
+          setIsSuspended(typedDetail.network?.isSuspended ?? false);
+          const mb = (typedDetail.network as any)?.macBinding;
+          if (mb && typeof mb === 'object') {
+            macStatusFetchedForRef.current = id;
+            setMacBindingStatus({
+              hasCallerId: Boolean(mb.hasCallerId),
+              callerId: mb.callerId || null,
+            });
+          } else if (macStatusFetchedForRef.current !== id) {
+            macStatusFetchedForRef.current = id;
+            void loadMacStatus();
+          }
+        }
+      })
+      .catch(() => {
+        if (!cancelled && macStatusFetchedForRef.current !== id) {
+          macStatusFetchedForRef.current = id;
+          void loadMacStatus();
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      liveBgCheckedForRef.current = null;
+    };
+  }, [id, customerData?.customer?.customerId]);
 
   // Open renew or recharge modal when navigated from customer list with state.openRenew / state.openRecharge
   useEffect(() => {
@@ -1066,8 +1126,24 @@ export default function CustomerDetailPage() {
 
   const loadAreas = async () => {
     try {
-      const response = await serviceAreaService.listAreas();
-      setAreas(response.data || []);
+      if (cachedAreasEntry && Date.now() - cachedAreasEntry.at < DETAIL_PREFETCH_TTL_MS) {
+        setAreas(cachedAreasEntry.data);
+        return;
+      }
+      if (!inFlightAreasPromise) {
+        inFlightAreasPromise = serviceAreaService
+          .listAreas()
+          .then((res) => {
+            const list = res.data || [];
+            cachedAreasEntry = { data: list, at: Date.now() };
+            return list;
+          })
+          .finally(() => {
+            inFlightAreasPromise = null;
+          });
+      }
+      const list = await inFlightAreasPromise;
+      setAreas(list);
     } catch (err) {
       console.error('Failed to load areas:', err);
     }
@@ -1079,7 +1155,19 @@ export default function CustomerDetailPage() {
     setError(null);
 
     try {
-      const data = await customersService.getCustomerDetail(id, { skipLiveCheck });
+      let data: any;
+      if (skipLiveCheck) {
+        let inflight = inFlightDetailSkipLiveMap.get(id);
+        if (!inflight) {
+          inflight = customersService.getCustomerDetail(id, { skipLiveCheck: true }).finally(() => {
+            inFlightDetailSkipLiveMap.delete(id);
+          });
+          inFlightDetailSkipLiveMap.set(id, inflight);
+        }
+        data = await inflight;
+      } else {
+        data = await customersService.getCustomerDetail(id, { skipLiveCheck: false });
+      }
       // API may return { customer, service, network, billing, onu } or { success, data: { ... } }
       const detail =
         data && typeof data === 'object' && 'customer' in data
@@ -2970,18 +3058,20 @@ export default function CustomerDetailPage() {
                   >
                     Maintenance
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const name = customerData.customer.fullName || 'Customer';
-                      const user = customerData.network.username || '';
-                      const pass = customerData.network.password || '';
-                      setSmsMessage(`Dear ${name}, welcome to Mugdho! Your PPPoE Username: ${user}, Password: ${pass}. Helpline: 01800000000.`);
-                    }}
-                    className="px-2.5 py-1 text-xs rounded-lg font-medium bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800 hover:bg-purple-100 transition-colors"
-                  >
-                    Credentials
-                  </button>
+                  {!hideCustomerPassword && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const name = customerData.customer.fullName || 'Customer';
+                        const user = customerData.network.username || '';
+                        const pass = customerData.network.password || '';
+                        setSmsMessage(`Dear ${name}, welcome to Mugdho! Your PPPoE Username: ${user}, Password: ${pass}. Helpline: 01800000000.`);
+                      }}
+                      className="px-2.5 py-1 text-xs rounded-lg font-medium bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800 hover:bg-purple-100 transition-colors"
+                    >
+                      Credentials
+                    </button>
+                  )}
                 </div>
               </div>
 

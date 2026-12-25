@@ -45,7 +45,16 @@ const STUDIO_CARD =
 
 export default function CustomerPayBillPage() {
   const [searchParams] = useSearchParams();
-  const initialMode = searchParams.get('mode') === 'wallet_topup' ? 'wallet_topup' : 'renew';
+  const modeParam = searchParams.get('mode');
+  const invoiceIdParam = searchParams.get('invoiceId');
+  const initialMode =
+    modeParam === 'wallet_topup'
+      ? 'wallet_topup'
+      : modeParam === 'invoice' || invoiceIdParam
+      ? 'invoice'
+      : modeParam === 'custom'
+      ? 'custom'
+      : 'renew';
   const [data, setData] = useState<CustomerDashboardData | null>(null);
   const [invoices, setInvoices] = useState<CustomerInvoiceItem[]>([]);
   const [months, setMonths] = useState(1);
@@ -66,7 +75,15 @@ export default function CustomerPayBillPage() {
     ])
       .then(([dashRes, invRes, methods]) => {
         setData(dashRes.data);
-        setInvoices(invRes.data || []);
+        const invList = invRes.data || [];
+        setInvoices(invList);
+        if (invoiceIdParam) {
+          const matched = invList.find((inv) => String(inv.invoiceId) === String(invoiceIdParam));
+          if (matched && (matched.balanceDue ?? 0) > 0) {
+            setSelectedInvoice(matched);
+            setMode('invoice');
+          }
+        }
         setPaymentMethods(Array.isArray(methods) ? methods : []);
       })
       .catch(() => setData(null))
@@ -76,7 +93,7 @@ export default function CustomerPayBillPage() {
   const planPrice = data?.planPrice ?? 0;
   const walletBalance = data?.walletBalance ?? 0;
   const balanceDue = data?.balance ?? 0;
-  const dueBalanceAmount = balanceDue < 0 ? Math.abs(balanceDue) : 0;
+  const dueBalanceAmount = balanceDue > 0 ? balanceDue : 0;
   const currentPackage = data?.packageName || '—';
   const expiryDate = data?.expiryDate ?? null;
 
@@ -145,7 +162,7 @@ export default function CustomerPayBillPage() {
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.2 }}
-      className="max-w-4xl mx-auto space-y-5"
+      className="max-w-4xl mx-auto space-y-5 pb-24 lg:pb-8"
     >
       {/* Header */}
       <div className="relative">

@@ -81,6 +81,7 @@ export interface CustomerDashboardData {
     name?: string;
     supportPhone?: string;
     logoUrl?: string | null;
+    logoDarkUrl?: string | null;
   } | null;
 }
 

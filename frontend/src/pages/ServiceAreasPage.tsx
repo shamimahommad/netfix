@@ -27,6 +27,7 @@ import { ServiceArea } from '@/types/service-area.types';
 import { useToastContext } from '@/contexts/ToastContext';
 import { PageHeader, MetricCard, SortableTableHeader } from '@/components/common';
 import { useTableSort } from '@/hooks/useTableSort';
+import { usePermissions } from '@/hooks/usePermissions';
 
 const stagger = { animate: { transition: { staggerChildren: 0.04 } } };
 const itemUp = {
@@ -50,6 +51,7 @@ function formatDate(s?: string | null): string {
 export default function ServiceAreasPage() {
   const navigate = useNavigate();
   const toast = useToastContext();
+  const { isLevel0 } = usePermissions();
   const [areas, setAreas] = useState<ServiceArea[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -214,15 +216,17 @@ export default function ServiceAreasPage() {
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">Refresh</span>
             </button>
-            <button
-              onClick={() => {
-                resetForm();
-                setIsModalOpen(true);
-              }}
-              className="inline-flex items-center gap-2 px-4 py-2 min-h-[36px] rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm shadow-sm hover:shadow-md transition-all active:scale-95 whitespace-nowrap"
-            >
-              <Plus className="w-4 h-4" /> Add Area
-            </button>
+            {isLevel0 && (
+              <button
+                onClick={() => {
+                  resetForm();
+                  setIsModalOpen(true);
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2 min-h-[36px] rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm shadow-sm hover:shadow-md transition-all active:scale-95 whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" /> Add Area
+              </button>
+            )}
           </div>
         }
       />
@@ -394,7 +398,7 @@ export default function ServiceAreasPage() {
                           </div>
                         </div>
 
-                        {!area.isUnassigned && (
+                        {isLevel0 && !area.isUnassigned && (
                           <div className="flex items-center gap-1 shrink-0">
                             <button
                               type="button"
@@ -680,7 +684,7 @@ export default function ServiceAreasPage() {
                             <span className="hidden md:inline">Clients</span>
                           </button>
 
-                          {!area.isUnassigned && (
+                          {isLevel0 && !area.isUnassigned && (
                             <>
                               <button
                                 onClick={() => {

@@ -99,6 +99,12 @@ class NetworkController {
                     || stripos($normIp, 'fe80:') === 0
                 );
                 if ($allowLanIps && !$isLoopbackOrMetadata) {
+                    $serverAddr = (string)($_SERVER['SERVER_ADDR'] ?? '');
+                    $hostLanIp = @gethostbyname(@gethostname() ?: '') ?: '';
+                    if (($serverAddr !== '' && $normIp === $serverAddr) || ($hostLanIp !== '' && $normIp === $hostLanIp) || strpos($normIp, '172.17.') === 0) {
+                        Response::error('Internal host or container bridge IP addresses are not permitted.', 400);
+                        exit;
+                    }
                     if ($db !== null && !$isSaasAdmin && filter_var($normIp, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
                         $hubCfg = VpnHubService::getHubConfig($db, false);
                         $vpnSubnet = trim((string)($hubCfg['vpnSubnetCidr'] ?? ''));
@@ -3273,6 +3279,42 @@ class NetworkController {
                     ]);
                     return;
 
+                case 'hotspot_update_config_js':
+                case 'hotspot_address_list':
+                    require_once __DIR__ . '/../lib/HotspotService.php';
+                    $hsRes = HotspotService::configureCaptivePortalOnRouter($db, $router, (int)($router['tenant_id'] ?: $tenantId));
+                    $execTime = (int)round((microtime(true) - $startTime) * 1000);
+                    Response::json([
+                        'success' => !empty($hsRes['success']),
+                        'action' => $action,
+                        'deviceId' => $deviceId,
+                        'action_status' => !empty($hsRes['success']) ? 'success' : 'failed',
+                        'execution_time' => $execTime,
+                        'error_message' => !empty($hsRes['success']) ? null : ($hsRes['message'] ?? null),
+                        'data' => $hsRes,
+                    ]);
+                    return;
+
+                case 'hotspot_troubleshoot':
+                    $hsServers = $api->comm('/ip/hotspot/print');
+                    $hsActive = $api->comm('/ip/hotspot/active/print');
+                    $hsUsers = $api->comm('/ip/hotspot/user/print');
+                    $execTime = (int)round((microtime(true) - $startTime) * 1000);
+                    Response::json([
+                        'success' => true,
+                        'action' => $action,
+                        'deviceId' => $deviceId,
+                        'action_status' => 'success',
+                        'execution_time' => $execTime,
+                        'error_message' => null,
+                        'data' => [
+                            'servers' => is_array($hsServers) ? count($hsServers) : 0,
+                            'activeSessions' => is_array($hsActive) ? count($hsActive) : 0,
+                            'totalUsers' => is_array($hsUsers) ? count($hsUsers) : 0,
+                        ],
+                    ]);
+                    return;
+
                 default:
                     $execTime = (int)round((microtime(true) - $startTime) * 1000);
                     Response::json([
@@ -3418,8 +3460,12 @@ class NetworkController {
                     LEFT JOIN service_areas sa ON sa.service_area_id = CAST(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.service_area_id')) AS UNSIGNED)
                     LEFT JOIN sub_areas sub ON sub.sub_area_id = CAST(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.sub_area_id')) AS UNSIGNED)
                     LEFT JOIN users u ON u.user_id = c.owner_id
-                    WHERE na.tenant_id = :tid AND na.username IS NOT NULL";
-        $custParams = ['tid' => $tenantId];
+                    WHERE na.username IS NOT NULL AND na.username != ''";
+        $custParams = [];
+        if ($user['role'] !== 'saas_admin' || $tenantId !== null) {
+            $custSql .= " AND na.tenant_id = :tid";
+            $custParams['tid'] = $tenantId;
+        }
 
         if (!$isLevel0) {
             $custSql .= " AND (c.owner_id = :user_owner_id OR c.owner_path LIKE :user_path_like)";
@@ -3812,10 +3858,10 @@ class NetworkController {
         for ($i = 0; $i < $countLogs; $i++) {
             if (empty($parsedLogs[$i]['username']) && !empty($parsedLogs[$i]['mac'])) {
                 $targetSec = $parseLogSec($parsedLogs[$i]['time']);
-                $targetRouter = $parsedLogs[$i]['router_id'];
+                $corrRouterId = $parsedLogs[$i]['router_id'];
                 for ($j = max(0, $i - 8); $j <= min($countLogs - 1, $i + 8); $j++) {
                     if ($i === $j) continue;
-                    if (!empty($parsedLogs[$j]['username']) && $parsedLogs[$j]['router_id'] === $targetRouter) {
+                    if (!empty($parsedLogs[$j]['username']) && $parsedLogs[$j]['router_id'] === $corrRouterId) {
                         $jSec = $parseLogSec($parsedLogs[$j]['time']);
                         $isMatch = false;
                         if ($targetSec !== null && $jSec !== null) {
@@ -3852,15 +3898,15 @@ class NetworkController {
             $currentRouterData = [
                 'network_device_id' => 'all',
                 'device_name' => 'All Routers Combined (' . count($routers) . ' Routers)',
-                'management_ip' => 'Cluster',
+                'management_ip' => $isLevel0 ? 'Cluster' : null,
                 'management_port' => 0,
             ];
-        } elseif ($targetRouter) {
+        } elseif ($targetRouter && is_array($targetRouter)) {
             $currentRouterData = [
                 'network_device_id' => (string)$targetRouter['network_device_id'],
                 'device_name' => $targetRouter['device_name'],
-                'management_ip' => $targetRouter['management_ip'],
-                'management_port' => (int)$targetRouter['management_port'],
+                'management_ip' => $isLevel0 ? $targetRouter['management_ip'] : null,
+                'management_port' => $isLevel0 ? (int)$targetRouter['management_port'] : null,
             ];
         }
 
@@ -3896,11 +3942,11 @@ class NetworkController {
             'success' => true,
             'is_online' => $anyOnline,
             'current_router' => $currentRouterData,
-            'routers' => array_map(function($r) {
+            'routers' => array_map(function($r) use ($isLevel0) {
                 return [
                     'network_device_id' => (string)$r['network_device_id'],
                     'device_name' => $r['device_name'],
-                    'management_ip' => $r['management_ip'],
+                    'management_ip' => $isLevel0 ? $r['management_ip'] : null,
                     'status' => $r['status'],
                 ];
             }, $routers),

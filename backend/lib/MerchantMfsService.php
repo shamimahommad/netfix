@@ -467,6 +467,54 @@ class MerchantMfsService {
                 // Reseller insufficient balance -> keep safely in Unmatched Queue
                 $unmatchedReason = $settle['reason'] ?? 'settlement_pending';
             } else {
+                // Fallback: Check pending Captive Portal Hotspot Self-Buy orders
+                require_once __DIR__ . '/HotspotService.php';
+                $hsOrderMatch = HotspotService::tryMatchMfsOrder($db, $tenantId, $rawReference, $senderPhone, $amount, $gateway, $trxId);
+                if (!empty($hsOrderMatch['success'])) {
+                    try {
+                        $db->prepare("INSERT INTO transactions 
+                            (tenant_id, customer_id, transaction_ref, transaction_type, amount, method, initiator_user_id, initiator_role, description, metadata)
+                            VALUES (:tid, NULL, :ref, 'GATEWAY_PAYMENT', :amt, :gw, :uid, 'mfs_hotspot', :desc, :meta)")
+                           ->execute([
+                               'tid' => $tenantId,
+                               'ref' => $trxId,
+                               'amt' => $amount,
+                               'gw' => $gateway,
+                               'uid' => $receiverUid,
+                               'desc' => strtoupper($gateway) . " MFS Hotspot Order ({$hsOrderMatch['order_ref']})",
+                               'meta' => json_encode(['flow' => 'hotspot_purchase', 'order_ref' => $hsOrderMatch['order_ref'], 'voucher_code' => $hsOrderMatch['voucher_code']]),
+                           ]);
+                        $txnIdHs = (int)$db->lastInsertId();
+                    } catch (\Throwable $ignore) {
+                        $txnIdHs = null;
+                    }
+                    $db->prepare("UPDATE `merchant_mfs_events`
+                        SET `status` = 'matched',
+                            `unmatched_reason` = NULL,
+                            `transaction_id` = :txnid,
+                            `reconciled_at` = NOW(),
+                            `reconciled_by` = :ruid2,
+                            `notes` = :notes
+                        WHERE `id` = :evid LIMIT 1")
+                       ->execute([
+                           'txnid' => $txnIdHs,
+                           'ruid2' => $receiverUid,
+                           'notes' => "Hotspot portal order {$hsOrderMatch['order_ref']} activated ({$hsOrderMatch['voucher_code']})",
+                           'evid' => $claimedEventId,
+                       ]);
+
+                    return [
+                        'success' => true,
+                        'duplicate' => false,
+                        'status' => 'matched',
+                        'eventId' => $claimedEventId,
+                        'customerName' => $hsOrderMatch['voucher_code'],
+                        'customerCode' => $hsOrderMatch['order_ref'],
+                        'amount' => $amount,
+                        'trxId' => $trxId,
+                        'message' => "Activated Hotspot user {$hsOrderMatch['voucher_code']} (Order {$hsOrderMatch['order_ref']}) ৳" . number_format($amount, 0),
+                    ];
+                }
                 $unmatchedReason = $rawReference === '' ? 'no_reference' : 'customer_not_found';
             }
 

@@ -231,6 +231,14 @@ export default function LiveTrafficPage() {
     if (paramServerId) setSelectedServerId(paramServerId);
   }, [paramUsername, paramServerName, paramServerId]);
 
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   // 2. Real-time Polling Loop
   useEffect(() => {
     if (pollingTimerRef.current) {
@@ -266,6 +274,8 @@ export default function LiveTrafficPage() {
         undefined,
         routerName || undefined,
       );
+
+      if (!isMountedRef.current) return;
 
       if (res.success && res.data) {
         const d = res.data;

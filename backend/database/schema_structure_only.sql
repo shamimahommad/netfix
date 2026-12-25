@@ -35,6 +35,7 @@ CREATE TABLE `access_profiles` (
   `mikrotik_profile_name` varchar(200) DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  `shared_users` int(10) unsigned NOT NULL DEFAULT 1,
   PRIMARY KEY (`access_profile_id`),
   KEY `idx_profile_tenant` (`tenant_id`),
   KEY `idx_profile_device` (`network_device_id`),
@@ -143,7 +144,8 @@ CREATE TABLE `commission_logs` (
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`commission_log_id`),
   KEY `idx_comm_invoice` (`invoice_id`),
-  KEY `idx_comm_user` (`user_id`)
+  KEY `idx_comm_user` (`user_id`),
+  KEY `idx_comm_tenant_user_created` (`tenant_id`,`user_id`,`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `customer_app_notification_reads`;
@@ -206,6 +208,29 @@ CREATE TABLE `customer_id_reservations` (
   KEY `idx_reserved_code_status` (`reserved_code`,`status`),
   KEY `idx_tenant_status_expires` (`tenant_id`,`status`,`expires_at`),
   KEY `idx_session_token` (`session_token`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `customer_monthly_traffic`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `customer_monthly_traffic` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `tenant_id` bigint(20) unsigned NOT NULL,
+  `customer_id` bigint(20) unsigned NOT NULL,
+  `network_account_id` bigint(20) unsigned DEFAULT NULL,
+  `usage_month` char(7) NOT NULL,
+  `download_bytes` bigint(20) unsigned NOT NULL DEFAULT 0,
+  `upload_bytes` bigint(20) unsigned NOT NULL DEFAULT 0,
+  `total_bytes` bigint(20) unsigned NOT NULL DEFAULT 0,
+  `last_seen_download` bigint(20) unsigned NOT NULL DEFAULT 0,
+  `last_seen_upload` bigint(20) unsigned NOT NULL DEFAULT 0,
+  `session_count` int(10) unsigned NOT NULL DEFAULT 1,
+  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_cmt_tenant_cust_month` (`tenant_id`,`customer_id`,`usage_month`),
+  KEY `idx_cmt_month_total` (`tenant_id`,`usage_month`,`total_bytes`),
+  KEY `idx_cmt_month_dl` (`tenant_id`,`usage_month`,`download_bytes`),
+  KEY `idx_cmt_month_ul` (`tenant_id`,`usage_month`,`upload_bytes`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `customer_network_accounts`;
@@ -295,7 +320,7 @@ DROP TABLE IF EXISTS `customer_wallet_ledger`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `customer_wallet_ledger` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-  `tenant_id` int(11) NOT NULL,
+  `tenant_id` bigint(20) unsigned NOT NULL,
   `customer_id` bigint(20) unsigned NOT NULL,
   `type` enum('credit','debit') NOT NULL,
   `amount` decimal(12,2) NOT NULL,
@@ -542,6 +567,74 @@ CREATE TABLE `global_gateway_payouts` (
   UNIQUE KEY `uq_ggp_ref` (`payout_ref`),
   KEY `idx_ggp_tenant` (`tenant_id`),
   KEY `idx_ggp_status` (`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `hotspot_portal_orders`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `hotspot_portal_orders` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `tenant_id` bigint(20) unsigned NOT NULL,
+  `network_device_id` bigint(20) unsigned NOT NULL,
+  `access_profile_id` bigint(20) unsigned NOT NULL,
+  `order_ref` varchar(40) NOT NULL,
+  `customer_phone` varchar(32) NOT NULL,
+  `mac_address` varchar(32) DEFAULT NULL,
+  `amount` decimal(10,2) NOT NULL,
+  `payment_method` varchar(40) DEFAULT NULL,
+  `payment_ref` varchar(100) DEFAULT NULL,
+  `voucher_id` varchar(40) DEFAULT NULL,
+  `voucher_code` varchar(100) DEFAULT NULL,
+  `status` enum('pending','paid','failed','expired') NOT NULL DEFAULT 'pending',
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `paid_at` datetime DEFAULT NULL,
+  `expires_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_hs_order_ref` (`order_ref`),
+  KEY `idx_hs_order_lookup` (`tenant_id`,`status`,`customer_phone`),
+  KEY `idx_hs_order_created` (`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `hotspot_vouchers`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `hotspot_vouchers` (
+  `id` varchar(40) NOT NULL,
+  `tenant_id` bigint(20) unsigned NOT NULL,
+  `network_device_id` bigint(20) unsigned DEFAULT NULL,
+  `access_profile_id` bigint(20) unsigned DEFAULT NULL,
+  `created_by_user_id` bigint(20) unsigned DEFAULT NULL,
+  `created_by_role` varchar(32) NOT NULL DEFAULT 'isp_admin',
+  `batch_code` varchar(64) NOT NULL,
+  `voucher_code` varchar(100) NOT NULL,
+  `pin` varchar(100) DEFAULT NULL,
+  `mikrotik_profile` varchar(150) DEFAULT NULL,
+  `price` decimal(10,2) NOT NULL DEFAULT 0.00,
+  `validity_days` int(10) unsigned NOT NULL DEFAULT 0,
+  `validity_hours` int(10) unsigned NOT NULL DEFAULT 0,
+  `data_limit_mb` int(10) unsigned NOT NULL DEFAULT 0,
+  `status` enum('UNUSED','ACTIVE','EXPIRED','DISABLED') NOT NULL DEFAULT 'UNUSED',
+  `first_login_at` datetime DEFAULT NULL,
+  `expires_at` datetime DEFAULT NULL,
+  `customer_phone` varchar(32) DEFAULT NULL,
+  `mac_address` varchar(32) DEFAULT NULL,
+  `current_ip` varchar(45) DEFAULT NULL,
+  `download_bytes` bigint(20) unsigned NOT NULL DEFAULT 0,
+  `upload_bytes` bigint(20) unsigned NOT NULL DEFAULT 0,
+  `uptime_seconds` int(10) unsigned NOT NULL DEFAULT 0,
+  `payment_method` varchar(40) DEFAULT NULL,
+  `payment_ref` varchar(100) DEFAULT NULL,
+  `mikrotik_user_id` varchar(64) DEFAULT NULL,
+  `notes` varchar(255) DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_hs_tenant_router_code` (`tenant_id`,`network_device_id`,`voucher_code`),
+  KEY `idx_hs_tenant_status` (`tenant_id`,`status`,`created_at`),
+  KEY `idx_hs_batch` (`tenant_id`,`batch_code`),
+  KEY `idx_hs_phone` (`tenant_id`,`customer_phone`),
+  KEY `idx_hs_status_exp` (`status`,`expires_at`),
+  KEY `idx_hs_creator` (`tenant_id`,`created_by_user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `invoices`;
@@ -806,6 +899,24 @@ CREATE TABLE `olt_cron_runs` (
   KEY `idx_olt_cron_started` (`started_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `olt_onu_laser_history`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `olt_onu_laser_history` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `tenant_id` bigint(20) unsigned NOT NULL,
+  `network_device_id` bigint(20) unsigned NOT NULL,
+  `pon_port` int(11) NOT NULL DEFAULT 1,
+  `mac_address` varchar(30) NOT NULL,
+  `rx_power_dbm` decimal(5,2) DEFAULT NULL,
+  `status` varchar(30) NOT NULL DEFAULT 'online',
+  `recorded_at` datetime NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_laser_hist_lookup` (`tenant_id`,`network_device_id`,`mac_address`,`recorded_at`),
+  KEY `idx_laser_hist_mac_time` (`tenant_id`,`mac_address`,`recorded_at`),
+  KEY `idx_laser_hist_recorded` (`recorded_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `olt_onus`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
@@ -873,7 +984,10 @@ CREATE TABLE `payment_intents` (
   `metadata` text DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
-  KEY `idx_pi_tenant` (`tenant_id`)
+  KEY `idx_pi_tenant` (`tenant_id`),
+  KEY `idx_pi_gpid` (`gateway_payment_id`),
+  KEY `idx_pi_ref` (`transaction_ref`),
+  KEY `idx_pi_tenant_status_created` (`tenant_id`,`status`,`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `pending_router_cutoffs`;
@@ -1291,6 +1405,7 @@ CREATE TABLE `tenant_limits` (
   `tenant_id` bigint(20) unsigned NOT NULL,
   `max_customers` int(11) NOT NULL DEFAULT 5000,
   `max_routers` int(11) NOT NULL DEFAULT 10,
+  `max_olts` int(11) DEFAULT NULL,
   `max_resellers` int(11) NOT NULL DEFAULT 50,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
@@ -1386,6 +1501,9 @@ CREATE TABLE `tenants` (
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   `pppoe_sync_mode` enum('polling_5m','syslog_hybrid') NOT NULL DEFAULT 'polling_5m',
+  `logo_dark_url` varchar(255) DEFAULT NULL,
+  `logo_invoice_url` varchar(255) DEFAULT NULL,
+  `logo_hotspot_url` varchar(255) DEFAULT NULL,
   PRIMARY KEY (`tenant_id`),
   UNIQUE KEY `tenant_code` (`tenant_code`),
   UNIQUE KEY `tenant_slug` (`tenant_slug`),
@@ -1439,7 +1557,9 @@ CREATE TABLE `transactions` (
   KEY `idx_trx_tenant_created` (`tenant_id`,`created_at`),
   KEY `idx_trx_tenant_cust_id` (`tenant_id`,`customer_id`,`transaction_id`),
   KEY `idx_trx_cust_amt_id` (`customer_id`,`amount`,`transaction_id`),
-  KEY `idx_trx_ref` (`transaction_ref`)
+  KEY `idx_trx_ref` (`transaction_ref`),
+  KEY `idx_trx_tenant_ref_type` (`tenant_id`,`transaction_ref`,`transaction_type`),
+  KEY `idx_trx_tenant_type_created` (`tenant_id`,`transaction_type`,`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `user_permissions`;
@@ -1501,7 +1621,9 @@ CREATE TABLE `users` (
   KEY `idx_users_parent` (`parent_id`),
   KEY `idx_users_role` (`role`),
   KEY `idx_users_hierarchy_path` (`hierarchy_path`),
-  KEY `idx_users_tenant_hierarchy` (`tenant_id`,`hierarchy_path`)
+  KEY `idx_users_tenant_hierarchy` (`tenant_id`,`hierarchy_path`),
+  KEY `idx_users_tenant_role` (`tenant_id`,`role`),
+  KEY `idx_users_username` (`username`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `wallet_ledger`;
@@ -1555,7 +1677,8 @@ CREATE TABLE `wallet_transactions` (
   KEY `idx_wt_wallet` (`wallet_id`),
   KEY `idx_wt_user` (`user_id`),
   KEY `idx_wt_ref` (`reference_type`,`reference_id`),
-  KEY `idx_wt_created` (`created_at`)
+  KEY `idx_wt_created` (`created_at`),
+  KEY `idx_wt_tenant_user_created` (`tenant_id`,`user_id`,`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `wallets`;

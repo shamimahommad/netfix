@@ -156,6 +156,7 @@ export interface CustomerDetailResponse {
       created_by_username?: string | null;
     }>;
     onu: {
+      hasOltDevice?: boolean;
       oltId?: number | null;
       olt: string | null;
       onuMac: string | null;
@@ -169,8 +170,49 @@ export interface CustomerDetailResponse {
       status?: string | null;
       uptime?: string | null;
       lastUpdate: string | null;
+      laserHistory?: OnuLaserHistoryData | null;
     };
   };
+}
+
+export interface OnuLaserDailyPoint {
+  date: string;
+  label: string;
+  avgRx: number | null;
+  minRx: number | null;
+  maxRx: number | null;
+  latestRx: number | null;
+  samples: number;
+  onlineCount: number;
+  offlineCount: number;
+  status: string | null;
+}
+
+export interface OnuLaserSamplePoint {
+  recordedAt: string;
+  label: string;
+  rxPower: number | null;
+  status: string;
+  ponPort: number;
+}
+
+export interface OnuLaserHistoryData {
+  days: number;
+  summary: {
+    currentRx: number | null;
+    currentStatus: string | null;
+    minRx: number | null;
+    maxRx: number | null;
+    avgRx: number | null;
+    totalSamples: number;
+    onlineSamples: number;
+    offlineSamples: number;
+    uptimePercent: number | null;
+    firstRecordedAt: string | null;
+    lastRecordedAt: string | null;
+  };
+  daily: OnuLaserDailyPoint[];
+  samples: OnuLaserSamplePoint[];
 }
 
 export interface CustomerService {
@@ -267,4 +309,60 @@ export interface CreateCustomerPayload {
 export interface CreateCustomerResponse {
   success: boolean;
   data: Customer;
+}
+
+export interface HighTrafficUserItem {
+  rank: number;
+  customerId: string;
+  customerCode: string;
+  fullName: string;
+  username: string;
+  phone: string | null;
+  ownerName: string;
+  packageName: string;
+  packagePrice: number;
+  areaName: string;
+  isOnline: boolean;
+  isSuspended: boolean;
+  currentIp: string | null;
+  downloadBytes: number;
+  uploadBytes: number;
+  totalBytes: number;
+  downloadGb: number;
+  uploadGb: number;
+  totalGb: number;
+  prevMonthBytes: number;
+  prevMonthGb: number;
+  growthPercent: number | null;
+  sessionCount: number;
+  severity: 'normal' | 'heavy' | 'extreme';
+  lastUpdatedAt: string | null;
+}
+
+export interface HighTrafficReportData {
+  month: string;
+  monthLabel: string;
+  prevMonthLabel?: string;
+  availableMonths: string[];
+  canFilterRouter: boolean;
+  routers: Array<{ id: number | string; name: string }>;
+  summary: {
+    totalUsers: number;
+    totalDownloadBytes: number;
+    totalUploadBytes: number;
+    totalBytes: number;
+    totalDownloadGb: number;
+    totalUploadGb: number;
+    totalGb: number;
+    heavyCount: number;
+    avgBytes: number;
+    avgGb: number;
+    topUser: HighTrafficUserItem | null;
+  };
+  items: HighTrafficUserItem[];
+}
+
+export interface HighTrafficReportResponse {
+  success: boolean;
+  data: HighTrafficReportData;
 }

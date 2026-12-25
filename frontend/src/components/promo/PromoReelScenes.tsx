@@ -113,11 +113,11 @@ export function SceneOnePlatform({ sceneElapsed }: SceneProps) {
 
   if (!showDashboard) {
     return (
-      <div className="w-full h-full flex flex-col items-center justify-center px-6 relative" style={{ perspective: 1400 }}>
+      <div className="w-full h-full flex flex-col items-center justify-start sm:justify-center px-3 sm:px-6 pt-2 sm:pt-0 relative" style={{ perspective: 1400 }}>
         <motion.div
           animate={{ opacity: sceneElapsed > 2.4 ? 0.16 : 1, scale: sceneElapsed > 2.4 ? 0.9 : 1, rotateX: sceneElapsed > 2.4 ? 12 : 0 }}
           transition={{ duration: 0.55 }}
-          className="flex flex-wrap justify-center gap-3 max-w-3xl mb-6"
+          className="flex flex-wrap justify-center gap-2 sm:gap-3 max-w-3xl mb-4 sm:mb-6"
         >
           {chaosTags.map((tag, i) => (
             <motion.div
@@ -157,7 +157,7 @@ export function SceneOnePlatform({ sceneElapsed }: SceneProps) {
   }
 
   return (
-    <div className="w-full h-full flex items-center justify-center px-6 relative" style={{ perspective: 1600 }}>
+    <div className="w-full h-full flex items-center justify-center px-2 sm:px-6 relative" style={{ perspective: 1600 }}>
       <div className="w-full max-w-5xl relative flex items-center justify-center">
         {/* Main 3D Perspective Studio Command Frame */}
         <motion.div
@@ -165,39 +165,39 @@ export function SceneOnePlatform({ sceneElapsed }: SceneProps) {
           animate={{ opacity: 1, rotateX: 4, rotateY: -3, scale: 1, y: 0 }}
           transition={{ duration: 0.85, ease: [0.16, 1, 0.3, 1] }}
           style={{ transformStyle: 'preserve-3d' }}
-          className="w-full max-w-4xl rounded-3xl border border-slate-700/80 bg-gradient-to-b from-slate-900/92 to-slate-950/92 backdrop-blur-2xl shadow-[0_40px_110px_-15px_rgba(37,99,235,0.45)] overflow-hidden"
+          className="w-full max-w-4xl rounded-2xl sm:rounded-3xl border border-slate-700/80 bg-gradient-to-b from-slate-900/92 to-slate-950/92 backdrop-blur-2xl shadow-[0_40px_110px_-15px_rgba(37,99,235,0.45)] overflow-hidden"
         >
-          <div className="flex items-center justify-between px-5 py-3 border-b border-slate-800 bg-slate-900/85">
-            <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-rose-500/80" />
-              <span className="w-2.5 h-2.5 rounded-full bg-amber-400/80" />
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400/80" />
-              <span className="ml-2 text-xs font-semibold text-slate-300">Star Broadband — কমান্ড ড্যাশবোর্ড</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-slate-800 bg-slate-900/85">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-2.5 h-2.5 rounded-full bg-rose-500/80 shrink-0" />
+              <span className="w-2.5 h-2.5 rounded-full bg-amber-400/80 shrink-0" />
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400/80 shrink-0" />
+              <span className="ml-1 sm:ml-2 text-xs font-semibold text-slate-300 truncate">Star Broadband — কমান্ড ড্যাশবোর্ড</span>
             </div>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[11px] font-semibold">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] sm:text-[11px] font-semibold shrink-0">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" /> লাইভ রিয়েল-টাইম সিঙ্ক
             </span>
           </div>
 
-          <div className="p-5 sm:p-6 space-y-4">
-            <div className="grid grid-cols-3 gap-3 sm:gap-4">
-              <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4">
+          <div className="p-3.5 sm:p-6 space-y-3 sm:space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-4">
+              <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-3 sm:p-4 min-w-0">
                 <p className="text-[11px] sm:text-xs text-slate-400">মাসিক বিল আদায়</p>
-                <p className="text-xl sm:text-3xl font-extrabold text-white mt-1">
+                <p className="text-lg sm:text-2xl lg:text-3xl font-extrabold text-white mt-1 truncate">
                   <RollingNumber target={1842500} prefix="৳ " elapsed={dashElapsed} />
                 </p>
                 <span className="inline-block mt-1 text-[11px] text-emerald-400 font-semibold">১০০% অটো ম্যাচিং</span>
               </div>
-              <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4">
+              <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-3 sm:p-4 min-w-0">
                 <p className="text-[11px] sm:text-xs text-slate-400">সক্রিয় গ্রাহক ও লাইভ</p>
-                <p className="text-xl sm:text-3xl font-extrabold text-cyan-300 mt-1">
+                <p className="text-lg sm:text-2xl lg:text-3xl font-extrabold text-cyan-300 mt-1 truncate">
                   <RollingNumber target={4850} elapsed={dashElapsed} />
                 </p>
                 <span className="inline-block mt-1 text-[11px] text-cyan-300/90 font-semibold">অনলাইন + OLT সিঙ্কড</span>
               </div>
-              <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4">
+              <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-3 sm:p-4 min-w-0">
                 <p className="text-[11px] sm:text-xs text-slate-400">সার্ভার ও পোর্টাল আপটাইম</p>
-                <p className="text-xl sm:text-3xl font-extrabold text-emerald-300 mt-1">
+                <p className="text-lg sm:text-2xl lg:text-3xl font-extrabold text-emerald-300 mt-1 truncate">
                   <RollingNumber target={99.98} decimals={2} suffix="%" elapsed={dashElapsed} />
                 </p>
                 <span className="inline-block mt-1 text-[11px] text-slate-400">মাল্টি-সার্ভার সাপোর্ট</span>
@@ -379,8 +379,34 @@ export function SceneTwoNetwork({ sceneElapsed }: SceneProps) {
                 <p className="text-sm font-extrabold text-emerald-300 font-mono">-১৮.৪ dBm</p>
               </div>
               <div className="rounded-xl bg-slate-900 p-2">
-                <p className="text-slate-400 text-[10px]">কানেক্টেড পোর্ট ও দূরত্ব</p>
-                <p className="text-sm font-extrabold text-cyan-300 font-mono">PON-2 · ১.২ কিমি</p>
+                <p className="text-slate-400 text-[10px]">Cross-PON অটো-সিঙ্ক</p>
+                <p className="text-sm font-extrabold text-cyan-300 font-mono">PON-2 · অটো-ম্যাচড</p>
+              </div>
+            </div>
+
+            {/* 15-Day Optical Laser History Mini Bars */}
+            <div className="pt-1 border-t border-slate-800/90 space-y-1.5">
+              <div className="flex items-center justify-between text-[10px]">
+                <span className="font-semibold text-slate-300">১৫-দিনের লেজার হিস্ট্রি</span>
+                <span className="text-emerald-400 font-semibold">Good • Fair • High Loss</span>
+              </div>
+              <div className="grid grid-cols-10 gap-1 items-end h-7">
+                {[
+                  { h: '65%', cls: 'bg-emerald-500' },
+                  { h: '70%', cls: 'bg-emerald-500' },
+                  { h: '68%', cls: 'bg-emerald-500' },
+                  { h: '80%', cls: 'bg-amber-400' },
+                  { h: '85%', cls: 'bg-amber-400' },
+                  { h: '95%', cls: 'bg-rose-500' },
+                  { h: '64%', cls: 'bg-emerald-500' },
+                  { h: '62%', cls: 'bg-emerald-500' },
+                  { h: '60%', cls: 'bg-emerald-500' },
+                  { h: '58%', cls: 'bg-emerald-500' },
+                ].map((b, i) => (
+                  <div key={i} className="w-full h-full flex items-end">
+                    <div style={{ height: b.h }} className={`w-full rounded-t ${b.cls}`} />
+                  </div>
+                ))}
               </div>
             </div>
           </div>
@@ -784,16 +810,41 @@ export function SceneSixNocCompliance({ sceneElapsed }: SceneProps) {
             </div>
           </div>
 
+          <div className="rounded-2xl border border-slate-800 bg-slate-950/90 p-3.5 space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-bold text-blue-300 flex items-center gap-1.5">
+                <Activity className="w-4 h-4" /> হাই-ট্রাফিক ইউজার র‍্যাংকিং (মাসিক)
+              </span>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-200 font-bold">
+                DL + UL · Last Month %
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-2 text-[11px]">
+              <div className="rounded-xl bg-slate-900/90 px-2.5 py-2 border border-slate-800">
+                <p className="text-[10px] text-slate-400">#১ shahin_net</p>
+                <p className="font-mono font-bold text-white">১.৪২ TB</p>
+              </div>
+              <div className="rounded-xl bg-slate-900/90 px-2.5 py-2 border border-slate-800">
+                <p className="text-[10px] text-slate-400">#২ karim_bd</p>
+                <p className="font-mono font-bold text-cyan-300">৯৮০ GB</p>
+              </div>
+              <div className="rounded-xl bg-slate-900/90 px-2.5 py-2 border border-slate-800">
+                <p className="text-[10px] text-slate-400">১-ক্লিক অ্যাকশন</p>
+                <p className="font-bold text-emerald-300">Live · SMS</p>
+              </div>
+            </div>
+          </div>
+
           <div className="grid grid-cols-2 gap-3 text-xs">
             <div className="rounded-2xl border border-slate-800 bg-slate-950/85 p-3.5 space-y-1">
               <TicketCheck className="w-4 h-4 text-cyan-300" />
               <p className="font-bold text-white">সাপোর্ট টিকিট সিস্টেম</p>
-              <p className="text-[11px] text-slate-400">গ্রাহক অ্যাপ থেকে টিকিট, টেকনিশিয়ান অ্যাসাইন ও ট্র্যাকিং</p>
+              <p className="text-[11px] text-slate-400">গ্রাহক অ্যাপ থেকে টিকিট ও টেকনিশিয়ান ট্র্যাকিং</p>
             </div>
             <div className="rounded-2xl border border-slate-800 bg-slate-950/85 p-3.5 space-y-1">
               <Sparkles className="w-4 h-4 text-amber-300" />
               <p className="font-bold text-white">Excel বাল্ক ইমপোর্ট</p>
-              <p className="text-[11px] text-slate-400">পুরোনো সফটওয়্যার থেকে ৫ মিনিটেই সব গ্রাহক ইমপোর্ট</p>
+              <p className="text-[11px] text-slate-400">৫ মিনিটেই সব গ্রাহক ডেটা মাইগ্রেশন</p>
             </div>
           </div>
         </motion.div>
@@ -809,11 +860,11 @@ export function SceneSevenWhySwitch({ sceneElapsed }: SceneProps) {
   const rows = [
     {
       bad: 'প্রতি রাউটারে পাবলিক IP খরচ + প্রাইভেট OLT চলে না',
-      good: 'পাবলিক IP ছাড়াই Cloud VPN + প্রাইভেট IP-তে ৭টি OLT সিঙ্ক',
+      good: 'পাবলিক IP ছাড়াই Cloud VPN + ৭টি OLT ও ১৫-দিন লেজার হিস্ট্রি',
     },
     {
-      bad: '৫–১৫ মিনিট পরপর ধীরগতির রাউটার পোলিং',
-      good: '১ সেকেন্ডে লাইভ অনলাইন/অফলাইন ও ট্রাফিক মনিটরিং',
+      bad: '৫–১৫ মিনিট পরপর ধীরগতির পোলিং, হাই-ট্রাফিক ইউজার ধরা যায় না',
+      good: '১ সেকেন্ডে লাইভ স্ট্যাটাস ও মাসিক হাই-ট্রাফিক র‍্যাংকিং (SMS/Cutoff)',
     },
     {
       bad: 'হাতে bKash TrxID চেক অথবা ব্যয়বহুল আলাদা থার্ড-পার্টি গেটওয়ে',
@@ -895,12 +946,12 @@ export function SceneEightLaunchCta({ sceneElapsed }: SceneProps) {
 
   const pillars = [
     'MikroTik v6/v7 + Cloud VPN',
-    '৭টি OLT + Private IP সিঙ্ক',
+    '৭টি OLT + ১৫-দিন লেজার হিস্ট্রি',
     'FTTH GIS ফাইবার ম্যাপ',
     '৪-টিয়ার রিসেলার ক্যাসকেড',
     'bKash IPN + MFS SMS App',
     'Walled-Garden এক্সপায়ার্ড পে',
-    'WhatsApp NOC & আউটেজ',
+    'হাই-ট্রাফিক ও WhatsApp NOC',
     '১৫-কলাম BTRC Excel রিপোর্ট',
   ];
 

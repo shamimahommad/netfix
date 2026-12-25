@@ -46,11 +46,7 @@ if ($user['role'] !== 'saas_admin' || $tenantId !== null) {
 }
 $router = $stmt->fetch(PDO::FETCH_ASSOC);
 
-if (!$router && ($user['role'] === 'saas_admin' || $tenantId === null)) {
-    $stmt2 = $db->prepare("SELECT * FROM mikrotik_routers WHERE id = :id LIMIT 1");
-    $stmt2->execute(['id' => $routerId]);
-    $router = $stmt2->fetch(PDO::FETCH_ASSOC);
-}
+// mikrotik_routers legacy fallback removed (table does not exist in schema)
 
 if (!$router) {
     http_response_code(404);

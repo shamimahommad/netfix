@@ -26,6 +26,11 @@ export interface PermissionsState {
   pppoeBindMac: boolean;
   pppoeStaticIp: boolean;
 
+  // Hotspot
+  hotspotManage: boolean;
+  hotspotGenerateCard: boolean;
+  hotspotPrint: boolean;
+
   // Reseller Hierarchy
   canManageSubTier: boolean;
   canAssignPackage: boolean;
@@ -127,6 +132,11 @@ export function usePermissions(): PermissionsState {
       pppoeDisconnect: hasPermission('pppoe_disconnect'),
       pppoeBindMac: hasPermission('pppoe_bind_mac'),
       pppoeStaticIp: hasPermission('pppoe_static_ip'),
+
+      // Hotspot
+      hotspotManage: hasPermission('hotspot_manage'),
+      hotspotGenerateCard: hasPermission('hotspot_generate_card'),
+      hotspotPrint: hasPermission('hotspot_print'),
 
       // Reseller Hierarchy
       canManageSubTier: hasPermission('can_manage_sub_tier'),

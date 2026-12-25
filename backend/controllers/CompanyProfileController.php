@@ -9,24 +9,92 @@ require_once __DIR__ . '/../lib/Response.php';
 require_once __DIR__ . '/../lib/AuthMiddleware.php';
 
 class CompanyProfileController {
+    private const LOGO_SLOTS = [
+        'logo'         => 'logo_url',
+        'logo_dark'    => 'logo_dark_url',
+        'logo_invoice' => 'logo_invoice_url',
+        'logo_hotspot' => 'logo_hotspot_url',
+    ];
+
+    /**
+     * Guarantee all multi-variant logo columns exist on tenants table (self-healing).
+     */
+    public static function ensureLogoColumns(PDO $db): void {
+        static $checked = false;
+        if ($checked) {
+            return;
+        }
+        $checked = true;
+        foreach (array_values(self::LOGO_SLOTS) as $col) {
+            try {
+                Database::ensureColumn($db, 'tenants', $col, 'VARCHAR(255) DEFAULT NULL');
+            } catch (\Throwable $ignore) {}
+        }
+    }
+
+    private static function formatProfileResponse(array $tenant, bool $canEditName): array {
+        return [
+            'tenant_id' => (string)$tenant['tenant_id'],
+            'tenant_code' => $tenant['tenant_code'],
+            'company_name' => $tenant['tenant_name'] ?? '',
+            'company_email' => $tenant['business_email'] ?? '',
+            'owner_phone' => $tenant['business_phone'] ?? '',
+            'support_phone' => $tenant['support_phone'] ?? '',
+            'address' => $tenant['business_address'] ?? '',
+            'logo_url' => $tenant['logo_url'] ?? null,
+            'logo_dark_url' => $tenant['logo_dark_url'] ?? null,
+            'logo_invoice_url' => $tenant['logo_invoice_url'] ?? null,
+            'logo_hotspot_url' => $tenant['logo_hotspot_url'] ?? null,
+            'can_edit_name' => $canEditName,
+        ];
+    }
+
+    private static function removeLogoFileIfLocal(?string $url, string $uploadDir): void {
+        $clean = trim((string)$url);
+        if ($clean !== '' && str_contains($clean, '/uploads/logos/')) {
+            $oldPath = $uploadDir . '/' . basename($clean);
+            if (is_file($oldPath)) {
+                @unlink($oldPath);
+            }
+        }
+    }
+
+    private static function storeImageBytes(int $tenantId, string $slotKey, string $bytes, string $uploadDir, array $allowedMimes, int $maxBytes): string {
+        if (strlen($bytes) === 0 || strlen($bytes) > $maxBytes) {
+            Response::error('Logo size exceeds limit! Maximum allowed is 300 KB.', 400);
+        }
+        $finfo = new finfo(FILEINFO_MIME_TYPE);
+        $detectedMime = $finfo->buffer($bytes);
+        if (!isset($allowedMimes[$detectedMime]) || @getimagesizefromstring($bytes) === false) {
+            Response::error('Invalid image type. Allowed: PNG, JPG, WEBP, GIF.', 400);
+        }
+        $ext = $allowedMimes[$detectedMime];
+        $filename = $slotKey . '_tenant_' . $tenantId . '_' . bin2hex(random_bytes(8)) . '.' . $ext;
+        if (file_put_contents($uploadDir . '/' . $filename, $bytes, LOCK_EX) === false) {
+            Response::error('Failed to store uploaded logo.', 500);
+        }
+        return '/api/v1/uploads/logos/' . $filename;
+    }
+
     /**
      * GET /company/profile
      * Fetch current tenant company setup details
      */
     public static function show(): void {
-        $user = AuthMiddleware::requireAuth();
+        $user = AuthMiddleware::requireStaffAuth();
         $db = Database::getConnection();
+        self::ensureLogoColumns($db);
 
         $tenantId = AuthMiddleware::getTenantId();
-        if (!$tenantId) {
-            // SaaS Super Admin fallback: use first active tenant or query param
-            $tCheck = $db->query("SELECT tenant_id FROM tenants ORDER BY tenant_id ASC LIMIT 1")->fetchColumn();
-            $tenantId = $tCheck ? (string)$tCheck : '2';
+        if (!$tenantId || (int)$tenantId <= 0) {
+            Response::error('No ISP tenant context selected.', 400);
+            return;
         }
 
         $stmt = $db->prepare("SELECT 
             tenant_id, tenant_code, tenant_name, business_email, 
-            business_phone, support_phone, business_address, logo_url
+            business_phone, support_phone, business_address,
+            logo_url, logo_dark_url, logo_invoice_url, logo_hotspot_url
             FROM tenants WHERE tenant_id = :tid LIMIT 1");
         $stmt->execute(['tid' => $tenantId]);
         $tenant = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -39,23 +107,13 @@ class CompanyProfileController {
 
         Response::json([
             'success' => true,
-            'data' => [
-                'tenant_id' => (string)$tenant['tenant_id'],
-                'tenant_code' => $tenant['tenant_code'],
-                'company_name' => $tenant['tenant_name'] ?? '',
-                'company_email' => $tenant['business_email'] ?? '',
-                'owner_phone' => $tenant['business_phone'] ?? '',
-                'support_phone' => $tenant['support_phone'] ?? '',
-                'address' => $tenant['business_address'] ?? '',
-                'logo_url' => $tenant['logo_url'] ?? null,
-                'can_edit_name' => $isSuperAdmin,
-            ],
+            'data' => self::formatProfileResponse($tenant, $isSuperAdmin),
         ]);
     }
 
     /**
      * POST /company/profile or PUT /company/profile
-     * Update company profile details and handle logo image upload (max 300KB)
+     * Update company profile details and handle multi-variant logo uploads (max 300KB each)
      */
     public static function update(): void {
         $user = AuthMiddleware::requireAuth();
@@ -65,16 +123,15 @@ class CompanyProfileController {
             return;
         }
         $db = Database::getConnection();
+        self::ensureLogoColumns($db);
 
         $tenantId = AuthMiddleware::getTenantId();
-        if (!$tenantId) {
-            $tCheck = $db->query("SELECT tenant_id FROM tenants ORDER BY tenant_id ASC LIMIT 1")->fetchColumn();
-            $tenantId = $tCheck ? (string)$tCheck : '2';
+        if (!$tenantId || (int)$tenantId <= 0) {
+            Response::error('No ISP tenant context selected.', 400);
+            return;
         }
 
         $isSuperAdmin = ($user['role'] === 'saas_admin' || ($user['user_type'] ?? '') === 'saas');
-
-        // Support both multipart/form-data and JSON input
         $input = !empty($_POST) ? $_POST : (json_decode(file_get_contents('php://input'), true) ?: []);
 
         $companyName = trim($input['company_name'] ?? $input['companyName'] ?? '');
@@ -83,7 +140,6 @@ class CompanyProfileController {
         $supportPhone = trim($input['support_phone'] ?? $input['supportPhone'] ?? '');
         $address = trim($input['address'] ?? $input['business_address'] ?? $input['businessAddress'] ?? '');
 
-        // Fetch current tenant
         $currStmt = $db->prepare("SELECT * FROM tenants WHERE tenant_id = :tid LIMIT 1");
         $currStmt->execute(['tid' => $tenantId]);
         $currTenant = $currStmt->fetch(PDO::FETCH_ASSOC);
@@ -92,7 +148,6 @@ class CompanyProfileController {
             Response::error('Tenant not found', 404);
         }
 
-        $logoUrl = null;
         $uploadDir = __DIR__ . '/../uploads/logos';
         if (!is_dir($uploadDir)) {
             @mkdir($uploadDir, 0755, true);
@@ -106,120 +161,71 @@ class CompanyProfileController {
         ];
         $maxBytes = 300 * 1024; // 300 KB
 
-        // 1. Check for standard multipart file upload ($_FILES['logo'])
-        if (isset($_FILES['logo']) && $_FILES['logo']['error'] !== UPLOAD_ERR_NO_FILE) {
-            if ($_FILES['logo']['error'] !== UPLOAD_ERR_OK) {
-                Response::error('File upload failed.', 400);
-            }
-
-            $fileSize = (int)$_FILES['logo']['size'];
-            if ($fileSize <= 0 || $fileSize > $maxBytes) {
-                Response::error('Logo size exceeds limit! Maximum allowed is 300 KB.', 400);
-            }
-
-            $tmpName = $_FILES['logo']['tmp_name'];
-            if (!is_uploaded_file($tmpName)) {
-                Response::error('Invalid uploaded file.', 400);
-            }
-
-            $rawBytes = @file_get_contents($tmpName);
-            if ($rawBytes === false || strlen($rawBytes) === 0 || strlen($rawBytes) > $maxBytes) {
-                Response::error('Invalid or oversized image file.', 400);
-            }
-
-            $finfo = new finfo(FILEINFO_MIME_TYPE);
-            $detectedMime = $finfo->buffer($rawBytes);
-            if (!isset($allowedMimes[$detectedMime]) || @getimagesizefromstring($rawBytes) === false) {
-                Response::error('Invalid image type. Allowed: PNG, JPG, WEBP, GIF.', 400);
-            }
-
-            $ext = $allowedMimes[$detectedMime];
-            $filename = 'logo_tenant_' . (int)$tenantId . '_' . bin2hex(random_bytes(8)) . '.' . $ext;
-            $destPath = $uploadDir . '/' . $filename;
-
-            if (!move_uploaded_file($tmpName, $destPath)) {
-                Response::error('Failed to store uploaded logo.', 500);
-            }
-
-            $logoUrl = '/api/v1/uploads/logos/' . $filename;
-
-            // Delete old logo file if present
-            if (!empty($currTenant['logo_url'])) {
-                $oldFile = basename($currTenant['logo_url']);
-                $oldPath = $uploadDir . '/' . $oldFile;
-                if (file_exists($oldPath) && is_file($oldPath)) {
-                    @unlink($oldPath);
-                }
-            }
-        } elseif (!empty($input['logo_data']) && str_starts_with($input['logo_data'], 'data:image/')) {
-            // 2. Base64 Upload support (strictly raster images verified by finfo + getimagesizefromstring)
-            if (preg_match('#^data:image/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=\r\n]+)$#i', $input['logo_data'], $matches)) {
-                $decoded = base64_decode($matches[2], true);
-                if ($decoded === false || strlen($decoded) === 0) {
-                    Response::error('Invalid base64 image payload.', 400);
-                }
-                if (strlen($decoded) > $maxBytes) {
-                    Response::error('Logo size exceeds limit! Maximum allowed is 300 KB.', 400);
-                }
-
-                $finfo = new finfo(FILEINFO_MIME_TYPE);
-                $detectedMime = $finfo->buffer($decoded);
-                if (!isset($allowedMimes[$detectedMime]) || @getimagesizefromstring($decoded) === false) {
-                    Response::error('Invalid image type. Allowed: PNG, JPG, WEBP, GIF.', 400);
-                }
-
-                $ext = $allowedMimes[$detectedMime];
-                $filename = 'logo_tenant_' . (int)$tenantId . '_' . bin2hex(random_bytes(8)) . '.' . $ext;
-                if (file_put_contents($uploadDir . '/' . $filename, $decoded, LOCK_EX) === false) {
-                    Response::error('Failed to store uploaded logo.', 500);
-                }
-                $logoUrl = '/api/v1/uploads/logos/' . $filename;
-
-                if (!empty($currTenant['logo_url'])) {
-                    $oldFile = basename($currTenant['logo_url']);
-                    $oldPath = $uploadDir . '/' . $oldFile;
-                    if (file_exists($oldPath) && is_file($oldPath)) {
-                        @unlink($oldPath);
-                    }
-                }
-            } else {
-                Response::error('Invalid image format. Allowed: PNG, JPG, WEBP, GIF.', 400);
-            }
-        }
-
-        // Build dynamic update statements
         $updates = [];
         $params = ['tid' => $tenantId];
 
-        // Company Name can ONLY be changed by super-admin
+        foreach (self::LOGO_SLOTS as $slotKey => $column) {
+            $removeFlag = !empty($input['remove_' . $slotKey]);
+            $b64Key = $slotKey . '_data';
+            $newUrl = null;
+            $shouldClear = false;
+
+            if (isset($_FILES[$slotKey]) && $_FILES[$slotKey]['error'] !== UPLOAD_ERR_NO_FILE) {
+                if ($_FILES[$slotKey]['error'] !== UPLOAD_ERR_OK) {
+                    Response::error('File upload failed.', 400);
+                }
+                $tmpName = $_FILES[$slotKey]['tmp_name'];
+                if (!is_uploaded_file($tmpName)) {
+                    Response::error('Invalid uploaded file.', 400);
+                }
+                $rawBytes = @file_get_contents($tmpName);
+                if ($rawBytes === false) {
+                    Response::error('Invalid image file.', 400);
+                }
+                $newUrl = self::storeImageBytes((int)$tenantId, $slotKey, $rawBytes, $uploadDir, $allowedMimes, $maxBytes);
+            } elseif (!empty($input[$b64Key]) && str_starts_with((string)$input[$b64Key], 'data:image/')) {
+                if (preg_match('#^data:image/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=\r\n]+)$#i', (string)$input[$b64Key], $matches)) {
+                    $decoded = base64_decode($matches[2], true);
+                    if ($decoded === false) {
+                        Response::error('Invalid base64 image payload.', 400);
+                    }
+                    $newUrl = self::storeImageBytes((int)$tenantId, $slotKey, $decoded, $uploadDir, $allowedMimes, $maxBytes);
+                } else {
+                    Response::error('Invalid image format. Allowed: PNG, JPG, WEBP, GIF.', 400);
+                }
+            } elseif ($removeFlag) {
+                $shouldClear = true;
+            }
+
+            if ($newUrl !== null) {
+                self::removeLogoFileIfLocal($currTenant[$column] ?? null, $uploadDir);
+                $updates[] = "{$column} = :{$column}";
+                $params[$column] = $newUrl;
+            } elseif ($shouldClear) {
+                self::removeLogoFileIfLocal($currTenant[$column] ?? null, $uploadDir);
+                $updates[] = "{$column} = NULL";
+            }
+        }
+
         if ($isSuperAdmin && $companyName !== '') {
             $updates[] = "tenant_name = :tname";
             $params['tname'] = $companyName;
         }
-
         if ($companyEmail !== '') {
             $updates[] = "business_email = :email";
             $params['email'] = $companyEmail;
         }
-
         if ($ownerPhone !== '') {
             $updates[] = "business_phone = :phone";
             $params['phone'] = $ownerPhone;
         }
-
         if ($supportPhone !== '') {
             $updates[] = "support_phone = :support";
             $params['support'] = $supportPhone;
         }
-
         if ($address !== '') {
             $updates[] = "business_address = :addr";
             $params['addr'] = $address;
-        }
-
-        if ($logoUrl !== null) {
-            $updates[] = "logo_url = :logo";
-            $params['logo'] = $logoUrl;
         }
 
         if (!empty($updates)) {
@@ -228,10 +234,10 @@ class CompanyProfileController {
             $uStmt->execute($params);
         }
 
-        // Return refreshed profile
         $refStmt = $db->prepare("SELECT 
             tenant_id, tenant_code, tenant_name, business_email, 
-            business_phone, support_phone, business_address, logo_url
+            business_phone, support_phone, business_address,
+            logo_url, logo_dark_url, logo_invoice_url, logo_hotspot_url
             FROM tenants WHERE tenant_id = :tid LIMIT 1");
         $refStmt->execute(['tid' => $tenantId]);
         $updated = $refStmt->fetch(PDO::FETCH_ASSOC);
@@ -239,17 +245,7 @@ class CompanyProfileController {
         Response::json([
             'success' => true,
             'message' => 'Company profile updated successfully',
-            'data' => [
-                'tenant_id' => (string)$updated['tenant_id'],
-                'tenant_code' => $updated['tenant_code'],
-                'company_name' => $updated['tenant_name'] ?? '',
-                'company_email' => $updated['business_email'] ?? '',
-                'owner_phone' => $updated['business_phone'] ?? '',
-                'support_phone' => $updated['support_phone'] ?? '',
-                'address' => $updated['business_address'] ?? '',
-                'logo_url' => $updated['logo_url'] ?? null,
-                'can_edit_name' => $isSuperAdmin,
-            ],
+            'data' => self::formatProfileResponse($updated, $isSuperAdmin),
         ]);
     }
 }

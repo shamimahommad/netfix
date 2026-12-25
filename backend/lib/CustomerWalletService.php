@@ -24,6 +24,11 @@ class CustomerWalletService {
         if (self::$schemaEnsured) {
             return;
         }
+        $markerFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mugdho_wallet_schema_v1.ok';
+        if (@file_exists($markerFile)) {
+            self::$schemaEnsured = true;
+            return;
+        }
         try {
             $colCheck = $db->query("SHOW COLUMNS FROM customers LIKE 'wallet_balance'")->fetch();
             if (!$colCheck) {
@@ -55,6 +60,7 @@ class CustomerWalletService {
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
             ");
             self::$schemaEnsured = true;
+            @file_put_contents($markerFile, (string)time());
         } catch (Throwable $e) {
             error_log('CustomerWalletService schema notice: ' . $e->getMessage());
         }

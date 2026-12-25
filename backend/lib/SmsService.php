@@ -347,9 +347,9 @@ class SmsService {
     }
 
     /**
-     * Get live balance from provider or database
+     * Get live balance from provider or database (cached 60s in Redis/file to keep page loads instant)
      */
-    public static function getBalance(PDO $db, int $tenantId): array {
+    public static function getBalance(PDO $db, int $tenantId, bool $forceRefresh = false): array {
         if ($tenantId > 0 && self::getTenantSmsMode($db, $tenantId) === 'global') {
             $stmtT = $db->prepare("SELECT sms_balance, sms_rate_per_sms FROM tenants WHERE tenant_id = :tid LIMIT 1");
             $stmtT->execute(['tid' => $tenantId]);
@@ -363,6 +363,20 @@ class SmsService {
                 'ratePerSms' => !empty($tRow['sms_rate_per_sms']) ? (float)$tRow['sms_rate_per_sms'] : $defRate,
             ];
         }
+
+        require_once __DIR__ . '/RedisClient.php';
+        $balCacheKey = "sms:balance:{$tenantId}";
+        $balCacheFile = __DIR__ . "/../cache/sms_balance_{$tenantId}.json";
+        if (!$forceRefresh) {
+            $cachedJson = RedisClient::cacheGet($balCacheKey, $balCacheFile, 60);
+            if ($cachedJson !== null) {
+                $decoded = json_decode($cachedJson, true);
+                if (is_array($decoded) && isset($decoded['balance'])) {
+                    return $decoded;
+                }
+            }
+        }
+
         $settings = self::getGatewaySettings($db, $tenantId);
         if (!$settings) {
             return ['balance' => 0.00, 'provider' => 'none'];
@@ -376,49 +390,52 @@ class SmsService {
             return ['balance' => (float)($settings['balance'] ?? 500.00), 'provider' => $provider, 'simulated' => true];
         }
 
+        $result = ['balance' => (float)($settings['balance'] ?? 0.00), 'provider' => $provider];
         try {
             if ($provider === 'mim_sms' && $apiUsername !== '') {
                 $res = self::httpPost('https://api.mimsms.com/api/V2/BalanceCheck', [
                     'userName' => $apiUsername,
                     'apiKey' => $apiKey,
-                ], true);
+                ], true, 4);
                 if ($res['http_code'] === 200 && (string)($res['data']['statusCode'] ?? '') === '200') {
                     $balRaw = $res['data']['data'][0]['balance']
                         ?? ($res['data']['data']['balance'] ?? ($res['data']['responseResult'] ?? null));
                     if ($balRaw !== null && is_numeric((string)$balRaw)) {
                         $bal = (float)$balRaw;
                         $db->prepare("UPDATE sms_gateway_settings SET balance = :b WHERE id = :id")->execute(['b' => $bal, 'id' => $settings['id']]);
-                        return ['balance' => $bal, 'provider' => $provider];
+                        $result = ['balance' => $bal, 'provider' => $provider];
                     }
                 }
             } else if ($provider === 'bulksmsbd') {
-                $res = self::httpGet("http://bulksmsbd.net/api/getBalanceApi?api_key=" . urlencode($apiKey));
+                $res = self::httpGet("http://bulksmsbd.net/api/getBalanceApi?api_key=" . urlencode($apiKey), 4);
                 if (!empty($res['data']['balance'])) {
                     $bal = (float)$res['data']['balance'];
                     $db->prepare("UPDATE sms_gateway_settings SET balance = :b WHERE id = :id")->execute(['b' => $bal, 'id' => $settings['id']]);
-                    return ['balance' => $bal, 'provider' => $provider];
+                    $result = ['balance' => $bal, 'provider' => $provider];
                 }
             } else if ($provider === 'greenweb') {
-                $res = self::httpGet("http://api.greenweb.com.bd/grebalsms.php?token=" . urlencode($apiKey));
+                $res = self::httpGet("http://api.greenweb.com.bd/grebalsms.php?token=" . urlencode($apiKey), 4);
                 if (!empty($res['raw']) && is_numeric(trim($res['raw']))) {
                     $bal = (float)trim($res['raw']);
                     $db->prepare("UPDATE sms_gateway_settings SET balance = :b WHERE id = :id")->execute(['b' => $bal, 'id' => $settings['id']]);
-                    return ['balance' => $bal, 'provider' => $provider];
+                    $result = ['balance' => $bal, 'provider' => $provider];
                 }
             }
         } catch (\Throwable $ignored) {}
 
-        return ['balance' => (float)($settings['balance'] ?? 0.00), 'provider' => $provider];
+        RedisClient::cacheSet($balCacheKey, json_encode($result), 60, $balCacheFile);
+        return $result;
     }
 
     /**
      * Helper for HTTP GET requests
      */
-    private static function httpGet(string $url): array {
+    private static function httpGet(string $url, int $timeoutSec = 15): array {
         $ch = curl_init();
         curl_setopt($ch, CURLOPT_URL, $url);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_TIMEOUT, 15);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, min(3, $timeoutSec));
+        curl_setopt($ch, CURLOPT_TIMEOUT, $timeoutSec);
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
         curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
 
@@ -443,12 +460,13 @@ class SmsService {
     /**
      * Helper for HTTP POST requests
      */
-    private static function httpPost(string $url, array $data, bool $isJson = false): array {
+    private static function httpPost(string $url, array $data, bool $isJson = false, int $timeoutSec = 15): array {
         $ch = curl_init();
         curl_setopt($ch, CURLOPT_URL, $url);
         curl_setopt($ch, CURLOPT_POST, true);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_TIMEOUT, 15);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, min(3, $timeoutSec));
+        curl_setopt($ch, CURLOPT_TIMEOUT, $timeoutSec);
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
         curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
 

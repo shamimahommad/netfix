@@ -76,6 +76,13 @@ class SaaSSchemaHelper {
         self::ensureTenantGlobalColumns($db);
         self::ensureGlobalFinanceTables($db);
 
+        try {
+            $hasMaxOlts = (bool)$db->query("SHOW COLUMNS FROM `tenant_limits` LIKE 'max_olts'")->fetchColumn();
+            if (!$hasMaxOlts) {
+                $db->exec("ALTER TABLE `tenant_limits` ADD COLUMN `max_olts` INT(11) NULL DEFAULT NULL AFTER `max_routers`");
+            }
+        } catch (\Throwable $ignored) {}
+
         $pkgCount = (int)$db->query("SELECT COUNT(*) FROM `saas_packages`")->fetchColumn();
         if ($pkgCount === 0 || $didAddLandingColumns) {
             self::seedLandingPackages($db);

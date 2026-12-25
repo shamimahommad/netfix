@@ -320,6 +320,28 @@ export const customersService = {
     return response.data;
   },
 
+  async getOnuLaserHistory(customerId: string, days = 15): Promise<{ success: boolean; data: any }> {
+    const response = await api.get<{ success: boolean; data: any }>(`/customers/${customerId}/onu-history`, {
+      params: { days },
+    });
+    return response.data;
+  },
+
+  async getHighTrafficUsers(params: {
+    month?: string;
+    serverId?: string;
+    minGb?: number;
+    sort?: 'total' | 'download' | 'upload';
+    limit?: number;
+    search?: string;
+  } = {}): Promise<import('@/types/customer.types').HighTrafficReportResponse> {
+    const response = await api.get<import('@/types/customer.types').HighTrafficReportResponse>(
+      '/customers/high-traffic',
+      { params }
+    );
+    return response.data;
+  },
+
   async provisionToMikrotik(customerId: string): Promise<{ success: boolean; data: any; message?: string }> {
     const response = await api.post<{ success: boolean; data: any; message?: string }>(`/customers/${customerId}/provision`);
     return response.data;

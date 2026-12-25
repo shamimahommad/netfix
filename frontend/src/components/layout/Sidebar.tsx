@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { SidebarItem } from './AppLayout';
 import { XIcon } from '../icons/Icons';
 import { useAuthStore } from '@/stores/authStore';
+import { useTheme } from '@/contexts/ThemeContext';
 
 function resolveLogoUrl(url?: string | null): string | null {
   if (!url) return null;
@@ -200,8 +201,10 @@ export default function Sidebar({ items, isOpen, onClose }: SidebarProps) {
   };
 
   const user = useAuthStore((s) => s.user);
+  const { theme } = useTheme();
+  const isDark = theme === 'dark';
   const companyName = user?.tenant_name || 'ISP SaaS';
-  const logoUrl = resolveLogoUrl(user?.tenant_logo);
+  const logoUrl = resolveLogoUrl(isDark ? (user?.tenant_logo_dark || user?.tenant_logo) : user?.tenant_logo);
   const [logoFailed, setLogoFailed] = useState(false);
   const dashboardPath =
     user?.user_type === 'customer'

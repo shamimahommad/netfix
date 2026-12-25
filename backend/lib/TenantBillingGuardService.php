@@ -296,7 +296,15 @@ class TenantBillingGuardService {
         if ($tenantId <= 0) {
             return;
         }
+        $lockKey = 'saas_inv_t' . $tenantId;
+        $gotLock = false;
         try {
+            $lkStmt = $db->prepare("SELECT GET_LOCK(:lk, 5)");
+            $lkStmt->execute(['lk' => $lockKey]);
+            $gotLock = (int)$lkStmt->fetchColumn() === 1;
+            if (!$gotLock) {
+                return;
+            }
             require_once __DIR__ . '/SaaSSchemaHelper.php';
             SaaSSchemaHelper::ensureTables($db);
 
@@ -355,6 +363,12 @@ class TenantBillingGuardService {
                ]);
         } catch (\Throwable $e) {
             error_log('TenantBillingGuardService::ensurePendingInvoiceForTenant warning: ' . $e->getMessage());
+        } finally {
+            if ($gotLock) {
+                try {
+                    $db->prepare("SELECT RELEASE_LOCK(:lk)")->execute(['lk' => $lockKey]);
+                } catch (\Throwable $ignore) {}
+            }
         }
     }
 

@@ -206,7 +206,7 @@ class AuthController {
 
         try {
             $db = Database::getConnection();
-            $stmt = $db->prepare("SELECT * FROM users WHERE (LOWER(email) = LOWER(:login1) OR LOWER(username) = LOWER(:login2)) LIMIT 1");
+            $stmt = $db->prepare("SELECT * FROM users WHERE (email = :login1 OR username = :login2) LIMIT 1");
             $stmt->execute(['login1' => $login, 'login2' => $login]);
             $user = $stmt->fetch();
         } catch (Throwable $e) {
@@ -406,30 +406,38 @@ class AuthController {
         RateLimiter::checkOnly('cust_login_fail_acct_v2', $acctKey, 10, 300);
 
         $db = Database::getConnection();
-        // Support login by customer_code, email, phone, OR PPPoE username
-        $stmt = $db->prepare("
+        $tenantIdHint = !empty($data['tenant_id']) ? (int)$data['tenant_id'] : (!empty($data['tenantId']) ? (int)$data['tenantId'] : 0);
+
+        // Support login by customer_code, email, phone, OR PPPoE username; prevent cross-tenant collisions
+        $sql = "
             SELECT c.*, na.username as pppoe_username, na.password as pppoe_password 
             FROM customers c
             LEFT JOIN customer_network_accounts na ON na.customer_id = c.customer_id
             WHERE (c.customer_code = :l1 OR c.email = :l2 OR c.phone = :l3 OR na.username = :l4) 
-              AND c.status != 'cancelled' 
-            LIMIT 1
-        ");
-        $stmt->execute([
+              AND c.status != 'cancelled'";
+        $params = [
             'l1' => $login,
             'l2' => $login,
             'l3' => $login,
             'l4' => $login,
-        ]);
-        $customer = $stmt->fetch();
+        ];
+        if ($tenantIdHint > 0) {
+            $sql .= " AND c.tenant_id = :tid";
+            $params['tid'] = $tenantIdHint;
+        }
+        $sql .= " LIMIT 5";
 
-        if (!$customer) {
+        $stmt = $db->prepare($sql);
+        $stmt->execute($params);
+        $candidates = $stmt->fetchAll();
+
+        if (empty($candidates)) {
             RateLimiter::hit('cust_login_fail_ip_v2', $clientIp, 300);
             RateLimiter::hit('cust_login_fail_acct_v2', $acctKey, 300);
             try {
                 require_once __DIR__ . '/../lib/ActivityLogger.php';
                 ActivityLogger::log([
-                    'tenant_id' => 1,
+                    'tenant_id' => $tenantIdHint > 0 ? $tenantIdHint : 1,
                     'user_id' => null,
                     'log_type' => 'security',
                     'action' => 'failed_login',
@@ -441,29 +449,43 @@ class AuthController {
             Response::error('Invalid mobile number or password', 401);
         }
 
-        // Credentials check:
-        // 1. Phone number (last 10 digits match)
-        // 2. PPPoE network password match (constant-time comparison)
+        // Verify credentials across candidate rows to detect cross-tenant ambiguity safely
         $cleanInputPhone = preg_replace('/[^\d]/', '', $phone);
-        $cleanDbPhone = preg_replace('/[^\d]/', '', $customer['phone'] ?? '');
-        $isPhoneMatch = strlen($cleanInputPhone) >= 10 && strlen($cleanDbPhone) >= 10 && hash_equals(substr($cleanDbPhone, -10), substr($cleanInputPhone, -10));
-        $pppoePass = (string)($customer['pppoe_password'] ?? '');
-        $isPppoePasswordMatch = $pppoePass !== '' && hash_equals($pppoePass, $phone);
+        $matchedCustomers = [];
+        foreach ($candidates as $cand) {
+            $cleanDbPhone = preg_replace('/[^\d]/', '', $cand['phone'] ?? '');
+            $isPhoneMatch = strlen($cleanInputPhone) >= 10 && strlen($cleanDbPhone) >= 10 && hash_equals(substr($cleanDbPhone, -10), substr($cleanInputPhone, -10));
+            $pppoePass = (string)($cand['pppoe_password'] ?? '');
+            $isPppoePasswordMatch = $pppoePass !== '' && hash_equals($pppoePass, $phone);
+            if ($isPhoneMatch || $isPppoePasswordMatch) {
+                $matchedCustomers[] = $cand;
+            }
+        }
 
-        if (!$isPhoneMatch && !$isPppoePasswordMatch) {
+        if (count($matchedCustomers) > 1) {
+            $distinctTenants = array_unique(array_map(fn($c) => (int)($c['tenant_id'] ?? 0), $matchedCustomers));
+            if (count($distinctTenants) > 1) {
+                Response::error('Multiple accounts match this identifier. Please sign in using your unique Customer ID.', 409);
+            }
+        }
+
+        $customer = $matchedCustomers[0] ?? null;
+
+        if (!$customer) {
+            $firstCandidate = $candidates[0];
             RateLimiter::hit('cust_login_fail_ip_v2', $clientIp, 300);
             RateLimiter::hit('cust_login_fail_acct_v2', $acctKey, 300);
             try {
                 require_once __DIR__ . '/../lib/ActivityLogger.php';
                 ActivityLogger::log([
-                    'tenant_id' => (int)($customer['tenant_id'] ?? 1),
+                    'tenant_id' => (int)($firstCandidate['tenant_id'] ?? 1),
                     'user_id' => null,
                     'log_type' => 'security',
                     'action' => 'failed_login',
                     'module' => 'auth',
-                    'target_id' => (string)$customer['customer_id'],
+                    'target_id' => (string)$firstCandidate['customer_id'],
                     'target_type' => 'customer',
-                    'description' => "Failed customer portal login (wrong credential) for {$customer['customer_code']}",
+                    'description' => "Failed customer portal login (wrong credential) for {$firstCandidate['customer_code']}",
                     'metadata' => ['portal' => 'customer', 'login' => $login],
                 ]);
             } catch (Throwable $ignored) {}
@@ -493,8 +515,10 @@ class AuthController {
         RateLimiter::reset('cust_login_fail_acct_v2', $acctKey);
 
         // Fetch company / tenant profile for customer branding
+        require_once __DIR__ . '/CompanyProfileController.php';
+        CompanyProfileController::ensureLogoColumns($db);
         $tenantId = (int)$customer['tenant_id'];
-        $stmtTenant = $db->prepare("SELECT tenant_id, tenant_code, tenant_name, business_email, business_phone, support_phone, business_address, logo_url FROM tenants WHERE tenant_id = :tid LIMIT 1");
+        $stmtTenant = $db->prepare("SELECT tenant_id, tenant_code, tenant_name, business_email, business_phone, support_phone, business_address, logo_url, logo_dark_url FROM tenants WHERE tenant_id = :tid LIMIT 1");
         $stmtTenant->execute(['tid' => $tenantId]);
         $tenant = $stmtTenant->fetch();
 
@@ -502,6 +526,7 @@ class AuthController {
             'tenantId' => (string)($tenant['tenant_id'] ?? $tenantId),
             'name' => $tenant['tenant_name'] ?: 'Broadband ISP',
             'logoUrl' => !empty($tenant['logo_url']) ? $tenant['logo_url'] : null,
+            'logoDarkUrl' => !empty($tenant['logo_dark_url']) ? $tenant['logo_dark_url'] : null,
             'supportPhone' => $tenant['support_phone'] ?: ($tenant['business_phone'] ?: null),
             'email' => $tenant['business_email'] ?: null,
         ];
@@ -550,6 +575,9 @@ class AuthController {
         $tenantId = !empty($user['tenant_id']) ? (string)$user['tenant_id'] : null;
         $tenantName = null;
         $tenantLogo = null;
+        $tenantLogoDark = null;
+        $tenantLogoInvoice = null;
+        $tenantLogoHotspot = null;
         $tenantState = ['isSuspended' => false, 'status' => 'active', 'expiresAt' => null];
         $isSaasImpersonating = !empty($user['impersonated']) && in_array(
             strtolower(trim((string)($user['impersonated_by_role'] ?? ''))),
@@ -561,12 +589,17 @@ class AuthController {
                 require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
                 $tenantState = TenantBillingGuardService::syncTenantExpiryState($db, (int)$tenantId);
             }
-            $tStmt = $db->prepare("SELECT tenant_name, logo_url, status FROM tenants WHERE tenant_id = :tid LIMIT 1");
+            require_once __DIR__ . '/CompanyProfileController.php';
+            CompanyProfileController::ensureLogoColumns($db);
+            $tStmt = $db->prepare("SELECT tenant_name, logo_url, logo_dark_url, logo_invoice_url, logo_hotspot_url, status FROM tenants WHERE tenant_id = :tid LIMIT 1");
             $tStmt->execute(['tid' => $tenantId]);
             $tRow = $tStmt->fetch(PDO::FETCH_ASSOC);
             if ($tRow) {
                 $tenantName = $tRow['tenant_name'];
                 $tenantLogo = $tRow['logo_url'];
+                $tenantLogoDark = $tRow['logo_dark_url'] ?? null;
+                $tenantLogoInvoice = $tRow['logo_invoice_url'] ?? null;
+                $tenantLogoHotspot = $tRow['logo_hotspot_url'] ?? null;
                 if (!$isSaasImpersonating && in_array(strtolower((string)$tRow['status']), ['suspended', 'expired', 'terminated'], true)) {
                     $tenantState['isSuspended'] = true;
                     $tenantState['status'] = strtolower((string)$tRow['status']);
@@ -589,6 +622,9 @@ class AuthController {
                 'tenant_id' => $tenantId,
                 'tenant_name' => $tenantName,
                 'tenant_logo' => $tenantLogo,
+                'tenant_logo_dark' => $tenantLogoDark,
+                'tenant_logo_invoice' => $tenantLogoInvoice,
+                'tenant_logo_hotspot' => $tenantLogoHotspot,
                 'user_type' => 'customer',
                 'role_code' => 'customer',
                 'role' => 'customer',
@@ -697,6 +733,9 @@ class AuthController {
             'tenant_id' => $tenantId,
             'tenant_name' => $tenantName,
             'tenant_logo' => $tenantLogo,
+            'tenant_logo_dark' => $tenantLogoDark,
+            'tenant_logo_invoice' => $tenantLogoInvoice,
+            'tenant_logo_hotspot' => $tenantLogoHotspot,
             'user_type' => $userType,
             'role_code' => $user['role'],
             'role' => $user['role'],
@@ -704,7 +743,8 @@ class AuthController {
             'hierarchy_level' => $level,
             'hierarchy_path' => $hRow['hierarchy_path'] ?? "/{$uid}/",
             'parent_id' => $hRow['parent_id'] ?? null,
-            'balance' => $balance,
+            'balance' => !empty($permissions['hide_dashboard_balance']) ? 0.0 : $balance,
+            'balance_hidden' => !empty($permissions['hide_dashboard_balance']),
             'first_name' => $user['first_name'],
             'last_name' => $user['last_name'],
             'email' => $user['email'],
@@ -844,10 +884,7 @@ class AuthController {
             }
         }
         if (!empty($_COOKIE['refresh_token'])) {
-            $rtPayload = JWT::decode((string)$_COOKIE['refresh_token']);
-            if ($rtPayload && !empty($rtPayload['jti'])) {
-                TokenRevocationService::revokeJti((string)$rtPayload['jti'], (int)($rtPayload['exp'] ?? (time() + 86400)));
-            }
+            TokenRevocationService::revokeRefreshToken((string)$_COOKIE['refresh_token']);
         }
 
         $userType = !empty($row['tenant_id']) ? 'isp' : 'saas';

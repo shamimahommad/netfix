@@ -8,9 +8,9 @@ import { useAuthStore } from '@/stores/authStore';
  * Also restricts expired/suspended ISP Admins strictly to /dashboard/saas-billing.
  */
 export default function TenantLayoutWrapper() {
-  const userType = 'isp';
   const location = useLocation();
   const { user } = useAuthStore();
+  const userType = (user?.user_type as 'saas' | 'isp' | 'customer') || 'isp';
 
   if (
     user?.user_type === 'isp' &&

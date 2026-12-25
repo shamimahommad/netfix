@@ -10,7 +10,12 @@ const getApiBaseUrl = (): string => {
     }
     return envUrl;
   }
-  return envUrl || 'http://localhost:4000/api/v1';
+  // In local Vite dev, route localhost:4000 through the built-in Vite proxy (/api -> 127.0.0.1:4000)
+  // to avoid Windows IPv6 (::1) localhost TCP stalls and cross-origin CORS preflights.
+  if (!envUrl || /^https?:\/\/localhost:4000(\/api\/v1)?\/?$/i.test(envUrl.trim())) {
+    return '/api/v1';
+  }
+  return envUrl;
 };
 
 const API_BASE_URL = getApiBaseUrl();
@@ -133,7 +138,24 @@ api.interceptors.response.use(
           const { clearAllClientCaches } = await import('@/lib/urlSafety');
           clearAllClientCaches();
           const path = window.location.pathname;
-          if (path !== '/login' && path !== '/' && !path.startsWith('/customer/login')) {
+          const isPublicPath =
+            path === '/' ||
+            path === '/login' ||
+            path.startsWith('/customer/login') ||
+            path.startsWith('/topup') ||
+            path.startsWith('/public') ||
+            path.startsWith('/p/') ||
+            path.startsWith('/expired') ||
+            path.startsWith('/hotspot-portal') ||
+            path.startsWith('/landing') ||
+            path.startsWith('/promo-reel') ||
+            path.startsWith('/pay') ||
+            path.startsWith('/terms') ||
+            path.startsWith('/privacy') ||
+            path.startsWith('/refund-policy') ||
+            path.startsWith('/payments/simulator') ||
+            path.startsWith('/customer/payment-callback');
+          if (!isPublicPath) {
             window.location.replace(path.startsWith('/customer') ? '/customer/login' : '/login');
           }
           // Reset so next login can handle 401 again

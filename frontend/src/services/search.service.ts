@@ -29,7 +29,7 @@ function toSearchResult(c: any): SearchCustomerResult {
 }
 
 export const searchService = {
-  async searchCustomers(query: string): Promise<SearchCustomersResponse> {
+  async searchCustomers(query: string, signal?: AbortSignal): Promise<SearchCustomersResponse> {
     if (!query || query.length < 2) {
       return {
         success: true,
@@ -40,6 +40,7 @@ export const searchService = {
     try {
       const response = await api.get<SearchCustomersResponse>('/search/customers', {
         params: { q: query },
+        signal,
       });
       const body = response.data;
       const list = Array.isArray(body?.data) ? body.data : [];

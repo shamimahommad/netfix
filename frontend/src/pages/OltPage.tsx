@@ -327,13 +327,28 @@ export default function OltPage() {
     return () => window.clearInterval(t);
   }, [showSyncAllModal, syncAllState]);
 
+  const oltPollTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  const isOltMountedRef = useRef(true);
+
+  useEffect(() => {
+    isOltMountedRef.current = true;
+    return () => {
+      isOltMountedRef.current = false;
+      oltPollTimersRef.current.forEach((t) => clearTimeout(t));
+      oltPollTimersRef.current.clear();
+    };
+  }, []);
+
   const monitorOltSync = (deviceId: string, deviceName: string) => {
     setSyncingDeviceIds((prev) => ({ ...prev, [deviceId]: true }));
     let attempts = 0;
+    const tenantSnapshot = selectedTenantFilter;
     const poll = async () => {
+      if (!isOltMountedRef.current) return;
       attempts += 1;
       try {
         const statusRes = await networkService.getSyncStatus(deviceId);
+        if (!isOltMountedRef.current) return;
         const st = statusRes?.data?.status;
         if (st && st !== 'running') {
           setSyncingDeviceIds((prev) => {
@@ -346,14 +361,19 @@ export default function OltPage() {
           } else if (st === 'failed') {
             toast.error(`${deviceName}: ${statusRes?.data?.step || 'Initial OLT sync failed.'}`);
           }
-          loadDevices(selectedTenantFilter);
+          loadDevices(tenantSnapshot);
           return;
         }
       } catch {
         // Ignore transient polling errors
       }
+      if (!isOltMountedRef.current) return;
       if (attempts < 40) {
-        setTimeout(poll, 3000);
+        const timerId = setTimeout(() => {
+          oltPollTimersRef.current.delete(timerId);
+          poll();
+        }, 3000);
+        oltPollTimersRef.current.add(timerId);
       } else {
         setSyncingDeviceIds((prev) => {
           const next = { ...prev };
@@ -362,7 +382,11 @@ export default function OltPage() {
         });
       }
     };
-    setTimeout(poll, 3000);
+    const initTimer = setTimeout(() => {
+      oltPollTimersRef.current.delete(initTimer);
+      poll();
+    }, 3000);
+    oltPollTimersRef.current.add(initTimer);
   };
 
   const handleSyncAllOlts = async () => {

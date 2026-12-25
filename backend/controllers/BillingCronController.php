@@ -23,6 +23,7 @@ class BillingCronController {
             Response::error('Access restricted to ISP Administrator', 403);
             return;
         }
+        @set_time_limit(180);
 
         $res = BillingCronService::getStatus($tenantId ? (int)$tenantId : null);
         Response::json([
@@ -45,6 +46,7 @@ class BillingCronController {
             Response::error('Access restricted to ISP Administrator', 403);
             return;
         }
+        @set_time_limit(180);
 
         $res = BillingCronService::runAutoCutoff($tenantId ? (int)$tenantId : null, 'manual');
         Response::json([
@@ -68,6 +70,7 @@ class BillingCronController {
             Response::error('Access restricted to ISP Administrator', 403);
             return;
         }
+        @set_time_limit(180);
 
         $res = BillingCronService::runPreExpiryReminders($tenantId ? (int)$tenantId : null, true);
         Response::json([
@@ -90,9 +93,14 @@ class BillingCronController {
             Response::error('Access restricted to ISP Administrator', 403);
             return;
         }
+        @set_time_limit(180);
 
         $body = json_decode(file_get_contents('php://input'), true) ?: [];
-        $tid = $tenantId ? (int)$tenantId : 1;
+        if (!$tenantId || (int)$tenantId <= 0) {
+            Response::error('No ISP tenant context selected.', 400);
+            return;
+        }
+        $tid = (int)$tenantId;
 
         $prevSettings = BillingCronService::getSettings($tid);
         if (($body['cutoffAction'] ?? '') === 'suspended_profile' && empty($body['suspendedProfileName'])) {
@@ -126,13 +134,14 @@ class BillingCronController {
                     $targetRouterId === null
                 );
             } catch (\Throwable $pErr) {
+                error_log('BillingCronController saveSettings provision error: ' . $pErr->getMessage());
                 $provision = [
                     'success' => false,
                     'totalRouters' => 0,
                     'succeeded' => 0,
                     'failed' => 1,
                     'results' => [],
-                    'message' => $pErr->getMessage(),
+                    'message' => 'Router provisioning encountered a temporary error. Please verify router connectivity.',
                 ];
             }
         }
@@ -161,9 +170,14 @@ class BillingCronController {
             Response::error('Access restricted to ISP Administrator', 403);
             return;
         }
+        @set_time_limit(180);
 
         $body = json_decode(file_get_contents('php://input'), true) ?: [];
-        $tid = $tenantId ? (int)$tenantId : 1;
+        if (!$tenantId || (int)$tenantId <= 0) {
+            Response::error('No ISP tenant context selected.', 400);
+            return;
+        }
+        $tid = (int)$tenantId;
 
         require_once __DIR__ . '/../lib/MikrotikExpiryPortalService.php';
         $profileName = MikrotikExpiryPortalService::EXPIRED_PROFILE_NAME;
@@ -232,9 +246,14 @@ class BillingCronController {
             Response::error('Access restricted to ISP Administrator', 403);
             return;
         }
+        @set_time_limit(180);
 
         $body = json_decode(file_get_contents('php://input'), true) ?: [];
-        $tid = $tenantId ? (int)$tenantId : 1;
+        if (!$tenantId || (int)$tenantId <= 0) {
+            Response::error('No ISP tenant context selected.', 400);
+            return;
+        }
+        $tid = (int)$tenantId;
         $routerId = (int)($body['routerId'] ?? 0);
         $mode = strtolower(trim((string)($body['mode'] ?? 'inherit')));
         $ipPool = trim((string)($body['suspendedIpPool'] ?? ''));

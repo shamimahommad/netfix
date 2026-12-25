@@ -284,7 +284,13 @@ export default function CustomerReportPage() {
         <div className="h-44 -mx-2">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={usageChartData} layout="vertical" margin={{ top: 4, right: 16, left: 0, bottom: 4 }}>
-              <XAxis type="number" tick={{ fontSize: 11 }} stroke="#94a3b8" tickFormatter={(v) => `${v.toFixed(1)} GB`} />
+              <XAxis
+                type="number"
+                domain={[0, (dataMax: number) => Math.max(0.1, Number(dataMax) * 1.15)]}
+                tick={{ fontSize: 11 }}
+                stroke="#94a3b8"
+                tickFormatter={(v) => (v === 0 ? '0' : v < 0.1 ? `${Number(v).toFixed(2)} GB` : `${Number(v).toFixed(1)} GB`)}
+              />
               <YAxis type="category" dataKey="name" tick={{ fontSize: 11 }} stroke="#94a3b8" width={75} />
               <Tooltip
                 contentStyle={{

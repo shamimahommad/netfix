@@ -592,7 +592,7 @@ export default function PublicTopupPage() {
           </button>
         </div>
 
-        <main className="relative z-10 flex-1 flex items-center justify-center py-6">
+        <main className="relative z-10 flex-1 flex items-center justify-center px-4 py-6">
           <motion.div
             initial={{ opacity: 0, y: 14, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}

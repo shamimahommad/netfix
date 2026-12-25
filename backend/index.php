@@ -58,6 +58,7 @@ require_once __DIR__ . '/controllers/BtrcReportController.php';
 require_once __DIR__ . '/controllers/TicketController.php';
 require_once __DIR__ . '/controllers/SaaSAppsController.php';
 require_once __DIR__ . '/controllers/MerchantAppController.php';
+require_once __DIR__ . '/controllers/HotspotController.php';
 require_once __DIR__ . '/controllers/TenantAppsController.php';
 require_once __DIR__ . '/controllers/OutageBroadcastController.php';
 require_once __DIR__ . '/controllers/SaaSGlobalFinanceController.php';
@@ -352,6 +353,9 @@ if ($method === 'GET' && $uri === '/customers/reports/server-wise') {
 if ($method === 'GET' && $uri === '/customers/map') {
     CustomersController::map();
 }
+if ($method === 'GET' && $uri === '/customers/high-traffic') {
+    CustomersController::highTraffic();
+}
 if ($method === 'POST' && $uri === '/customers/onboard') {
     CustomersController::onboard();
 }
@@ -364,6 +368,10 @@ if ($method === 'POST' && $uri === '/customers/delete-all') {
 if ($method === 'POST' && $uri === '/customers') {
     CustomersController::create();
 }
+if ($method === 'GET' && ($uri === '/customers/list' || $uri === '/customers/list.php')) {
+    require __DIR__ . '/api/customers/list.php';
+    exit;
+}
 if ($method === 'GET' && preg_match('#^/customers/([^/]+)/mac-status$#', $uri, $m)) {
     CustomersController::macStatus($m[1]);
 }
@@ -372,6 +380,9 @@ if ($method === 'POST' && preg_match('#^/customers/([^/]+)/sync$#', $uri, $m)) {
 }
 if ($method === 'POST' && preg_match('#^/customers/([^/]+)/refresh-onu$#', $uri, $m)) {
     CustomersController::refreshOnu($m[1]);
+}
+if ($method === 'GET' && preg_match('#^/customers/([^/]+)/onu-history$#', $uri, $m)) {
+    CustomersController::onuHistory($m[1]);
 }
 if ($method === 'POST' && preg_match('#^/customers/([^/]+)/provision$#', $uri, $m)) {
     CustomersController::provisionSecret($m[1]);
@@ -596,7 +607,7 @@ if ($method === 'POST' && $uri === '/merchant-app/ignore') {
     MerchantAppController::ignore();
 }
 if ($method === 'POST' && $uri === '/payments/bkash/callback') {
-    PaymentsController::bkashCallback();
+    PaymentGatewayController::handleGatewayCallback('bkash');
 }
 if (preg_match('#^/payments/callback/([^/]+)$#', $uri, $m)) {
     PaymentGatewayController::handleGatewayCallback($m[1]);
@@ -634,10 +645,7 @@ if ($method === 'GET' && ($uri === '/reseller/pricing_matrix' || $uri === '/rese
     require __DIR__ . '/api/reseller/pricing_matrix.php';
     exit;
 }
-if ($method === 'GET' && ($uri === '/customers/list' || $uri === '/customers/list.php')) {
-    require __DIR__ . '/api/customers/list.php';
-    exit;
-}
+// /customers/list handled before dynamic /customers/{id} matcher above
 
 // ---------------------------------------------------------------------
 // FINANCIAL STATEMENTS & DOUBLE-ENTRY LEDGER AUDIT APIS
@@ -1298,6 +1306,67 @@ if ($method === 'POST' && ($uri === '/public/topup/confirm' || $uri === '/topup/
 }
 if ($method === 'GET' && ($uri === '/public/topup' || $uri === '/topup' || $uri === '/customer/payment-callback')) {
     PaymentGatewayController::handlePublicTopupGetCallback();
+}
+
+// ---------------------------------------------------------------------
+// HOTSPOT VOUCHERS, SESSIONS, ROUTER PORTAL & PUBLIC CAPTIVE PORTAL
+// ---------------------------------------------------------------------
+if ($method === 'GET' && ($uri === '/hotspot/vouchers' || $uri === '/hotspot')) {
+    HotspotController::listVouchers();
+}
+if ($method === 'POST' && ($uri === '/hotspot/vouchers/generate' || $uri === '/hotspot/generate-batch')) {
+    HotspotController::generateBatch();
+}
+if ($method === 'POST' && preg_match('#^/hotspot/vouchers/([^/]+)/toggle$#', $uri, $m)) {
+    HotspotController::toggleVoucher($m[1]);
+}
+if ($method === 'DELETE' && preg_match('#^/hotspot/vouchers/([^/]+)$#', $uri, $m)) {
+    HotspotController::deleteVoucher($m[1]);
+}
+if ($method === 'GET' && $uri === '/hotspot/sessions') {
+    HotspotController::listSessions();
+}
+if ($method === 'GET' && $uri === '/hotspot/logs') {
+    HotspotController::listLogs();
+}
+if ($method === 'POST' && $uri === '/hotspot/sessions/disconnect') {
+    HotspotController::disconnectSession();
+}
+if ($method === 'POST' && $uri === '/hotspot/import-router') {
+    HotspotController::importFromRouter();
+}
+if ($method === 'POST' && preg_match('#^/hotspot/portal-setup/([0-9]+)$#', $uri, $m)) {
+    HotspotController::setupCaptivePortal($m[1]);
+}
+if ($method === 'GET' && preg_match('#^/hotspot/router-setup/([0-9]+)$#', $uri, $m)) {
+    HotspotController::getRouterSetup($m[1]);
+}
+if ($method === 'POST' && preg_match('#^/hotspot/router-setup/([0-9]+)$#', $uri, $m)) {
+    HotspotController::applyRouterSetup($m[1]);
+}
+if ($method === 'POST' && $uri === '/hotspot/packages') {
+    HotspotController::saveHotspotPackage();
+}
+if ($method === 'POST' && preg_match('#^/hotspot/packages/([0-9]+)/sync-router$#', $uri, $m)) {
+    HotspotController::syncHotspotPackage($m[1]);
+}
+if ($method === 'GET' && preg_match('#^/public/hotspot/portal/([0-9]+)/([0-9]+)$#', $uri, $m)) {
+    HotspotController::publicPortalInfo($m[1], $m[2]);
+}
+if ($method === 'POST' && $uri === '/public/hotspot/verify-login') {
+    HotspotController::publicVerifyLogin();
+}
+if ($method === 'POST' && $uri === '/public/hotspot/initiate-purchase') {
+    HotspotController::publicInitiatePurchase();
+}
+if ($method === 'GET' && $uri === '/public/hotspot/order-status') {
+    HotspotController::publicOrderStatus();
+}
+if ($method === 'GET' && $uri === '/public/hotspot/usage') {
+    HotspotController::publicUsageLookup();
+}
+if (($method === 'GET' || $method === 'POST') && ($uri === '/public/hotspot/callback' || $uri === '/public/hotspot/confirm-purchase')) {
+    HotspotController::publicPaymentCallback();
 }
 
 // ---------------------------------------------------------------------

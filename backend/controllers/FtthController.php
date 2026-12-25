@@ -10,13 +10,19 @@ require_once __DIR__ . '/../lib/FtthService.php';
 
 class FtthController {
 
-    private static function getTenant(): int {
-        $user = AuthMiddleware::requireAuth();
-        if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
-            Response::error('Forbidden: Staff access required', 403);
+    private static function getTenant(bool $requireAdmin = false): int {
+        $user = AuthMiddleware::requireStaffAuth();
+        if ($requireAdmin) {
+            require_once __DIR__ . '/../lib/HierarchySecurityService.php';
+            if (!HierarchySecurityService::isIspAdmin($user)) {
+                Response::error('Forbidden: Administrator permission required to modify FTTH topology', 403);
+            }
         }
         $tid = AuthMiddleware::getTenantId();
-        $resolvedTid = $tid ? (int)$tid : 1;
+        if (!$tid || (int)$tid <= 0) {
+            Response::error('No ISP tenant context selected.', 400);
+        }
+        $resolvedTid = (int)$tid;
         require_once __DIR__ . '/TenantsController.php';
         TenantsController::requireFeature(Database::getConnection(), $resolvedTid, 'map_enabled', true, 'Map / GIS');
         return $resolvedTid;
@@ -65,7 +71,7 @@ class FtthController {
      * POST /ftth/boxes
      */
     public static function createBox(): void {
-        $tid = self::getTenant();
+        $tid = self::getTenant(true);
         $body = json_decode(file_get_contents('php://input'), true) ?: [];
         try {
             $box = FtthService::createBox($tid, $body);
@@ -79,7 +85,7 @@ class FtthController {
      * PUT /ftth/boxes/:id
      */
     public static function updateBox(string $id): void {
-        $tid = self::getTenant();
+        $tid = self::getTenant(true);
         $body = json_decode(file_get_contents('php://input'), true) ?: [];
         try {
             FtthService::updateBox($tid, (int)$id, $body);
@@ -94,7 +100,7 @@ class FtthController {
      * DELETE /ftth/boxes/:id
      */
     public static function deleteBox(string $id): void {
-        $tid = self::getTenant();
+        $tid = self::getTenant(true);
         try {
             FtthService::deleteBox($tid, (int)$id);
             Response::json(['success' => true, 'message' => 'Box deleted successfully']);
@@ -107,7 +113,7 @@ class FtthController {
      * POST /ftth/boxes/:id/assign
      */
     public static function assignPort(string $id): void {
-        $tid = self::getTenant();
+        $tid = self::getTenant(true);
         $body = json_decode(file_get_contents('php://input'), true) ?: [];
         $portNumber = (int)($body['portNumber'] ?? 0);
         $customerId = (int)($body['customerId'] ?? 0);
@@ -132,7 +138,7 @@ class FtthController {
      * POST /ftth/boxes/:id/unassign
      */
     public static function unassignPort(string $id): void {
-        $tid = self::getTenant();
+        $tid = self::getTenant(true);
         $body = json_decode(file_get_contents('php://input'), true) ?: [];
         $portNumber = (int)($body['portNumber'] ?? 0);
 
@@ -189,7 +195,7 @@ class FtthController {
      * POST /ftth/cables
      */
     public static function saveCable(): void {
-        $tid = self::getTenant();
+        $tid = self::getTenant(true);
         $body = json_decode(file_get_contents('php://input'), true) ?: [];
         try {
             $res = FtthService::saveCable($tid, $body);
@@ -203,7 +209,7 @@ class FtthController {
      * DELETE /ftth/cables/:id
      */
     public static function deleteCable(string $id): void {
-        $tid = self::getTenant();
+        $tid = self::getTenant(true);
         try {
             FtthService::deleteCable($tid, (int)$id);
             Response::json(['success' => true, 'message' => 'Cable route deleted']);
@@ -242,7 +248,7 @@ class FtthController {
      * POST /ftth/nocs
      */
     public static function saveNoc(): void {
-        $tid = self::getTenant();
+        $tid = self::getTenant(true);
         $body = json_decode(file_get_contents('php://input'), true) ?: [];
         try {
             $res = FtthService::saveNocStation($tid, $body);
@@ -256,7 +262,7 @@ class FtthController {
      * DELETE /ftth/nocs/:id
      */
     public static function deleteNoc(string $id): void {
-        $tid = self::getTenant();
+        $tid = self::getTenant(true);
         try {
             FtthService::deleteNocStation($tid, (int)$id);
             Response::json(['success' => true, 'message' => 'NOC station deleted']);
@@ -282,7 +288,7 @@ class FtthController {
      * POST /ftth/devices
      */
     public static function createDevice(): void {
-        $tid = self::getTenant();
+        $tid = self::getTenant(true);
         $body = json_decode(file_get_contents('php://input'), true) ?: [];
         try {
             $device = FtthService::createDevice($tid, $body);
@@ -296,7 +302,7 @@ class FtthController {
      * PATCH /ftth/nocs/:id/location
      */
     public static function updateNocLocation(string $id): void {
-        $tid = self::getTenant();
+        $tid = self::getTenant(true);
         $body = json_decode(file_get_contents('php://input'), true) ?: [];
         $lat = (float)($body['latitude'] ?? 0);
         $lng = (float)($body['longitude'] ?? 0);
@@ -318,7 +324,7 @@ class FtthController {
      * PATCH /ftth/boxes/:id/location
      */
     public static function updateBoxLocation(string $id): void {
-        $tid = self::getTenant();
+        $tid = self::getTenant(true);
         $body = json_decode(file_get_contents('php://input'), true) ?: [];
         $lat = (float)($body['latitude'] ?? 0);
         $lng = (float)($body['longitude'] ?? 0);
@@ -340,7 +346,7 @@ class FtthController {
      * DELETE /ftth/devices/:id
      */
     public static function deleteDevice(string $id): void {
-        $tid = self::getTenant();
+        $tid = self::getTenant(true);
         try {
             FtthService::deleteDevice($tid, (int)$id);
             Response::json(['success' => true, 'message' => 'Device deleted successfully']);

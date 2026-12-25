@@ -438,7 +438,7 @@ export default function FinancialLedgerPage() {
                 <SortableTableHeader label="Purpose" sortKey="purpose" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4" />
                 <SortableTableHeader label="Type" sortKey="type" currentSort={sortConfig} onSort={handleSort} align="center" className="py-3 px-4" />
                 <SortableTableHeader label="Amount" sortKey="amount" currentSort={sortConfig} onSort={handleSort} align="right" className="py-3 px-4" />
-                <SortableTableHeader label="Running Balance" sortKey="balance_after" currentSort={sortConfig} onSort={handleSort} align="right" className="py-3 px-4" />
+                <SortableTableHeader label="Running Balance" sortKey="closing_balance" currentSort={sortConfig} onSort={handleSort} align="right" className="py-3 px-4" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 text-slate-700 dark:text-slate-200">

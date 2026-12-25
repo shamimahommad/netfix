@@ -547,7 +547,7 @@ class WhatsappService {
         $sess = $saas['masterSessionName'];
         if ($saas['gatewayDriver'] === 'extended') {
             $res = self::gatewayRequest($saas, 'GET', '/group/fetchAllGroups/' . rawurlencode($sess) . '?getParticipants=false');
-            $rows = is_array($res['data']) ? $res['data'] : [];
+            $rows = (!empty($res['data']) && is_array($res['data'])) ? $res['data'] : [];
             $groups = [];
             foreach ($rows as $g) {
                 $id = (string)($g['id'] ?? '');
@@ -560,7 +560,7 @@ class WhatsappService {
         }
 
         $res = self::gatewayRequest($saas, 'GET', '/api/' . rawurlencode($sess) . '/groups');
-        $rows = is_array($res['data']) ? $res['data'] : [];
+        $rows = (!empty($res['data']) && is_array($res['data'])) ? $res['data'] : [];
         $groups = [];
         foreach ($rows as $g) {
             $id = (string)($g['id']['_serialized'] ?? $g['id'] ?? '');
@@ -853,16 +853,18 @@ class WhatsappService {
         if (!$row) {
             return ['success' => false, 'error' => 'Queued item not found.'];
         }
-        return self::dispatchRow($db, $row);
+        return self::dispatchRow($db, $row, false);
     }
 
-    private static function dispatchRow(PDO $db, array $row): array {
+    private static function dispatchRow(PDO $db, array $row, bool $alreadyClaimed = true): array {
         $id = (int)$row['id'];
         $tid = (int)$row['tenant_id'];
         $scope = (string)$row['channel_scope'];
 
-        $db->prepare("UPDATE `whatsapp_message_queue` SET `status` = 'processing', `attempts` = `attempts` + 1 WHERE `id` = :id")
-           ->execute(['id' => $id]);
+        if (!$alreadyClaimed) {
+            $db->prepare("UPDATE `whatsapp_message_queue` SET `status` = 'processing', `attempts` = `attempts` + 1 WHERE `id` = :id")
+               ->execute(['id' => $id]);
+        }
 
         $saas = self::getSaasConfig($db, true);
 
@@ -937,6 +939,13 @@ class WhatsappService {
     public static function processQueue(PDO $db, int $maxItems = 20): array {
         self::ensureTables($db);
         $saas = self::getSaasConfig($db, true);
+
+        // Reclaim stale 'processing' rows left behind by crashed workers (older than 10 minutes, up to 3 attempts)
+        try {
+            $db->exec("UPDATE `whatsapp_message_queue`
+                SET `status` = 'queued'
+                WHERE `status` = 'processing' AND `attempts` < 3 AND `created_at` < DATE_SUB(NOW(), INTERVAL 10 MINUTE)");
+        } catch (\Throwable $ignore) {}
 
         // Priority 1: Master NOC Group Alerts (fast dispatch)
         $nocStmt = $db->query("SELECT * FROM `whatsapp_message_queue`

@@ -1,10 +1,11 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
-import { useSearchParams, Link } from 'react-router-dom';
+import { useSearchParams, Link, useNavigate } from 'react-router-dom';
 import { customerPortalService } from '@/services/customer-portal.service';
 import { sanitizeErrorMessage } from '@/lib/api';
 import { Loader2 } from 'lucide-react';
 
 export default function CustomerPaymentCallbackPage() {
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const status = searchParams.get('status') || '';
   // bKash, SurjoPay, or SSLCommerz payment identifier
@@ -12,11 +13,14 @@ export default function CustomerPaymentCallbackPage() {
   const [confirming, setConfirming] = useState(false);
   const [confirmDone, setConfirmDone] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [countdown, setCountdown] = useState(3);
   const hasAttempted = useRef(false);
   const retryCountRef = useRef(0);
 
   const isSuccess = status === 'success';
   const isCancel = status === 'cancel';
+  const isPaymentConfirmedSuccess = !confirming && isSuccess && (confirmDone || !paymentID) && !confirmError;
+  const customerPortalUrl = '/customer/dashboard';
 
   const confirmPayment = useCallback(async () => {
     setConfirming(true);
@@ -55,7 +59,20 @@ export default function CustomerPaymentCallbackPage() {
     confirmPayment();
   }, [isSuccess, paymentID, confirmDone, confirmPayment]);
 
-  const customerPortalUrl = '/customer/dashboard';
+  useEffect(() => {
+    if (!isPaymentConfirmedSuccess) return;
+    setCountdown(3);
+    const interval = setInterval(() => {
+      setCountdown((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    const timer = setTimeout(() => {
+      navigate(customerPortalUrl, { replace: true });
+    }, 3000);
+    return () => {
+      clearInterval(interval);
+      clearTimeout(timer);
+    };
+  }, [isPaymentConfirmedSuccess, navigate, customerPortalUrl]);
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50 dark:from-slate-900 dark:via-slate-800 dark:to-slate-900 flex items-center justify-center p-4">
@@ -77,7 +94,10 @@ export default function CustomerPaymentCallbackPage() {
               </svg>
             </div>
             <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100 mb-2">Payment successful</h1>
-            <p className="text-slate-600 dark:text-slate-400 mb-6">Your payment has been processed and your balance has been updated.</p>
+            <p className="text-slate-600 dark:text-slate-400 mb-2">Your payment has been processed and your balance has been updated.</p>
+            <p className="text-xs font-medium text-blue-600 dark:text-blue-400 mb-6 tabular-nums">
+              Redirecting to Customer Portal in {countdown}s...
+            </p>
           </>
         )}
         {!confirming && confirmError && (
@@ -116,9 +136,9 @@ export default function CustomerPaymentCallbackPage() {
         {!confirming && (
           <Link
             to={customerPortalUrl}
-            className="inline-flex items-center px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-semibold transition-all shadow-sm hover:shadow"
+            className="inline-flex items-center px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-semibold transition-all shadow-sm hover:shadow tabular-nums"
           >
-            {(isSuccess && (confirmDone || !paymentID)) ? 'Go to Customer Portal' : 'Try again'}
+            {isPaymentConfirmedSuccess ? `Go to Customer Portal (${countdown}s)` : 'Try again'}
           </Link>
         )}
       </div>

@@ -22,6 +22,7 @@ set_time_limit(0);
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../lib/RedisClient.php';
 require_once __DIR__ . '/../lib/VictoriaLogsClient.php';
+require_once __DIR__ . '/../lib/MonthlyTrafficService.php';
 
 class MikrotikSyslogCollector {
     private int $port;
@@ -543,6 +544,14 @@ class MikrotikSyslogCollector {
                                 'rid' => $item['router_id'],
                                 'uname' => $item['username'],
                             ]);
+                            MonthlyTrafficService::recordDisconnectByUsername(
+                                $this->db,
+                                (int)$item['tenant_id'],
+                                (int)$item['router_id'],
+                                (string)$item['username'],
+                                (float)($item['bytes_downloaded'] ?? 0),
+                                (float)($item['bytes_uploaded'] ?? 0)
+                            );
                         }
                     }
                 }

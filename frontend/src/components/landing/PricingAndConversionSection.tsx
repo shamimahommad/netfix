@@ -55,8 +55,8 @@ const DEFAULT_PRICING_TIERS: PricingTier[] = [
     price: '2,499',
     cycleLabel: 'month',
     highlights: [
-      'Unlimited MikroTik & 6-Brand OLTs',
-      'Financial Ledger & Reconciliation',
+      'Unlimited MikroTik & 7-Brand OLTs',
+      '15-Day Laser History & High Traffic',
       'Collector & Zone RBAC Controls',
     ],
   },
@@ -137,6 +137,10 @@ const FAQS = [
   {
     q: 'What if our ISP does not have its own bKash or Nagad merchant gateway yet?',
     a: 'You can use Mugdho Global Payment Gateway or the Merchant MFS App to accept instant subscriber payments right away, with transparent settlement ledgers and scheduled payouts.',
+  },
+  {
+    q: 'How do 15-Day OLT Laser History and High Traffic User Monitoring work?',
+    a: 'Every customer profile automatically tracks a 15-day optical Rx power graph (Good, Fair, High Loss) and follows the ONU MAC seamlessly even if moved to another PON port. Meanwhile, High Traffic Users ranks monthly cumulative Download/Upload consumption against the prior month with 1-click Live Monitor, SMS, Disconnect, and Suspend actions.',
   },
 ];
 

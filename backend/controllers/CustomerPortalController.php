@@ -9,18 +9,33 @@ require_once __DIR__ . '/../lib/AuthMiddleware.php';
 require_once __DIR__ . '/../lib/MacVendorService.php';
 
 class CustomerPortalController {
-    private static function getCustomerId(): string {
+    private static function requireCustomerAuth(): array {
         $user = AuthMiddleware::requireAuth();
-        $cid = $user['customer_id'] ?? $user['user_id'] ?? null;
-        if (!$cid) {
+        if (($user['role'] ?? '') !== 'customer' && ($user['user_type'] ?? '') !== 'customer') {
+            Response::error('Customer portal access required', 403);
+        }
+        $cid = $user['customer_id'] ?? null;
+        $tenantId = !empty($user['tenant_id']) ? (int)$user['tenant_id'] : 0;
+        if (empty($cid) || $tenantId <= 0) {
             Response::error('Customer context not found', 403);
         }
-        $tenantId = !empty($user['tenant_id']) ? (int)$user['tenant_id'] : null;
-        if ($tenantId) {
-            require_once __DIR__ . '/TenantsController.php';
-            TenantsController::requireFeature(Database::getConnection(), $tenantId, 'customer_portal_enabled', true, 'Customer Portal');
+
+        $db = Database::getConnection();
+        require_once __DIR__ . '/TenantsController.php';
+        TenantsController::requireFeature($db, $tenantId, 'customer_portal_enabled', true, 'Customer Portal');
+
+        $stmt = $db->prepare("SELECT * FROM customers WHERE customer_id = :cid AND tenant_id = :tid AND status != 'cancelled' LIMIT 1");
+        $stmt->execute(['cid' => $cid, 'tid' => $tenantId]);
+        $customer = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$customer) {
+            Response::error('Customer not found', 404);
         }
-        return (string)$cid;
+        return [$customer, $db];
+    }
+
+    private static function getCustomerContext(): array {
+        [$customer, $db] = self::requireCustomerAuth();
+        return [(string)$customer['customer_id'], (int)$customer['tenant_id'], $customer, $db];
     }
 
     /**
@@ -47,51 +62,42 @@ class CustomerPortalController {
      * Full customer self-care telemetry: Company Branding, ONU Laser, Router Info, Monthly Usage, Package, Invoices
      */
     public static function dashboard(): void {
-        $customerId = self::getCustomerId();
-        $db = Database::getConnection();
+        [$customerId, $tenantId, $customer, $db] = self::getCustomerContext();
         require_once __DIR__ . '/../lib/CustomerWalletService.php';
         CustomerWalletService::ensureSchema($db);
 
-        // 1. Customer record
-        $stmt = $db->prepare("SELECT * FROM customers WHERE customer_id = :cid LIMIT 1");
-        $stmt->execute(['cid' => $customerId]);
-        $customer = $stmt->fetch();
-
-        if (!$customer) {
-            Response::error('Customer not found', 404);
-        }
-
-        $tenantId = (int)$customer['tenant_id'];
-
         // 2. Tenant / Company Profile (dynamic company branding - logo & name)
-        $stmtTenant = $db->prepare("SELECT tenant_id, tenant_code, tenant_name, business_email, business_phone, support_phone, business_address, logo_url FROM tenants WHERE tenant_id = :tid LIMIT 1");
+        require_once __DIR__ . '/CompanyProfileController.php';
+        CompanyProfileController::ensureLogoColumns($db);
+        $stmtTenant = $db->prepare("SELECT tenant_id, tenant_code, tenant_name, business_email, business_phone, support_phone, business_address, logo_url, logo_dark_url FROM tenants WHERE tenant_id = :tid LIMIT 1");
         $stmtTenant->execute(['tid' => $tenantId]);
-        $tenant = $stmtTenant->fetch();
+        $tenant = $stmtTenant->fetch(PDO::FETCH_ASSOC) ?: [];
 
         $companyInfo = [
             'tenantId' => (string)($tenant['tenant_id'] ?? $tenantId),
-            'name' => $tenant['tenant_name'] ?: 'Broadband ISP',
+            'name' => !empty($tenant['tenant_name']) ? $tenant['tenant_name'] : 'Broadband ISP',
             'logoUrl' => !empty($tenant['logo_url']) ? $tenant['logo_url'] : null,
-            'supportPhone' => $tenant['support_phone'] ?: ($tenant['business_phone'] ?: null),
-            'email' => $tenant['business_email'] ?: null,
-            'address' => $tenant['business_address'] ?: null,
+            'logoDarkUrl' => !empty($tenant['logo_dark_url']) ? $tenant['logo_dark_url'] : null,
+            'supportPhone' => !empty($tenant['support_phone']) ? $tenant['support_phone'] : (!empty($tenant['business_phone']) ? $tenant['business_phone'] : null),
+            'email' => !empty($tenant['business_email']) ? $tenant['business_email'] : null,
+            'address' => !empty($tenant['business_address']) ? $tenant['business_address'] : null,
         ];
 
         // 3. Active service & package
         $stmtCs = $db->prepare("SELECT cs.*, ap.profile_name, ap.price, ap.download_speed_kbps, ap.upload_speed_kbps, ap.data_volume_type, ap.data_volume_gb 
             FROM customer_services cs
-            LEFT JOIN access_profiles ap ON ap.access_profile_id = cs.access_profile_id
-            WHERE cs.customer_id = :cid ORDER BY cs.customer_service_id DESC LIMIT 1");
-        $stmtCs->execute(['cid' => $customerId]);
-        $cs = $stmtCs->fetch();
+            LEFT JOIN access_profiles ap ON ap.access_profile_id = cs.access_profile_id AND ap.tenant_id = :tid_ap
+            WHERE cs.customer_id = :cid AND cs.tenant_id = :tid ORDER BY cs.customer_service_id DESC LIMIT 1");
+        $stmtCs->execute(['cid' => $customerId, 'tid' => $tenantId, 'tid_ap' => $tenantId]);
+        $cs = $stmtCs->fetch(PDO::FETCH_ASSOC) ?: [];
 
         // 4. Network account & Router details
         $stmtNet = $db->prepare("SELECT na.*, nd.device_name as router_device_name, nd.management_ip as router_ip, nd.device_type, nd.status as router_status
             FROM customer_network_accounts na
-            LEFT JOIN network_devices nd ON nd.network_device_id = na.network_device_id
-            WHERE na.customer_id = :cid LIMIT 1");
-        $stmtNet->execute(['cid' => $customerId]);
-        $net = $stmtNet->fetch();
+            LEFT JOIN network_devices nd ON nd.network_device_id = na.network_device_id AND nd.tenant_id = :tid_nd
+            WHERE na.customer_id = :cid AND na.tenant_id = :tid LIMIT 1");
+        $stmtNet->execute(['cid' => $customerId, 'tid' => $tenantId, 'tid_nd' => $tenantId]);
+        $net = $stmtNet->fetch(PDO::FETCH_ASSOC) ?: [];
 
         $targetUsername = $net['username'] ?? $customer['customer_code'];
         $targetMac = !empty($net['mac_address']) ? trim($net['mac_address']) : '';
@@ -196,11 +202,11 @@ class CustomerPortalController {
         // Router & Session info
         $uptimeSeconds = (int)($net['uptime_seconds'] ?? 0);
         $routerInfo = [
-            'routerName' => $net['router_device_name'] ?: 'MikroTik Core Router',
-            'routerIp' => $net['router_ip'] ?: null,
+            'routerName' => !empty($net['router_device_name']) ? $net['router_device_name'] : 'MikroTik Core Router',
+            'routerIp' => !empty($net['router_ip']) ? $net['router_ip'] : null,
             'macAddress' => $effectiveMac ?: '—',
             'deviceVendor' => $deviceVendor ?: 'Standard Router',
-            'currentIp' => $net['current_ip'] ?: ($net['remote_address'] ?: '—'),
+            'currentIp' => !empty($net['current_ip']) ? $net['current_ip'] : (!empty($net['remote_address']) ? $net['remote_address'] : '—'),
             'protocol' => strtoupper($net['protocol'] ?? 'PPPOE'),
             'uptimeSeconds' => $uptimeSeconds,
             'uptimeFormatted' => self::formatDuration($uptimeSeconds),
@@ -271,13 +277,13 @@ class CustomerPortalController {
 
         // 8. Recent invoices
         $stmtInv = $db->prepare("SELECT invoice_id, invoice_number, total_amount, paid_amount, balance_due, status, invoice_date, due_date 
-            FROM invoices WHERE customer_id = :cid ORDER BY invoice_id DESC LIMIT 5");
-        $stmtInv->execute(['cid' => $customerId]);
+            FROM invoices WHERE customer_id = :cid AND tenant_id = :tid ORDER BY invoice_id DESC LIMIT 5");
+        $stmtInv->execute(['cid' => $customerId, 'tid' => $tenantId]);
         $invoices = $stmtInv->fetchAll();
 
         // 9. Total due
-        $stmtDue = $db->prepare("SELECT COALESCE(SUM(balance_due), 0) FROM invoices WHERE customer_id = :cid AND status IN ('pending', 'partially_paid', 'overdue')");
-        $stmtDue->execute(['cid' => $customerId]);
+        $stmtDue = $db->prepare("SELECT COALESCE(SUM(balance_due), 0) FROM invoices WHERE customer_id = :cid AND tenant_id = :tid AND status IN ('pending', 'partially_paid', 'overdue')");
+        $stmtDue->execute(['cid' => $customerId, 'tid' => $tenantId]);
         $due = (float)$stmtDue->fetchColumn();
 
         // 10. Dynamic billing status resolution & Auto-healing
@@ -363,15 +369,14 @@ class CustomerPortalController {
      * Returns: Range total usage (GB), uptime duration, distinct IPs assigned, daily usage breakdown & session timeline.
      */
     public static function sessionLog(): void {
-        $customerId = self::getCustomerId();
-        $db = Database::getConnection();
+        [$customerId, $tenantId, , $db] = self::getCustomerContext();
 
         // Customer & Network info
         $stmt = $db->prepare("SELECT c.tenant_id, na.network_device_id, na.username, na.is_online, na.uptime_seconds, na.upload_bytes, na.download_bytes, na.last_online_at, na.last_offline_at, na.updated_at, na.current_ip, na.mac_address 
             FROM customers c 
             JOIN customer_network_accounts na ON na.customer_id = c.customer_id 
-            WHERE c.customer_id = :cid LIMIT 1");
-        $stmt->execute(['cid' => $customerId]);
+            WHERE c.customer_id = :cid AND c.tenant_id = :tid LIMIT 1");
+        $stmt->execute(['cid' => $customerId, 'tid' => $tenantId]);
         $cust = $stmt->fetch();
 
         if (!$cust) {
@@ -379,7 +384,6 @@ class CustomerPortalController {
             return;
         }
 
-        $tenantId = (int)$cust['tenant_id'];
         $username = trim($cust['username'] ?? '');
 
         $page = max(1, (int)($_GET['page'] ?? 1));
@@ -634,17 +638,16 @@ class CustomerPortalController {
      * Realtime line speed monitor for customer portal (reads live bps from MikroTik)
      */
     public static function liveTraffic(): void {
-        $customerId = self::getCustomerId();
-        $db = Database::getConnection();
+        [$customerId, $tenantId, , $db] = self::getCustomerContext();
 
         $stmt = $db->prepare("SELECT na.*, c.tenant_id AS customer_tenant_id, c.customer_code, nd.device_name AS router_device_name
             FROM customers c
             LEFT JOIN customer_network_accounts na ON na.customer_id = c.customer_id
             LEFT JOIN network_devices nd ON nd.network_device_id = na.network_device_id
-            WHERE c.customer_id = :cid
+            WHERE c.customer_id = :cid AND c.tenant_id = :tid
             ORDER BY na.is_online DESC, na.network_account_id DESC
             LIMIT 1");
-        $stmt->execute(['cid' => $customerId]);
+        $stmt->execute(['cid' => $customerId, 'tid' => $tenantId]);
         $net = $stmt->fetch();
 
         if (!$net) {
@@ -707,7 +710,7 @@ class CustomerPortalController {
      * Disabled: Direct unpaid renewal is not allowed. Customers must initiate and verify payment via PaymentGatewayController.
      */
     public static function renew(): void {
-        self::getCustomerId();
+        self::requireCustomerAuth();
         Response::error('Verified online payment is required to renew your subscription. Please use the Pay & Renew checkout.', 402);
     }
 
@@ -716,7 +719,7 @@ class CustomerPortalController {
      * Disabled: Customers cannot modify PPPoE passwords. Contact ISP support if needed.
      */
     public static function changePassword(): void {
-        self::getCustomerId();
+        self::requireCustomerAuth();
         Response::error('PPPoE password changes are restricted. Please contact your ISP support desk.', 403);
     }
 
@@ -725,12 +728,11 @@ class CustomerPortalController {
      * Customer self-care updates: full_name, phone, installation_address, email
      */
     public static function updateProfile(): void {
-        $customerId = self::getCustomerId();
-        $db = Database::getConnection();
+        [$customerId, $tenantId, , $db] = self::getCustomerContext();
 
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $fields = [];
-        $params = ['cid' => $customerId];
+        $params = ['cid' => $customerId, 'tid' => $tenantId];
 
         if (isset($input['fullName']) || isset($input['full_name'])) {
             $name = trim($input['fullName'] ?? $input['full_name']);
@@ -761,12 +763,12 @@ class CustomerPortalController {
         }
 
         if (!empty($fields)) {
-            $stmt = $db->prepare("UPDATE customers SET " . implode(', ', $fields) . " WHERE customer_id = :cid");
+            $stmt = $db->prepare("UPDATE customers SET " . implode(', ', $fields) . " WHERE customer_id = :cid AND tenant_id = :tid");
             $stmt->execute($params);
         }
 
-        $stmtC = $db->prepare("SELECT customer_id, full_name, customer_code, phone, email, installation_address, billing_address FROM customers WHERE customer_id = :cid LIMIT 1");
-        $stmtC->execute(['cid' => $customerId]);
+        $stmtC = $db->prepare("SELECT customer_id, full_name, customer_code, phone, email, installation_address, billing_address FROM customers WHERE customer_id = :cid AND tenant_id = :tid LIMIT 1");
+        $stmtC->execute(['cid' => $customerId, 'tid' => $tenantId]);
         $c = $stmtC->fetch();
 
         Response::json([
@@ -789,13 +791,13 @@ class CustomerPortalController {
      * POST /customer/toggle-auto-renew
      */
     public static function toggleAutoRenew(): void {
-        $customerId = (int)self::getCustomerId();
-        $db = Database::getConnection();
+        [$customerIdStr, $tenantId, , $db] = self::getCustomerContext();
+        $customerId = (int)$customerIdStr;
         require_once __DIR__ . '/../lib/CustomerWalletService.php';
         CustomerWalletService::ensureSchema($db);
 
-        $stmt = $db->prepare("SELECT tenant_id, COALESCE(auto_renew, 1) AS auto_renew, COALESCE(wallet_balance, 0) AS wallet_balance FROM customers WHERE customer_id = :cid LIMIT 1");
-        $stmt->execute(['cid' => $customerId]);
+        $stmt = $db->prepare("SELECT tenant_id, COALESCE(auto_renew, 1) AS auto_renew, COALESCE(wallet_balance, 0) AS wallet_balance FROM customers WHERE customer_id = :cid AND tenant_id = :tid LIMIT 1");
+        $stmt->execute(['cid' => $customerId, 'tid' => $tenantId]);
         $cust = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$cust) {
             Response::error('Customer not found', 404);
@@ -817,11 +819,10 @@ class CustomerPortalController {
     }
 
     public static function invoices(): void {
-        $customerId = self::getCustomerId();
-        $db = Database::getConnection();
+        [$customerId, $tenantId, , $db] = self::getCustomerContext();
 
-        $stmt = $db->prepare("SELECT * FROM invoices WHERE customer_id = :cid ORDER BY invoice_id DESC");
-        $stmt->execute(['cid' => $customerId]);
+        $stmt = $db->prepare("SELECT * FROM invoices WHERE customer_id = :cid AND tenant_id = :tid ORDER BY invoice_id DESC");
+        $stmt->execute(['cid' => $customerId, 'tid' => $tenantId]);
         $rows = $stmt->fetchAll();
 
         $data = array_map(function($r) {
@@ -851,17 +852,16 @@ class CustomerPortalController {
     }
 
     public static function paymentHistory(): void {
-        $customerId = self::getCustomerId();
-        $db = Database::getConnection();
+        [$customerId, $tenantId, , $db] = self::getCustomerContext();
 
-        $stmt = $db->prepare("SELECT * FROM transactions WHERE customer_id = :cid AND transaction_type != 'REFUND' ORDER BY transaction_id DESC");
-        $stmt->execute(['cid' => $customerId]);
+        $stmt = $db->prepare("SELECT * FROM transactions WHERE customer_id = :cid AND tenant_id = :tid AND transaction_type != 'REFUND' ORDER BY transaction_id DESC");
+        $stmt->execute(['cid' => $customerId, 'tid' => $tenantId]);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
         // Load customer invoices to resolve retail sell price for reseller-debited RENEW_DEBIT entries
         $invStmt = $db->prepare("SELECT invoice_id, invoice_number, total_amount, sell_price, paid_amount, status, created_at
-            FROM invoices WHERE customer_id = :cid ORDER BY invoice_id DESC");
-        $invStmt->execute(['cid' => $customerId]);
+            FROM invoices WHERE customer_id = :cid AND tenant_id = :tid ORDER BY invoice_id DESC");
+        $invStmt->execute(['cid' => $customerId, 'tid' => $tenantId]);
         $invoices = $invStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
         $invById = [];
         foreach ($invoices as $inv) {
@@ -941,9 +941,7 @@ class CustomerPortalController {
     }
 
     public static function packages(): void {
-        $user = AuthMiddleware::requireAuth();
-        $tenantId = AuthMiddleware::getTenantId();
-        $db = Database::getConnection();
+        [, $tenantId, , $db] = self::getCustomerContext();
 
         $stmt = $db->prepare("SELECT * FROM access_profiles WHERE tenant_id = :tid AND status = 'enabled' ORDER BY price ASC");
         $stmt->execute(['tid' => $tenantId]);
@@ -970,17 +968,16 @@ class CustomerPortalController {
     }
 
     public static function tickets(): void {
-        $customerId = self::getCustomerId();
-        $db = Database::getConnection();
+        [$customerId, $tenantId, , $db] = self::getCustomerContext();
 
-        $stmt = $db->prepare("SELECT ticket_id, ticket_number, title, description, status, priority, assigned_to, created_at FROM customer_tickets WHERE customer_id = :cid ORDER BY ticket_id DESC");
-        $stmt->execute(['cid' => $customerId]);
+        $stmt = $db->prepare("SELECT ticket_id, title, description, status, priority, assigned_to, created_at FROM customer_tickets WHERE customer_id = :cid AND tenant_id = :tid ORDER BY ticket_id DESC");
+        $stmt->execute(['cid' => $customerId, 'tid' => $tenantId]);
         $rows = $stmt->fetchAll();
 
         $data = array_map(function($r) {
             return [
                 'ticket_id' => (string)$r['ticket_id'],
-                'ticket_number' => $r['ticket_number'] ?: ('TKT-' . $r['ticket_id']),
+                'ticket_number' => 'TKT-' . $r['ticket_id'],
                 'title' => $r['title'],
                 'description' => $r['description'],
                 'status' => $r['status'] ?? 'open',
@@ -1002,9 +999,7 @@ class CustomerPortalController {
     }
 
     public static function createTicket(): void {
-        $customerId = self::getCustomerId();
-        $user = AuthMiddleware::requireAuth();
-        $tenantId = AuthMiddleware::getTenantId();
+        [$customerId, $tenantId, $cust, $db] = self::getCustomerContext();
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
 
         $title = trim($data['title'] ?? '');
@@ -1013,13 +1008,6 @@ class CustomerPortalController {
         if (empty($title)) {
             Response::error('Title is required', 400);
         }
-
-        $db = Database::getConnection();
-
-        // 1. Resolve Customer ownership & auto-routing
-        $stmtCust = $db->prepare("SELECT customer_id, owner_id, created_by FROM customers WHERE customer_id = :cid LIMIT 1");
-        $stmtCust->execute(['cid' => $customerId]);
-        $cust = $stmtCust->fetch(PDO::FETCH_ASSOC);
 
         // Auto-route: Automatically assign to the Reseller/Agent who owns this customer
         $assignedTo = !empty($cust['owner_id']) ? (int)$cust['owner_id'] : (!empty($cust['created_by']) ? (int)$cust['created_by'] : null);
@@ -1033,20 +1021,18 @@ class CustomerPortalController {
             $priority = 'high';
         }
 
-        $ticketNum = 'TKT-' . strtoupper(substr(md5(uniqid()), 0, 8));
-        $stmt = $db->prepare("INSERT INTO customer_tickets (tenant_id, customer_id, ticket_number, title, description, status, priority, assigned_to, created_at)
-            VALUES (:tid, :cid, :tnum, :title, :desc, 'open', :priority, :assigned_to, NOW())");
+        $stmt = $db->prepare("INSERT INTO customer_tickets (tenant_id, customer_id, title, description, status, priority, assigned_to, created_at)
+            VALUES (:tid, :cid, :title, :desc, 'open', :priority, :assigned_to, NOW())");
         $stmt->execute([
             'tid' => $tenantId,
             'cid' => $customerId,
-            'tnum' => $ticketNum,
             'title' => $title,
             'desc' => $desc,
             'priority' => $priority,
             'assigned_to' => $assignedTo,
         ]);
-
-        $ticketId = $db->lastInsertId();
+        $ticketId = (int)$db->lastInsertId();
+        $ticketNum = 'TKT-' . $ticketId;
 
         Response::json([
             'success' => true, 

@@ -17,6 +17,7 @@ import { ServiceArea, SubArea } from '@/types/service-area.types';
 import { useToastContext } from '@/contexts/ToastContext';
 import { PageHeader, SortableTableHeader } from '@/components/common';
 import { useTableSort } from '@/hooks/useTableSort';
+import { usePermissions } from '@/hooks/usePermissions';
 
 const stagger = { animate: { transition: { staggerChildren: 0.04 } } };
 const itemUp = {
@@ -40,9 +41,11 @@ function formatDate(s: string): string {
 
 export default function SubAreasPage() {
   const toast = useToastContext();
+  const { isLevel0 } = usePermissions();
   const [subAreas, setSubAreas] = useState<SubArea[]>([]);
   const [areas, setAreas] = useState<ServiceArea[]>([]);
   const [loading, setLoading] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editing, setEditing] = useState<SubArea | null>(null);
@@ -97,6 +100,8 @@ export default function SubAreasPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
+    setIsSubmitting(true);
     try {
       if (editing) {
         await serviceAreaService.updateSubArea(editing.subAreaId, {
@@ -122,6 +127,8 @@ export default function SubAreasPage() {
         (err as { message?: string })?.message ||
         'Failed to save sub area';
       toast.error(msg);
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -158,15 +165,17 @@ export default function SubAreasPage() {
         subtitle="Manage localized neighborhoods, sectors, and sub-divisions"
         badge={`${subAreas.length} Sub Areas`}
         actions={
-          <button
-            onClick={() => {
-              resetForm();
-              setIsModalOpen(true);
-            }}
-            className="inline-flex items-center gap-2 px-4 py-2 min-h-[36px] rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm shadow-sm transition-all active:scale-95 whitespace-nowrap cursor-pointer"
-          >
-            <Plus className="w-4 h-4" /> Add Sub Area
-          </button>
+          isLevel0 ? (
+            <button
+              onClick={() => {
+                resetForm();
+                setIsModalOpen(true);
+              }}
+              className="inline-flex items-center gap-2 px-4 py-2 min-h-[36px] rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm shadow-sm transition-all active:scale-95 whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="w-4 h-4" /> Add Sub Area
+            </button>
+          ) : undefined
         }
       />
 
@@ -275,6 +284,7 @@ export default function SubAreasPage() {
                           </div>
                         </div>
 
+                        {isLevel0 && (
                         <div className="flex items-center gap-1 shrink-0">
                           <button
                             type="button"
@@ -301,6 +311,7 @@ export default function SubAreasPage() {
                             <Trash2 className="w-4 h-4" />
                           </button>
                         </div>
+                        )}
                       </div>
 
                       {sub.description && (
@@ -363,6 +374,7 @@ export default function SubAreasPage() {
                         {formatDate(sub.createdAt)}
                       </td>
                       <td className="py-3.5 px-4 text-right">
+                        {isLevel0 && (
                         <div className="inline-flex items-center gap-1">
                           <button
                             onClick={() => {
@@ -387,6 +399,7 @@ export default function SubAreasPage() {
                             <Trash2 className="w-4 h-4" />
                           </button>
                         </div>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -474,23 +487,25 @@ export default function SubAreasPage() {
                 <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-2">
                   <motion.button
                     type="button"
+                    disabled={isSubmitting}
                     whileHover={{ scale: 1.02 }}
                     whileTap={{ scale: 0.98 }}
                     onClick={() => {
                       setIsModalOpen(false);
                       resetForm();
                     }}
-                    className="w-full sm:w-auto px-5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 font-medium hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                    className="w-full sm:w-auto px-5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 font-medium hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors disabled:opacity-50"
                   >
                     Cancel
                   </motion.button>
                   <motion.button
                     type="submit"
+                    disabled={isSubmitting}
                     whileHover={{ scale: 1.02 }}
                     whileTap={{ scale: 0.98 }}
-                    className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-sm hover:shadow transition-all active:scale-95"
+                    className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-sm hover:shadow transition-all active:scale-95 disabled:opacity-50"
                   >
-                    {editing ? 'Update' : 'Create'}
+                    {isSubmitting ? 'Saving...' : (editing ? 'Update' : 'Create')}
                   </motion.button>
                 </div>
               </form>

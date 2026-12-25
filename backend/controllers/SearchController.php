@@ -30,8 +30,10 @@ class SearchController {
             $where[] = "c.tenant_id = :tid";
             $params['tid'] = $tenantId;
 
-            $scope = HierarchySecurityService::getDownwardScopeClause((int)$user['user_id'], 'c', 'u_scope');
-            $where[] = $scope['sql'];
+            $scope = HierarchySecurityService::getDownwardScopeClause((int)$user['user_id'], $tenantId !== null ? (int)$tenantId : null, 'c', 'u_scope');
+            if (!empty($scope['whereSql'])) {
+                $where[] = $scope['whereSql'];
+            }
             $params = array_merge($params, $scope['params']);
         }
 

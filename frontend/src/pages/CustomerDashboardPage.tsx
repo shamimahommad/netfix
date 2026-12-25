@@ -84,7 +84,7 @@ export default function CustomerDashboardPage() {
     setError(null);
     try {
       const res = await customerPortalService.getDashboard();
-      setData(res.data);
+      setData(res?.data ?? null);
     } catch (err: any) {
       setError(err?.response?.data?.message || err?.message || 'Failed to load dashboard');
     } finally {
@@ -197,7 +197,39 @@ export default function CustomerDashboardPage() {
     );
   }
 
-  const d = data!;
+  if (!data) {
+    return (
+      <div className="min-h-[50vh] flex items-center justify-center p-4">
+        <div className="glass-card rounded-3xl p-8 shadow-xl border border-slate-200 dark:border-slate-700 max-w-md w-full text-center">
+          <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 mx-auto flex items-center justify-center mb-4">
+            <WifiOff className="w-6 h-6" />
+          </div>
+          <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100 mb-2">Dashboard Unavailable</h3>
+          <p className="text-slate-600 dark:text-slate-400 text-sm mb-6">
+            Unable to load your account summary right now. Please try again.
+          </p>
+          <div className="flex items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => void loadDashboard()}
+              className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-xl shadow transition-all active:scale-95"
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/customer/login', { replace: true })}
+              className="px-5 py-2.5 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-medium rounded-xl transition-colors"
+            >
+              Sign In
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const d = data;
   const isOnline = Boolean(d.network?.onlineStatus);
   const companyName = d.company?.name || 'Broadband ISP';
   const onu = d.onu;
@@ -629,7 +661,13 @@ export default function CustomerDashboardPage() {
           <div className="h-44 -mx-2">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={usageChartData} layout="vertical" margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
-                <XAxis type="number" tick={{ fontSize: 11 }} stroke="#94a3b8" tickFormatter={(v) => `${v.toFixed(1)} GB`} />
+                <XAxis
+                  type="number"
+                  domain={[0, (dataMax: number) => Math.max(0.1, Number(dataMax) * 1.15)]}
+                  tick={{ fontSize: 11 }}
+                  stroke="#94a3b8"
+                  tickFormatter={(v) => (v === 0 ? '0' : v < 0.1 ? `${Number(v).toFixed(2)} GB` : `${Number(v).toFixed(1)} GB`)}
+                />
                 <YAxis type="category" dataKey="name" tick={{ fontSize: 11 }} stroke="#94a3b8" width={75} />
                 <Tooltip
                   contentStyle={{

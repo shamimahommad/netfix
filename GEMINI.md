@@ -171,3 +171,5 @@ This file serves as the permanent source of truth for all coding and UI design s
 3. Do NOT write verification loops. Apply the code fix directly and stop immediately.
 4. Keep changes minimal and strictly focused on the prompt.
 5. ALWAYS run `php backend/database/export_schema.php` and stage schema files before `git push` so database schema is pushed every time.
+6. NEVER write, create, or edit any code without explicitly informing the user and getting approval first.
+7. NEVER execute `git push` unless the user explicitly instructs you to push.

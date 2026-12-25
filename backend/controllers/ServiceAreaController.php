@@ -185,15 +185,11 @@ class ServiceAreaController {
 
     public static function createArea(): void {
         $user = AuthMiddleware::requireStaffAuth();
+        if (!HierarchySecurityService::isIspAdmin($user)) {
+            Response::error('Forbidden: Administrator permission required to create service areas.', 403);
+        }
         $tenantId = AuthMiddleware::getTenantId();
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
-
-        $role = strtolower($user['role'] ?? '');
-        $isLevel0 = (HierarchySecurityService::getHierarchyLevel($role) === 0 || $role === 'saas_admin');
-        if (!$isLevel0 && HierarchySecurityService::getAllowedZoneIds((int)$user['user_id'], $tenantId ? (int)$tenantId : null) !== null) {
-            Response::error('Permission denied: You cannot create new top-level service areas while zone restrictions apply.', 403);
-            return;
-        }
 
         $name = trim($data['name'] ?? '');
         if (empty($name)) {
@@ -224,23 +220,13 @@ class ServiceAreaController {
 
     public static function updateArea(string $id): void {
         $user = AuthMiddleware::requireStaffAuth();
+        if (!HierarchySecurityService::isIspAdmin($user)) {
+            Response::error('Forbidden: Administrator permission required to update service areas.', 403);
+        }
         $tenantId = AuthMiddleware::getTenantId();
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
 
         $db = Database::getConnection();
-
-        $callerId = (int)$user['user_id'];
-        $role = strtolower($user['role'] ?? '');
-        $isLevel0 = (HierarchySecurityService::getHierarchyLevel($role) === 0 || $role === 'saas_admin');
-
-        if (!$isLevel0) {
-            $check = $db->prepare("SELECT created_by FROM service_areas WHERE service_area_id = :id AND tenant_id = :tid");
-            $check->execute(['id' => $id, 'tid' => $tenantId]);
-            $owner = $check->fetchColumn();
-            if ($owner !== false && (int)$owner !== $callerId) {
-                Response::error('Permission denied: You can only update service areas created by your account.', 403);
-            }
-        }
 
         $stmt = $db->prepare("UPDATE service_areas SET name = :name, description = :desc WHERE service_area_id = :id AND tenant_id = :tid");
         $stmt->execute([
@@ -263,21 +249,11 @@ class ServiceAreaController {
 
     public static function deleteArea(string $id): void {
         $user = AuthMiddleware::requireStaffAuth();
+        if (!HierarchySecurityService::isIspAdmin($user)) {
+            Response::error('Forbidden: Administrator permission required to delete service areas.', 403);
+        }
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
-
-        $callerId = (int)$user['user_id'];
-        $role = strtolower($user['role'] ?? '');
-        $isLevel0 = (HierarchySecurityService::getHierarchyLevel($role) === 0 || $role === 'saas_admin');
-
-        if (!$isLevel0) {
-            $check = $db->prepare("SELECT created_by FROM service_areas WHERE service_area_id = :id AND tenant_id = :tid");
-            $check->execute(['id' => $id, 'tid' => $tenantId]);
-            $owner = $check->fetchColumn();
-            if ($owner !== false && (int)$owner !== $callerId) {
-                Response::error('Permission denied: You can only delete service areas created by your account.', 403);
-            }
-        }
 
         $stmt = $db->prepare("DELETE FROM service_areas WHERE service_area_id = :id AND tenant_id = :tid");
         $stmt->execute(['id' => $id, 'tid' => $tenantId]);
@@ -354,6 +330,9 @@ class ServiceAreaController {
 
     public static function createSubArea(): void {
         $user = AuthMiddleware::requireStaffAuth();
+        if (!HierarchySecurityService::isIspAdmin($user)) {
+            Response::error('Forbidden: Administrator permission required to create sub-areas.', 403);
+        }
         $tenantId = AuthMiddleware::getTenantId();
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
 
@@ -362,13 +341,6 @@ class ServiceAreaController {
 
         if (empty($name) || !$serviceAreaId) {
             Response::error('Sub-area name and Service Area ID are required', 400);
-        }
-
-        $role = strtolower($user['role'] ?? '');
-        $isLevel0 = (HierarchySecurityService::getHierarchyLevel($role) === 0 || $role === 'saas_admin');
-        if (!$isLevel0 && !HierarchySecurityService::canUseServiceArea((int)$user['user_id'], $tenantId ? (int)$tenantId : null, $serviceAreaId)) {
-            Response::error('Permission denied: Selected service area is outside your permitted zones.', 403);
-            return;
         }
 
         $db = Database::getConnection();
@@ -396,20 +368,18 @@ class ServiceAreaController {
 
     public static function updateSubArea(string $id): void {
         $user = AuthMiddleware::requireStaffAuth();
+        if (!HierarchySecurityService::isIspAdmin($user)) {
+            Response::error('Forbidden: Administrator permission required to update sub-areas.', 403);
+        }
         $tenantId = AuthMiddleware::getTenantId();
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
 
         $db = Database::getConnection();
-        $role = strtolower($user['role'] ?? '');
-        $isLevel0 = (HierarchySecurityService::getHierarchyLevel($role) === 0 || $role === 'saas_admin');
         $saStmt = $db->prepare("SELECT service_area_id FROM sub_areas WHERE sub_area_id = :id AND tenant_id = :tid LIMIT 1");
         $saStmt->execute(['id' => $id, 'tid' => $tenantId]);
         $parentAreaId = $saStmt->fetchColumn();
         if ($parentAreaId === false) {
             Response::error('Sub-area not found', 404);
-        }
-        if (!$isLevel0 && !HierarchySecurityService::canUseServiceArea((int)$user['user_id'], $tenantId ? (int)$tenantId : null, $parentAreaId)) {
-            Response::error('Permission denied: Selected service area is outside your permitted zones.', 403);
         }
 
         $stmt = $db->prepare("UPDATE sub_areas SET name = :name, description = :desc WHERE sub_area_id = :id AND tenant_id = :tid");

@@ -37,6 +37,7 @@ const GlobalCustomersPage = lazy(() => import('./pages/GlobalCustomersPage'));
 const GlobalNetworkPage = lazy(() => import('./pages/GlobalNetworkPage'));
 const TenantDashboard = lazy(() => import('./pages/TenantDashboard'));
 const CustomersPage = lazy(() => import('./pages/CustomersPage'));
+const HighTrafficUsersPage = lazy(() => import('./pages/HighTrafficUsersPage'));
 const CustomerDetailPage = lazy(() => import('./pages/CustomerDetailPage'));
 const EditCustomerPage = lazy(() => import('./pages/EditCustomerPage'));
 const ISPsListPage = lazy(() => import('./pages/ISPsListPage'));
@@ -50,7 +51,6 @@ const MikroTikPage = lazy(() => import('./pages/MikroTikPage'));
 const OltPage = lazy(() => import('./pages/OltPage'));
 const OltDetailPage = lazy(() => import('./pages/OltDetailPage'));
 const PackageCopyPage = lazy(() => import('./pages/PackageCopyPage'));
-const PlaceholderPage = lazy(() => import('./pages/PlaceholderPage'));
 const PppoeLogsPage = lazy(() => import('./pages/PppoeLogsPage'));
 const ChangePasswordPage = lazy(() => import('./pages/ChangePasswordPage'));
 const SaaSProfilePage = lazy(() => import('./pages/SaaSProfilePage'));
@@ -95,8 +95,41 @@ const CustomerTicketPage = lazy(() => import('./pages/CustomerTicketPage'));
 const CustomerReportPage = lazy(() => import('./pages/CustomerReportPage'));
 const CustomerPaymentCallbackPage = lazy(() => import('./pages/CustomerPaymentCallbackPage'));
 const PublicTopupPage = lazy(() => import('./pages/PublicTopupPage'));
+const HotspotPortalPage = lazy(() => import('./pages/HotspotPortalPage'));
+const HotspotCardGeneratorPage = lazy(() => import('./pages/HotspotCardGeneratorPage'));
+const HotspotCardSearchPage = lazy(() => import('./pages/HotspotCardSearchPage'));
+const HotspotCardPrintPage = lazy(() => import('./pages/HotspotCardPrintPage'));
+const HotspotSessionsPage = lazy(() => import('./pages/HotspotSessionsPage'));
+const HotspotLogsPage = lazy(() => import('./pages/HotspotLogsPage'));
+const HotspotSetupPage = lazy(() => import('./pages/HotspotSetupPage'));
 const MockGatewayCheckoutPage = lazy(() => import('./pages/MockGatewayCheckoutPage'));
 const LandingPage = lazy(() => import('./pages/LandingPage'));
+
+function HotspotPermissionGuard({
+  perm,
+  children,
+}: {
+  perm: 'search' | 'generate' | 'print' | 'manage';
+  children: React.ReactElement;
+}) {
+  const { isLevel0, hotspotManage, hotspotGenerateCard, hotspotPrint } = usePermissions();
+  const allowed =
+    isLevel0 ||
+    (perm === 'manage' && hotspotManage) ||
+    (perm === 'generate' && hotspotGenerateCard) ||
+    (perm === 'print' && (hotspotPrint || hotspotGenerateCard)) ||
+    (perm === 'search' && (hotspotManage || hotspotGenerateCard || hotspotPrint));
+  if (!allowed) {
+    return (
+      <ErrorPage
+        status={403}
+        title="Access denied"
+        message="You don't have permission to access this Hotspot module."
+      />
+    );
+  }
+  return children;
+}
 
 function RouteLoadingFallback() {
   return (
@@ -253,6 +286,7 @@ function AppContent() {
       <Route path="/p/:tenantId/:q" element={<PublicTopupPage />} />
       <Route path="/expired" element={<PublicTopupPage />} />
       <Route path="/expired/:tenantId" element={<PublicTopupPage />} />
+      <Route path="/hotspot-portal/:tenantId/:deviceId" element={<HotspotPortalPage />} />
 
       {/* Customer portal: layout with sidebar + nested pages */}
       <Route
@@ -268,6 +302,7 @@ function AppContent() {
         <Route index element={<Navigate to="/customer/dashboard" replace />} />
         <Route path="dashboard" element={<CustomerDashboardPage />} />
         <Route path="pay-bill" element={<CustomerPayBillPage />} />
+        <Route path="invoices" element={<CustomerPaymentHistoryPage />} />
         <Route path="payment-history" element={<CustomerPaymentHistoryPage />} />
         <Route path="ticket" element={<CustomerTicketPage />} />
         <Route path="report" element={<CustomerReportPage />} />
@@ -278,12 +313,12 @@ function AppContent() {
   return (
     <BrowserRouter>
       <div className="h-screen flex flex-col overflow-hidden">
-        <main className="flex-1 flex flex-col min-h-0 overflow-y-auto overflow-x-hidden">
+        <div className="flex-1 flex flex-col min-h-0 overflow-y-auto overflow-x-hidden">
           <Suspense fallback={<RouteLoadingFallback />}>
           {surface === 'landing' ? (
             <Routes>
               <Route path="/" element={<LandingPage />} />
-              <Route path="/promo-reel" element={<Suspense fallback={<div className="min-h-screen bg-[#040711]" />}><PromoReelPage /></Suspense>} />
+              <Route path="/promo-reel" element={<Suspense fallback={<div className="min-h-screen bg-[#040711] flex items-center justify-center"><div className="w-8 h-8 rounded-full border-2 border-slate-700 border-t-blue-500 animate-spin" /></div>}><PromoReelPage /></Suspense>} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           ) : surface === 'pay' ? (
@@ -294,6 +329,7 @@ function AppContent() {
               <Route path="/p/:tenantId/:q" element={<PublicTopupPage />} />
               <Route path="/expired" element={<PublicTopupPage />} />
               <Route path="/expired/:tenantId" element={<PublicTopupPage />} />
+              <Route path="/hotspot-portal/:tenantId/:deviceId" element={<HotspotPortalPage />} />
               {customerRoutes}
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
@@ -301,7 +337,7 @@ function AppContent() {
             <Routes>
               {/* App / Local Public & Auth routes */}
               <Route path="/landing" element={<LandingPage />} />
-              <Route path="/promo-reel" element={<Suspense fallback={<div className="min-h-screen bg-[#040711]" />}><PromoReelPage /></Suspense>} />
+              <Route path="/promo-reel" element={<Suspense fallback={<div className="min-h-screen bg-[#040711] flex items-center justify-center"><div className="w-8 h-8 rounded-full border-2 border-slate-700 border-t-blue-500 animate-spin" /></div>}><PromoReelPage /></Suspense>} />
               <Route path="/terms" element={<LegalPolicyPage />} />
               <Route path="/privacy" element={<LegalPolicyPage />} />
               <Route path="/refund-policy" element={<LegalPolicyPage />} />
@@ -322,6 +358,7 @@ function AppContent() {
                   <Route path="/p/:tenantId/:q" element={<PublicTopupPage />} />
                   <Route path="/expired" element={<PublicTopupPage />} />
                   <Route path="/expired/:tenantId" element={<PublicTopupPage />} />
+                  <Route path="/hotspot-portal/:tenantId/:deviceId" element={<HotspotPortalPage />} />
                   <Route path="/customer/payment-callback" element={<CustomerPaymentCallbackPage />} />
                   <Route path="/payments/simulator" element={<MockGatewayCheckoutPage />} />
                 </>
@@ -374,6 +411,8 @@ function AppContent() {
               <Route path="pppoe-logs" element={<PppoeLogsPage />} />
               <Route path="customers" element={<Navigate to="/dashboard/customers/all" replace />} />
               <Route path="customers/pppoe-logs" element={<Navigate to="/dashboard/pppoe-logs" replace />} />
+              <Route path="customers/expiring-soon" element={<Navigate to="/dashboard/billing/expire-7-days" replace />} />
+              <Route path="customers/high-traffic" element={<HighTrafficUsersPage />} />
               <Route path="customers/task-logs/:customerId" element={<CustomerLogsPage />} />
               <Route path="customers/logs/:customerId" element={<CustomerLogsPage />} />
               <Route path="customers/:type" element={<CustomersPage />} />
@@ -386,11 +425,13 @@ function AppContent() {
               <Route path="billing" element={<Navigate to="/dashboard/billing/all" replace />} />
               <Route path="sms/:type" element={<FeatureGuard feature="sms"><AgentRestrictedGuard><SMSPage /></AgentRestrictedGuard></FeatureGuard>} />
               <Route path="sms" element={<FeatureGuard feature="sms"><AgentRestrictedGuard><Navigate to="/dashboard/sms/send" replace /></AgentRestrictedGuard></FeatureGuard>} />
-              <Route path="hotspot/card-search" element={<FeatureGuard feature="hotspot"><PlaceholderPage title="Card Search" description="Search for hotspot cards by card number, username, or other criteria." /></FeatureGuard>} />
-              <Route path="hotspot/card-generator" element={<FeatureGuard feature="hotspot"><PlaceholderPage title="Card Generator" description="Generate new hotspot access cards with customizable validity periods and data limits." /></FeatureGuard>} />
-              <Route path="hotspot/card-print" element={<FeatureGuard feature="hotspot"><PlaceholderPage title="Card Print" description="Print hotspot access cards with QR codes and credentials." /></FeatureGuard>} />
-              <Route path="hotspot/online" element={<FeatureGuard feature="hotspot"><PlaceholderPage title="Hotspot Online Customers" description="View all currently active hotspot sessions and connected users." /></FeatureGuard>} />
-              <Route path="hotspot/offline" element={<FeatureGuard feature="hotspot"><PlaceholderPage title="Hotspot Offline Customers" description="View all disconnected hotspot users and session history." /></FeatureGuard>} />
+              <Route path="hotspot/card-search" element={<FeatureGuard feature="hotspot"><HotspotPermissionGuard perm="search"><HotspotCardSearchPage /></HotspotPermissionGuard></FeatureGuard>} />
+              <Route path="hotspot/card-generator" element={<FeatureGuard feature="hotspot"><HotspotPermissionGuard perm="generate"><HotspotCardGeneratorPage /></HotspotPermissionGuard></FeatureGuard>} />
+              <Route path="hotspot/card-print" element={<FeatureGuard feature="hotspot"><HotspotPermissionGuard perm="print"><HotspotCardPrintPage /></HotspotPermissionGuard></FeatureGuard>} />
+              <Route path="hotspot/online" element={<FeatureGuard feature="hotspot"><HotspotPermissionGuard perm="manage"><HotspotSessionsPage mode="online" /></HotspotPermissionGuard></FeatureGuard>} />
+              <Route path="hotspot/offline" element={<FeatureGuard feature="hotspot"><HotspotPermissionGuard perm="manage"><HotspotSessionsPage mode="offline" /></HotspotPermissionGuard></FeatureGuard>} />
+              <Route path="hotspot/logs" element={<FeatureGuard feature="hotspot"><HotspotPermissionGuard perm="manage"><HotspotLogsPage /></HotspotPermissionGuard></FeatureGuard>} />
+              <Route path="hotspot/setup" element={<FeatureGuard feature="hotspot"><AdminOnlyGuard><HotspotSetupPage /></AdminOnlyGuard></FeatureGuard>} />
               <Route path="my-packages" element={<MyPackagesPage />} />
               <Route path="reseller" element={<FeatureGuard feature="reseller"><AgentRestrictedGuard><ResellerPage /></AgentRestrictedGuard></FeatureGuard>} />
               <Route path="topup-balance" element={<TopupBalancePage />} />
@@ -469,7 +510,7 @@ function AppContent() {
             </Routes>
           )}
           </Suspense>
-        </main>
+        </div>
       </div>
     </BrowserRouter>
   );

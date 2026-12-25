@@ -129,7 +129,12 @@ try {
         } else {
             $rStmt = $db->query("SELECT network_device_id, device_name, management_ip, status FROM network_devices WHERE device_type = 'router' ORDER BY network_device_id ASC");
         }
-        $routers = $rStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        $routers = array_map(static function ($r) use ($isLevel0) {
+            if (!$isLevel0) {
+                $r['management_ip'] = null;
+            }
+            return $r;
+        }, $rStmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
 
         // Apply filters (known customer ownership, router selector)
         $targetRouterId = $_GET['router_id'] ?? null;

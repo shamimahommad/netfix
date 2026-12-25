@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   RefreshCw,
@@ -164,18 +164,36 @@ export default function OltDetailPage() {
     }
   };
 
+  const syncPollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const syncPollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (syncPollIntervalRef.current) clearInterval(syncPollIntervalRef.current);
+      if (syncPollTimeoutRef.current) clearTimeout(syncPollTimeoutRef.current);
+    };
+  }, []);
+
   const startSyncPolling = () => {
     if (!id) return;
-    const pollInterval = setInterval(async () => {
+    if (syncPollIntervalRef.current) clearInterval(syncPollIntervalRef.current);
+    if (syncPollTimeoutRef.current) clearTimeout(syncPollTimeoutRef.current);
+
+    syncPollIntervalRef.current = setInterval(async () => {
       try {
         const statusRes = await networkService.getSyncStatus(id);
+        if (!isMountedRef.current) return;
         if (statusRes?.success && statusRes.data) {
           const job = statusRes.data;
           if (job.step) {
             setBgStepMessage(job.step);
           }
           if (job.status === 'completed') {
-            clearInterval(pollInterval);
+            if (syncPollIntervalRef.current) clearInterval(syncPollIntervalRef.current);
+            if (syncPollTimeoutRef.current) clearTimeout(syncPollTimeoutRef.current);
             setIsSyncing(false);
             setIsSyncMinimized(false);
             setBgStepMessage(null);
@@ -184,7 +202,8 @@ export default function OltDetailPage() {
             toast.success(`OLT synchronized successfully with hardware${dur}! (${count} ONUs processed)`);
             await loadAllData();
           } else if (job.status === 'failed') {
-            clearInterval(pollInterval);
+            if (syncPollIntervalRef.current) clearInterval(syncPollIntervalRef.current);
+            if (syncPollTimeoutRef.current) clearTimeout(syncPollTimeoutRef.current);
             setIsSyncing(false);
             setIsSyncMinimized(false);
             setBgStepMessage(null);
@@ -198,8 +217,8 @@ export default function OltDetailPage() {
     }, 2000);
 
     // Timeout safety after 4 minutes
-    setTimeout(() => {
-      clearInterval(pollInterval);
+    syncPollTimeoutRef.current = setTimeout(() => {
+      if (syncPollIntervalRef.current) clearInterval(syncPollIntervalRef.current);
     }, 240000);
   };
 

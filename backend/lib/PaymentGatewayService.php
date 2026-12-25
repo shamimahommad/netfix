@@ -93,7 +93,7 @@ class PaymentGatewayService {
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
         curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
         curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
-        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
 
         $isJson = false;
         foreach ($headers as $h) {
@@ -156,16 +156,35 @@ class PaymentGatewayService {
     // 1. bKash Tokenized Checkout v1.2.0-beta
     // ==========================================
 
+    private static function isAllowedGatewayContextRoot(string $root, array $allowedSuffixes): bool {
+        $parsed = parse_url($root);
+        if (!$parsed || strtolower((string)($parsed['scheme'] ?? '')) !== 'https') {
+            return false;
+        }
+        $host = strtolower((string)($parsed['host'] ?? ''));
+        if ($host === '') {
+            return false;
+        }
+        foreach ($allowedSuffixes as $suffix) {
+            if ($host === $suffix || str_ends_with($host, '.' . $suffix)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static function bkashBaseUrl(bool $isSandbox, ?string $customContextRoot = null): string {
         if (!empty($customContextRoot)) {
             $root = rtrim(trim($customContextRoot), '/');
-            if (strpos($root, '/tokenized/checkout') !== false) {
-                return $root;
+            if (self::isAllowedGatewayContextRoot($root, ['bka.sh'])) {
+                if (strpos($root, '/tokenized/checkout') !== false) {
+                    return $root;
+                }
+                if (strpos($root, '/v1.2.0-beta') !== false) {
+                    return $root . '/tokenized/checkout';
+                }
+                return $root . '/v1.2.0-beta/tokenized/checkout';
             }
-            if (strpos($root, '/v1.2.0-beta') !== false) {
-                return $root . '/tokenized/checkout';
-            }
-            return $root . '/v1.2.0-beta/tokenized/checkout';
         }
         return $isSandbox 
             ? 'https://tokenized.sandbox.bka.sh/v1.2.0-beta/tokenized/checkout' 
@@ -448,11 +467,28 @@ class PaymentGatewayService {
         $status = $res['data']['status'] ?? '';
 
         if ($status === 'VALID' || $status === 'VALIDATED') {
+            $respTranId = trim((string)($res['data']['tran_id'] ?? ''));
+            $respCurrency = strtoupper(trim((string)($res['data']['currency'] ?? 'BDT')));
+            if ($tranId !== '' && $respTranId !== '' && !hash_equals($tranId, $respTranId)) {
+                return [
+                    'success' => false,
+                    'message' => 'SSLCommerz transaction ID mismatch',
+                    'data' => $res['data'],
+                ];
+            }
+            if ($respCurrency !== 'BDT') {
+                return [
+                    'success' => false,
+                    'message' => 'Invalid SSLCommerz currency',
+                    'data' => $res['data'],
+                ];
+            }
+            $bankTranId = trim((string)($res['data']['bank_tran_id'] ?? ''));
             return [
                 'success' => true,
-                'trxID' => $res['data']['bank_tran_id'] ?? $tranId,
+                'trxID' => $bankTranId !== '' ? $bankTranId : $tranId,
                 'val_id' => $valId,
-                'tran_id' => $tranId,
+                'tran_id' => $respTranId !== '' ? $respTranId : $tranId,
                 'amount' => (float)($res['data']['amount'] ?? $amount),
                 'card_type' => $res['data']['card_type'] ?? 'ONLINE',
                 'data' => $res['data'],
@@ -473,10 +509,12 @@ class PaymentGatewayService {
     public static function surjopayBaseUrl(bool $isSandbox, ?string $customContextRoot = null): string {
         if (!empty($customContextRoot)) {
             $root = rtrim(trim($customContextRoot), '/');
-            if (strpos($root, '/api') !== false) {
-                return $root;
+            if (self::isAllowedGatewayContextRoot($root, ['shurjopayment.com'])) {
+                if (strpos($root, '/api') !== false) {
+                    return $root;
+                }
+                return $root . '/api';
             }
-            return $root . '/api';
         }
         return $isSandbox ? 'https://sandbox.shurjopayment.com/api' : 'https://engine.shurjopayment.com/api';
     }
@@ -744,8 +782,20 @@ class PaymentGatewayService {
         $paymentId = $orderRef;
         $gatewayError = null;
 
+        $appEnv = strtolower(getenv('APP_ENV') ?: 'development');
+        $isLiveEnvironment = ($appEnv === 'production' || $appEnv === 'live');
+        $isAdminTest = (($extra['flow'] ?? '') === 'saas_admin_test');
+        $appKeyVal = trim((string)($settings['app_key'] ?? ''));
+        $isPlaceholderSandbox = $isSandbox && (
+            $appKeyVal === '' ||
+            (bool)preg_match('/^(sandbox|test|demo|your_|sample)/i', $appKeyVal)
+        );
+
+        // Skip slow unreachable external sandbox call in local dev when sandbox uses placeholder credentials
+        $skipRemoteForFastSim = $isSandbox && !$isLiveEnvironment && $isPlaceholderSandbox;
+
         // Attempt real gateway API
-        if ($gw === 'bkash') {
+        if (!$skipRemoteForFastSim && $gw === 'bkash') {
             $bkRes = self::bkashCreatePayment($settings, $amount, $orderRef, $callbackUrl, $custInfo['phone']);
             if ($bkRes['success']) {
                 $redirectUrl = $bkRes['bkashURL'];
@@ -753,7 +803,7 @@ class PaymentGatewayService {
             } else {
                 $gatewayError = $bkRes['message'] ?? 'bKash API request failed';
             }
-        } else if ($gw === 'ssl') {
+        } else if (!$skipRemoteForFastSim && $gw === 'ssl') {
             $sslRes = self::sslInitPayment(
                 $settings,
                 $amount,
@@ -769,7 +819,7 @@ class PaymentGatewayService {
             } else {
                 $gatewayError = $sslRes['message'] ?? 'SSLCommerz payment initialization failed';
             }
-        } else if ($gw === 'surjopay') {
+        } else if (!$skipRemoteForFastSim && $gw === 'surjopay') {
             $prefix = !empty($settings['app_key']) ? trim($settings['app_key']) : 'NOK';
             $spOrderId = $prefix . date('ymdHis') . rand(10, 99);
             $delim = strpos($callbackUrl, '?') !== false ? '&' : '?';
@@ -817,10 +867,6 @@ class PaymentGatewayService {
         // The interactive simulator is strictly restricted to Sandbox mode.
         // For SaaS Admin testing in sandbox mode, fallback to simulator allows end-to-end testing.
         // In Live mode (is_sandbox = 0), simulator is NEVER shown.
-        $appEnv = strtolower(getenv('APP_ENV') ?: 'development');
-        $isLiveEnvironment = ($appEnv === 'production' || $appEnv === 'live');
-        $isAdminTest = (($extra['flow'] ?? '') === 'saas_admin_test');
-
         if ($isSandbox && (!$isLiveEnvironment || $isAdminTest)) {
             $simulatorUrl = "/payments/simulator?intent_id={$intentId}&tenant_id={$tenantId}&gateway={$gw}&amount={$amount}&ref={$orderRef}&paymentID={$paymentId}&callback=" . urlencode($callbackUrl);
 
@@ -860,17 +906,21 @@ class PaymentGatewayService {
         array $rawResponse = [],
         bool $runMikrotikSync = true
     ): array {
+        $trxLockKey = $trxId !== '' ? ('pgw_trx_' . md5($tenantId . '|' . $trxId)) : '';
+        if ($trxLockKey !== '') {
+            $lkStmt = $db->prepare("SELECT GET_LOCK(:lk, 8)");
+            $lkStmt->execute(['lk' => $trxLockKey]);
+        }
         $db->beginTransaction();
 
         try {
             // 1. Find and lock intent row to guarantee single-settlement under concurrent callbacks
             $stmtIntent = $db->prepare("SELECT * FROM payment_intents 
-                WHERE (gateway_payment_id = :gpid OR transaction_ref = :ref OR id = :iid) 
+                WHERE (gateway_payment_id = :gpid OR transaction_ref = :ref) 
                 AND tenant_id = :tid LIMIT 1 FOR UPDATE");
             $stmtIntent->execute([
                 'gpid' => $gatewayPaymentId,
                 'ref' => $trxId,
-                'iid' => is_numeric($gatewayPaymentId) ? (int)$gatewayPaymentId : 0,
                 'tid' => $tenantId,
             ]);
             $intent = $stmtIntent->fetch();
@@ -892,14 +942,6 @@ class PaymentGatewayService {
                         $db->prepare("UPDATE payment_intents SET status = 'completed' WHERE id = :id")->execute(['id' => $intent['id']]);
                     }
                     $db->commit();
-
-            if ($isCustomerWalletTopup && !empty($customerWalletTopupResult['auto_renew']['renewed']) && $runMikrotikSync) {
-                try {
-                    $mikrotikResult = MikrotikSyncService::renewCustomer($db, (int)$customerId);
-                } catch (\Throwable $mke) {
-                    $mikrotikResult = ['success' => false, 'message' => $mke->getMessage()];
-                }
-            }
                     return [
                         'success' => true,
                         'already_settled' => true,
@@ -950,6 +992,7 @@ class PaymentGatewayService {
             $isCustomerWalletTopup = ($flow === 'customer_wallet_topup' || ($flow === 'public_topup' && ($intentMeta['type'] ?? '') === 'customer_wallet'));
             $isSaasSubscription = ($flow === 'saas_subscription');
             $isSmsCreditTopup = ($flow === 'sms_credit_topup');
+            $isHotspotPurchase = ($flow === 'hotspot_purchase');
 
             // 2a. Handle SaaS Subscription Invoice Online Payment (ISP -> SaaS Platform)
             if ($isSaasSubscription) {
@@ -994,13 +1037,6 @@ class PaymentGatewayService {
 
                 $db->commit();
 
-            if ($isCustomerWalletTopup && !empty($customerWalletTopupResult['auto_renew']['renewed']) && $runMikrotikSync) {
-                try {
-                    $mikrotikResult = MikrotikSyncService::renewCustomer($db, (int)$customerId);
-                } catch (\Throwable $mke) {
-                    $mikrotikResult = ['success' => false, 'message' => $mke->getMessage()];
-                }
-            }
                 return [
                     'success' => true,
                     'message' => 'SaaS subscription invoice paid and account updated',
@@ -1044,13 +1080,6 @@ class PaymentGatewayService {
 
                 $db->commit();
 
-            if ($isCustomerWalletTopup && !empty($customerWalletTopupResult['auto_renew']['renewed']) && $runMikrotikSync) {
-                try {
-                    $mikrotikResult = MikrotikSyncService::renewCustomer($db, (int)$customerId);
-                } catch (\Throwable $mke) {
-                    $mikrotikResult = ['success' => false, 'message' => $mke->getMessage()];
-                }
-            }
                 return [
                     'success' => true,
                     'message' => 'SMS wallet credited successfully',
@@ -1058,6 +1087,76 @@ class PaymentGatewayService {
                     'amount' => $amount,
                     'sms_balance' => $afterBal,
                     'flow' => 'sms_credit_topup',
+                ];
+            }
+
+            // 2b-2. Handle Captive Portal Hotspot Voucher / Package Purchase
+            if ($isHotspotPurchase) {
+                require_once __DIR__ . '/HotspotService.php';
+                $orderRef = trim((string)($intentMeta['order_ref'] ?? $existingOrderRef ?? $transRef));
+                $stmtTrxHs = $db->prepare("INSERT INTO transactions 
+                    (tenant_id, customer_id, transaction_ref, transaction_type, amount, method, initiator_user_id, initiator_role, description, metadata)
+                    VALUES (:tid, NULL, :ref, 'GATEWAY_PAYMENT', :amt, :method, 0, 'hotspot_portal', :desc, :meta)");
+                $stmtTrxHs->execute([
+                    'tid' => $tenantId,
+                    'ref' => $transRef,
+                    'amt' => $amount,
+                    'method' => $gateway,
+                    'desc' => strtoupper($gateway) . " Hotspot Package Purchase (Order: {$orderRef})",
+                    'meta' => json_encode($mergedMeta),
+                ]);
+                $hsFulfill = HotspotService::fulfillPortalOrder($db, $tenantId, $orderRef, $gateway, $transRef, $amount, false);
+                $db->commit();
+
+                if ($runMikrotikSync && !empty($hsFulfill['success']) && empty($hsFulfill['already_settled'])) {
+                    try {
+                        $hsDeviceId = (int)($intentMeta['network_device_id'] ?? 0);
+                        $hsPkgId = (int)($intentMeta['access_profile_id'] ?? 0);
+                        if ($hsDeviceId > 0 && !empty($hsFulfill['voucher_code'])) {
+                            $rSt = $db->prepare("SELECT * FROM network_devices WHERE network_device_id = :did AND tenant_id = :tid LIMIT 1");
+                            $rSt->execute(['did' => $hsDeviceId, 'tid' => $tenantId]);
+                            $rRow = $rSt->fetch(PDO::FETCH_ASSOC);
+                            $pSt = $db->prepare("SELECT * FROM access_profiles WHERE access_profile_id = :pid LIMIT 1");
+                            $pSt->execute(['pid' => $hsPkgId]);
+                            $pRow = $pSt->fetch(PDO::FETCH_ASSOC) ?: [];
+                            if ($rRow) {
+                                $hsApi = MikrotikSyncService::connect($rRow, 4);
+                                if ($hsApi) {
+                                    try {
+                                        $profName = HotspotService::ensureHotspotProfileOnRouter($hsApi, $pRow);
+                                        $vDays = (int)($pRow['validity_days'] ?? 1);
+                                        $vHours = (int)($pRow['validity_hours'] ?? 0);
+                                        $dMb = (($pRow['data_volume_type'] ?? 'unlimited') === 'gb' && !empty($pRow['data_volume_gb']))
+                                            ? (int)$pRow['data_volume_gb'] * 1024
+                                            : 0;
+                                        HotspotService::upsertHotspotUserOnRouter(
+                                            $hsApi,
+                                            (string)$hsFulfill['voucher_code'],
+                                            (string)$hsFulfill['voucher_code'],
+                                            $profName,
+                                            HotspotService::formatLimitUptime($vDays, $vHours),
+                                            HotspotService::formatLimitBytes($dMb),
+                                            false,
+                                            "MUGDHO-HS Portal | {$orderRef}"
+                                        );
+                                    } finally {
+                                        $hsApi->disconnect();
+                                    }
+                                }
+                            }
+                        }
+                    } catch (\Throwable $hsSyncErr) {
+                        error_log('Hotspot portal router push notice: ' . $hsSyncErr->getMessage());
+                    }
+                }
+
+                return [
+                    'success' => true,
+                    'message' => 'Hotspot package activated',
+                    'trxID' => $transRef,
+                    'amount' => $amount,
+                    'flow' => 'hotspot_purchase',
+                    'voucher_code' => $hsFulfill['voucher_code'] ?? null,
                 ];
             }
 
@@ -1180,6 +1279,34 @@ class PaymentGatewayService {
                     }
                 }
 
+                // Validate paid amount against settling invoice(s) or active package price to prevent partial-amount full renewal
+                $expectedDue = 0.0;
+                foreach ($settlingInvoices as $sInv) {
+                    $invBal = (float)($sInv['balance_due'] > 0 ? $sInv['balance_due'] : ($sInv['total_amount'] ?? 0));
+                    $expectedDue += $invBal;
+                }
+                if ($expectedDue <= 0.0) {
+                    $stmtPkgPrice = $db->prepare("SELECT ap.price FROM customer_services cs LEFT JOIN access_profiles ap ON ap.access_profile_id = cs.access_profile_id WHERE cs.customer_id = :cid AND cs.tenant_id = :tid ORDER BY cs.customer_service_id DESC LIMIT 1");
+                    $stmtPkgPrice->execute(['cid' => $customerId, 'tid' => $tenantId]);
+                    $expectedDue = (float)($stmtPkgPrice->fetchColumn() ?: 0.0);
+                }
+
+                if ($expectedDue > 0 && ($amount + 0.01) < $expectedDue) {
+                    // Underpayment: safely credit customer prepaid wallet instead of clearing invoices or extending 30 days
+                    require_once __DIR__ . '/CustomerWalletService.php';
+                    $customerWalletTopupResult = CustomerWalletService::topupCustomerWallet(
+                        $db,
+                        $tenantId,
+                        (int)$customerId,
+                        $amount,
+                        'online_topup',
+                        0,
+                        $transRef,
+                        strtoupper($gateway) . " Partial Payment Credited to Wallet (Ref: {$transRef})",
+                        false
+                    );
+                    $isCustomerWalletTopup = true;
+                } else {
                 // Clear pending/overdue invoices
                 if ($invoiceId) {
                     $stmtInv = $db->prepare("UPDATE invoices 
@@ -1327,17 +1454,14 @@ class PaymentGatewayService {
                 }
 
                 if ($splitTargetInvId && empty($skipSplitInvoiceIds[(int)$splitTargetInvId])) {
-                    try {
-                        require_once __DIR__ . '/../services/PaymentSplitService.php';
-                        $splitEngine = new PaymentSplitService($db);
-                        $splitResult = $splitEngine->processCustomerPayment($splitTargetInvId, $amount, $gateway, [
-                            'trx_id' => $transRef,
-                            'gateway' => $gateway,
-                            'payment_id' => $gatewayPaymentId,
-                        ]);
-                    } catch (\Throwable $se) {
-                        error_log("PaymentSplitService integration notice: " . $se->getMessage());
-                    }
+                    require_once __DIR__ . '/../services/PaymentSplitService.php';
+                    $splitEngine = new PaymentSplitService($db);
+                    $splitResult = $splitEngine->processCustomerPayment($splitTargetInvId, $amount, $gateway, [
+                        'trx_id' => $transRef,
+                        'gateway' => $gateway,
+                        'payment_id' => $gatewayPaymentId,
+                    ]);
+                }
                 }
             }
 
@@ -1396,6 +1520,12 @@ class PaymentGatewayService {
                 'success' => false,
                 'message' => 'Payment settlement failed. Please try again later.',
             ];
+        } finally {
+            if ($trxLockKey !== '') {
+                try {
+                    $db->prepare("SELECT RELEASE_LOCK(:lk)")->execute(['lk' => $trxLockKey]);
+                } catch (\Throwable $ignore) {}
+            }
         }
     }
 

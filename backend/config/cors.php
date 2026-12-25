@@ -22,15 +22,14 @@ function handleCors(): void {
     $allowedOriginsRaw = getenv('CORS_ALLOWED_ORIGINS') ?: ($_ENV['CORS_ALLOWED_ORIGINS'] ?? '');
     $frontendUrl = getenv('FRONTEND_URL') ?: ($_ENV['FRONTEND_URL'] ?? '');
 
-    // Only trust X-Forwarded-* headers when REMOTE_ADDR is a local/private reverse proxy
+    // Only trust X-Forwarded-* headers when REMOTE_ADDR is an explicitly configured trusted proxy (or loopback)
     $remoteAddr = (string)($_SERVER['REMOTE_ADDR'] ?? '');
-    $isTrustedProxy = $remoteAddr !== '' && (
-        in_array($remoteAddr, ['127.0.0.1', '::1'], true) ||
-        filter_var($remoteAddr, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false
-    );
+    $trustedProxiesEnv = getenv('TRUSTED_PROXIES') ?: ($_ENV['TRUSTED_PROXIES'] ?? '127.0.0.1,::1');
+    $trustedProxyList = array_values(array_filter(array_map('trim', explode(',', $trustedProxiesEnv))));
+    $isTrustedProxy = $remoteAddr !== '' && in_array($remoteAddr, $trustedProxyList, true);
 
-    $reqHost = $isTrustedProxy
-        ? trim((string)($_SERVER['HTTP_X_FORWARDED_HOST'] ?? $_SERVER['HTTP_HOST'] ?? ''))
+    $reqHost = $isTrustedProxy && !empty($_SERVER['HTTP_X_FORWARDED_HOST'])
+        ? trim((string)$_SERVER['HTTP_X_FORWARDED_HOST'])
         : trim((string)($_SERVER['HTTP_HOST'] ?? ''));
     // Reject malformed/multi-value host headers
     if (strpos($reqHost, ',') !== false) {
@@ -46,7 +45,7 @@ function handleCors(): void {
     if (!in_array($reqProto, ['http', 'https'], true)) {
         $reqProto = 'https';
     }
-    $reqBaseUrl = ($reqHostClean !== '') ? "{$reqProto}://{$reqHost}" : '';
+    $reqBaseUrl = ($reqHostClean !== '' && (!$isProd || ($frontendUrl === '' && $allowedOriginsRaw === ''))) ? "{$reqProto}://{$reqHost}" : '';
 
     $allowedOrigins = [];
     foreach (array_merge([$reqBaseUrl, $frontendUrl], explode(',', $allowedOriginsRaw)) as $item) {
@@ -58,7 +57,7 @@ function handleCors(): void {
             if (!empty($parsed['scheme']) && !empty($parsed['host']) && !in_array($parsed['host'], ['localhost', '127.0.0.1'], true) && !filter_var($parsed['host'], FILTER_VALIDATE_IP)) {
                 $rootHost = preg_replace('/^(www|app|pay|portal)\./i', '', $parsed['host']);
                 $port = !empty($parsed['port']) ? (':' . $parsed['port']) : '';
-                foreach ([$rootHost, "www.{$rootHost}", "app.{$rootHost}", "pay.{$rootHost}"] as $subHost) {
+                foreach ([$rootHost, "www.{$rootHost}", "app.{$rootHost}", "pay.{$rootHost}", "portal.{$rootHost}"] as $subHost) {
                     $allowedOrigins[] = "{$parsed['scheme']}://{$subHost}{$port}";
                     if ($parsed['scheme'] === 'http' && $port === '') {
                         $allowedOrigins[] = "https://{$subHost}";
