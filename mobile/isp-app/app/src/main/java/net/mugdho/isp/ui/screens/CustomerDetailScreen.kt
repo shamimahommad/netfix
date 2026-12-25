@@ -1206,51 +1206,54 @@ fun CustomerDetailScreen(
                         color = palette.mutedText
                     )
                     val s = remoteSession
-                    if (s == null) {
-                        Emerald3DPushButton(
-                            text = "Request Remote Access",
-                            isLoading = remoteBusy,
-                            palette = palette,
-                            onClick = {
-                                remoteBusy = true
-                                scope.launch {
-                                    when (val r = repository.requestRemoteRouter(customerSummary.customerId)) {
-                                        is ApiResult.Success -> {
-                                            remoteSession = if (r.data.active) r.data.session else null
-                                            remoteCodeInput = ""
-                                            onShowMessage("Request sent to client Mobile App.")
+                    if (s?.status != "verified") {
+                        if (s == null) {
+                            Emerald3DPushButton(
+                                text = "Request Remote Access",
+                                isLoading = remoteBusy,
+                                palette = palette,
+                                onClick = {
+                                    remoteBusy = true
+                                    scope.launch {
+                                        when (val r = repository.requestRemoteRouter(customerSummary.customerId)) {
+                                            is ApiResult.Success -> {
+                                                remoteSession = if (r.data.active) r.data.session else null
+                                                remoteCodeInput = ""
+                                                onShowMessage("Request sent to client Mobile App.")
+                                            }
+                                            is ApiResult.Error -> onShowMessage(r.message)
                                         }
-                                        is ApiResult.Error -> onShowMessage(r.message)
+                                        remoteBusy = false
                                     }
-                                    remoteBusy = false
                                 }
+                            )
+                        } else if (s.status == "requested") {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = palette.wellBg,
+                                border = BorderStroke(1.dp, palette.amberText.copy(alpha = 0.4f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Waiting for client approval on Home Wi-Fi...",
+                                    fontSize = 12.sp,
+                                    color = palette.amberText,
+                                    modifier = Modifier.padding(10.dp)
+                                )
                             }
-                        )
-                    } else if (s.status == "requested") {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = palette.wellBg,
-                            border = BorderStroke(1.dp, palette.amberText.copy(alpha = 0.4f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                        } else if (s.status == "approved" || s.status == "connected") {
                             Text(
-                                text = "Waiting for client approval on Home Wi-Fi...",
+                                text = "LAN Router: ${s.routerIp ?: "Detected"} • ${s.remainingSeconds / 60}m left",
                                 fontSize = 12.sp,
-                                color = palette.amberText,
-                                modifier = Modifier.padding(10.dp)
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.skyText
                             )
                         }
-                    } else if (s.status == "approved" || s.status == "connected") {
-                        Text(
-                            text = "LAN Router: ${s.routerIp ?: "Detected"} • ${s.remainingSeconds / 60}m left",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.skyText
-                        )
+
                         WebPortalInputBox(
                             value = remoteCodeInput,
                             onValueChange = { input -> remoteCodeInput = input.filter { it.isDigit() }.take(6) },
-                            placeholder = "Enter 6-digit code",
+                            placeholder = "Or enter 6-digit code",
                             leadingIcon = Icons.Rounded.Router,
                             palette = palette,
                             keyboardType = KeyboardType.Number,
@@ -1282,7 +1285,7 @@ fun CustomerDetailScreen(
                                 }
                             }
                         )
-                    } else if (s.status == "verified") {
+                    } else {
                         Text(
                             text = "Router ${s.routerIp ?: ""} (${if (s.tunnelConnected) "Tunnel Live" else "Reconnecting"})",
                             fontSize = 12.sp,

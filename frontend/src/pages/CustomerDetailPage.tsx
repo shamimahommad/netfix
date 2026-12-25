@@ -1,6 +1,22 @@
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import {
+  Clock,
+  Cpu,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  Globe,
+  KeyRound,
+  Router,
+  Save,
+  ShieldCheck,
+  Smartphone,
+  User as LucideUser,
+  Wifi,
+  X,
+} from 'lucide-react';
 import Swal from 'sweetalert2';
 import { escapeHtml } from '@/lib/swal';
 import { customersService } from '@/services/customers.service';
@@ -370,6 +386,7 @@ export default function CustomerDetailPage() {
     routerPassword: '',
   });
   const [isSavingRouter, setIsSavingRouter] = useState(false);
+  const [showRouterPassword, setShowRouterPassword] = useState(false);
   const [remoteRouterState, setRemoteRouterState] = useState<{
     active: boolean;
     session: any | null;
@@ -1830,88 +1847,96 @@ export default function CustomerDetailPage() {
         <ModernCustomerView {...sharedViewProps} />
       )}
 
-      {/* Router Login Modal */}
-      {isRouterModalOpen && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="rounded-2xl bg-white/95 dark:bg-slate-800/95 backdrop-blur-lg shadow-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto border border-sky-200/80 dark:border-slate-600">
-            <div className="p-4 border-b border-sky-200/60 dark:border-slate-600 flex justify-between items-center bg-sky-50/80 dark:bg-sky-900/20 rounded-t-2xl">
-              <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <span className="p-1.5 rounded-lg bg-sky-100 dark:bg-sky-900/40">
-                  <KeyIcon className="w-5 h-5 text-sky-600 dark:text-teal-400" />
-                </span>
-                Customer Router Details
-              </h3>
+      {/* Router Login & Remote Access Modal */}
+      {isRouterModalOpen && createPortal(
+        <div
+          className="fixed inset-0 z-[10000] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+          onClick={() => !isSavingRouter && setIsRouterModalOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-2xl flex flex-col max-h-[84dvh] my-auto overflow-hidden"
+          >
+            {/* Compact Header */}
+            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 bg-white dark:bg-slate-900 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/60 border border-blue-100 dark:border-blue-900/50 flex items-center justify-center shrink-0">
+                  <Router className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate">
+                    Customer Router Details
+                  </h3>
+                </div>
+              </div>
               <button
-                onClick={() => {
-                  setIsRouterModalOpen(false);
-                }}
-                className="p-2 hover:bg-red-100 dark:hover:bg-red-900/30 rounded-lg transition-all duration-300 hover:scale-110"
+                type="button"
+                onClick={() => setIsRouterModalOpen(false)}
+                aria-label="Close modal"
+                className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition-colors shrink-0"
               >
-                <XMarkIcon className="w-5 h-5 text-gray-600 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400" />
+                <X className="w-4 h-4" />
               </button>
             </div>
-            
-            <div className="p-6 space-y-4">
-              {/* Remote Customer App Home Wi-Fi Tunnel Section */}
+
+            {/* Compact Body */}
+            <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-3">
+              {/* 1. Compact Customer App Remote Access Card */}
               {pppoeRemoteRouter && (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/90 dark:bg-slate-900/60 p-4 space-y-3">
+                <div className="bg-slate-50/80 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 rounded-xl p-3 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                      Via Customer App (Home Wi-Fi Tunnel)
-                    </div>
+                    <span className="text-xs font-bold text-slate-800 dark:text-slate-100 inline-flex items-center gap-1.5 min-w-0 truncate">
+                      <Smartphone className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <span className="truncate">Via Customer App (6-Digit Code)</span>
+                    </span>
                     {(() => {
                       const s = remoteRouterState.session;
                       if (!remoteRouterState.active || !s) {
                         return (
-                          <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300">
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-200/80 text-slate-700 dark:bg-slate-800 dark:text-slate-300 shrink-0">
                             Ready
                           </span>
                         );
                       }
                       if (s.status === 'verified') {
                         return (
-                          <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
-                            {s.tunnelConnected ? 'Connected' : 'Verified'}
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shrink-0">
+                            {s.tunnelConnected ? 'Live' : 'Verified'}
                           </span>
                         );
                       }
                       if (s.status === 'approved' || s.status === 'connected') {
                         return (
-                          <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300">
-                            App Connected
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-500/15 text-blue-700 dark:text-blue-300 shrink-0">
+                            Connected
                           </span>
                         );
                       }
                       return (
-                        <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
-                          Waiting Customer
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 shrink-0">
+                          Waiting
                         </span>
                       );
                     })()}
                   </div>
 
-                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                    Request access so the customer taps <strong>Approve &amp; Connect</strong> in their Customer App on Home Wi-Fi, then enter their 6-digit code.
-                  </p>
+                  {(!remoteRouterState.active || remoteRouterState.session?.status !== 'verified') && (
+                    <div className="space-y-2">
+                      {(!remoteRouterState.active || !remoteRouterState.session) && (
+                        <button
+                          type="button"
+                          onClick={handleRequestRemoteRouter}
+                          disabled={isRemoteLoading}
+                          className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition-all active:scale-95 disabled:opacity-50"
+                        >
+                          <Wifi className="w-3.5 h-3.5" />
+                          <span>{isRemoteLoading ? 'Sending...' : 'Request Remote Access'}</span>
+                        </button>
+                      )}
 
-                  {(!remoteRouterState.active || !remoteRouterState.session) && (
-                    <div className="flex items-center justify-between gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={handleRequestRemoteRouter}
-                        disabled={isRemoteLoading}
-                        className="w-full px-4 py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-semibold transition-all disabled:opacity-50"
-                      >
-                        {isRemoteLoading ? 'Sending Request...' : 'Request Remote Access'}
-                      </button>
-                    </div>
-                  )}
-
-                  {remoteRouterState.active && remoteRouterState.session && (
-                    <div className="space-y-3 pt-1">
-                      {remoteRouterState.session.status === 'requested' && (
-                        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/40 text-xs text-amber-800 dark:text-amber-200">
-                          <span>Waiting for customer approval in App...</span>
+                      {remoteRouterState.active && remoteRouterState.session?.status === 'requested' && (
+                        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/40 text-[11px] text-amber-800 dark:text-amber-200">
+                          <span className="truncate">Waiting customer approval in App...</span>
                           <button
                             type="button"
                             onClick={handleCloseRemoteRouter}
@@ -1923,215 +1948,233 @@ export default function CustomerDetailPage() {
                         </div>
                       )}
 
-                      {(remoteRouterState.session.status === 'approved' || remoteRouterState.session.status === 'connected') && (
-                        <div className="space-y-2.5">
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
-                            <span>
-                              LAN Gateway: <strong>{remoteRouterState.session.routerIp || 'Detected'}</strong>
-                              {remoteRouterState.session.wifiSsid ? ` (${remoteRouterState.session.wifiSsid})` : ''}
+                      {remoteRouterState.active &&
+                        (remoteRouterState.session?.status === 'approved' ||
+                          remoteRouterState.session?.status === 'connected') && (
+                          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-800/40 text-[11px] text-blue-800 dark:text-blue-200">
+                            <span className="font-mono truncate">
+                              Gateway: {remoteRouterState.session.routerIp || 'Detected'}
                             </span>
-                            <span>
-                              {Math.floor((remoteRouterState.session.remainingSeconds || 0) / 60)}m left
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <input
-                              type="text"
-                              inputMode="numeric"
-                              maxLength={6}
-                              value={remoteCodeInput}
-                              onChange={(e) => setRemoteCodeInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                              placeholder="Enter 6-digit code"
-                              className="flex-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-sm font-mono tracking-widest text-center text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500"
-                            />
-                            <button
-                              type="button"
-                              onClick={handleVerifyRemoteRouter}
-                              disabled={isRemoteVerifying || remoteCodeInput.length !== 6}
-                              className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-semibold transition-all disabled:opacity-50 shrink-0"
-                            >
-                              {isRemoteVerifying ? 'Verifying...' : 'Connect & Open'}
-                            </button>
-                          </div>
-                          <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-                            <span>Encrypted Home Wi-Fi Relay</span>
-                            <button
-                              type="button"
-                              onClick={handleCloseRemoteRouter}
-                              className="text-rose-600 dark:text-rose-400 hover:underline font-semibold"
-                            >
-                              End Session
-                            </button>
-                          </div>
-                        </div>
-                      )}
-
-                      {remoteRouterState.session.status === 'verified' && (
-                        <div className="space-y-2.5">
-                          <div className="flex items-center justify-between text-xs text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800/40 px-3 py-2 rounded-lg">
-                            <span>
-                              Router {remoteRouterState.session.routerIp || ''} ({Math.floor((remoteRouterState.session.remainingSeconds || 0) / 60)}m left)
-                            </span>
-                            <span className="font-semibold">
-                              {remoteRouterState.session.tunnelConnected ? 'Tunnel Online' : 'App Reconnecting...'}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            {remoteRouterState.session.relayUrl && (
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="inline-flex items-center gap-1 font-mono">
+                                <Clock className="w-3 h-3" />
+                                {Math.floor((remoteRouterState.session.remainingSeconds || 0) / 60)}m
+                              </span>
                               <button
                                 type="button"
-                                onClick={() => window.open(remoteRouterState.session.relayUrl, '_blank', 'noopener,noreferrer')}
-                                className="flex-1 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold transition-all"
+                                onClick={handleCloseRemoteRouter}
+                                className="text-rose-600 dark:text-rose-400 font-semibold hover:underline"
                               >
-                                Open Customer Router UI
+                                End
                               </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={handleCloseRemoteRouter}
-                              disabled={isRemoteLoading}
-                              className="px-3.5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-semibold transition-all disabled:opacity-50"
-                            >
-                              End
-                            </button>
+                            </div>
                           </div>
-                        </div>
+                        )}
+
+                      {/* Compact Manual 6-Digit PIN Row */}
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={6}
+                          value={remoteCodeInput}
+                          onChange={(e) => setRemoteCodeInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && remoteCodeInput.length === 6 && !isRemoteVerifying) {
+                              e.preventDefault();
+                              void handleVerifyRemoteRouter();
+                            }
+                          }}
+                          placeholder="6-digit code"
+                          className="flex-1 min-w-0 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm font-mono font-bold tracking-[0.2em] text-center text-slate-900 dark:text-slate-100 placeholder:text-xs placeholder:tracking-normal placeholder:font-sans placeholder:font-normal placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleVerifyRemoteRouter}
+                          disabled={isRemoteVerifying || remoteCodeInput.length !== 6}
+                          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm transition-all active:scale-95 disabled:opacity-50 shrink-0"
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          <span>{isRemoteVerifying ? 'Checking...' : 'Connect'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {remoteRouterState.active && remoteRouterState.session?.status === 'verified' && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] font-mono text-emerald-700 dark:text-emerald-300 flex-1 truncate">
+                        {remoteRouterState.session.routerIp || ''} ({Math.floor((remoteRouterState.session.remainingSeconds || 0) / 60)}m left)
+                      </span>
+                      {remoteRouterState.session.relayUrl && (
+                        <button
+                          type="button"
+                          onClick={() => window.open(remoteRouterState.session.relayUrl, '_blank', 'noopener,noreferrer')}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-all"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>Open Router</span>
+                        </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={handleCloseRemoteRouter}
+                        disabled={isRemoteLoading}
+                        className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition-all disabled:opacity-50"
+                      >
+                        End
+                      </button>
                     </div>
                   )}
                 </div>
               )}
 
-              <div className="pt-1 border-t border-slate-200 dark:border-slate-700">
-                <p className="text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wide mb-3">
-                  Saved Router Details / Direct WAN Access
-                </p>
-              </div>
+              {/* 2. Compact Saved Router Details / Direct WAN Card */}
+              <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-3 space-y-2.5">
+                <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2">
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-100 inline-flex items-center gap-1.5">
+                    <Globe className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                    <span>Saved Router / Direct WAN</span>
+                  </span>
+                </div>
 
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2 flex items-center gap-2">
-                  <svg className="w-4 h-4 text-sky-600 dark:text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
-                  </svg>
-                  Router IP:
-                </label>
-                <input
-                  type="text"
-                  value={routerData.routerIp}
-                  readOnly
-                  className="w-full px-4 py-2.5 border border-slate-200 dark:border-slate-600 rounded-xl bg-slate-100 dark:bg-slate-700/80 text-slate-700 dark:text-slate-200 cursor-not-allowed"
-                  placeholder="Customer current IP (auto)"
-                />
-              </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                      Router IP
+                    </label>
+                    <input
+                      type="text"
+                      value={routerData.routerIp}
+                      readOnly
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100/70 dark:bg-slate-800/50 text-slate-700 dark:text-slate-300 cursor-not-allowed font-mono text-xs"
+                      placeholder="Auto IP"
+                    />
+                  </div>
 
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2 flex items-center gap-2">
-                  <svg className="w-4 h-4 text-sky-600 dark:text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z" />
-                  </svg>
-                  Router Model:
-                </label>
-                <input
-                  type="text"
-                  value={routerData.routerModel}
-                  onChange={(e) => setRouterData({ ...routerData, routerModel: e.target.value })}
-                  className="w-full px-4 py-2.5 border-2 border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-sky-500 focus:border-sky-500 dark:focus:border-teal-500 transition-all shadow-sm"
-                  placeholder="Enter router model"
-                />
-              </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                      Port
+                    </label>
+                    <input
+                      type="text"
+                      value={routerData.routerPort}
+                      onChange={(e) => setRouterData({ ...routerData, routerPort: e.target.value })}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                      placeholder="80"
+                    />
+                  </div>
 
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2 flex items-center gap-2">
-                  <svg className="w-4 h-4 text-sky-600 dark:text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9" />
-                  </svg>
-                  Router Port:
-                </label>
-                <input
-                  type="text"
-                  value={routerData.routerPort}
-                  onChange={(e) => setRouterData({ ...routerData, routerPort: e.target.value })}
-                  className="w-full px-4 py-2.5 border-2 border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-sky-500 focus:border-sky-500 dark:focus:border-teal-500 transition-all shadow-sm"
-                  placeholder="80"
-                />
-              </div>
+                  <div className="col-span-2">
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                      Router Model
+                    </label>
+                    <div className="relative">
+                      <span className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
+                        <Cpu className="w-3.5 h-3.5" />
+                      </span>
+                      <input
+                        type="text"
+                        value={routerData.routerModel}
+                        onChange={(e) => setRouterData({ ...routerData, routerModel: e.target.value })}
+                        className="w-full pl-8 pr-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                        placeholder="TP-Link / Tenda / MikroTik"
+                      />
+                    </div>
+                  </div>
 
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2 flex items-center gap-2">
-                  <svg className="w-4 h-4 text-sky-600 dark:text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                  </svg>
-                  Router Username:
-                </label>
-                <input
-                  type="text"
-                  value={routerData.routerUsername}
-                  onChange={(e) => setRouterData({ ...routerData, routerUsername: e.target.value })}
-                  className="w-full px-4 py-2.5 border-2 border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-sky-500 focus:border-sky-500 dark:focus:border-teal-500 transition-all shadow-sm"
-                  placeholder="Enter router username"
-                />
-              </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                      Username
+                    </label>
+                    <div className="relative">
+                      <span className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
+                        <LucideUser className="w-3.5 h-3.5" />
+                      </span>
+                      <input
+                        type="text"
+                        value={routerData.routerUsername}
+                        onChange={(e) => setRouterData({ ...routerData, routerUsername: e.target.value })}
+                        className="w-full pl-8 pr-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                        placeholder="admin"
+                      />
+                    </div>
+                  </div>
 
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2 flex items-center gap-2">
-                  <svg className="w-4 h-4 text-sky-600 dark:text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-                  </svg>
-                  Router Password:
-                </label>
-                <input
-                  type="password"
-                  value={routerData.routerPassword}
-                  onChange={(e) => setRouterData({ ...routerData, routerPassword: e.target.value })}
-                  className="w-full px-4 py-2.5 border-2 border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-sky-500 focus:border-sky-500 dark:focus:border-teal-500 transition-all shadow-sm"
-                  placeholder="Enter router password"
-                />
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                      Password
+                    </label>
+                    <div className="relative">
+                      <span className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
+                        <KeyRound className="w-3.5 h-3.5" />
+                      </span>
+                      <input
+                        type={showRouterPassword ? 'text' : 'password'}
+                        value={routerData.routerPassword}
+                        onChange={(e) => setRouterData({ ...routerData, routerPassword: e.target.value })}
+                        className="w-full pl-8 pr-8 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                        placeholder="••••••"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowRouterPassword((prev) => !prev)}
+                        aria-label={showRouterPassword ? 'Hide router password' : 'Show router password'}
+                        className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                      >
+                        {showRouterPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div className="p-4 border-t border-sky-200/60 dark:border-slate-600 flex justify-end gap-3 bg-slate-50/80 dark:bg-slate-900/50 rounded-b-2xl">
+            {/* Compact Footer */}
+            <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/70 flex flex-wrap items-center justify-end gap-2 shrink-0">
               <button
+                type="button"
                 onClick={() => setIsRouterModalOpen(false)}
-                className="px-4 py-2.5 text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-600 transition-all duration-300 font-semibold"
                 disabled={isSavingRouter}
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors disabled:opacity-50"
               >
                 Close
               </button>
+
               <button
+                type="button"
                 onClick={handleRouterLogin}
                 disabled={isSavingRouter || !routerData.routerIp || !routerData.routerPort}
-                className="px-4 py-2.5 bg-sky-500 hover:bg-sky-600 dark:bg-teal-600 dark:hover:bg-teal-500 text-white rounded-xl font-semibold transition-all duration-300 hover:scale-105 hover:shadow-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-blue-200 dark:border-blue-800/60 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                <KeyIcon className="w-4 h-4" />
-                Login
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>WAN Login</span>
               </button>
+
               {canEditCustomer && (
-              <button
-                onClick={handleSaveRouter}
-                disabled={isSavingRouter || !routerData.routerIp}
-                className="px-4 py-2.5 bg-teal-500 hover:bg-teal-600 dark:bg-teal-600 dark:hover:bg-teal-500 text-white rounded-xl font-semibold transition-all duration-300 hover:scale-105 hover:shadow-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
-              >
-                {isSavingRouter ? (
-                  <>
-                    <svg className="animate-spin h-4 w-4" fill="none" viewBox="0 0 24 24">
-                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                    </svg>
-                    Saving...
-                  </>
-                ) : (
-                  <>
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                    </svg>
-                    Save
-                  </>
-                )}
-              </button>
+                <button
+                  type="button"
+                  onClick={handleSaveRouter}
+                  disabled={isSavingRouter || !routerData.routerIp}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-sm transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {isSavingRouter ? (
+                    <>
+                      <span className="w-3.5 h-3.5 rounded-full border-2 border-white/30 border-t-white animate-spin" />
+                      <span>Saving...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Save className="w-3.5 h-3.5" />
+                      <span>Save</span>
+                    </>
+                  )}
+                </button>
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Add Area Modal */}
