@@ -151,6 +151,7 @@ export default function ModernCustomerView(props: CustomerViewProps) {
     canSendSms,
     pppoeDisconnect,
     pppoeBindMac,
+    pppoeRemoteRouter,
   } = props;
 
   const { customer, billing, network, onu } = customerData;
@@ -607,8 +608,8 @@ export default function ModernCustomerView(props: CustomerViewProps) {
             <button
               type="button"
               onClick={onRouterLoginOpen}
-              disabled={!network.onlineStatus}
-              title={!network.onlineStatus ? 'Available when online' : 'Customer CPE Router credentials'}
+              disabled={!network.onlineStatus && !pppoeRemoteRouter}
+              title={!network.onlineStatus && !pppoeRemoteRouter ? 'Available when online' : 'Remote Customer App Tunnel & CPE Router'}
               className="h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               <Cpu className="w-3.5 h-3.5 text-purple-500 dark:text-purple-400 shrink-0" />

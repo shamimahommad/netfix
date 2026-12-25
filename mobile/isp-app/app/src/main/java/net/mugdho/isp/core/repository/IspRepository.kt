@@ -33,6 +33,8 @@ import net.mugdho.isp.core.model.CustomerListItem
 import net.mugdho.isp.core.model.CustomerSessionLogItem
 import net.mugdho.isp.core.model.CustomerTaskLogItem
 import net.mugdho.isp.core.model.CutoffStatusResponse
+import net.mugdho.isp.core.model.RemoteRouterVerifyRequest
+import net.mugdho.isp.core.model.StaffRemoteRouterResponse
 import net.mugdho.isp.core.model.DashboardChartsResponse
 import net.mugdho.isp.core.model.DashboardStats
 import net.mugdho.isp.core.model.FtthBoxItem
@@ -298,6 +300,22 @@ class IspRepository(
 
     suspend fun activateCustomerLeft(id: String): ApiResult<String> = safeCall {
         network.service().activateCustomerLeft(id).message ?: "Account reactivated."
+    }
+
+    suspend fun getRemoteRouterStatus(id: String): ApiResult<StaffRemoteRouterResponse> = safeCall {
+        network.service().getRemoteRouterStatus(id)
+    }
+
+    suspend fun requestRemoteRouter(id: String): ApiResult<StaffRemoteRouterResponse> = safeCall {
+        network.service().requestRemoteRouter(id)
+    }
+
+    suspend fun verifyRemoteRouter(id: String, code: String): ApiResult<StaffRemoteRouterResponse> = safeCall {
+        network.service().verifyRemoteRouter(id, RemoteRouterVerifyRequest(code))
+    }
+
+    suspend fun closeRemoteRouter(id: String): ApiResult<StaffRemoteRouterResponse> = safeCall {
+        network.service().closeRemoteRouter(id)
     }
 
     suspend fun getCustomerInvoices(id: String): ApiResult<List<InvoiceItem>> = safeCall {

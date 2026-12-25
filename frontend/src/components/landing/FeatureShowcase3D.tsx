@@ -257,9 +257,9 @@ export default function FeatureShowcase3D() {
                   <ul className="space-y-2.5 text-[13px] text-slate-700 dark:text-slate-300">
                     {[
                       'No Real/Public IP needed: Private Cloud Tunnel across RouterOS v6 & v7 + Auto MAC Bind',
+                      'Remote Customer Router Access: Fix subscriber Wi-Fi routers from office via 6-digit Customer App code',
                       '7-brand OLT 15-Day Optical Laser History (Good/Fair/High Loss) + Cross-PON Auto-Discovery',
-                      'Monthly High Traffic User Ranking (Download + Upload GB/TB, Last Month %) + 1-click SMS & Cutoff',
-                      'Router Tamper Guard & Interactive FTTH Fiber Map (TJ boxes, splitters & feasibility)',
+                      'Monthly High Traffic User Ranking + Router Tamper Guard & Interactive FTTH Fiber Map',
                     ].map((point) => (
                       <li key={point} className="flex items-start gap-2.5">
                         <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" strokeWidth={1.9} />
@@ -306,6 +306,10 @@ export default function FeatureShowcase3D() {
                     <div className="flex items-center justify-between gap-2 text-slate-700 dark:text-slate-300">
                       <span>High Traffic #1 · Monthly DL+UL ranking (+18% MoM)</span>
                       <span className="font-mono font-medium text-blue-600 dark:text-blue-400">1.42 TB</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-slate-700 dark:text-slate-300">
+                      <span>Remote Customer Router · Home Wi-Fi Tunnel (PIN: 542 844)</span>
+                      <span className="font-mono font-medium text-teal-600 dark:text-teal-400">Encrypted Live</span>
                     </div>
                     <div className="flex items-center justify-between gap-2 text-slate-700 dark:text-slate-300">
                       <span>Area Alert: Fiber cut banner &amp; SMS sent to Block A</span>

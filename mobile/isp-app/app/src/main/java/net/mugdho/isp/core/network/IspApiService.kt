@@ -33,6 +33,8 @@ import net.mugdho.isp.core.model.HeartbeatRequest
 import net.mugdho.isp.core.model.InvoiceItem
 import net.mugdho.isp.core.model.LogoutRequest
 import net.mugdho.isp.core.model.MeResponse
+import net.mugdho.isp.core.model.RemoteRouterVerifyRequest
+import net.mugdho.isp.core.model.StaffRemoteRouterResponse
 import net.mugdho.isp.core.model.NetworkDeviceItem
 import net.mugdho.isp.core.model.NextCodeResponse
 import net.mugdho.isp.core.model.OltOnusData
@@ -168,6 +170,21 @@ interface IspApiService {
 
     @POST("customers/{id}/activate-left")
     suspend fun activateCustomerLeft(@Path("id") id: String): SimpleResponse
+
+    @GET("customers/{id}/remote-router/status")
+    suspend fun getRemoteRouterStatus(@Path("id") id: String): StaffRemoteRouterResponse
+
+    @POST("customers/{id}/remote-router/request")
+    suspend fun requestRemoteRouter(@Path("id") id: String): StaffRemoteRouterResponse
+
+    @POST("customers/{id}/remote-router/verify")
+    suspend fun verifyRemoteRouter(
+        @Path("id") id: String,
+        @Body body: RemoteRouterVerifyRequest,
+    ): StaffRemoteRouterResponse
+
+    @POST("customers/{id}/remote-router/close")
+    suspend fun closeRemoteRouter(@Path("id") id: String): StaffRemoteRouterResponse
 
     @GET("customers/{id}/invoices")
     suspend fun getCustomerInvoices(@Path("id") id: String): ApiEnvelope<List<InvoiceItem>>

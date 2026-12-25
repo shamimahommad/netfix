@@ -1085,4 +1085,63 @@ class CustomerPortalController {
         );
         Response::json(['success' => true]);
     }
+
+    /**
+     * GET /customer/remote-router/pending
+     */
+    public static function remoteRouterPending(): void {
+        [$customer, $db] = self::requireCustomerAuth();
+        $tenantId = (int)$customer['tenant_id'];
+        $customerId = (int)$customer['customer_id'];
+
+        $stmtT = $db->prepare("SELECT tenant_name FROM tenants WHERE tenant_id = :tid LIMIT 1");
+        $stmtT->execute(['tid' => $tenantId]);
+        $ispName = (string)($stmtT->fetchColumn() ?: 'Your ISP');
+
+        require_once __DIR__ . '/../lib/RemoteRouterService.php';
+        $row = RemoteRouterService::getActiveForCustomer($db, $tenantId, $customerId);
+        Response::json(array_merge(
+            ['success' => true],
+            RemoteRouterService::formatCustomerPayload($row, $ispName)
+        ));
+    }
+
+    /**
+     * POST /customer/remote-router/approve
+     */
+    public static function remoteRouterApprove(): void {
+        [$customer, $db] = self::requireCustomerAuth();
+        $tenantId = (int)$customer['tenant_id'];
+        $customerId = (int)$customer['customer_id'];
+
+        $data = json_decode(file_get_contents('php://input'), true) ?: [];
+        $stmtT = $db->prepare("SELECT tenant_name FROM tenants WHERE tenant_id = :tid LIMIT 1");
+        $stmtT->execute(['tid' => $tenantId]);
+        $ispName = (string)($stmtT->fetchColumn() ?: 'Your ISP');
+
+        require_once __DIR__ . '/../lib/RemoteRouterService.php';
+        $row = RemoteRouterService::customerApprove($db, $tenantId, $customerId, $data);
+        Response::json(array_merge(
+            ['success' => true, 'message' => 'Remote router tunnel approved. Share the 6-digit code with your ISP support staff.'],
+            RemoteRouterService::formatCustomerPayload($row, $ispName)
+        ));
+    }
+
+    /**
+     * POST /customer/remote-router/stop
+     */
+    public static function remoteRouterStop(): void {
+        [$customer, $db] = self::requireCustomerAuth();
+        $tenantId = (int)$customer['tenant_id'];
+        $customerId = (int)$customer['customer_id'];
+
+        require_once __DIR__ . '/../lib/RemoteRouterService.php';
+        RemoteRouterService::closeActiveForCustomer($db, $tenantId, $customerId, 'stopped_by_customer', null);
+        Response::json([
+            'success' => true,
+            'active' => false,
+            'session' => null,
+            'message' => 'Remote router session stopped.',
+        ]);
+    }
 }

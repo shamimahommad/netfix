@@ -62,6 +62,7 @@ export interface CustomerViewProps {
   canSendSms?: boolean;
   pppoeDisconnect?: boolean;
   pppoeBindMac?: boolean;
+  pppoeRemoteRouter?: boolean;
 }
 
 // Classic SVG Icons
@@ -850,8 +851,8 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
                 </button>
                 <button
                   onClick={onRouterLoginOpen}
-                  disabled={!network.onlineStatus}
-                  title={!network.onlineStatus ? 'Available when customer is online' : undefined}
+                  disabled={!network.onlineStatus && !props.pppoeRemoteRouter}
+                  title={!network.onlineStatus && !props.pppoeRemoteRouter ? 'Available when customer is online' : 'Remote Router & CPE Login'}
                   className="flex items-center justify-center gap-1 sm:gap-2 px-1.5 py-1.5 sm:px-3 sm:py-2.5 bg-teal-500 hover:bg-teal-600 dark:bg-teal-600 dark:hover:bg-teal-500 text-white rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 hover:scale-105 hover:shadow-lg shadow-md disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 min-w-0"
                 >
                   <RouterIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0" />

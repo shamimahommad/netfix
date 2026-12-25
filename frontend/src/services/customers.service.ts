@@ -292,6 +292,47 @@ export const customersService = {
     return response.data;
   },
 
+  async getRemoteRouterStatus(customerId: string): Promise<{
+    success: boolean;
+    active: boolean;
+    session: {
+      sessionUid: string;
+      status: 'requested' | 'approved' | 'connected' | 'verified' | 'closed' | 'expired';
+      tunnelConnected: boolean;
+      requestedByName?: string;
+      requestedByRole?: string;
+      routerIp?: string | null;
+      routerPort?: number;
+      routerScheme?: string;
+      wifiSsid?: string | null;
+      failedAttempts?: number;
+      maxAttempts?: number;
+      bytesIn?: number;
+      bytesOut?: number;
+      requestsCount?: number;
+      remainingSeconds: number;
+      relayUrl?: string | null;
+    } | null;
+  }> {
+    const response = await api.get(`/customers/${customerId}/remote-router/status`);
+    return response.data;
+  },
+
+  async requestRemoteRouter(customerId: string): Promise<any> {
+    const response = await api.post(`/customers/${customerId}/remote-router/request`);
+    return response.data;
+  },
+
+  async verifyRemoteRouter(customerId: string, code: string): Promise<any> {
+    const response = await api.post(`/customers/${customerId}/remote-router/verify`, { code });
+    return response.data;
+  },
+
+  async closeRemoteRouter(customerId: string): Promise<any> {
+    const response = await api.post(`/customers/${customerId}/remote-router/close`);
+    return response.data;
+  },
+
   async bindMac(customerId: string): Promise<{ success: boolean; data: any }> {
     const response = await api.post<{ success: boolean; data: any }>(`/customers/${customerId}/bind-mac`);
     return response.data;

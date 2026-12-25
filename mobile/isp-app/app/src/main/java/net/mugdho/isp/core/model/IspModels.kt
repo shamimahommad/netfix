@@ -1128,3 +1128,35 @@ data class UpdateCompanyProfileRequest(
     @SerialName("support_phone") val supportPhone: String,
     val address: String,
 )
+
+// ---------------- REMOTE ROUTER TUNNEL ----------------
+
+@Serializable
+data class RemoteRouterVerifyRequest(
+    val code: String,
+)
+
+@Serializable
+data class StaffRemoteRouterSessionDto(
+    val sessionUid: String = "",
+    val status: String = "",
+    val tunnelConnected: Boolean = false,
+    val requestedByName: String? = null,
+    val requestedByRole: String? = null,
+    val routerIp: String? = null,
+    val routerPort: Int = 80,
+    val routerScheme: String = "http",
+    val wifiSsid: String? = null,
+    val failedAttempts: Int = 0,
+    val maxAttempts: Int = 5,
+    val remainingSeconds: Int = 0,
+    val relayUrl: String? = null,
+)
+
+@Serializable
+data class StaffRemoteRouterResponse(
+    val success: Boolean = true,
+    val active: Boolean = false,
+    val session: StaffRemoteRouterSessionDto? = null,
+    val message: String? = null,
+)

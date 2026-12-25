@@ -73,7 +73,7 @@ COPY --from=frontend-builder /app/dist /var/www/html/public
 # Copy backend PHP code & built-in WhatsApp daemon dependencies
 COPY backend/ /var/www/html/backend
 COPY --from=wa-builder /app/wa/node_modules /var/www/html/backend/whatsapp-daemon/node_modules
-RUN mkdir -p /var/www/html/backend/storage/wa-sessions
+RUN mkdir -p /var/www/html/backend/storage/wa-sessions /var/www/html/backend/storage/remote-router/tunnels /var/www/html/backend/storage/remote-router/relays /var/www/html/backend/storage/remote-router/stats
 
 # Configure Nginx
 COPY docker/nginx.conf /etc/nginx/http.d/default.conf

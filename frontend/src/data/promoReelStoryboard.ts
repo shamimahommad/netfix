@@ -34,9 +34,9 @@ export const PROMO_SCENES: PromoScene[] = [
     start: 17.4,
     end: 36.5,
     timeRangeLabel: '০:১৭ – ০:৩৭',
-    shortTitle: 'MikroTik, VPN ও ১৫-দিন লেজার',
-    badge: 'সিন ০২ • নেটওয়ার্ক ও OLT অটোমেশন',
-    headline: 'পাবলিক IP ছাড়াই MikroTik VPN, ৭টি OLT-এর ১৫ দিনের লেজার হিস্ট্রি ও Cross-PON অটো-সিঙ্ক',
+    shortTitle: 'MikroTik, রিমোট রাউটার ও OLT',
+    badge: 'সিন ০২ • নেটওয়ার্ক ও রিমোট রাউটার অটোমেশন',
+    headline: 'পাবলিক IP ছাড়াই MikroTik VPN, ৬-ডিজিট কোডে রিমোট কাস্টমার রাউটার ও ৭টি OLT-এর ১৫ দিন লেজার হিস্ট্রি',
   },
   {
     id: 3,

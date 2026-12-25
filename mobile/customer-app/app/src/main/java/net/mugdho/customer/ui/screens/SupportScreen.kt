@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ConfirmationNumber
+import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -72,6 +73,7 @@ fun SupportScreen(
     tokenStore: TokenStore,
     supportPhone: String?,
     onCallSupport: (String) -> Unit,
+    onOpenRemoteRouter: () -> Unit = {},
     onShowMessage: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -210,6 +212,26 @@ fun SupportScreen(
                                     Spacer(modifier = Modifier.size(6.dp))
                                     Text("Call Support Desk ($supportPhone)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.labelText)
                                 }
+                            }
+                        }
+
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp)
+                                .clickable { onOpenRemoteRouter() },
+                            shape = RoundedCornerShape(14.dp),
+                            color = palette.emeraldPrimary.copy(alpha = 0.10f),
+                            border = BorderStroke(1.dp, palette.emeraldPrimary.copy(alpha = 0.35f))
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.Router, contentDescription = null, tint = palette.emeraldText, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.size(6.dp))
+                                Text("Router Remote Support (6-Digit Code)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.emeraldText)
                             }
                         }
                     }

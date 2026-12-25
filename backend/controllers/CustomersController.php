@@ -3801,6 +3801,76 @@ require_once __DIR__ . '/../lib/RedisClient.php';
         ]);
     }
 
+    private static function resolveRemoteRouterContext(string $id): array {
+        $user = AuthMiddleware::requireAuth();
+        if (($user['role'] ?? '') === 'customer' || ($user['user_type'] ?? '') === 'customer') {
+            Response::error('Forbidden', 403);
+        }
+        $userId = (int)($user['user_id'] ?? 0);
+        HierarchySecurityService::requirePermission($userId, 'pppoe_remote_router');
+
+        $tenantId = AuthMiddleware::getTenantId();
+        $isSaas = (($user['role'] ?? '') === 'saas_admin');
+        $db = Database::getConnection();
+        $realCid = self::getRealCustomerId($db, $id, $tenantId, $isSaas, $userId);
+        if (!$realCid) {
+            Response::error('Customer not found', 404);
+        }
+        $stmtT = $db->prepare("SELECT tenant_id FROM customers WHERE customer_id = :cid LIMIT 1");
+        $stmtT->execute(['cid' => $realCid]);
+        $custTid = (int)($stmtT->fetchColumn() ?: ($tenantId ?? 0));
+        if ($custTid <= 0) {
+            Response::error('Customer tenant not resolved', 404);
+        }
+        HierarchySecurityService::canViewCustomer($userId, $realCid, $custTid);
+        $isAdmin = HierarchySecurityService::getHierarchyLevel($user['role'] ?? '') === 0 || $isSaas;
+        return [$db, $user, $userId, $custTid, $realCid, $isAdmin];
+    }
+
+    public static function remoteRouterStatus(string $id): void {
+        [$db, , $userId, $custTid, $realCid, $isAdmin] = self::resolveRemoteRouterContext($id);
+        require_once __DIR__ . '/../lib/RemoteRouterService.php';
+        $row = RemoteRouterService::getActiveForCustomer($db, $custTid, $realCid);
+        Response::json(array_merge(
+            ['success' => true],
+            RemoteRouterService::formatStaffPayload($row, $userId, $isAdmin)
+        ));
+    }
+
+    public static function remoteRouterRequest(string $id): void {
+        [$db, $user, $userId, $custTid, $realCid, $isAdmin] = self::resolveRemoteRouterContext($id);
+        require_once __DIR__ . '/../lib/RemoteRouterService.php';
+        $row = RemoteRouterService::createOrRefreshRequest($db, $custTid, $realCid, $user);
+        Response::json(array_merge(
+            ['success' => true, 'message' => 'Remote router access request sent to customer app.'],
+            RemoteRouterService::formatStaffPayload($row, $userId, $isAdmin)
+        ));
+    }
+
+    public static function remoteRouterVerify(string $id): void {
+        [$db, $user, $userId, $custTid, $realCid, $isAdmin] = self::resolveRemoteRouterContext($id);
+        $data = json_decode(file_get_contents('php://input'), true) ?: [];
+        $code = (string)($data['code'] ?? $data['pairingCode'] ?? $data['pin'] ?? '');
+        require_once __DIR__ . '/../lib/RemoteRouterService.php';
+        $row = RemoteRouterService::verifyCodeAndIssueRelay($db, $custTid, $realCid, $user, $code);
+        Response::json(array_merge(
+            ['success' => true, 'message' => '6-digit code verified. Remote router tunnel is ready.'],
+            RemoteRouterService::formatStaffPayload($row, $userId, $isAdmin)
+        ));
+    }
+
+    public static function remoteRouterClose(string $id): void {
+        [$db, , $userId, $custTid, $realCid] = self::resolveRemoteRouterContext($id);
+        require_once __DIR__ . '/../lib/RemoteRouterService.php';
+        RemoteRouterService::closeActiveForCustomer($db, $custTid, $realCid, 'closed_by_staff', $userId);
+        Response::json([
+            'success' => true,
+            'active' => false,
+            'session' => null,
+            'message' => 'Remote router session closed.',
+        ]);
+    }
+
     private static function evaluateSaasAutoUpgrade(PDO $db, int $tenantId, ?int $actorUserId, string $triggerSource): ?array {
         if ($tenantId <= 0) {
             return null;

@@ -322,10 +322,11 @@ export function SceneTwoNetwork({ sceneElapsed }: SceneProps) {
             </motion.div>
           </div>
 
-          {/* 4 Unique Tools Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {/* 5 Unique Tools Grid */}
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
             {[
               { icon: Terminal, title: 'Remote Winbox', desc: 'ব্রাউজার থেকেই ম্যানেজ' },
+              { icon: Smartphone, title: 'Client Router', desc: '৬-ডিজিট কোডে Wi-Fi এক্সেস' },
               { icon: Wifi, title: 'Hotspot ভাউচার', desc: 'টাইম/ডাটা কার্ড বিলিং' },
               { icon: Activity, title: 'Live গ্রাফ', desc: 'রিয়েল-টাইম আপ/ডাউন' },
               { icon: ShieldCheck, title: 'MAC & IP লক', desc: 'অটো বাইন্ডিং সুরক্ষা' },
@@ -863,6 +864,10 @@ export function SceneSevenWhySwitch({ sceneElapsed }: SceneProps) {
       good: 'পাবলিক IP ছাড়াই Cloud VPN + ৭টি OLT ও ১৫-দিন লেজার হিস্ট্রি',
     },
     {
+      bad: 'গ্রাহকের Wi-Fi রাউটার চেক করতে বাসায় টেকনিশিয়ান পাঠাতে হয়',
+      good: 'অফিস থেকেই কাস্টমার অ্যাপের ৬-ডিজিট কোডে রিমোট রাউটার এক্সেস',
+    },
+    {
       bad: '৫–১৫ মিনিট পরপর ধীরগতির পোলিং, হাই-ট্রাফিক ইউজার ধরা যায় না',
       good: '১ সেকেন্ডে লাইভ স্ট্যাটাস ও মাসিক হাই-ট্রাফিক র‍্যাংকিং (SMS/Cutoff)',
     },
@@ -946,13 +951,13 @@ export function SceneEightLaunchCta({ sceneElapsed }: SceneProps) {
 
   const pillars = [
     'MikroTik v6/v7 + Cloud VPN',
+    '৬-ডিজিট রিমোট কাস্টমার রাউটার',
     '৭টি OLT + ১৫-দিন লেজার হিস্ট্রি',
     'FTTH GIS ফাইবার ম্যাপ',
     '৪-টিয়ার রিসেলার ক্যাসকেড',
     'bKash IPN + MFS SMS App',
     'Walled-Garden এক্সপায়ার্ড পে',
-    'হাই-ট্রাফিক ও WhatsApp NOC',
-    '১৫-কলাম BTRC Excel রিপোর্ট',
+    'WhatsApp NOC ও BTRC রিপোর্ট',
   ];
 
   return (

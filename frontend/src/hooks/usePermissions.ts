@@ -25,6 +25,7 @@ export interface PermissionsState {
   pppoeDisconnect: boolean;
   pppoeBindMac: boolean;
   pppoeStaticIp: boolean;
+  pppoeRemoteRouter: boolean;
 
   // Hotspot
   hotspotManage: boolean;
@@ -132,6 +133,7 @@ export function usePermissions(): PermissionsState {
       pppoeDisconnect: hasPermission('pppoe_disconnect'),
       pppoeBindMac: hasPermission('pppoe_bind_mac'),
       pppoeStaticIp: hasPermission('pppoe_static_ip'),
+      pppoeRemoteRouter: hasPermission('pppoe_remote_router'),
 
       // Hotspot
       hotspotManage: hasPermission('hotspot_manage'),

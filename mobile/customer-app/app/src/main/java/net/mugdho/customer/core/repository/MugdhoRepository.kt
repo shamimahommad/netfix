@@ -29,6 +29,8 @@ import net.mugdho.customer.core.model.PublicPaymentMethod
 import net.mugdho.customer.core.model.PublicTenantItem
 import net.mugdho.customer.core.model.PublicTopupInitiateRequest
 import net.mugdho.customer.core.model.PublicTopupInitiateResponse
+import net.mugdho.customer.core.model.RemoteRouterApproveRequest
+import net.mugdho.customer.core.model.RemoteRouterStatusResponse
 import net.mugdho.customer.core.model.SessionLogResponse
 import net.mugdho.customer.core.model.UpdateProfileRequest
 import net.mugdho.customer.core.network.NetworkModule
@@ -240,5 +242,32 @@ class MugdhoRepository(
             versionName = BuildConfig.VERSION_NAME,
             deviceId = tokenStore.getOrCreateDeviceId(),
         )
+    }
+
+    suspend fun getPendingRemoteRouter(): ApiResult<RemoteRouterStatusResponse> = safeCall {
+        network.service().getRemoteRouterPending()
+    }
+
+    suspend fun approveRemoteRouter(
+        sessionUid: String?,
+        routerIp: String,
+        routerPort: Int,
+        routerScheme: String,
+        wifiSsid: String?,
+    ): ApiResult<RemoteRouterStatusResponse> = safeCall {
+        network.service().approveRemoteRouter(
+            RemoteRouterApproveRequest(
+                sessionUid = sessionUid,
+                routerIp = routerIp,
+                routerPort = routerPort,
+                routerScheme = routerScheme,
+                wifiSsid = wifiSsid,
+                deviceName = android.os.Build.MODEL,
+            )
+        )
+    }
+
+    suspend fun stopRemoteRouter(): ApiResult<RemoteRouterStatusResponse> = safeCall {
+        network.service().stopRemoteRouter()
     }
 }

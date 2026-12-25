@@ -29,6 +29,8 @@ import net.mugdho.customer.core.model.PublicTopupInitiateRequest
 import net.mugdho.customer.core.model.PublicTopupInitiateResponse
 import net.mugdho.customer.core.model.RefreshRequest
 import net.mugdho.customer.core.model.RefreshResponse
+import net.mugdho.customer.core.model.RemoteRouterApproveRequest
+import net.mugdho.customer.core.model.RemoteRouterStatusResponse
 import net.mugdho.customer.core.model.SessionLogResponse
 import net.mugdho.customer.core.model.SimpleActionResponse
 import net.mugdho.customer.core.model.UpdateProfileRequest
@@ -127,4 +129,13 @@ interface MugdhoApiService {
         @Query("version_name") versionName: String,
         @Query("device_id") deviceId: String,
     ): AppConfigResponse
+
+    @GET("customer/remote-router/pending")
+    suspend fun getRemoteRouterPending(): RemoteRouterStatusResponse
+
+    @POST("customer/remote-router/approve")
+    suspend fun approveRemoteRouter(@Body body: RemoteRouterApproveRequest): RemoteRouterStatusResponse
+
+    @POST("customer/remote-router/stop")
+    suspend fun stopRemoteRouter(): RemoteRouterStatusResponse
 }

@@ -54,6 +54,11 @@ const COMPARISON_ROWS = [
     mugdho: '1-click Private Cloud Tunnel, Auto MAC Bind & replacement router sync',
   },
   {
+    feature: 'Subscriber Wi-Fi Router Support',
+    legacy: 'Field technician visits home just to change Wi-Fi password or check WAN status',
+    mugdho: 'Remote Home Wi-Fi Tunnel via Customer App — access router from office with 6-digit code',
+  },
+  {
     feature: 'Router Tamper & User Audit',
     legacy: 'Manual unauthorized line reactivations inside router go unnoticed',
     mugdho: 'Real-time Tamper Guard & Missing-User detection alerts',

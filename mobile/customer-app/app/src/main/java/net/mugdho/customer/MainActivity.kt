@@ -233,6 +233,9 @@ private fun MugdhoCustomerApp(
     var customerNotices by remember { mutableStateOf<List<net.mugdho.customer.core.model.CustomerNoticeItem>>(emptyList()) }
     var unreadNoticeCount by remember { mutableStateOf(0) }
     var showNotificationsSheet by remember { mutableStateOf(false) }
+    var remoteRouterSession by remember { mutableStateOf<net.mugdho.customer.core.model.RemoteRouterSessionData?>(null) }
+    var showRemoteRouterSheet by remember { mutableStateOf(false) }
+    var lastPromptedRemoteUid by remember { mutableStateOf<String?>(null) }
     val noticeScope = rememberCoroutineScope()
 
     net.mugdho.customer.ui.components.RequestNotificationPermissionOnLogin(isLoggedIn = isLoggedIn)
@@ -284,6 +287,9 @@ private fun MugdhoCustomerApp(
             customerNotices = emptyList()
             unreadNoticeCount = 0
             showNotificationsSheet = false
+            remoteRouterSession = null
+            showRemoteRouterSheet = false
+            net.mugdho.customer.core.remote.RemoteRouterTunnelService.stop(context)
             activeTab = PortalTab.HOME
         }
     }
@@ -303,6 +309,26 @@ private fun MugdhoCustomerApp(
                 is ApiResult.Error -> Unit
             }
             delay(3000L)
+        }
+    }
+
+    // Remote router support polling every 5s when foregrounded & logged in
+    LaunchedEffect(isLoggedIn, isForeground) {
+        while (isActive && isLoggedIn && isForeground) {
+            when (val res = repository.getPendingRemoteRouter()) {
+                is ApiResult.Success -> {
+                    val s = if (res.data.active) res.data.session else null
+                    remoteRouterSession = s
+                    if (s == null && net.mugdho.customer.core.remote.RemoteRouterTunnelService.runtimeState.value.isRunning) {
+                        net.mugdho.customer.core.remote.RemoteRouterTunnelService.stop(context)
+                    } else if (s != null && s.status == "requested" && s.sessionUid != lastPromptedRemoteUid) {
+                        lastPromptedRemoteUid = s.sessionUid
+                        showRemoteRouterSheet = true
+                    }
+                }
+                is ApiResult.Error -> Unit
+            }
+            delay(5000L)
         }
     }
 
@@ -485,6 +511,8 @@ private fun MugdhoCustomerApp(
                         onGoToHistory = { activeTab = PortalTab.HISTORY },
                         onGoToTickets = { activeTab = PortalTab.TICKET },
                         onGoToReport = { activeTab = PortalTab.REPORT },
+                        remoteRouterSession = remoteRouterSession,
+                        onOpenRemoteRouter = { showRemoteRouterSheet = true },
                         onShowMessage = ::showMessage
                     )
                     PortalTab.PAY_BILL -> PayBillScreen(
@@ -510,6 +538,7 @@ private fun MugdhoCustomerApp(
                         tokenStore = tokenStore,
                         supportPhone = dashboard?.company?.supportPhone ?: tokenStore.getSupportPhone(),
                         onCallSupport = onDialNumber,
+                        onOpenRemoteRouter = { showRemoteRouterSheet = true },
                         onShowMessage = ::showMessage
                     )
                     PortalTab.REPORT -> UsageScreen(
@@ -531,6 +560,17 @@ private fun MugdhoCustomerApp(
             palette = palette,
             onMarkRead = ::markNotificationsRead,
             onDismiss = { showNotificationsSheet = false },
+        )
+    }
+
+    if (showRemoteRouterSheet) {
+        net.mugdho.customer.ui.components.RemoteRouterSupportSheet(
+            repository = repository,
+            remoteSession = remoteRouterSession,
+            onSessionUpdated = { remoteRouterSession = it },
+            onDismiss = { showRemoteRouterSheet = false },
+            onShowMessage = ::showMessage,
+            palette = palette,
         )
     }
 

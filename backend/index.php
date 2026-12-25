@@ -402,6 +402,18 @@ if ($method === 'GET' && preg_match('#^/customers/([^/]+)/router$#', $uri, $m)) 
 if ($method === 'POST' && preg_match('#^/customers/([^/]+)/router$#', $uri, $m)) {
     CustomersController::saveRouter($m[1]);
 }
+if ($method === 'GET' && preg_match('#^/customers/([^/]+)/remote-router/status$#', $uri, $m)) {
+    CustomersController::remoteRouterStatus($m[1]);
+}
+if ($method === 'POST' && preg_match('#^/customers/([^/]+)/remote-router/request$#', $uri, $m)) {
+    CustomersController::remoteRouterRequest($m[1]);
+}
+if ($method === 'POST' && preg_match('#^/customers/([^/]+)/remote-router/verify$#', $uri, $m)) {
+    CustomersController::remoteRouterVerify($m[1]);
+}
+if ($method === 'POST' && preg_match('#^/customers/([^/]+)/remote-router/close$#', $uri, $m)) {
+    CustomersController::remoteRouterClose($m[1]);
+}
 if ($method === 'POST' && preg_match('#^/customers/([^/]+)/ping$#', $uri, $m)) {
     CustomersController::ping($m[1]);
 }
@@ -1227,6 +1239,15 @@ if ($method === 'GET' && ($uri === '/customer/notifications' || $uri === '/custo
 }
 if ($method === 'POST' && ($uri === '/customer/notifications/read' || $uri === '/customer-portal/notifications/read')) {
     CustomerPortalController::markNotificationsRead();
+}
+if ($method === 'GET' && $uri === '/customer/remote-router/pending') {
+    CustomerPortalController::remoteRouterPending();
+}
+if ($method === 'POST' && $uri === '/customer/remote-router/approve') {
+    CustomerPortalController::remoteRouterApprove();
+}
+if ($method === 'POST' && $uri === '/customer/remote-router/stop') {
+    CustomerPortalController::remoteRouterStop();
 }
 
 // ---------------------------------------------------------------------

@@ -34,6 +34,15 @@ export default defineConfig({
         target: 'http://127.0.0.1:4000',
         changeOrigin: true,
       },
+      '/rh': {
+        target: 'http://127.0.0.1:4105',
+        changeOrigin: true,
+      },
+      '/ws/rh-tunnel': {
+        target: 'http://127.0.0.1:4105',
+        changeOrigin: true,
+        ws: true,
+      },
     },
   },
 });

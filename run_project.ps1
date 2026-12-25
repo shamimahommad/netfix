@@ -8,7 +8,7 @@ Set-Location $projectRoot
 
 if ($Restart) {
     Write-Host "[*] Restarting services..." -ForegroundColor Cyan
-    $portsToKill = @(4000, 4001)
+    $portsToKill = @(4000, 4001, 4105)
     foreach ($p in $portsToKill) {
         $conns = Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue
         foreach ($c in $conns) {
@@ -61,20 +61,30 @@ if (-not $phpConn) {
     Write-Host "[OK] PHP REST API is active on port 4000." -ForegroundColor Green
 }
 
-# 3. Ensure React Vite Frontend (Port 4001)
+# 3. Ensure Remote Router Relay (Port 4105)
+$relayConn = Get-NetTCPConnection -LocalPort 4105 -State Listen -ErrorAction SilentlyContinue
+$scoopNode = "$env:USERPROFILE\scoop\apps\nodejs-lts\current\node.exe"
+$nodeExe = if (Test-Path "C:\PROGRA~1\nodejs\node.exe") { "C:\PROGRA~1\nodejs\node.exe" } elseif (Test-Path $scoopNode) { $scoopNode } else { "node.exe" }
+if (-not $relayConn) {
+    Write-Host "[*] Booting Remote Router Relay on http://127.0.0.1:4105..." -ForegroundColor Yellow
+    Start-DetachedProcess -CommandLine "$nodeExe server.js" -CurrentDirectory "$projectRoot\backend\remote-router-relay"
+    Start-Sleep -Milliseconds 600
+} else {
+    Write-Host "[OK] Remote Router Relay is active on port 4105." -ForegroundColor Green
+}
+
+# 4. Ensure React Vite Frontend (Port 4001)
 $viteConn = Get-NetTCPConnection -LocalPort 4001 -State Listen -ErrorAction SilentlyContinue
 if (-not $viteConn) {
     Write-Host "[*] Booting Vite Frontend on http://localhost:4001..." -ForegroundColor Yellow
-    $scoopNode = "$env:USERPROFILE\scoop\apps\nodejs-lts\current\node.exe"
-    $nodeExe = if (Test-Path "C:\PROGRA~1\nodejs\node.exe") { "C:\PROGRA~1\nodejs\node.exe" } elseif (Test-Path $scoopNode) { $scoopNode } else { "node.exe" }
     Start-DetachedProcess -CommandLine "$nodeExe node_modules/vite/bin/vite.js" -CurrentDirectory "$projectRoot\frontend"
     Start-Sleep -Milliseconds 1500
 } else {
     Write-Host "[OK] React Vite Frontend is active on port 4001." -ForegroundColor Green
 }
 
-# 4. Final Verification
-$activeConns = Get-NetTCPConnection -LocalPort 3306, 4000, 4001 -State Listen -ErrorAction SilentlyContinue
+# 5. Final Verification
+$activeConns = Get-NetTCPConnection -LocalPort 3306, 4000, 4001, 4105 -State Listen -ErrorAction SilentlyContinue
 $activePorts = @($activeConns | ForEach-Object { $_.LocalPort })
 
 $mysqlStatus = if ($activePorts -contains 3306) { "ONLINE [OK]" } else { "FAILED [OFFLINE]" }
@@ -82,6 +92,9 @@ $mysqlColor  = if ($activePorts -contains 3306) { "Green" } else { "Red" }
 
 $phpStatus   = if ($activePorts -contains 4000) { "ONLINE [OK]" } else { "FAILED [OFFLINE]" }
 $phpColor    = if ($activePorts -contains 4000) { "Green" } else { "Red" }
+
+$relayStatus = if ($activePorts -contains 4105) { "ONLINE [OK]" } else { "FAILED [OFFLINE]" }
+$relayColor  = if ($activePorts -contains 4105) { "Green" } else { "Red" }
 
 $viteStatus  = if ($activePorts -contains 4001) { "ONLINE [OK]" } else { "FAILED [OFFLINE]" }
 $viteColor   = if ($activePorts -contains 4001) { "Green" } else { "Red" }
@@ -92,6 +105,7 @@ Write-Host "           MUGDHO ISP SAAS - SERVICE STATUS             " -Foregroun
 Write-Host "========================================================" -ForegroundColor Cyan
 Write-Host "  MySQL (Port 3306) : $mysqlStatus" -ForegroundColor $mysqlColor
 Write-Host "  PHP   (Port 4000) : $phpStatus" -ForegroundColor $phpColor
+Write-Host "  Relay (Port 4105) : $relayStatus" -ForegroundColor $relayColor
 Write-Host "  Vite  (Port 4001) : $viteStatus" -ForegroundColor $viteColor
 Write-Host "--------------------------------------------------------" -ForegroundColor Cyan
 Write-Host "  URL: http://localhost:4001/dashboard" -ForegroundColor Yellow

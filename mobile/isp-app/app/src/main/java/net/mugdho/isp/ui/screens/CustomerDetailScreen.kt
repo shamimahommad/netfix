@@ -40,9 +40,12 @@ import androidx.compose.material.icons.rounded.PersonOff
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.PowerOff
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -76,6 +79,7 @@ import net.mugdho.isp.core.model.CustomerSessionLogItem
 import net.mugdho.isp.core.model.CustomerTaskLogItem
 import net.mugdho.isp.core.model.InvoiceItem
 import net.mugdho.isp.core.model.MeResponse
+import net.mugdho.isp.core.model.StaffRemoteRouterSessionDto
 import net.mugdho.isp.core.model.perm
 import net.mugdho.isp.core.repository.ApiResult
 import net.mugdho.isp.core.repository.IspRepository
@@ -140,6 +144,11 @@ fun CustomerDetailScreen(
     var ticketTitle by remember { mutableStateOf("") }
     var ticketDesc by remember { mutableStateOf("") }
     var ticketPriority by remember { mutableStateOf("medium") }
+
+    var showRemoteRouterDialog by remember { mutableStateOf(false) }
+    var remoteSession by remember { mutableStateOf<StaffRemoteRouterSessionDto?>(null) }
+    var remoteCodeInput by remember { mutableStateOf("") }
+    var remoteBusy by remember { mutableStateOf(false) }
 
     var invoiceToCancel by remember { mutableStateOf<InvoiceItem?>(null) }
 
@@ -1075,6 +1084,27 @@ fun CustomerDetailScreen(
                                 )
                             }
                         }
+
+                        if (me.perm("pppoe_remote_router")) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            CompactOutlinedButton(
+                                text = "Remote Router (6-Digit Code)",
+                                icon = Icons.Rounded.Router,
+                                contentColor = palette.emeraldText,
+                                borderColor = palette.emeraldPrimary.copy(alpha = 0.45f),
+                                enabled = !actionBusy,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    showRemoteRouterDialog = true
+                                    scope.launch {
+                                        when (val rr = repository.getRemoteRouterStatus(customerSummary.customerId)) {
+                                            is ApiResult.Success -> remoteSession = if (rr.data.active) rr.data.session else null
+                                            is ApiResult.Error -> Unit
+                                        }
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
 
@@ -1129,6 +1159,174 @@ fun CustomerDetailScreen(
             },
             dismissButton = {
                 TextButton(onClick = { invoiceToCancel = null }) { Text("Keep") }
+            }
+        )
+    }
+
+    if (showRemoteRouterDialog && me.perm("pppoe_remote_router")) {
+        LaunchedEffect(showRemoteRouterDialog) {
+            while (showRemoteRouterDialog) {
+                when (val rr = repository.getRemoteRouterStatus(customerSummary.customerId)) {
+                    is ApiResult.Success -> remoteSession = if (rr.data.active) rr.data.session else null
+                    is ApiResult.Error -> Unit
+                }
+                kotlinx.coroutines.delay(3000L)
+            }
+        }
+
+        fun openRelayBrowser(relayPath: String) {
+            val baseRoot = net.mugdho.isp.BuildConfig.API_BASE_URL.trim().trimEnd('/')
+                .replace(Regex("/api(?:/v1)?$"), "")
+                .replace("10.0.2.2:4000", "10.0.2.2:4001")
+                .replace("127.0.0.1:4000", "127.0.0.1:4001")
+                .replace("localhost:4000", "localhost:4001")
+            val fullUrl = if (relayPath.startsWith("http")) relayPath else "$baseRoot$relayPath"
+            runCatching {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(fullUrl)))
+            }.onFailure {
+                onShowMessage("Could not launch browser for router session.")
+            }
+        }
+
+        AlertDialog(
+            onDismissRequest = { if (!remoteBusy) showRemoteRouterDialog = false },
+            containerColor = palette.sheetBg,
+            title = {
+                Text(
+                    text = "Client Remote Router",
+                    fontWeight = FontWeight.Bold,
+                    color = palette.primaryText
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Send an access request to the client's Mobile App while connected to Home Wi-Fi, then enter the 6-digit code shown in their app.",
+                        fontSize = 12.sp,
+                        color = palette.mutedText
+                    )
+                    val s = remoteSession
+                    if (s == null) {
+                        Emerald3DPushButton(
+                            text = "Request Remote Access",
+                            isLoading = remoteBusy,
+                            palette = palette,
+                            onClick = {
+                                remoteBusy = true
+                                scope.launch {
+                                    when (val r = repository.requestRemoteRouter(customerSummary.customerId)) {
+                                        is ApiResult.Success -> {
+                                            remoteSession = if (r.data.active) r.data.session else null
+                                            remoteCodeInput = ""
+                                            onShowMessage("Request sent to client Mobile App.")
+                                        }
+                                        is ApiResult.Error -> onShowMessage(r.message)
+                                    }
+                                    remoteBusy = false
+                                }
+                            }
+                        )
+                    } else if (s.status == "requested") {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = palette.wellBg,
+                            border = BorderStroke(1.dp, palette.amberText.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Waiting for client approval on Home Wi-Fi...",
+                                fontSize = 12.sp,
+                                color = palette.amberText,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    } else if (s.status == "approved" || s.status == "connected") {
+                        Text(
+                            text = "LAN Router: ${s.routerIp ?: "Detected"} • ${s.remainingSeconds / 60}m left",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.skyText
+                        )
+                        WebPortalInputBox(
+                            value = remoteCodeInput,
+                            onValueChange = { input -> remoteCodeInput = input.filter { it.isDigit() }.take(6) },
+                            placeholder = "Enter 6-digit code",
+                            leadingIcon = Icons.Rounded.Router,
+                            palette = palette,
+                            keyboardType = KeyboardType.Number,
+                            imeAction = ImeAction.Done
+                        )
+                        Emerald3DPushButton(
+                            text = "Verify & Open Router",
+                            isLoading = remoteBusy,
+                            palette = palette,
+                            onClick = {
+                                if (remoteCodeInput.length != 6) {
+                                    onShowMessage("Enter the 6-digit verification code.")
+                                    return@Emerald3DPushButton
+                                }
+                                remoteBusy = true
+                                scope.launch {
+                                    when (val r = repository.verifyRemoteRouter(customerSummary.customerId, remoteCodeInput)) {
+                                        is ApiResult.Success -> {
+                                            remoteSession = if (r.data.active) r.data.session else null
+                                            val relay = r.data.session?.relayUrl
+                                            if (!relay.isNullOrBlank()) {
+                                                openRelayBrowser(relay)
+                                            }
+                                            onShowMessage("6-digit code verified.")
+                                        }
+                                        is ApiResult.Error -> onShowMessage(r.message)
+                                    }
+                                    remoteBusy = false
+                                }
+                            }
+                        )
+                    } else if (s.status == "verified") {
+                        Text(
+                            text = "Router ${s.routerIp ?: ""} (${if (s.tunnelConnected) "Tunnel Live" else "Reconnecting"})",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.emeraldText
+                        )
+                        if (!s.relayUrl.isNullOrBlank()) {
+                            Emerald3DPushButton(
+                                text = "Open Client Router",
+                                isLoading = false,
+                                palette = palette,
+                                onClick = { openRelayBrowser(s.relayUrl) }
+                            )
+                        }
+                    }
+
+                    if (s != null) {
+                        Button(
+                            onClick = {
+                                remoteBusy = true
+                                scope.launch {
+                                    repository.closeRemoteRouter(customerSummary.customerId)
+                                    remoteSession = null
+                                    remoteCodeInput = ""
+                                    onShowMessage("Remote router session ended.")
+                                    remoteBusy = false
+                                }
+                            },
+                            enabled = !remoteBusy,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.roseText,
+                                contentColor = androidx.compose.ui.graphics.Color.White
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("End Session", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { if (!remoteBusy) showRemoteRouterDialog = false }) {
+                    Text("Close", color = palette.primaryText)
+                }
             }
         )
     }

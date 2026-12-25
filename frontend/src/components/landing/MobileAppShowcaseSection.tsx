@@ -27,15 +27,15 @@ export default function MobileAppShowcaseSection() {
   const customerHighlights = [
     'Real-time download & upload speed monitor',
     'Optical fiber Rx power & ONU status',
-    'Read-only PPPoE details for router reset recovery',
+    '1-tap Remote Router Support (6-digit code on Home Wi-Fi)',
     'Instant bKash, Nagad & card bill renewal',
   ];
 
   const adminHighlights = [
     'Manage clients, renewals & PPPoE lines anywhere',
-    'Reseller & collector access with strict permissions',
+    'Remote Client Router access via 6-digit Customer App code',
     'Live router status, OLT Rx power & MAC bind control',
-    'Built-in dark & light modes with instant search',
+    'Strict role permissions with built-in dark & light modes',
   ];
 
   const merchantHighlights = [

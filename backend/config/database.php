@@ -710,6 +710,8 @@ class Database {
                     self::ensureColumn($pdo, 'access_profiles', 'shared_users', 'INT UNSIGNED NOT NULL DEFAULT 1');
                     self::ensureIndex($pdo, 'access_profiles', 'idx_ap_tenant_proto_status', '`tenant_id`, `protocol`, `status`');
                     self::ensureIndex($pdo, 'activity_logs', 'idx_act_tenant_user_id', '`tenant_id`, `user_id`, `id`');
+                    require_once __DIR__ . '/../lib/RemoteRouterService.php';
+                    RemoteRouterService::ensureSchema($pdo);
                 } catch (Throwable $t) {
                     error_log('Multi-tier tables ensure notice: ' . $t->getMessage());
                 }

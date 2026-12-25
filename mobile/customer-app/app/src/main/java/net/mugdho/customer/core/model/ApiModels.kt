@@ -498,3 +498,42 @@ data class CustomerNotificationsResponse(
 data class MarkNoticeReadRequest(
     val id: Long? = null,
 )
+
+@Serializable
+data class RemoteRouterSessionData(
+    val sessionUid: String = "",
+    val status: String = "",
+    val ispName: String? = null,
+    val requestedByName: String? = null,
+    val requestedByRole: String? = null,
+    val pairingCode: String? = null,
+    val tunnelToken: String? = null,
+    val wsPath: String? = null,
+    val tunnelConnected: Boolean = false,
+    val routerIp: String? = null,
+    val routerPort: Int = 80,
+    val routerScheme: String = "http",
+    val wifiSsid: String? = null,
+    val bytesIn: Long = 0L,
+    val bytesOut: Long = 0L,
+    val requestsCount: Int = 0,
+    val remainingSeconds: Int = 0,
+)
+
+@Serializable
+data class RemoteRouterStatusResponse(
+    val success: Boolean = true,
+    val active: Boolean = false,
+    val session: RemoteRouterSessionData? = null,
+    val message: String? = null,
+)
+
+@Serializable
+data class RemoteRouterApproveRequest(
+    @SerialName("session_uid") val sessionUid: String? = null,
+    @SerialName("router_ip") val routerIp: String,
+    @SerialName("router_port") val routerPort: Int = 80,
+    @SerialName("router_scheme") val routerScheme: String = "http",
+    @SerialName("wifi_ssid") val wifiSsid: String? = null,
+    @SerialName("device_name") val deviceName: String? = null,
+)

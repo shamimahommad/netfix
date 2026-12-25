@@ -509,6 +509,7 @@ class HierarchySecurityService {
         ['pppoe_disconnect', 'Disconnect Session', 'pppoe', 'Permission to kill/disconnect active sessions'],
         ['pppoe_bind_mac', 'Bind/Unbind MAC', 'pppoe', 'Permission to bind or release MAC address lock'],
         ['pppoe_static_ip', 'Assign Static IP', 'pppoe', 'Permission to assign static IP to subscribers'],
+        ['pppoe_remote_router', 'Remote Router Access', 'pppoe', 'Request remote customer router access via Customer App (6-digit code)'],
         ['hotspot_manage', 'Manage Hotspot & Monitor', 'hotspot', 'View hotspot cards, online/offline users, and disconnect sessions'],
         ['hotspot_generate_card', 'Generate Hotspot Cards', 'hotspot', 'Generate voucher card batches using wallet balance'],
         ['hotspot_print', 'Print Hotspot Cards', 'hotspot', 'Print Hotspot A4 sheets and POS thermal vouchers'],

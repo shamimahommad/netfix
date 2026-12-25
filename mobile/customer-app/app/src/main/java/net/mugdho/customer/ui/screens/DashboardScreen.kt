@@ -73,6 +73,7 @@ import net.mugdho.customer.core.model.CustomerDashboardData
 import net.mugdho.customer.core.model.CustomerTicket
 import net.mugdho.customer.core.model.LiveTrafficData
 import net.mugdho.customer.core.model.PaymentHistoryItem
+import net.mugdho.customer.core.model.RemoteRouterSessionData
 import net.mugdho.customer.core.repository.ApiResult
 import net.mugdho.customer.core.repository.MugdhoRepository
 import net.mugdho.customer.core.storage.TokenStore
@@ -103,6 +104,8 @@ fun DashboardScreen(
     onGoToHistory: () -> Unit,
     onGoToTickets: () -> Unit,
     onGoToReport: () -> Unit,
+    remoteRouterSession: RemoteRouterSessionData? = null,
+    onOpenRemoteRouter: () -> Unit = {},
     onShowMessage: (String) -> Unit,
 ) {
     val clipboard = LocalClipboardManager.current
@@ -168,6 +171,73 @@ fun DashboardScreen(
                             color = palette.roseText,
                             modifier = Modifier.padding(14.dp)
                         )
+                    }
+                }
+            }
+
+            if (remoteRouterSession != null) {
+                item {
+                    val isRequested = remoteRouterSession.status == "requested"
+                    val hasCode = !remoteRouterSession.pairingCode.isNullOrBlank() && !isRequested
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenRemoteRouter() },
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (isRequested) palette.emeraldPrimary.copy(alpha = 0.14f) else palette.wellBg,
+                        border = BorderStroke(1.2.dp, palette.emeraldPrimary.copy(alpha = 0.45f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Router,
+                                    contentDescription = null,
+                                    tint = palette.emeraldText,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Column {
+                                    Text(
+                                        text = when {
+                                            isRequested -> "Router Support Request"
+                                            hasCode -> "Router Code: ${remoteRouterSession.pairingCode?.chunked(3)?.joinToString(" ")}"
+                                            else -> "Router Support Tunnel Active"
+                                        },
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.primaryText
+                                    )
+                                    Text(
+                                        text = if (isRequested) {
+                                            "${remoteRouterSession.requestedByName ?: "ISP Staff"} wants to assist with your Wi-Fi router"
+                                        } else {
+                                            "Tap to view status or stop access anytime"
+                                        },
+                                        fontSize = 11.sp,
+                                        color = palette.mutedText
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = palette.emeraldPrimary
+                            ) {
+                                Text(
+                                    text = if (isRequested) "Open" else "Manage",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }

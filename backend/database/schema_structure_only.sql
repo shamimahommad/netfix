@@ -1052,6 +1052,46 @@ CREATE TABLE `pppoe_connection_logs` (
   KEY `idx_assigned_ip` (`assigned_ip`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `remote_router_sessions`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `remote_router_sessions` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `session_uid` varchar(64) NOT NULL,
+  `tenant_id` bigint(20) unsigned NOT NULL,
+  `customer_id` bigint(20) unsigned NOT NULL,
+  `requested_by_user_id` bigint(20) unsigned NOT NULL,
+  `requested_by_name` varchar(120) DEFAULT NULL,
+  `requested_by_role` varchar(50) DEFAULT NULL,
+  `status` enum('requested','approved','connected','verified','closed','expired') NOT NULL DEFAULT 'requested',
+  `pairing_code_hash` varchar(128) DEFAULT NULL,
+  `pairing_code_plain` varchar(12) DEFAULT NULL,
+  `tunnel_token` varchar(96) NOT NULL,
+  `relay_token` varchar(96) DEFAULT NULL,
+  `router_ip` varchar(45) DEFAULT NULL,
+  `router_port` smallint(5) unsigned NOT NULL DEFAULT 80,
+  `router_scheme` varchar(10) NOT NULL DEFAULT 'http',
+  `wifi_ssid` varchar(120) DEFAULT NULL,
+  `device_name` varchar(120) DEFAULT NULL,
+  `failed_attempts` tinyint(3) unsigned NOT NULL DEFAULT 0,
+  `bytes_in` bigint(20) unsigned NOT NULL DEFAULT 0,
+  `bytes_out` bigint(20) unsigned NOT NULL DEFAULT 0,
+  `requested_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `approved_at` datetime DEFAULT NULL,
+  `verified_at` datetime DEFAULT NULL,
+  `closed_at` datetime DEFAULT NULL,
+  `expires_at` datetime NOT NULL,
+  `last_seen_at` datetime DEFAULT NULL,
+  `closed_reason` varchar(120) DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_rr_session_uid` (`session_uid`),
+  UNIQUE KEY `uq_rr_relay_token` (`relay_token`),
+  KEY `idx_rr_customer_status` (`tenant_id`,`customer_id`,`status`,`expires_at`),
+  KEY `idx_rr_expires` (`status`,`expires_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `reseller_ledger`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;

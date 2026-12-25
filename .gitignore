@@ -4,8 +4,9 @@ node_modules/
 backend/whatsapp-daemon/node_modules/
 vendor/
 
-# WhatsApp live auth state
+# WhatsApp & Remote Router runtime state
 backend/storage/wa-sessions/
+backend/storage/remote-router/
 
 # Production builds
 dist/
@@ -54,6 +55,8 @@ Thumbs.db
 .eslintcache
 .turbo/
 cache/
+.kotlin/
+**/.kotlin/
 
 # Uploads
 backend/uploads/logos/*

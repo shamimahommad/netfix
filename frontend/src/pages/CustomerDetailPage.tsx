@@ -350,6 +350,7 @@ export default function CustomerDetailPage() {
     pppoeCreate,
     pppoeDisconnect,
     pppoeBindMac,
+    pppoeRemoteRouter,
     hideCustomerPassword,
   } = usePermissions();
   const { isSmsEnabled } = useFeatureAvailability();
@@ -369,6 +370,13 @@ export default function CustomerDetailPage() {
     routerPassword: '',
   });
   const [isSavingRouter, setIsSavingRouter] = useState(false);
+  const [remoteRouterState, setRemoteRouterState] = useState<{
+    active: boolean;
+    session: any | null;
+  }>({ active: false, session: null });
+  const [remoteCodeInput, setRemoteCodeInput] = useState('');
+  const [isRemoteLoading, setIsRemoteLoading] = useState(false);
+  const [isRemoteVerifying, setIsRemoteVerifying] = useState(false);
   const [macBindingStatus, setMacBindingStatus] = useState<{ hasCallerId: boolean; callerId: string | null } | null>(null);
   const macStatusFetchedForRef = useRef<string | null>(null);
   const liveBgCheckedForRef = useRef<string | null>(null);
@@ -1184,6 +1192,90 @@ export default function CustomerDetailPage() {
     }
   };
 
+  const fetchRemoteRouterStatus = async (silent = true) => {
+    if (!id || !pppoeRemoteRouter) return;
+    try {
+      const res = await customersService.getRemoteRouterStatus(id);
+      setRemoteRouterState({
+        active: Boolean(res?.active && res?.session),
+        session: res?.session || null,
+      });
+    } catch (err: any) {
+      if (!silent) {
+        toast.error(err?.response?.data?.message || 'Unable to check remote router session.');
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (!isRouterModalOpen || !id || !pppoeRemoteRouter) return;
+    void fetchRemoteRouterStatus(true);
+    const intervalId = window.setInterval(() => {
+      void fetchRemoteRouterStatus(true);
+    }, 3000);
+    return () => window.clearInterval(intervalId);
+  }, [isRouterModalOpen, id, pppoeRemoteRouter]);
+
+  const handleRequestRemoteRouter = async () => {
+    if (!id || !pppoeRemoteRouter) return;
+    setIsRemoteLoading(true);
+    try {
+      const res = await customersService.requestRemoteRouter(id);
+      setRemoteRouterState({
+        active: Boolean(res?.active && res?.session),
+        session: res?.session || null,
+      });
+      setRemoteCodeInput('');
+      toast.success('Request sent to customer Mobile App.');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || err?.message || 'Failed to send remote router request.');
+    } finally {
+      setIsRemoteLoading(false);
+    }
+  };
+
+  const handleVerifyRemoteRouter = async () => {
+    if (!id || !pppoeRemoteRouter) return;
+    const clean = remoteCodeInput.replace(/\D/g, '');
+    if (clean.length !== 6) {
+      toast.error('Please enter the 6-digit code from the customer app.');
+      return;
+    }
+    setIsRemoteVerifying(true);
+    try {
+      const res = await customersService.verifyRemoteRouter(id, clean);
+      setRemoteRouterState({
+        active: Boolean(res?.active && res?.session),
+        session: res?.session || null,
+      });
+      const relayUrl = res?.session?.relayUrl;
+      if (relayUrl) {
+        window.open(relayUrl, '_blank', 'noopener,noreferrer');
+      }
+      toast.success('6-digit code verified. Opening customer router...');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || err?.message || 'Verification failed.');
+      void fetchRemoteRouterStatus(true);
+    } finally {
+      setIsRemoteVerifying(false);
+    }
+  };
+
+  const handleCloseRemoteRouter = async () => {
+    if (!id || !pppoeRemoteRouter) return;
+    setIsRemoteLoading(true);
+    try {
+      await customersService.closeRemoteRouter(id);
+      setRemoteRouterState({ active: false, session: null });
+      setRemoteCodeInput('');
+      toast.success('Remote router session ended.');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Failed to close session.');
+    } finally {
+      setIsRemoteLoading(false);
+    }
+  };
+
   const handleSaveRouter = async () => {
     if (!canEditCustomer) {
       toast.error('Permission denied: You do not have permission to edit router settings');
@@ -1727,6 +1819,7 @@ export default function CustomerDetailPage() {
     canSendSms: canSendSms && isSmsEnabled,
     pppoeDisconnect,
     pppoeBindMac,
+    pppoeRemoteRouter,
   };
 
   return (
@@ -1759,6 +1852,162 @@ export default function CustomerDetailPage() {
             </div>
             
             <div className="p-6 space-y-4">
+              {/* Remote Customer App Home Wi-Fi Tunnel Section */}
+              {pppoeRemoteRouter && (
+                <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/90 dark:bg-slate-900/60 p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                      Via Customer App (Home Wi-Fi Tunnel)
+                    </div>
+                    {(() => {
+                      const s = remoteRouterState.session;
+                      if (!remoteRouterState.active || !s) {
+                        return (
+                          <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300">
+                            Ready
+                          </span>
+                        );
+                      }
+                      if (s.status === 'verified') {
+                        return (
+                          <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
+                            {s.tunnelConnected ? 'Connected' : 'Verified'}
+                          </span>
+                        );
+                      }
+                      if (s.status === 'approved' || s.status === 'connected') {
+                        return (
+                          <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300">
+                            App Connected
+                          </span>
+                        );
+                      }
+                      return (
+                        <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
+                          Waiting Customer
+                        </span>
+                      );
+                    })()}
+                  </div>
+
+                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                    Request access so the customer taps <strong>Approve &amp; Connect</strong> in their Customer App on Home Wi-Fi, then enter their 6-digit code.
+                  </p>
+
+                  {(!remoteRouterState.active || !remoteRouterState.session) && (
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={handleRequestRemoteRouter}
+                        disabled={isRemoteLoading}
+                        className="w-full px-4 py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-semibold transition-all disabled:opacity-50"
+                      >
+                        {isRemoteLoading ? 'Sending Request...' : 'Request Remote Access'}
+                      </button>
+                    </div>
+                  )}
+
+                  {remoteRouterState.active && remoteRouterState.session && (
+                    <div className="space-y-3 pt-1">
+                      {remoteRouterState.session.status === 'requested' && (
+                        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/40 text-xs text-amber-800 dark:text-amber-200">
+                          <span>Waiting for customer approval in App...</span>
+                          <button
+                            type="button"
+                            onClick={handleCloseRemoteRouter}
+                            disabled={isRemoteLoading}
+                            className="text-rose-600 dark:text-rose-400 font-semibold hover:underline shrink-0"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      )}
+
+                      {(remoteRouterState.session.status === 'approved' || remoteRouterState.session.status === 'connected') && (
+                        <div className="space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
+                            <span>
+                              LAN Gateway: <strong>{remoteRouterState.session.routerIp || 'Detected'}</strong>
+                              {remoteRouterState.session.wifiSsid ? ` (${remoteRouterState.session.wifiSsid})` : ''}
+                            </span>
+                            <span>
+                              {Math.floor((remoteRouterState.session.remainingSeconds || 0) / 60)}m left
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              maxLength={6}
+                              value={remoteCodeInput}
+                              onChange={(e) => setRemoteCodeInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                              placeholder="Enter 6-digit code"
+                              className="flex-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-sm font-mono tracking-widest text-center text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                            />
+                            <button
+                              type="button"
+                              onClick={handleVerifyRemoteRouter}
+                              disabled={isRemoteVerifying || remoteCodeInput.length !== 6}
+                              className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-semibold transition-all disabled:opacity-50 shrink-0"
+                            >
+                              {isRemoteVerifying ? 'Verifying...' : 'Connect & Open'}
+                            </button>
+                          </div>
+                          <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                            <span>Encrypted Home Wi-Fi Relay</span>
+                            <button
+                              type="button"
+                              onClick={handleCloseRemoteRouter}
+                              className="text-rose-600 dark:text-rose-400 hover:underline font-semibold"
+                            >
+                              End Session
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {remoteRouterState.session.status === 'verified' && (
+                        <div className="space-y-2.5">
+                          <div className="flex items-center justify-between text-xs text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800/40 px-3 py-2 rounded-lg">
+                            <span>
+                              Router {remoteRouterState.session.routerIp || ''} ({Math.floor((remoteRouterState.session.remainingSeconds || 0) / 60)}m left)
+                            </span>
+                            <span className="font-semibold">
+                              {remoteRouterState.session.tunnelConnected ? 'Tunnel Online' : 'App Reconnecting...'}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {remoteRouterState.session.relayUrl && (
+                              <button
+                                type="button"
+                                onClick={() => window.open(remoteRouterState.session.relayUrl, '_blank', 'noopener,noreferrer')}
+                                className="flex-1 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold transition-all"
+                              >
+                                Open Customer Router UI
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={handleCloseRemoteRouter}
+                              disabled={isRemoteLoading}
+                              className="px-3.5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-semibold transition-all disabled:opacity-50"
+                            >
+                              End
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="pt-1 border-t border-slate-200 dark:border-slate-700">
+                <p className="text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wide mb-3">
+                  Saved Router Details / Direct WAN Access
+                </p>
+              </div>
+
               <div>
                 <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2 flex items-center gap-2">
                   <svg className="w-4 h-4 text-sky-600 dark:text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
