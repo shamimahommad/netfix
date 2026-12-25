@@ -345,11 +345,16 @@ function rewriteSetCookieHeader(cookieLine, prefix, isHttpsRequest) {
   return filtered.join('; ');
 }
 
-function buildInjectedShim(prefix) {
+function buildInjectedShim(prefix, initialMeta = {}) {
   // Keeps XHR / fetch / dynamic attributes routed under /rh/<relayToken>/
+  // and mounts an isolated Shadow-DOM Floating Mini Control Bar on the top window.
   const safePrefix = JSON.stringify(prefix);
+  const safeRouterIp = JSON.stringify(initialMeta.routerIp || '');
+  const safeExpiresAtMs = Number(initialMeta.expiresAtMs || 0);
   return `<base href="${prefix}/"><script>(function(){
   var P = ${safePrefix};
+  var INIT_IP = ${safeRouterIp};
+  var INIT_EXP = ${safeExpiresAtMs};
   function rw(u){
     if(typeof u !== 'string') return u;
     if(!u || u.indexOf(P) === 0) return u;
@@ -392,10 +397,148 @@ function buildInjectedShim(prefix) {
       return ors.call(this, s, t, url);
     };
   }
+
+  try{
+    if(window.self === window.top && !window.__mugdhoBarMounted){
+      window.__mugdhoBarMounted = true;
+      var mountBar = function(){
+        if(document.getElementById('__mugdho_tunnel_bar_host')) return;
+        var target = document.body || document.documentElement;
+        if(!target) return;
+        var host = document.createElement('div');
+        host.id = '__mugdho_tunnel_bar_host';
+        host.style.cssText = 'all:initial;position:fixed;right:14px;bottom:14px;z-index:2147483647;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;';
+        var shadow = host.attachShadow({ mode: 'open' });
+        shadow.innerHTML =
+          '<style>' +
+          '@keyframes mpulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.45);opacity:.45}}' +
+          '.pill{display:flex;align-items:center;gap:10px;background:rgba(15,23,42,.95);color:#f8fafc;border:1px solid rgba(51,65,85,.9);border-radius:999px;padding:7px 10px 7px 12px;box-shadow:0 10px 28px rgba(2,6,23,.45);backdrop-filter:blur(10px);font-size:12px;line-height:1.2;user-select:none;}' +
+          '.pill.min .hide-min{display:none;}' +
+          '.dot-wrap{position:relative;width:9px;height:9px;flex-shrink:0;display:flex;align-items:center;justify-content:center;}' +
+          '.dot{width:8px;height:8px;border-radius:50%;background:#10b981;}' +
+          '.dot.warn{background:#f59e0b;}' +
+          '.dot.dead{background:#f43f5e;}' +
+          '.ring{position:absolute;inset:-2px;border-radius:50%;background:#10b981;animation:mpulse 1.6s ease-in-out infinite;}' +
+          '.ring.off{display:none;}' +
+          '.brand{font-weight:700;letter-spacing:.2px;color:#fff;white-space:nowrap;}' +
+          '.meta{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:#cbd5e1;background:rgba(30,41,59,.95);border:1px solid rgba(71,85,105,.6);padding:3px 8px;border-radius:999px;white-space:nowrap;}' +
+          '.btn{border:none;cursor:pointer;font-family:inherit;font-weight:700;font-size:11px;border-radius:999px;transition:background .15s,opacity .15s;white-space:nowrap;}' +
+          '.minbtn{background:rgba(51,65,85,.85);color:#e2e8f0;width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;padding:0;}' +
+          '.minbtn:hover{background:rgba(71,85,105,.95);}' +
+          '.stopbtn{background:#e11d48;color:#fff;padding:5px 11px;}' +
+          '.stopbtn:hover{background:#be123c;}' +
+          '.stopbtn:disabled{opacity:.6;cursor:not-allowed;}' +
+          '</style>' +
+          '<div class="pill" id="pill">' +
+            '<span class="dot-wrap"><span class="ring" id="ring"></span><span class="dot" id="dot"></span></span>' +
+            '<span class="brand">Mugdho Tunnel</span>' +
+            '<span class="meta hide-min" id="ip" style="display:none"></span>' +
+            '<span class="meta" id="timer">--:--</span>' +
+            '<span class="meta hide-min" id="stats">0 req · 0.0 KB</span>' +
+            '<button type="button" class="btn minbtn" id="minbtn" title="Minimize/Expand">&#8211;</button>' +
+            '<button type="button" class="btn stopbtn hide-min" id="stopbtn">End Session</button>' +
+          '</div>';
+        target.appendChild(host);
+
+        var pill = shadow.getElementById('pill');
+        var dot = shadow.getElementById('dot');
+        var ring = shadow.getElementById('ring');
+        var ipEl = shadow.getElementById('ip');
+        var timerEl = shadow.getElementById('timer');
+        var statsEl = shadow.getElementById('stats');
+        var minBtn = shadow.getElementById('minbtn');
+        var stopBtn = shadow.getElementById('stopbtn');
+
+        var expMs = INIT_EXP || (Date.now() + 1800000);
+        var ended = false;
+
+        function fmtBytes(b){
+          b = Number(b || 0);
+          if(b >= 1048576) return (b / 1048576).toFixed(2) + ' MB';
+          return (b / 1024).toFixed(1) + ' KB';
+        }
+        function setIp(val){
+          if(val){ ipEl.textContent = val; ipEl.style.display = ''; }
+        }
+        setIp(INIT_IP);
+
+        function tickTimer(){
+          if(ended){ timerEl.textContent = 'Closed'; return; }
+          var rem = Math.max(0, Math.floor((expMs - Date.now()) / 1000));
+          var m = String(Math.floor(rem / 60)).padStart(2, '0');
+          var s = String(rem % 60).padStart(2, '0');
+          timerEl.textContent = m + ':' + s;
+        }
+        tickTimer();
+        setInterval(tickTimer, 1000);
+
+        minBtn.addEventListener('click', function(){
+          var isMin = pill.classList.toggle('min');
+          minBtn.innerHTML = isMin ? '+' : '&#8211;';
+        });
+
+        stopBtn.addEventListener('click', function(){
+          if(ended) return;
+          stopBtn.disabled = true;
+          stopBtn.textContent = 'Ending...';
+          (window.fetch ? window.fetch(P + '/__mugdho_bar/stop', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }) : Promise.reject())
+            .then(function(){
+              ended = true;
+              dot.className = 'dot dead';
+              ring.className = 'ring off';
+              stopBtn.textContent = 'Ended';
+              timerEl.textContent = 'Closed';
+            })
+            .catch(function(){
+              stopBtn.disabled = false;
+              stopBtn.textContent = 'End Session';
+            });
+        });
+
+        function pollStats(){
+          if(ended || !window.fetch) return;
+          window.fetch(P + '/__mugdho_bar/status', { cache: 'no-store' })
+            .then(function(r){
+              if(r.status === 410){
+                ended = true;
+                dot.className = 'dot dead';
+                ring.className = 'ring off';
+                stopBtn.disabled = true;
+                stopBtn.textContent = 'Ended';
+                timerEl.textContent = 'Closed';
+                return null;
+              }
+              return r.ok ? r.json() : null;
+            })
+            .then(function(d){
+              if(!d || !d.ok) return;
+              if(d.expires_at_ms) expMs = Number(d.expires_at_ms);
+              if(d.router_ip) setIp(d.router_ip);
+              statsEl.textContent = (Number(d.requests_count || 0)) + ' req \u00b7 ' + fmtBytes(d.bytes_total || 0);
+              if(d.connected){
+                dot.className = 'dot';
+                ring.className = 'ring';
+              }else{
+                dot.className = 'dot warn';
+                ring.className = 'ring off';
+              }
+            })
+            .catch(function(){});
+        }
+        pollStats();
+        setInterval(pollStats, 4000);
+      };
+      if(document.readyState === 'loading'){
+        document.addEventListener('DOMContentLoaded', mountBar);
+      }else{
+        mountBar();
+      }
+    }
+  }catch(e){}
 })();</script>`;
 }
 
-function rewriteHtmlBody(html, prefix, routerOrigin) {
+function rewriteHtmlBody(html, prefix, routerOrigin, shimMeta = {}) {
   let out = html;
   if (routerOrigin) {
     out = out.split(`${routerOrigin}/`).join(`${prefix}/`);
@@ -406,7 +549,7 @@ function rewriteHtmlBody(html, prefix, routerOrigin) {
     /(\b(?:href|src|action|data-src)\s*=\s*)(["'])\/(?!\/|rh\/)([^"']*)\2/gi,
     `$1$2${prefix}/$3$2`
   );
-  const shim = buildInjectedShim(prefix);
+  const shim = buildInjectedShim(prefix, shimMeta);
   if (/<head[^>]*>/i.test(out)) {
     out = out.replace(/<head[^>]*>/i, (m) => `${m}${shim}`);
   } else if (/<html[^>]*>/i.test(out)) {
@@ -580,6 +723,48 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // Control bar internal telemetry & instant session stop endpoints
+  if (restPath === '/__mugdho_bar/status' && req.method === 'GET') {
+    const tLive = activeTunnels.get(relayMeta.session_uid);
+    const stats = readJsonSafe(path.join(STATS_DIR, `${relayMeta.session_uid}.json`)) || {};
+    const bytesIn = tLive ? tLive.bytesIn : Number(stats.bytes_in || 0);
+    const bytesOut = tLive ? tLive.bytesOut : Number(stats.bytes_out || 0);
+    const reqs = tLive ? tLive.requestsCount : Number(stats.requests_count || 0);
+    const expMs = Number((tLive && tLive.expiresAtMs) || relayMeta.expires_at_ms || tunnelState.expires_at_ms || 0);
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({
+      ok: true,
+      status: tunnelState.status,
+      connected: Boolean(tLive && !tLive.closed),
+      router_ip: (tLive && tLive.routerIp) || relayMeta.router_ip || '',
+      bytes_in: bytesIn,
+      bytes_out: bytesOut,
+      bytes_total: bytesIn + bytesOut,
+      requests_count: reqs,
+      expires_at_ms: expMs,
+      remaining_seconds: Math.max(0, Math.floor((expMs - now) / 1000)),
+    }));
+    return;
+  }
+
+  if (restPath === '/__mugdho_bar/stop' && req.method === 'POST') {
+    const closedTunnelState = {
+      ...tunnelState,
+      status: 'closed',
+      closed_reason: 'closed_from_bar',
+      closed_at_ms: Date.now(),
+      updated_at_ms: Date.now(),
+    };
+    writeJsonAtomic(path.join(TUNNELS_DIR, `${relayMeta.session_uid}.json`), closedTunnelState);
+    try {
+      fs.unlinkSync(path.join(RELAYS_DIR, `${relayToken}.json`));
+    } catch {}
+    terminateTunnel(relayMeta.session_uid, 4000, 'Closed from control bar');
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ ok: true, status: 'closed' }));
+    return;
+  }
+
   const tunnel = activeTunnels.get(relayMeta.session_uid);
   if (!tunnel || tunnel.closed) {
     renderErrorPage(
@@ -678,6 +863,8 @@ const server = http.createServer((req, res) => {
       timer,
       relayToken,
       routerOrigin,
+      routerIp,
+      expiresAtMs: tunnel.expiresAtMs || relayMeta.expires_at_ms || 0,
       isHttpsRequest: req.headers['x-forwarded-proto'] === 'https',
     });
 
@@ -906,7 +1093,10 @@ server.on('upgrade', (req, socket, head) => {
 
       const lowerCt = contentType.toLowerCase();
       if (lowerCt.includes('text/html')) {
-        const rewritten = rewriteHtmlBody(bodyBuf.toString('utf8'), prefix, entry.routerOrigin);
+        const rewritten = rewriteHtmlBody(bodyBuf.toString('utf8'), prefix, entry.routerOrigin, {
+          routerIp: entry.routerIp || tunnel.routerIp || '',
+          expiresAtMs: entry.expiresAtMs || tunnel.expiresAtMs || 0,
+        });
         bodyBuf = Buffer.from(rewritten, 'utf8');
         if (!outHeaders['Content-Type']) {
           outHeaders['Content-Type'] = 'text/html; charset=utf-8';

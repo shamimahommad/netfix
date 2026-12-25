@@ -1,5 +1,10 @@
 package net.mugdho.customer.ui.components
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -463,10 +468,28 @@ fun RemoteRouterSupportSheet(
                     tunnelState.bytesTransferred,
                     (remoteSession?.bytesIn ?: 0L) + (remoteSession?.bytesOut ?: 0L)
                 )
+                val totalRequests = maxOf(
+                    tunnelState.requestsCount,
+                    remoteSession?.requestsCount ?: 0
+                )
                 val dataText = if (totalBytes >= 1024L * 1024L) {
                     String.format(Locale.US, "%.2f MB", totalBytes / (1024.0 * 1024.0))
                 } else {
                     String.format(Locale.US, "%.1f KB", totalBytes / 1024.0)
+                }
+                val pulseTransition = rememberInfiniteTransition(label = "tunnelPulse")
+                val pulseAlpha = if (tunnelState.wsConnected) {
+                    pulseTransition.animateFloat(
+                        initialValue = 0.35f,
+                        targetValue = 1f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(900),
+                            repeatMode = RepeatMode.Reverse
+                        ),
+                        label = "pulseAlpha"
+                    ).value
+                } else {
+                    1f
                 }
 
                 Surface(
@@ -644,15 +667,32 @@ fun RemoteRouterSupportSheet(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Rounded.SwapVert, contentDescription = null, tint = palette.emeraldText, modifier = Modifier.size(16.dp))
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Rounded.SwapVert, contentDescription = null, tint = palette.emeraldText, modifier = Modifier.size(16.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .size(6.dp)
+                                                .background(
+                                                    color = (if (tunnelState.wsConnected) palette.emeraldPrimary else Color(0xFFF59E0B)).copy(alpha = pulseAlpha),
+                                                    shape = CircleShape
+                                                )
+                                        )
+                                    }
                                     Column {
-                                        Text("Transferred", fontSize = 10.sp, color = palette.mutedText)
+                                        Text(
+                                            text = "Traffic \u00b7 $totalRequests req",
+                                            fontSize = 10.sp,
+                                            color = palette.mutedText,
+                                            maxLines = 1
+                                        )
                                         Text(
                                             text = dataText,
                                             fontSize = 13.sp,
                                             fontFamily = FontFamily.Monospace,
                                             fontWeight = FontWeight.Bold,
-                                            color = palette.primaryText
+                                            color = palette.primaryText,
+                                            maxLines = 1
                                         )
                                     }
                                 }

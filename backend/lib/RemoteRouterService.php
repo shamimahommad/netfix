@@ -226,6 +226,17 @@ class RemoteRouterService {
         if (!$row) {
             return null;
         }
+        $tunnelFile = self::getStateDir() . DIRECTORY_SEPARATOR . 'tunnels' . DIRECTORY_SEPARATOR . basename((string)$row['session_uid']) . '.json';
+        if (is_file($tunnelFile)) {
+            $tRaw = @file_get_contents($tunnelFile);
+            $tJson = $tRaw ? json_decode($tRaw, true) : null;
+            if (is_array($tJson) && ($tJson['status'] ?? '') === 'closed') {
+                $reason = substr((string)($tJson['closed_reason'] ?? 'closed_from_bar'), 0, 120);
+                $db->prepare("UPDATE remote_router_sessions SET status = 'closed', closed_at = COALESCE(closed_at, NOW()), closed_reason = :reason, pairing_code_plain = NULL WHERE id = :id")
+                   ->execute(['reason' => $reason, 'id' => $row['id']]);
+                return null;
+            }
+        }
         $stats = self::readStatsFile((string)$row['session_uid']);
         $row['_tunnel_connected'] = (bool)($stats['connected'] ?? false);
         $row['_bytes_in'] = (int)($stats['bytes_in'] ?? 0);

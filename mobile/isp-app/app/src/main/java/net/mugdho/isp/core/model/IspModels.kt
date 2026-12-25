@@ -1149,6 +1149,9 @@ data class StaffRemoteRouterSessionDto(
     val wifiSsid: String? = null,
     val failedAttempts: Int = 0,
     val maxAttempts: Int = 5,
+    val bytesIn: Long = 0L,
+    val bytesOut: Long = 0L,
+    val requestsCount: Int = 0,
     val remainingSeconds: Int = 0,
     val relayUrl: String? = null,
 )

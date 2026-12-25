@@ -5,6 +5,11 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -1286,12 +1291,45 @@ fun CustomerDetailScreen(
                             }
                         )
                     } else {
-                        Text(
-                            text = "Router ${s.routerIp ?: ""} (${if (s.tunnelConnected) "Tunnel Live" else "Reconnecting"})",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.emeraldText
-                        )
+                        val totalBytes = s.bytesIn + s.bytesOut
+                        val dataText = if (totalBytes >= 1024L * 1024L) {
+                            String.format(java.util.Locale.US, "%.2f MB", totalBytes / (1024.0 * 1024.0))
+                        } else {
+                            String.format(java.util.Locale.US, "%.1f KB", totalBytes / 1024.0)
+                        }
+                        val pulseTransition = rememberInfiniteTransition(label = "ispTunnelPulse")
+                        val dotAlpha = if (s.tunnelConnected) {
+                            pulseTransition.animateFloat(
+                                initialValue = 0.35f,
+                                targetValue = 1f,
+                                animationSpec = infiniteRepeatable(
+                                    animation = tween(900),
+                                    repeatMode = RepeatMode.Reverse
+                                ),
+                                label = "ispPulseAlpha"
+                            ).value
+                        } else {
+                            1f
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .background(
+                                        color = (if (s.tunnelConnected) palette.emeraldText else Color(0xFFF59E0B)).copy(alpha = dotAlpha),
+                                        shape = CircleShape
+                                    )
+                            )
+                            Text(
+                                text = "Router ${s.routerIp ?: ""} (${if (s.tunnelConnected) "Live" else "Reconnecting"}) · ${s.requestsCount} req · $dataText",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.emeraldText
+                            )
+                        }
                         if (!s.relayUrl.isNullOrBlank()) {
                             Emerald3DPushButton(
                                 text = "Open Client Router",

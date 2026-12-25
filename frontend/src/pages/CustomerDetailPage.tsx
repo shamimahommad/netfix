@@ -2001,31 +2001,49 @@ export default function CustomerDetailPage() {
                     </div>
                   )}
 
-                  {remoteRouterState.active && remoteRouterState.session?.status === 'verified' && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[11px] font-mono text-emerald-700 dark:text-emerald-300 flex-1 truncate">
-                        {remoteRouterState.session.routerIp || ''} ({Math.floor((remoteRouterState.session.remainingSeconds || 0) / 60)}m left)
-                      </span>
-                      {remoteRouterState.session.relayUrl && (
+                  {remoteRouterState.active && remoteRouterState.session?.status === 'verified' && (() => {
+                    const sess = remoteRouterState.session;
+                    const totalBytes = (sess.bytesIn || 0) + (sess.bytesOut || 0);
+                    const dataText =
+                      totalBytes >= 1024 * 1024
+                        ? `${(totalBytes / (1024 * 1024)).toFixed(2)} MB`
+                        : `${(totalBytes / 1024).toFixed(1)} KB`;
+                    const reqs = sess.requestsCount || 0;
+                    return (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-emerald-700 dark:text-emerald-300 flex-1 min-w-0 truncate">
+                          <span
+                            className={`w-2 h-2 rounded-full shrink-0 ${
+                              sess.tunnelConnected
+                                ? 'bg-emerald-500 animate-pulse'
+                                : 'bg-amber-500'
+                            }`}
+                          />
+                          <span className="truncate">
+                            {sess.routerIp || ''} · {reqs} req · {dataText} ({Math.floor((sess.remainingSeconds || 0) / 60)}m left)
+                          </span>
+                        </span>
+                        {sess.relayUrl && (
+                          <button
+                            type="button"
+                            onClick={() => window.open(sess.relayUrl, '_blank', 'noopener,noreferrer')}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-all"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            <span>Open Router</span>
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={() => window.open(remoteRouterState.session.relayUrl, '_blank', 'noopener,noreferrer')}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-all"
+                          onClick={handleCloseRemoteRouter}
+                          disabled={isRemoteLoading}
+                          className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition-all disabled:opacity-50"
                         >
-                          <ExternalLink className="w-3.5 h-3.5" />
-                          <span>Open Router</span>
+                          End
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={handleCloseRemoteRouter}
-                        disabled={isRemoteLoading}
-                        className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition-all disabled:opacity-50"
-                      >
-                        End
-                      </button>
-                    </div>
-                  )}
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
 
