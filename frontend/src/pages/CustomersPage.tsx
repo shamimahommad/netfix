@@ -48,6 +48,7 @@ const CUSTOMER_TYPES: Record<string, { title: string; description: string; statu
   due: { title: 'Due Customers', description: 'View all customers with pending due / credit renewals.', statusFilter: 'Due' },
   expired: { title: 'Expired Customers', description: 'View all expired customers whose subscription validity ended.', statusFilter: 'Expired' },
   suspended: { title: 'Suspended Customers', description: 'View all suspended customers.', statusFilter: 'suspended' },
+  left: { title: 'Left Customers', description: 'View all left / cancelled customers.', statusFilter: 'Left' },
   online: { title: 'Online Customers', description: 'View all currently online customers.' },
   offline: { title: 'Offline Customers', description: 'View all currently offline customers.' },
 };
@@ -407,6 +408,7 @@ export default function CustomersPage() {
     (user?.role_code || (user as any)?.role || '').toLowerCase()
   );
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [searchLeftCustomers, setSearchLeftCustomers] = useState<Customer[]>([]);
   const [total, setTotal] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -586,6 +588,45 @@ export default function CustomersPage() {
     if (total <= 5000) return;
     loadCustomers(debouncedSearch);
   }, [debouncedSearch, total]);
+
+  // When searching on All Customers (and total <= 5000), also pull matching Left customers from backend
+  useEffect(() => {
+    const q = debouncedSearch.trim();
+    if (type !== 'all' || total > 5000 || q.length < 2) {
+      setSearchLeftCustomers([]);
+      return;
+    }
+
+    const controller = new AbortController();
+    customersService
+      .getCustomers(
+        {
+          page: 1,
+          limit: 100,
+          type: 'all',
+          search: q,
+          ...(urlOwnerId ? { ownerId: urlOwnerId } : {}),
+          ...(urlServerId ? { serverId: urlServerId } : {}),
+        },
+        controller.signal
+      )
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        const leftOnly = (res.data || []).filter(
+          (c: any) =>
+            c.status === 'cancelled' ||
+            c.status === 'terminated' ||
+            c.billing_status === 'Left' ||
+            c.billingStatus === 'Left'
+        );
+        setSearchLeftCustomers(leftOnly);
+      })
+      .catch(() => {
+        /* ignore cancelled or transient search failure */
+      });
+
+    return () => controller.abort();
+  }, [debouncedSearch, type, total, urlOwnerId, urlServerId]);
 
   useEffect(() => {
     return () => {
@@ -945,16 +986,44 @@ export default function CustomersPage() {
   };
 
   // Live client-side search (debounced) & multi-attribute advanced filtering:
-  const filteredCustomers = useMemo(
-    () =>
-      filterCustomerList(customers, {
-        search: debouncedSearch,
-        filters: advancedFilters,
-        lockOnlineFilter,
-        currentUserId,
-      }),
-    [customers, debouncedSearch, advancedFilters, lockOnlineFilter, currentUserId]
-  );
+  // Exclude Left customers from default All Customers view unless user is actively searching or viewing Left
+  const filteredCustomers = useMemo(() => {
+    const hasSearchQuery = debouncedSearch.trim().length > 0;
+    const explicitLeftFilter =
+      type === 'left' ||
+      statusFilter.toLowerCase() === 'left' ||
+      (advancedFilters.billingStatus || '').toLowerCase() === 'left';
+
+    let baseList = customers;
+    if (type === 'all' && hasSearchQuery && searchLeftCustomers.length > 0) {
+      const seen = new Set(customers.map((c) => String(c.customer_id ?? c.customerId ?? '')));
+      const extras = searchLeftCustomers.filter(
+        (c) => !seen.has(String(c.customer_id ?? c.customerId ?? ''))
+      );
+      if (extras.length > 0) {
+        baseList = [...customers, ...extras];
+      }
+    }
+
+    const filtered = filterCustomerList(baseList, {
+      search: debouncedSearch,
+      filters: advancedFilters,
+      lockOnlineFilter,
+      currentUserId,
+    });
+
+    if (!hasSearchQuery && !explicitLeftFilter) {
+      return filtered.filter(
+        (c: any) =>
+          c.status !== 'cancelled' &&
+          c.status !== 'terminated' &&
+          c.billing_status !== 'Left' &&
+          c.billingStatus !== 'Left'
+      );
+    }
+
+    return filtered;
+  }, [customers, searchLeftCustomers, debouncedSearch, advancedFilters, statusFilter, type, lockOnlineFilter, currentUserId]);
 
   // Apply sorting to filtered customers
   const sortedCustomers = useMemo(() => {

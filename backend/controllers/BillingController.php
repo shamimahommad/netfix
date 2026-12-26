@@ -114,7 +114,13 @@ class BillingController {
                 $where[] = "c.status = 'suspended' AND (cs.expires_at IS NULL OR cs.expires_at >= NOW()) AND c.billing_status != 'Expired'";
                 break;
             case 'left':
-                $where[] = "c.status = 'cancelled'";
+                $where[] = "(c.status IN ('cancelled', 'terminated') OR c.billing_status = 'Left')";
+                break;
+            case 'all':
+            default:
+                if (trim((string)($_GET['search'] ?? '')) === '') {
+                    $where[] = "c.status NOT IN ('cancelled', 'terminated') AND COALESCE(c.billing_status, '') != 'Left'";
+                }
                 break;
         }
 

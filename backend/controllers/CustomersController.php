@@ -48,9 +48,13 @@ class CustomersController {
             Response::error('Tenant context required', 403);
         }
 
-        // Filter: type (online, offline, suspended, expired, expiring-soon)
+        // Filter: type (online, offline, suspended, expired, expiring-soon, left)
+        $rawType = strtolower(trim((string)($_GET['type'] ?? 'all')));
+        $rawStatus = strtolower(trim((string)($_GET['status'] ?? '')));
+        $hasSearch = trim((string)($_GET['search'] ?? '')) !== '';
+
         if (!empty($_GET['type'])) {
-            $type = strtolower(trim($_GET['type']));
+            $type = $rawType;
             if ($type === 'online') {
                 $where[] = "na.is_online = 1";
             } elseif ($type === 'offline') {
@@ -61,11 +65,18 @@ class CustomersController {
                 $where[] = "(c.billing_status = 'Expired' OR (cs.expires_at IS NOT NULL AND cs.expires_at < NOW())) AND c.status != 'cancelled' AND c.status != 'terminated'";
             } elseif ($type === 'expiring-soon') {
                 $where[] = "c.status = 'active' AND COALESCE(c.customer_category, 'prepaid') != 'free' AND cs.expires_at BETWEEN NOW() AND DATE_ADD(NOW(), INTERVAL 7 DAY)";
+            } elseif ($type === 'left') {
+                $where[] = "(c.status IN ('cancelled', 'terminated') OR c.billing_status = 'Left')";
             } elseif ($type === 'vip') {
                 $where[] = "(c.customer_category = 'vip' OR LOWER(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.clientCategory'))) = 'vip' OR LOWER(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.is_vip'))) = 'true')";
             } elseif ($type === 'free') {
                 $where[] = "(c.customer_category = 'free' OR LOWER(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.clientCategory'))) = 'free' OR LOWER(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.is_free'))) = 'true')";
             }
+        }
+
+        // Exclude Left/cancelled customers from default lists (All, Offline, VIP, Free, etc.) unless searching or explicitly viewing Left
+        if (!$hasSearch && $rawType !== 'left' && !in_array($rawStatus, ['left', 'cancelled', 'terminated'], true)) {
+            $where[] = "c.status NOT IN ('cancelled', 'terminated') AND COALESCE(c.billing_status, '') != 'Left'";
         }
 
         // Filter: status
@@ -2982,10 +2993,10 @@ require_once __DIR__ . '/../lib/RedisClient.php';
             return;
         }
         if ($isSaas || $tenantId === null) {
-            $stmt = $db->prepare("UPDATE customers SET status = 'cancelled' WHERE customer_id = :cid");
+            $stmt = $db->prepare("UPDATE customers SET status = 'cancelled', billing_status = 'Left' WHERE customer_id = :cid");
             $stmt->execute(['cid' => $realCid]);
         } else {
-            $stmt = $db->prepare("UPDATE customers SET status = 'cancelled' WHERE customer_id = :cid AND tenant_id = :tid");
+            $stmt = $db->prepare("UPDATE customers SET status = 'cancelled', billing_status = 'Left' WHERE customer_id = :cid AND tenant_id = :tid");
             $stmt->execute(['cid' => $realCid, 'tid' => $tenantId]);
         }
 
@@ -3025,10 +3036,10 @@ require_once __DIR__ . '/../lib/RedisClient.php';
             return;
         }
         if ($isSaas || $tenantId === null) {
-            $stmt = $db->prepare("UPDATE customers SET status = 'active' WHERE customer_id = :cid");
+            $stmt = $db->prepare("UPDATE customers SET status = 'active', billing_status = 'Paid' WHERE customer_id = :cid");
             $stmt->execute(['cid' => $realCid]);
         } else {
-            $stmt = $db->prepare("UPDATE customers SET status = 'active' WHERE customer_id = :cid AND tenant_id = :tid");
+            $stmt = $db->prepare("UPDATE customers SET status = 'active', billing_status = 'Paid' WHERE customer_id = :cid AND tenant_id = :tid");
             $stmt->execute(['cid' => $realCid, 'tid' => $tenantId]);
         }
 
