@@ -17,6 +17,7 @@ import {
   Activity,
   CheckCircle2,
   AlertTriangle,
+  UserMinus,
 } from 'lucide-react';
 import { customersService, ServerWiseReportRow } from '@/services/customers.service';
 import { useToastContext } from '@/contexts/ToastContext';
@@ -24,7 +25,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { PageHeader, MetricCard, SortableTableHeader } from '@/components/common';
 import { sortTableRows, SortState } from '@/hooks/useTableSort';
 
-type SortKey = 'serverName' | 'total' | 'active' | 'online' | 'offline' | 'expired';
+type SortKey = 'serverName' | 'total' | 'active' | 'online' | 'offline' | 'expired' | 'left';
 
 export default function ServerWiseCustomersPage() {
   const navigate = useNavigate();
@@ -206,9 +207,10 @@ export default function ServerWiseCustomersPage() {
         acc.online += Number(r.online) || 0;
         acc.offline += Number(r.offline) || 0;
         acc.expired += Number(r.expired) || 0;
+        acc.left += Number(r.left) || 0;
         return acc;
       },
-      { total: 0, active: 0, online: 0, offline: 0, expired: 0 }
+      { total: 0, active: 0, online: 0, offline: 0, expired: 0, left: 0 }
     );
   }, [rows]);
 
@@ -219,7 +221,7 @@ export default function ServerWiseCustomersPage() {
       return;
     }
 
-    const headers = ['Server ID', 'Server Name', 'Total', 'Active', 'Online', 'Offline', 'Expired', 'Reseller Name', 'Reseller Active', 'Reseller Online', 'Reseller Offline', 'Reseller Expired'];
+    const headers = ['Server ID', 'Server Name', 'Total', 'Active', 'Online', 'Offline', 'Expired', 'Left', 'Reseller Name', 'Reseller Active', 'Reseller Online', 'Reseller Offline', 'Reseller Expired', 'Reseller Left'];
     const csvRows: string[] = [headers.join(',')];
 
     rows.forEach((r) => {
@@ -232,7 +234,9 @@ export default function ServerWiseCustomersPage() {
           r.online ?? 0,
           r.offline ?? 0,
           r.expired,
+          r.left ?? 0,
           '""',
+          0,
           0,
           0,
           0,
@@ -248,11 +252,13 @@ export default function ServerWiseCustomersPage() {
             index === 0 ? (r.online ?? 0) : '',
             index === 0 ? (r.offline ?? 0) : '',
             index === 0 ? r.expired : '',
+            index === 0 ? (r.left ?? 0) : '',
             `"${res.resellerName}"`,
             res.active,
             res.online,
             res.offline,
             res.expired,
+            res.left ?? 0,
           ].join(','));
         });
       }
@@ -270,10 +276,13 @@ export default function ServerWiseCustomersPage() {
   };
 
   // Helper drilldown to customer list (properly handles unassigned / 0 / null servers)
-  const getCustomerDrillUrl = (serverId: string | null, filterType?: 'active' | 'online' | 'offline' | 'expired') => {
+  const getCustomerDrillUrl = (serverId: string | null, filterType?: 'active' | 'online' | 'offline' | 'expired' | 'left') => {
     const params = new URLSearchParams();
     const effServerId = (serverId == null || serverId === '0' || String(serverId).toLowerCase() === 'unassigned') ? 'unassigned' : String(serverId);
     params.set('serverId', effServerId);
+    if (filterType === 'left') {
+      return `/dashboard/customers/left?${params.toString()}`;
+    }
     if (filterType === 'active') params.set('status', 'active');
     else if (filterType === 'expired') params.set('billing_status', 'Expired');
     else if (filterType === 'online') params.set('type', 'online');
@@ -281,11 +290,14 @@ export default function ServerWiseCustomersPage() {
     return `/dashboard/customers/all?${params.toString()}`;
   };
 
-  const getResellerDrillUrl = (serverId: string | null, resellerId: string | number | null, filterType?: 'active' | 'online' | 'offline' | 'expired') => {
+  const getResellerDrillUrl = (serverId: string | null, resellerId: string | number | null, filterType?: 'active' | 'online' | 'offline' | 'expired' | 'left') => {
     const params = new URLSearchParams();
     const effServerId = (serverId == null || serverId === '0' || String(serverId).toLowerCase() === 'unassigned') ? 'unassigned' : String(serverId);
     params.set('serverId', effServerId);
     if (resellerId != null && resellerId !== '0') params.set('ownerId', String(resellerId));
+    if (filterType === 'left') {
+      return `/dashboard/customers/left?${params.toString()}`;
+    }
     if (filterType === 'active') params.set('status', 'active');
     else if (filterType === 'expired') params.set('billing_status', 'Expired');
     else if (filterType === 'online') params.set('type', 'online');
@@ -363,7 +375,7 @@ export default function ServerWiseCustomersPage() {
       )}
 
       {/* Summary KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 sm:gap-4">
         <MetricCard
           title="Total Routers"
           value={rows.length}
@@ -374,7 +386,7 @@ export default function ServerWiseCustomersPage() {
         <MetricCard
           title="Total Customers"
           value={totals.total.toLocaleString()}
-          subtext="Assigned Customers"
+          subtext="Including Left"
           variant="blue"
           icon={<Users className="w-4 h-4 text-blue-600" />}
         />
@@ -405,6 +417,13 @@ export default function ServerWiseCustomersPage() {
           subtext="Requires Renewal"
           variant="rose"
           icon={<AlertTriangle className="w-4 h-4 text-rose-600" />}
+        />
+        <MetricCard
+          title="Left Clients"
+          value={totals.left.toLocaleString()}
+          subtext="Cancelled / Discontinued"
+          variant="amber"
+          icon={<UserMinus className="w-4 h-4 text-amber-600" />}
         />
       </div>
 
@@ -558,6 +577,14 @@ export default function ServerWiseCustomersPage() {
                   align="center"
                   className="py-3.5 px-4 text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider w-28 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                 />
+                <SortableTableHeader
+                  label="Left"
+                  sortKey="left"
+                  currentSort={{ key: sortKey, direction: sortAsc ? 'asc' : 'desc' }}
+                  onSort={(k) => handleSort(k as SortKey)}
+                  align="center"
+                  className="py-3.5 px-4 text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider w-28 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                />
                 <th className="py-3.5 px-4 text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider text-center w-32">
                   POP Wise
                 </th>
@@ -566,7 +593,7 @@ export default function ServerWiseCustomersPage() {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
               {isLoading ? (
                 <tr>
-                  <td colSpan={8} className="py-16 text-center text-slate-500 dark:text-slate-400">
+                  <td colSpan={9} className="py-16 text-center text-slate-500 dark:text-slate-400">
                     <div className="inline-flex items-center gap-2 text-sm font-semibold">
                       <RefreshCw className="w-5 h-5 animate-spin text-blue-600" />
                       Loading server customer report...
@@ -575,7 +602,7 @@ export default function ServerWiseCustomersPage() {
                 </tr>
               ) : sortedRows.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-16 text-center text-slate-500 dark:text-slate-400 text-sm font-medium">
+                  <td colSpan={9} className="py-16 text-center text-slate-500 dark:text-slate-400 text-sm font-medium">
                     No router / server records matching criteria.
                   </td>
                 </tr>
@@ -689,7 +716,23 @@ export default function ServerWiseCustomersPage() {
                           )}
                         </td>
 
-                        {/* 8. POP Wise (Show / Hide Button) */}
+                        {/* 8. Left */}
+                        <td className="py-3.5 px-4 text-center w-28">
+                          {(row.left ?? 0) > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => navigate(getCustomerDrillUrl(row.serverId, 'left'))}
+                              className="font-bold text-amber-600 dark:text-amber-400 hover:underline hover:opacity-85 text-sm"
+                              title="View left customers"
+                            >
+                              {row.left}
+                            </button>
+                          ) : (
+                            <span className="font-bold text-slate-400 dark:text-slate-600 text-sm">0</span>
+                          )}
+                        </td>
+
+                        {/* 9. POP Wise (Show / Hide Button) */}
                         <td className="py-3.5 px-4 text-center w-32">
                           {resellers.length > 0 ? (
                             <button
@@ -722,9 +765,9 @@ export default function ServerWiseCustomersPage() {
                       {/* Nested POP / Reseller Breakdown Sub-table Row */}
                       {isExpanded && (
                         <tr className="bg-slate-50/70 dark:bg-slate-950/40 border-b border-slate-100 dark:border-slate-800">
-                          <td colSpan={8} className="py-3 px-4 sm:px-14">
-                            <div className="w-full max-w-3xl mx-auto rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-x-auto">
-                              <table className="w-full min-w-[540px] text-left border-collapse text-xs">
+                          <td colSpan={9} className="py-3 px-4 sm:px-14">
+                            <div className="w-full max-w-4xl mx-auto rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-x-auto">
+                              <table className="w-full min-w-[620px] text-left border-collapse text-xs">
                                 <thead>
                                   <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 font-semibold uppercase tracking-wider">
                                     <th className="py-2.5 px-3 text-center w-10">SL</th>
@@ -733,12 +776,13 @@ export default function ServerWiseCustomersPage() {
                                     <SortableTableHeader label="Online" sortKey="online" currentSort={popSort} onSort={handlePopSort} align="center" className="py-2.5 px-4 w-24" />
                                     <SortableTableHeader label="Offline" sortKey="offline" currentSort={popSort} onSort={handlePopSort} align="center" className="py-2.5 px-4 w-24" />
                                     <SortableTableHeader label="Expired" sortKey="expired" currentSort={popSort} onSort={handlePopSort} align="center" className="py-2.5 px-4 w-24" />
+                                    <SortableTableHeader label="Left" sortKey="left" currentSort={popSort} onSort={handlePopSort} align="center" className="py-2.5 px-4 w-24" />
                                   </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                                   {matchingResellers.length === 0 ? (
                                     <tr>
-                                      <td colSpan={6} className="py-6 text-center text-slate-500 dark:text-slate-400">
+                                      <td colSpan={7} className="py-6 text-center text-slate-500 dark:text-slate-400">
                                         No matching resellers under this router
                                       </td>
                                     </tr>
@@ -811,6 +855,19 @@ export default function ServerWiseCustomersPage() {
                                             <span className="font-medium text-slate-400">0</span>
                                           )}
                                         </td>
+                                        <td className="py-2.5 px-4 text-center">
+                                          {(res.left ?? 0) > 0 ? (
+                                            <button
+                                              type="button"
+                                              onClick={() => navigate(getResellerDrillUrl(row.serverId, res.resellerId, 'left'))}
+                                              className="font-bold text-amber-600 dark:text-amber-400 hover:underline"
+                                            >
+                                              {res.left}
+                                            </button>
+                                          ) : (
+                                            <span className="font-medium text-slate-400">0</span>
+                                          )}
+                                        </td>
                                       </tr>
                                     ))
                                   )}
@@ -848,6 +905,9 @@ export default function ServerWiseCustomersPage() {
                   </td>
                   <td className="py-3.5 px-4 text-center w-28 text-rose-600 dark:text-rose-400 font-extrabold text-sm">
                     {totals.expired.toLocaleString()}
+                  </td>
+                  <td className="py-3.5 px-4 text-center w-28 text-amber-600 dark:text-amber-400 font-extrabold text-sm">
+                    {totals.left.toLocaleString()}
                   </td>
                   <td className="py-3.5 px-4 text-center w-32" />
                 </tr>

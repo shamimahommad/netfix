@@ -2403,10 +2403,10 @@ require_once __DIR__ . '/../lib/RedisClient.php';
             nd.management_ip as serverIp,
             nd.status as deviceStatus,
             COUNT(c.customer_id) as total,
-            SUM(CASE WHEN c.status = 'active' THEN 1 ELSE 0 END) as active,
-            SUM(CASE WHEN c.status = 'active' AND na.is_online = 1 THEN 1 ELSE 0 END) as online_cnt,
-            SUM(CASE WHEN c.status = 'active' AND (na.is_online = 0 OR na.is_online IS NULL) THEN 1 ELSE 0 END) as offline_cnt,
-            SUM(CASE WHEN (c.billing_status = 'Expired' OR (cs.expires_at IS NOT NULL AND cs.expires_at < NOW())) AND c.status NOT IN ('cancelled', 'terminated') THEN 1 ELSE 0 END) as expired_cnt,
+            SUM(CASE WHEN c.status = 'active' AND COALESCE(c.billing_status, '') != 'Left' THEN 1 ELSE 0 END) as active,
+            SUM(CASE WHEN c.status = 'active' AND COALESCE(c.billing_status, '') != 'Left' AND na.is_online = 1 THEN 1 ELSE 0 END) as online_cnt,
+            SUM(CASE WHEN c.status = 'active' AND COALESCE(c.billing_status, '') != 'Left' AND (na.is_online = 0 OR na.is_online IS NULL) THEN 1 ELSE 0 END) as offline_cnt,
+            SUM(CASE WHEN (c.billing_status = 'Expired' OR (cs.expires_at IS NOT NULL AND cs.expires_at < NOW())) AND c.status NOT IN ('cancelled', 'terminated', 'left') AND COALESCE(c.billing_status, '') != 'Left' THEN 1 ELSE 0 END) as expired_cnt,
             SUM(CASE WHEN c.status IN ('cancelled', 'terminated', 'left') OR c.billing_status = 'Left' THEN 1 ELSE 0 END) as left_cnt,
             SUM(CASE WHEN c.status = 'pending_activation' OR c.billing_status = 'Pending' THEN 1 ELSE 0 END) as pending_cnt,
             COUNT(c.customer_id) as pppoe,
@@ -2435,10 +2435,11 @@ require_once __DIR__ . '/../lib/RedisClient.php';
             c.owner_id as resellerId,
             COALESCE(NULLIF(TRIM(CONCAT(u.first_name, ' ', COALESCE(u.last_name, ''))), ''), u.username, 'Direct Office') as resellerName,
             COUNT(c.customer_id) as total,
-            SUM(CASE WHEN c.status = 'active' THEN 1 ELSE 0 END) as active,
-            SUM(CASE WHEN c.status = 'active' AND na.is_online = 1 THEN 1 ELSE 0 END) as online_cnt,
-            SUM(CASE WHEN c.status = 'active' AND (na.is_online = 0 OR na.is_online IS NULL) THEN 1 ELSE 0 END) as offline_cnt,
-            SUM(CASE WHEN (c.billing_status = 'Expired' OR (cs.expires_at IS NOT NULL AND cs.expires_at < NOW())) AND c.status NOT IN ('cancelled', 'terminated') THEN 1 ELSE 0 END) as expired_cnt
+            SUM(CASE WHEN c.status = 'active' AND COALESCE(c.billing_status, '') != 'Left' THEN 1 ELSE 0 END) as active,
+            SUM(CASE WHEN c.status = 'active' AND COALESCE(c.billing_status, '') != 'Left' AND na.is_online = 1 THEN 1 ELSE 0 END) as online_cnt,
+            SUM(CASE WHEN c.status = 'active' AND COALESCE(c.billing_status, '') != 'Left' AND (na.is_online = 0 OR na.is_online IS NULL) THEN 1 ELSE 0 END) as offline_cnt,
+            SUM(CASE WHEN (c.billing_status = 'Expired' OR (cs.expires_at IS NOT NULL AND cs.expires_at < NOW())) AND c.status NOT IN ('cancelled', 'terminated', 'left') AND COALESCE(c.billing_status, '') != 'Left' THEN 1 ELSE 0 END) as expired_cnt,
+            SUM(CASE WHEN c.status IN ('cancelled', 'terminated', 'left') OR c.billing_status = 'Left' THEN 1 ELSE 0 END) as left_cnt
             FROM customers c
             LEFT JOIN customer_services cs ON cs.customer_id = c.customer_id
             LEFT JOIN customer_network_accounts na ON na.customer_id = c.customer_id
@@ -2464,6 +2465,7 @@ require_once __DIR__ . '/../lib/RedisClient.php';
                 'online' => (int)($rr['online_cnt'] ?? 0),
                 'offline' => (int)($rr['offline_cnt'] ?? 0),
                 'expired' => (int)($rr['expired_cnt'] ?? 0),
+                'left' => (int)($rr['left_cnt'] ?? 0),
             ];
         }
 

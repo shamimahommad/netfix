@@ -47,6 +47,7 @@ export interface ServerWiseResellerRow {
   online: number;
   offline: number;
   expired: number;
+  left?: number;
 }
 
 export interface ServerWiseReportRow {
