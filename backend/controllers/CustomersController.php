@@ -3167,7 +3167,7 @@ require_once __DIR__ . '/../lib/RedisClient.php';
             $existingUsernamesStmt->execute(['tid' => $tenantId]);
             $existingUsernames = array_flip($existingUsernamesStmt->fetchAll(PDO::FETCH_COLUMN));
 
-            $existingCodesStmt = $db->query("SELECT customer_code FROM customers");
+            $existingCodesStmt = $db->query("SELECT LOWER(customer_code) FROM customers WHERE customer_code IS NOT NULL");
             $existingCodes = array_flip($existingCodesStmt->fetchAll(PDO::FETCH_COLUMN));
 
             $imported = 0;
@@ -3256,14 +3256,16 @@ require_once __DIR__ . '/../lib/RedisClient.php';
                     $areaId = $areaMap[strtolower($rawArea)];
                 }
 
-                // Generate customer code
+                // Generate collision-free customer code
                 $rawCode = preg_replace('/\D/', '', (string)($row['client_code'] ?? ''));
-                if (!empty($rawCode) && strlen($rawCode) >= 6 && !isset($existingCodes[$rawCode])) {
+                if (!empty($rawCode) && strlen($rawCode) >= 6 && !isset($existingCodes[strtolower($rawCode)])) {
                     $customerCode = $rawCode;
                 } else {
-                    $customerCode = TenantSequenceService::generateNextCode($db, (string)$tenantId, 'customer', 6);
+                    do {
+                        $customerCode = TenantSequenceService::generateNextCode($db, (string)$tenantId, 'customer', 6);
+                    } while (isset($existingCodes[strtolower($customerCode)]));
                 }
-                $existingCodes[$customerCode] = true;
+                $existingCodes[strtolower($customerCode)] = true;
 
                 // Dates & Expiry
                 $joinDate = !empty($row['join_date']) ? date('Y-m-d', strtotime($row['join_date'])) : date('Y-m-d');

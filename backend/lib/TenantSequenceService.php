@@ -46,14 +46,15 @@ class TenantSequenceService {
             } else {
                 $nextVal = $current + 1;
             }
+            [$nextVal, $candidate] = self::resolveUniqueGlobalCandidate($db, $type, $nextVal, $padding);
+            return $candidate;
         } else {
             $stmtMax = $db->prepare("SELECT MAX(CAST(customer_code AS UNSIGNED)) FROM customers WHERE tenant_id = :tid");
             $stmtMax->execute(['tid' => $tenantId]);
             $maxExisting = (int)$stmtMax->fetchColumn();
             $nextVal = max(0, $current, $maxExisting) + 1;
+            return str_pad((string)$nextVal, $padding, '0', STR_PAD_LEFT);
         }
-
-        return str_pad((string)$nextVal, $padding, '0', STR_PAD_LEFT);
     }
 
     /**
@@ -79,25 +80,56 @@ class TenantSequenceService {
         $current = (int)$stmtLock->fetchColumn();
 
         if ($isGlobal) {
-            // Ultra-fast O(1) atomic generation: never scans large tables once initialized
+            // Fast O(1) atomic generation with collision guard if sequence lags behind existing rows
             if ($current <= $base) {
                 $maxExisting = self::getMaxFromTable($db, $type);
                 $nextVal = max($base, $maxExisting) + 1;
             } else {
                 $nextVal = $current + 1;
             }
+            [$nextVal, $candidate] = self::resolveUniqueGlobalCandidate($db, $type, $nextVal, $padding);
         } else {
             $stmtMax = $db->prepare("SELECT MAX(CAST(customer_code AS UNSIGNED)) FROM customers WHERE tenant_id = :tid");
             $stmtMax->execute(['tid' => $tenantId]);
             $maxExisting = (int)$stmtMax->fetchColumn();
             $nextVal = max(0, $current, $maxExisting) + 1;
+            $candidate = str_pad((string)$nextVal, $padding, '0', STR_PAD_LEFT);
         }
 
         // 2. Atomically update the counter
         $stmtUp = $db->prepare("UPDATE tenant_sequences SET current_value = :val, updated_at = NOW() WHERE tenant_id = :tid AND sequence_type = :type");
         $stmtUp->execute(['val' => $nextVal, 'tid' => $effectiveTenantId, 'type' => $type]);
 
-        return str_pad((string)$nextVal, $padding, '0', STR_PAD_LEFT);
+        return $candidate;
+    }
+
+    /**
+     * Guarantee a generated global code never collides with existing rows even if tenant_sequences lagged behind.
+     */
+    private static function resolveUniqueGlobalCandidate(PDO $db, string $type, int $nextVal, int $padding): array {
+        $candidate = str_pad((string)$nextVal, $padding, '0', STR_PAD_LEFT);
+        $existsSql = match($type) {
+            'customer' => "SELECT 1 FROM customers WHERE customer_code = :code LIMIT 1",
+            'invoice'  => "SELECT 1 FROM invoices WHERE invoice_number = :code LIMIT 1",
+            default    => null,
+        };
+        if ($existsSql === null) {
+            return [$nextVal, $candidate];
+        }
+
+        $chk = $db->prepare($existsSql);
+        for ($attempt = 0; $attempt < 20; $attempt++) {
+            $chk->execute(['code' => $candidate]);
+            $taken = $chk->fetchColumn();
+            $chk->closeCursor();
+            if ($taken === false) {
+                return [$nextVal, $candidate];
+            }
+            $maxExisting = self::getMaxFromTable($db, $type);
+            $nextVal = max($nextVal, $maxExisting) + 1 + $attempt;
+            $candidate = str_pad((string)$nextVal, $padding, '0', STR_PAD_LEFT);
+        }
+        return [$nextVal, $candidate];
     }
 
     private static function isGlobalType(string $type): bool {
@@ -115,9 +147,9 @@ class TenantSequenceService {
 
     private static function getMaxFromTable(PDO $db, string $type): int {
         return match($type) {
-            'customer' => (int)$db->query("SELECT MAX(CAST(customer_code AS UNSIGNED)) FROM customers")->fetchColumn(),
+            'customer' => (int)$db->query("SELECT MAX(CAST(customer_code AS UNSIGNED)) FROM customers WHERE customer_code REGEXP '^[0-9]+$'")->fetchColumn(),
             'invoice'  => (int)$db->query("SELECT MAX(CAST(invoice_number AS UNSIGNED)) FROM invoices WHERE invoice_number REGEXP '^[0-9]+$'")->fetchColumn(),
-            'device'   => (int)$db->query("SELECT MAX(CAST(device_code AS UNSIGNED)) FROM network_devices")->fetchColumn(),
+            'device'   => (int)$db->query("SELECT MAX(CAST(device_code AS UNSIGNED)) FROM network_devices WHERE device_code REGEXP '^[0-9]+$'")->fetchColumn(),
             default    => 0,
         };
     }
