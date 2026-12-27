@@ -1458,6 +1458,20 @@ class ResellersController {
             unset($p);
         }
 
+        // Non-Level-0 callers (Reseller / Sub-Reseller / Dealer) must only see permissions they hold themselves
+        // and cannot view or lift hide_* restrictions already imposed on their own account.
+        if (!$isLevel0) {
+            $callerUid = (int)$currentUser['user_id'];
+            $permissions = array_values(array_filter($permissions, static function (array $p) use ($callerUid): bool {
+                $pCode = (string)($p['permission_code'] ?? '');
+                if ($pCode === '') {
+                    return false;
+                }
+                $callerHas = HierarchySecurityService::hasPermission($callerUid, $pCode);
+                return str_starts_with($pCode, 'hide_') ? !$callerHas : $callerHas;
+            }));
+        }
+
         Response::json([
             'success' => true,
             'user' => [
@@ -1542,16 +1556,30 @@ class ResellersController {
                 }
             }
 
-            // Enforce non-escalation: non-Level-0 callers can only grant permissions they themselves possess
+            // Enforce non-escalation: non-Level-0 callers can only grant capabilities they themselves possess,
+            // and cannot lift hide_* visibility restrictions already enforced on their own account.
             if (!$isLevel0) {
                 $callerUid = (int)$currentUser['user_id'];
                 $allowedCallerPermIds = [];
+                $forcedRestrictionIds = [];
                 foreach ($allPermRows as $pRow) {
-                    if (HierarchySecurityService::hasPermission($callerUid, (string)$pRow['permission_code'])) {
-                        $allowedCallerPermIds[] = (int)$pRow['permission_id'];
+                    $pCode = (string)$pRow['permission_code'];
+                    $pId = (int)$pRow['permission_id'];
+                    $callerHas = HierarchySecurityService::hasPermission($callerUid, $pCode);
+                    if (str_starts_with($pCode, 'hide_')) {
+                        if ($callerHas) {
+                            $forcedRestrictionIds[] = $pId;
+                        } else {
+                            $allowedCallerPermIds[] = $pId;
+                        }
+                    } elseif ($callerHas) {
+                        $allowedCallerPermIds[] = $pId;
                     }
                 }
-                $permissionIds = array_values(array_intersect($permissionIds, $allowedCallerPermIds));
+                $permissionIds = array_values(array_unique(array_merge(
+                    array_intersect($permissionIds, $allowedCallerPermIds),
+                    $forcedRestrictionIds
+                )));
             }
 
             $allPermIds = array_column($allPermRows, 'permission_id');
