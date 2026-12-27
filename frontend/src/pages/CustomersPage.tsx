@@ -479,18 +479,12 @@ export default function CustomersPage() {
     }
   };
 
-  const BULK_RENEW_OPTIONS = permissions.canPartialRenew
-    ? [
-        { value: 'full_month', label: 'Full Month' },
-        { value: '20', label: '20 Days' },
-        { value: '15', label: '15 Days' },
-        { value: '10', label: '10 Days' },
-        { value: '7', label: '7 Days' },
-        { value: '5', label: '5 Days' },
-        { value: '3', label: '3 Days' },
-        { value: '1', label: '1 Day' },
-      ]
-    : [{ value: 'full_month', label: 'Full Month' }];
+  const BULK_RENEW_OPTIONS = [
+    { value: 'full_month', label: 'Full Month' },
+    ...([20, 15, 10, 7, 5, 3, 1]
+      .filter((d) => permissions.allowedPartialDays.includes(d))
+      .map((d) => ({ value: String(d), label: `${d} ${d === 1 ? 'Day' : 'Days'}` }))),
+  ];
   const moreMenuButtonRef = useRef<HTMLButtonElement>(null);
   const actionButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
 

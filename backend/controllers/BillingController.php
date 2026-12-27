@@ -297,9 +297,17 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
             throw new DomainException('You do not have permission to recharge or renew customer services');
         }
 
-        // Permission check 2: Partial renewal (Day-based)
-        if ($isDayBased && !HierarchySecurityService::hasPermission($callerUserId, 'can_partial_renew')) {
-            throw new DomainException('Partial (day-based) renewal is not permitted for your account. You can only renew full month(s).');
+        // Permission check 2: Partial renewal (Day-based) & per-day duration restriction
+        if ($isDayBased) {
+            $allowedPartialDays = HierarchySecurityService::getAllowedPartialDays($callerUserId, $db);
+            if (empty($allowedPartialDays)) {
+                throw new DomainException('Partial (day-based) renewal is not permitted for your account. You can only renew full month(s).');
+            }
+            $requestedPartialDays = isset($data['selected_days']) ? (int)$data['selected_days'] : 0;
+            if ($requestedPartialDays <= 0 || !in_array($requestedPartialDays, $allowedPartialDays, true)) {
+                $allowedListLabel = implode(', ', array_map(fn($d) => $d . ($d === 1 ? ' Day' : ' Days'), $allowedPartialDays));
+                throw new DomainException("Day-based renewal of {$requestedPartialDays} day(s) is not permitted for your account. Allowed options: {$allowedListLabel}.");
+            }
         }
 
         HierarchySecurityService::canViewCustomer($callerUserId, (int)$customerId, (int)$effectiveTenantId);

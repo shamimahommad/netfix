@@ -242,7 +242,7 @@ export default function BillingPage() {
     canChangePackage,
     canChangeZone,
     canRecharge,
-    canPartialRenew,
+    allowedPartialDays,
     canExportData,
     canSendSms,
     canCollectPayment,
@@ -324,17 +324,9 @@ export default function BillingPage() {
 
   const BULK_RENEW_OPTIONS = [
     { value: 'full_month', label: 'Full Month' },
-    ...(canPartialRenew
-      ? [
-          { value: '20', label: '20 Days' },
-          { value: '15', label: '15 Days' },
-          { value: '10', label: '10 Days' },
-          { value: '7', label: '7 Days' },
-          { value: '5', label: '5 Days' },
-          { value: '3', label: '3 Days' },
-          { value: '1', label: '1 Day' },
-        ]
-      : []),
+    ...([20, 15, 10, 7, 5, 3, 1]
+      .filter((d) => allowedPartialDays.includes(d))
+      .map((d) => ({ value: String(d), label: `${d} ${d === 1 ? 'Day' : 'Days'}` }))),
   ];
 
   // Update filters from URL params and close panel when switching billing tabs

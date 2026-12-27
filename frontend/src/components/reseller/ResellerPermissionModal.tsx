@@ -28,6 +28,13 @@ interface ResellerPermissionModalProps {
   onSuccess?: () => void;
 }
 
+const PARTIAL_DAY_CODE_RE = /^can_partial_renew_(1|3|5|7|10|15|20)d$/;
+
+function getPartialDayNumber(code: string): number {
+  const m = PARTIAL_DAY_CODE_RE.exec(code);
+  return m ? parseInt(m[1], 10) : 999;
+}
+
 const CATEGORY_META: Record<
   string,
   { label: string; icon: React.ReactNode; color: string }
@@ -105,14 +112,75 @@ export const ResellerPermissionModal: React.FC<ResellerPermissionModalProps> = (
     };
   }, [user.userId]);
 
+  // Granular day-based recharge items nested inside the Partial Renewal card
+  const partialDayItems = useMemo(() => {
+    return permissions
+      .filter((p) => PARTIAL_DAY_CODE_RE.test(p.permission_code))
+      .sort((a, b) => getPartialDayNumber(a.permission_code) - getPartialDayNumber(b.permission_code));
+  }, [permissions]);
+
+  const basePermissions = useMemo(() => {
+    return permissions.filter((p) => !PARTIAL_DAY_CODE_RE.test(p.permission_code));
+  }, [permissions]);
+
+  const mainPartialPerm = useMemo(
+    () => basePermissions.find((p) => p.permission_code === 'can_partial_renew'),
+    [basePermissions]
+  );
+
   // Toggle single permission
-  const handleToggle = (id: number) => {
+  const handleToggle = (id: number, permissionCode?: string) => {
     setGrantedIds((prev) => {
       const next = new Set(prev);
-      if (next.has(id)) {
+      const turningOff = next.has(id);
+      if (turningOff) {
         next.delete(id);
+        if (permissionCode === 'can_partial_renew') {
+          partialDayItems.forEach((d) => next.delete(d.permission_id));
+        }
       } else {
         next.add(id);
+        if (permissionCode === 'can_partial_renew' && partialDayItems.length > 0) {
+          const anyDayAlreadyGranted = partialDayItems.some((d) => next.has(d.permission_id));
+          if (!anyDayAlreadyGranted) {
+            partialDayItems.forEach((d) => next.add(d.permission_id));
+          }
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleTogglePartialDay = (dayPermId: number) => {
+    setGrantedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(dayPermId)) {
+        next.delete(dayPermId);
+      } else {
+        next.add(dayPermId);
+      }
+      if (mainPartialPerm) {
+        const anyDayActive = partialDayItems.some((d) => next.has(d.permission_id));
+        if (anyDayActive) {
+          next.add(mainPartialPerm.permission_id);
+        } else {
+          next.delete(mainPartialPerm.permission_id);
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleSetAllPartialDays = (enable: boolean) => {
+    setGrantedIds((prev) => {
+      const next = new Set(prev);
+      partialDayItems.forEach((d) => {
+        if (enable) next.add(d.permission_id);
+        else next.delete(d.permission_id);
+      });
+      if (mainPartialPerm) {
+        if (enable && partialDayItems.length > 0) next.add(mainPartialPerm.permission_id);
+        else next.delete(mainPartialPerm.permission_id);
       }
       return next;
     });
@@ -120,23 +188,34 @@ export const ResellerPermissionModal: React.FC<ResellerPermissionModalProps> = (
 
   // Categories list
   const categories = useMemo(() => {
-    const cats = Array.from(new Set(permissions.map((p) => p.category)));
+    const cats = Array.from(new Set(basePermissions.map((p) => p.category)));
     return cats;
-  }, [permissions]);
+  }, [basePermissions]);
 
   // Filtered permissions
   const filteredPermissions = useMemo(() => {
-    return permissions.filter((p) => {
+    const q = searchQuery.trim().toLowerCase();
+    const anyPartialDayMatches =
+      q !== '' &&
+      partialDayItems.some(
+        (d) =>
+          d.name.toLowerCase().includes(q) ||
+          d.permission_code.toLowerCase().includes(q) ||
+          `${getPartialDayNumber(d.permission_code)} day`.includes(q)
+      );
+
+    return basePermissions.filter((p) => {
       const matchesCat =
         selectedCategory === 'all' || p.category === selectedCategory;
       const matchesSearch =
-        searchQuery.trim() === '' ||
-        p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        p.permission_code.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        p.description?.toLowerCase().includes(searchQuery.toLowerCase());
+        q === '' ||
+        p.name.toLowerCase().includes(q) ||
+        p.permission_code.toLowerCase().includes(q) ||
+        p.description?.toLowerCase().includes(q) ||
+        (p.permission_code === 'can_partial_renew' && anyPartialDayMatches);
       return matchesCat && matchesSearch;
     });
-  }, [permissions, selectedCategory, searchQuery]);
+  }, [basePermissions, partialDayItems, selectedCategory, searchQuery]);
 
   // Select / Deselect for visible items
   const handleToggleAllVisible = (enable: boolean) => {
@@ -145,8 +224,14 @@ export const ResellerPermissionModal: React.FC<ResellerPermissionModalProps> = (
       filteredPermissions.forEach((p) => {
         if (enable) {
           next.add(p.permission_id);
+          if (p.permission_code === 'can_partial_renew') {
+            partialDayItems.forEach((d) => next.add(d.permission_id));
+          }
         } else {
           next.delete(p.permission_id);
+          if (p.permission_code === 'can_partial_renew') {
+            partialDayItems.forEach((d) => next.delete(d.permission_id));
+          }
         }
       });
       return next;
@@ -171,8 +256,8 @@ export const ResellerPermissionModal: React.FC<ResellerPermissionModalProps> = (
     }
   };
 
-  const totalGranted = grantedIds.size;
-  const totalCount = permissions.length;
+  const totalGranted = basePermissions.filter((p) => grantedIds.has(p.permission_id)).length;
+  const totalCount = basePermissions.length;
   const grantedPercent = totalCount > 0 ? Math.round((totalGranted / totalCount) * 100) : 0;
 
   useEffect(() => {
@@ -239,15 +324,15 @@ export const ResellerPermissionModal: React.FC<ResellerPermissionModalProps> = (
                   : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60 border border-slate-200 dark:border-slate-700'
               }`}
             >
-              All ({permissions.length})
+              All ({basePermissions.length})
             </button>
             {categories.map((cat) => {
               const catMeta = CATEGORY_META[cat] || {
                 label: cat.toUpperCase(),
                 icon: <Lock className="w-3.5 h-3.5" />,
               };
-              const count = permissions.filter((p) => p.category === cat).length;
-              const grantedInCat = permissions.filter(
+              const count = basePermissions.filter((p) => p.category === cat).length;
+              const grantedInCat = basePermissions.filter(
                 (p) => p.category === cat && grantedIds.has(p.permission_id)
               ).length;
               const isSelected = selectedCategory === cat;
@@ -331,12 +416,119 @@ export const ResellerPermissionModal: React.FC<ResellerPermissionModalProps> = (
               {filteredPermissions.map((p) => {
                 const isGranted = grantedIds.has(p.permission_id);
                 const catLabel = CATEGORY_META[p.category]?.label || p.category;
+                const isPartialCard = p.permission_code === 'can_partial_renew' && partialDayItems.length > 0;
+
+                if (isPartialCard) {
+                  const grantedDaysCount = partialDayItems.filter((d) => grantedIds.has(d.permission_id)).length;
+                  return (
+                    <div
+                      key={p.permission_id}
+                      className={`sm:col-span-2 lg:col-span-3 p-3.5 rounded-xl border transition-all space-y-2.5 ${
+                        isGranted
+                          ? 'bg-blue-50/70 dark:bg-blue-950/35 border-blue-400/80 dark:border-blue-500/70 shadow-sm'
+                          : 'bg-white dark:bg-slate-900 border-slate-200/90 dark:border-slate-800'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleToggle(p.permission_id, p.permission_code)}
+                          className="group flex items-start gap-2.5 text-left flex-1 min-w-0"
+                        >
+                          <span
+                            className={`mt-0.5 w-5 h-5 rounded-md flex items-center justify-center shrink-0 transition-all ${
+                              isGranted
+                                ? 'bg-blue-600 text-white shadow-sm'
+                                : 'border-2 border-slate-300 dark:border-slate-600 group-hover:border-blue-400 bg-white dark:bg-slate-950'
+                            }`}
+                          >
+                            {isGranted && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                                {p.name}
+                              </span>
+                              {selectedCategory === 'all' && (
+                                <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+                                  {catLabel}
+                                </span>
+                              )}
+                              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-blue-100/80 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300">
+                                {grantedDaysCount}/{partialDayItems.length} days
+                              </span>
+                            </div>
+                            {p.description && (
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                                {p.description} — Monthly recharge remains enabled for everyone with Recharge access.
+                              </p>
+                            )}
+                          </div>
+                        </button>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleSetAllPartialDays(true)}
+                            className="px-2 py-1 rounded-lg text-[11px] font-semibold border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors"
+                          >
+                            All Days
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSetAllPartialDays(false)}
+                            className="px-2 py-1 rounded-lg text-[11px] font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                          >
+                            Clear
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800/80">
+                        <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-2">
+                          Allowed Day-Based Recharge Options:
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          {partialDayItems.map((dayPerm) => {
+                            const dayNum = getPartialDayNumber(dayPerm.permission_code);
+                            const dayGranted = grantedIds.has(dayPerm.permission_id);
+                            return (
+                              <button
+                                key={dayPerm.permission_id}
+                                type="button"
+                                onClick={() => handleTogglePartialDay(dayPerm.permission_id)}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-all ${
+                                  dayGranted
+                                    ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-400 dark:border-emerald-600 text-emerald-700 dark:text-emerald-300 shadow-xs'
+                                    : 'bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:border-slate-300 dark:hover:border-slate-600'
+                                }`}
+                              >
+                                <span
+                                  className={`w-4 h-4 rounded flex items-center justify-center transition-all ${
+                                    dayGranted
+                                      ? 'bg-emerald-600 text-white'
+                                      : 'border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900'
+                                  }`}
+                                >
+                                  {dayGranted && <Check className="w-3 h-3 stroke-[3]" />}
+                                </span>
+                                <span>
+                                  {dayNum} {dayNum === 1 ? 'Day' : 'Days'}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                }
 
                 return (
                   <button
                     key={p.permission_id}
                     type="button"
-                    onClick={() => handleToggle(p.permission_id)}
+                    onClick={() => handleToggle(p.permission_id, p.permission_code)}
                     className={`group relative p-3 rounded-xl border text-left transition-all flex items-start gap-2.5 ${
                       isGranted
                         ? 'bg-blue-50/70 dark:bg-blue-950/35 border-blue-400/80 dark:border-blue-500/70 shadow-sm'

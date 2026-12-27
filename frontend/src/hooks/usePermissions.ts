@@ -1,6 +1,8 @@
 import { useMemo } from 'react';
 import { useAuthStore } from '@/stores/authStore';
 
+export const PARTIAL_RENEW_DAYS = [1, 3, 5, 7, 10, 15, 20] as const;
+
 export interface PermissionsState {
   // Customers
   canCreateCustomer: boolean;
@@ -16,6 +18,8 @@ export interface PermissionsState {
   canEditInvoice: boolean;
   canRecharge: boolean;
   canPartialRenew: boolean;
+  allowedPartialDays: number[];
+  isPartialDayAllowed: (days: number) => boolean;
   canCollectPayment: boolean;
   canUseMerchantApp: boolean;
 
@@ -109,6 +113,16 @@ export function usePermissions(): PermissionsState {
       return false;
     };
 
+    const hasMainPartial = hasPermission('can_partial_renew');
+    const hasExplicitPartialDays = PARTIAL_RENEW_DAYS.some(
+      (d) => typeof userPerms[`can_partial_renew_${d}d`] === 'boolean'
+    );
+    const allowedPartialDays: number[] = !hasMainPartial
+      ? []
+      : isLevel0 || !hasExplicitPartialDays
+      ? [...PARTIAL_RENEW_DAYS]
+      : PARTIAL_RENEW_DAYS.filter((d) => Boolean(userPerms[`can_partial_renew_${d}d`]));
+
     return {
       // Customers
       canCreateCustomer: hasPermission('can_create_customer'),
@@ -123,7 +137,9 @@ export function usePermissions(): PermissionsState {
       canViewInvoice: hasPermission('can_view_invoice'),
       canEditInvoice: hasPermission('can_edit_invoice'),
       canRecharge: hasPermission('can_recharge'),
-      canPartialRenew: hasPermission('can_partial_renew'),
+      canPartialRenew: allowedPartialDays.length > 0,
+      allowedPartialDays,
+      isPartialDayAllowed: (days: number) => allowedPartialDays.includes(days),
       canCollectPayment: hasPermission('can_collect_payment'),
       canUseMerchantApp: hasPermission('can_use_merchant_app'),
 

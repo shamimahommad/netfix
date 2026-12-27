@@ -796,6 +796,7 @@ class CustomersController {
                     'updatedAt' => $customer['updated_at'],
                 ],
                 'service' => [
+                    'packageId' => !empty($service['access_profile_id']) ? (string)$service['access_profile_id'] : null,
                     'packageName' => $service['profile_name'] ?? 'None',
                     'expiryDate' => $service['expires_at'] ?? null,
                     'dataUsed' => '0 GB',
@@ -3133,20 +3134,23 @@ require_once __DIR__ . '/../lib/RedisClient.php';
                 $routerMap[trim($r['management_ip'])] = $r['network_device_id'];
             }
 
-            // Pre-fetch packages for tenant
-            $pkgStmt = $db->prepare("SELECT access_profile_id, LOWER(profile_name) as pprof, LOWER(COALESCE(mikrotik_profile_name, '')) as mprof, price FROM access_profiles WHERE tenant_id = :tid OR :is_saas_global = 1");
+            // Pre-fetch packages for tenant (track router-scoped map + fallback)
+            $pkgStmt = $db->prepare("SELECT access_profile_id, network_device_id, LOWER(profile_name) as pprof, LOWER(COALESCE(mikrotik_profile_name, '')) as mprof, price FROM access_profiles WHERE tenant_id = :tid OR :is_saas_global = 1");
             $pkgStmt->execute(['tid' => $tenantId, 'is_saas_global' => $isSaasGlobal]);
+            $pkgMapByRouter = [];
             $pkgMap = [];
             $pkgPrices = [];
             $firstPkgId = null;
             while ($p = $pkgStmt->fetch()) {
-                if (!$firstPkgId) $firstPkgId = $p['access_profile_id'];
-                $pkgPrices[$p['access_profile_id']] = (float)$p['price'];
-                if (!empty($p['pprof'])) {
-                    $pkgMap[trim($p['pprof'])] = $p['access_profile_id'];
-                }
-                if (!empty($p['mprof'])) {
-                    $pkgMap[trim($p['mprof'])] = $p['access_profile_id'];
+                $pid = $p['access_profile_id'];
+                $pDevId = (int)($p['network_device_id'] ?? 0);
+                if (!$firstPkgId) $firstPkgId = $pid;
+                $pkgPrices[$pid] = (float)$p['price'];
+                foreach (array_filter([trim((string)$p['pprof']), trim((string)$p['mprof'])]) as $k) {
+                    $pkgMapByRouter[$pDevId][$k] = $pid;
+                    if (!isset($pkgMap[$k]) || $pDevId === 0) {
+                        $pkgMap[$k] = $pid;
+                    }
                 }
             }
 
@@ -3208,10 +3212,26 @@ require_once __DIR__ . '/../lib/RedisClient.php';
                     continue;
                 }
 
+                // Resolve router first so package lookup prefers this router's profile
+                $deviceId = $defaultDeviceId;
+                $rawRouter = trim($row['router'] ?? $row['server'] ?? '');
+                if (!empty($rawRouter) && isset($routerMap[strtolower($rawRouter)])) {
+                    $deviceId = $routerMap[strtolower($rawRouter)];
+                }
+                if (!$deviceId) {
+                    $deviceId = $firstRouterId;
+                }
+
                 // Resolve package
                 $pkgId = $defaultPackageId;
-                if (!empty($rawPkg) && isset($pkgMap[strtolower($rawPkg)])) {
-                    $pkgId = $pkgMap[strtolower($rawPkg)];
+                if (!empty($rawPkg)) {
+                    $rawPkgKey = strtolower($rawPkg);
+                    $didInt = (int)$deviceId;
+                    if ($didInt > 0 && isset($pkgMapByRouter[$didInt][$rawPkgKey])) {
+                        $pkgId = $pkgMapByRouter[$didInt][$rawPkgKey];
+                    } elseif (isset($pkgMap[$rawPkgKey])) {
+                        $pkgId = $pkgMap[$rawPkgKey];
+                    }
                 } elseif (!empty($row['package_id']) && isset($pkgPrices[$row['package_id']])) {
                     $pkgId = $row['package_id'];
                 }
@@ -3222,16 +3242,6 @@ require_once __DIR__ . '/../lib/RedisClient.php';
                     $errors[] = "Row #" . ($idx + 1) . " (User: {$pppoeId}): No valid package found in system";
                     $skipped++;
                     continue;
-                }
-
-                // Resolve router
-                $deviceId = $defaultDeviceId;
-                $rawRouter = trim($row['router'] ?? $row['server'] ?? '');
-                if (!empty($rawRouter) && isset($routerMap[strtolower($rawRouter)])) {
-                    $deviceId = $routerMap[strtolower($rawRouter)];
-                }
-                if (!$deviceId) {
-                    $deviceId = $firstRouterId;
                 }
                 if (!$deviceId) {
                     $errors[] = "Row #" . ($idx + 1) . " (User: {$pppoeId}): No network router configured";

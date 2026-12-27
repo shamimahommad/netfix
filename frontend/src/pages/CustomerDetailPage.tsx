@@ -360,6 +360,7 @@ export default function CustomerDetailPage() {
     canChangeZone,
     canRecharge,
     canPartialRenew,
+    allowedPartialDays,
     canCollectPayment,
     canViewInvoice,
     canSendSms,
@@ -601,10 +602,11 @@ export default function CustomerDetailPage() {
       // Initialize form with current customer data
       if (customerData.service && customerData.billing) {
         const initialCycle = (!canPartialRenew || customerData.service.billingCycle === 'monthly') ? 'Monthly' : 'Day-based';
+        const defaultPartialDay = allowedPartialDays[0] ?? 1;
         setRenewForm({
           billing_cycle: initialCycle,
           no_of_month: 1,
-          selected_days: 30,
+          selected_days: initialCycle === 'Day-based' ? defaultPartialDay : 30,
           plan_id: '', // Will be set when packages load
           plan_price: customerData.billing.planPrice || 0,
           send_sms: false,
@@ -647,9 +649,21 @@ export default function CustomerDetailPage() {
       }
       const validPackages = allPackages.filter((pkg) => pkg.id);
       setChangePackagePackages(validPackages);
+      const currentPkgId = (customerData.service as any).packageId ? String((customerData.service as any).packageId) : null;
+      const customerSrvId = customerData.network?.serverId ? String(customerData.network.serverId) : null;
       let activePackage: NetworkPackage | null = null;
-      if (customerData.service.packageName && validPackages.length > 0) {
-        activePackage = validPackages.find((pkg) => pkg.name === customerData.service.packageName) || null;
+      if (currentPkgId && validPackages.length > 0) {
+        activePackage = validPackages.find((pkg) => String(pkg.id) === currentPkgId) || null;
+      }
+      if (!activePackage && customerData.service.packageName && validPackages.length > 0) {
+        activePackage =
+          (customerSrvId
+            ? validPackages.find(
+                (pkg) => pkg.name === customerData.service.packageName && String(pkg.serverId || '') === customerSrvId
+              )
+            : null) ||
+          validPackages.find((pkg) => pkg.name === customerData.service.packageName) ||
+          null;
         if (!activePackage && customerData.billing.planPrice) {
           activePackage = validPackages.find((pkg) => pkg.price === customerData.billing.planPrice) || null;
         }
@@ -676,7 +690,11 @@ export default function CustomerDetailPage() {
       return;
     }
     const selectedPackage = changePackagePackages.find((pkg) => pkg.id === changePackageForm.plan_id);
-    if (selectedPackage?.name === customerData.service.packageName) {
+    const currentPkgId = (customerData.service as any).packageId ? String((customerData.service as any).packageId) : null;
+    const isSamePlan = currentPkgId
+      ? String(selectedPackage?.id) === currentPkgId
+      : selectedPackage?.name === customerData.service.packageName;
+    if (isSamePlan) {
       toast.error('Selected package is already the current package');
       return;
     }
@@ -734,13 +752,24 @@ export default function CustomerDetailPage() {
       const validPackages = allPackages.filter((pkg) => pkg.id);
       setPackages(validPackages);
       
-      // Find and auto-select current/active package
+      // Find and auto-select current/active package (prefer exact packageId or matching router)
+      const currentPkgId = (customerData.service as any).packageId ? String((customerData.service as any).packageId) : null;
+      const customerSrvId = customerData.network?.serverId ? String(customerData.network.serverId) : null;
       let activePackage: NetworkPackage | null = null;
-      if (customerData.service.packageName && validPackages.length > 0) {
-        // Try to match by exact package name first (backend returns 'name', not 'profileName')
-        activePackage = validPackages.find(
-          (pkg) => pkg.name === customerData.service.packageName
-        ) || null;
+      if (currentPkgId && validPackages.length > 0) {
+        activePackage = validPackages.find((pkg) => String(pkg.id) === currentPkgId) || null;
+      }
+      if (!activePackage && customerData.service.packageName && validPackages.length > 0) {
+        activePackage =
+          (customerSrvId
+            ? validPackages.find(
+                (pkg) => pkg.name === customerData.service.packageName && String(pkg.serverId || '') === customerSrvId
+              )
+            : null) ||
+          validPackages.find(
+            (pkg) => pkg.name === customerData.service.packageName
+          ) ||
+          null;
         
         // If exact match not found, try to match by price
         if (!activePackage && customerData.billing.planPrice) {
@@ -769,12 +798,21 @@ export default function CustomerDetailPage() {
   };
 
   // Get the active/running plan ID for highlighting
-  const getActivePlanId = (): string | null => {
-    if (!customerData || !customerData.service.packageName) return null;
-    const activePackage = packages.find(
-      (pkg) => pkg.name === customerData.service.packageName
-    );
-    return activePackage?.id || null;
+  const getActivePlanId = (list: NetworkPackage[] = packages): string | null => {
+    if (!customerData) return null;
+    const currentPkgId = (customerData.service as any).packageId ? String((customerData.service as any).packageId) : null;
+    if (currentPkgId) {
+      const byId = list.find((pkg) => String(pkg.id) === currentPkgId);
+      if (byId) return String(byId.id);
+    }
+    if (!customerData.service.packageName) return null;
+    const customerSrvId = customerData.network?.serverId ? String(customerData.network.serverId) : null;
+    const activePackage =
+      (customerSrvId
+        ? list.find((pkg) => pkg.name === customerData.service.packageName && String(pkg.serverId || '') === customerSrvId)
+        : null) ||
+      list.find((pkg) => pkg.name === customerData.service.packageName);
+    return activePackage?.id ? String(activePackage.id) : null;
   };
 
   const getBaseExpiryDate = (): Date => {
@@ -868,8 +906,8 @@ export default function CustomerDetailPage() {
       return;
     }
 
-    if (renewForm.billing_cycle === 'Day-based' && (!renewForm.selected_days || renewForm.selected_days < 1)) {
-      toast.error('Please select number of days');
+    if (renewForm.billing_cycle === 'Day-based' && (!renewForm.selected_days || renewForm.selected_days < 1 || !allowedPartialDays.includes(renewForm.selected_days))) {
+      toast.error('Please select an allowed day-based duration');
       return;
     }
 
@@ -2613,7 +2651,17 @@ export default function CustomerDetailPage() {
                   <div className="relative">
                     <select
                       value={renewForm.billing_cycle}
-                      onChange={(e) => setRenewForm((prev) => ({ ...prev, billing_cycle: e.target.value as 'Monthly' | 'Day-based' }))}
+                      onChange={(e) => {
+                        const nextCycle = e.target.value as 'Monthly' | 'Day-based';
+                        setRenewForm((prev) => ({
+                          ...prev,
+                          billing_cycle: nextCycle,
+                          selected_days:
+                            nextCycle === 'Day-based' && !allowedPartialDays.includes(prev.selected_days)
+                              ? (allowedPartialDays[0] ?? prev.selected_days)
+                              : prev.selected_days,
+                        }));
+                      }}
                       className="w-full px-3 py-2.5 pl-10 rounded-xl border-2 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 appearance-none bg-[url('data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%236366f1%22%20stroke-width%3D%222%22%3E%3Cpath%20d%3D%22m6%209%206%206%206-6%22/%3E%3C/svg%3E')] bg-no-repeat bg-right-2 bg-[length:18px_18px] pr-8 transition-all text-sm"
                     >
                       <option value="Monthly">Monthly</option>
@@ -2656,7 +2704,9 @@ export default function CustomerDetailPage() {
                     Select Days <span className="text-red-500">*</span>
                   </label>
                   <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-                    {[20, 15, 10, 7, 5, 3, 1].map((days) => (
+                    {[20, 15, 10, 7, 5, 3, 1]
+                      .filter((days) => allowedPartialDays.includes(days))
+                      .map((days) => (
                       <button
                         key={days}
                         type="button"
@@ -2722,7 +2772,7 @@ export default function CustomerDetailPage() {
                                       value={pkg.id}
                                       style={isActive ? { backgroundColor: '#dbeafe', fontWeight: 'bold' } : {}}
                                     >
-                                      {pkg.name}{isActive ? ' (Active / Running Plan)' : ''}
+                                      {pkg.name}{pkg.serverName ? ` (${pkg.serverName})` : ''}{isActive ? ' (Active / Running Plan)' : ''}
                                     </option>
                                   );
                                 })
@@ -2964,11 +3014,14 @@ export default function CustomerDetailPage() {
                       ) : (
                         changePackagePackages
                           .filter((pkg) => pkg.id)
-                          .map((pkg) => (
-                            <option key={pkg.id} value={pkg.id}>
-                              {pkg.name} {pkg.name === customerData.service.packageName ? '(Current)' : ''} — ৳{pkg.price ?? 0}
-                            </option>
-                          ))
+                          .map((pkg) => {
+                            const isCurrentPkg = getActivePlanId(changePackagePackages) === String(pkg.id);
+                            return (
+                              <option key={pkg.id} value={pkg.id}>
+                                {pkg.name}{pkg.serverName ? ` (${pkg.serverName})` : ''} {isCurrentPkg ? '(Current)' : ''} — ৳{pkg.price ?? 0}
+                              </option>
+                            );
+                          })
                       )}
                     </select>
                     {changePackageForm.plan_price > 0 && (
@@ -2987,7 +3040,8 @@ export default function CustomerDetailPage() {
                 const expTime = expiryStr ? new Date(expiryStr).getTime() : 0;
                 const nowTime = Date.now();
                 const isActive = expTime > nowTime && customerData.billing.billingStatus !== 'Left';
-                if (!selectedPkg || selectedPkg.name === customerData.service.packageName || !isActive) return null;
+                const isCurrentPkg = selectedPkg ? getActivePlanId(changePackagePackages) === String(selectedPkg.id) : false;
+                if (!selectedPkg || isCurrentPkg || !isActive) return null;
                 const remDays = Math.max(1, Math.min(30, Math.ceil((expTime - nowTime) / 86400000)));
                 const priceDiff = newPrice - oldPrice;
                 const rawDiff = priceDiff > 0 ? (priceDiff / 30) * remDays : 0;

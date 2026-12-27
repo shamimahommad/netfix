@@ -1437,11 +1437,26 @@ class ResellersController {
         $permStmt->execute(['uid' => $targetUserId]);
         $permissions = $permStmt->fetchAll();
 
+        $hasExplicitPartialDays = HierarchySecurityService::hasExplicitPartialDayRows($targetUserId, $db);
+        $hasMasterPartialRenew = false;
         foreach ($permissions as &$p) {
             $p['permission_id'] = (int)$p['permission_id'];
             $p['granted'] = (bool)$p['granted'];
+            if ($p['permission_code'] === 'can_partial_renew') {
+                $hasMasterPartialRenew = $p['granted'];
+            }
         }
         unset($p);
+
+        // Reflect legacy can_partial_renew = 1 as all 7 days pre-checked in the modal until explicitly saved
+        if (!$hasExplicitPartialDays && $hasMasterPartialRenew) {
+            foreach ($permissions as &$p) {
+                if (preg_match('/^can_partial_renew_(1|3|5|7|10|15|20)d$/', (string)$p['permission_code'])) {
+                    $p['granted'] = true;
+                }
+            }
+            unset($p);
+        }
 
         Response::json([
             'success' => true,
@@ -1505,6 +1520,27 @@ class ResellersController {
 
             // Fetch all permission IDs & codes from system
             $allPermRows = $db->query("SELECT permission_id, permission_code FROM permissions WHERE permission_code != 'can_debit_balance' AND COALESCE(category, '') != 'saas' AND permission_code NOT LIKE 'saas_%'")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+            // Keep parent can_partial_renew & granular can_partial_renew_*d consistent
+            $codeToId = [];
+            $partialDayIds = [];
+            foreach ($allPermRows as $pRow) {
+                $code = (string)$pRow['permission_code'];
+                $pid = (int)$pRow['permission_id'];
+                $codeToId[$code] = $pid;
+                if (preg_match('/^can_partial_renew_(1|3|5|7|10|15|20)d$/', $code)) {
+                    $partialDayIds[] = $pid;
+                }
+            }
+            $mainPartialId = $codeToId['can_partial_renew'] ?? null;
+            if ($mainPartialId !== null && !empty($partialDayIds)) {
+                $grantedPartialDays = array_values(array_intersect($permissionIds, $partialDayIds));
+                if (!empty($grantedPartialDays) && !in_array($mainPartialId, $permissionIds, true)) {
+                    $permissionIds[] = $mainPartialId;
+                } elseif (empty($grantedPartialDays)) {
+                    $permissionIds = array_values(array_diff($permissionIds, [$mainPartialId]));
+                }
+            }
 
             // Enforce non-escalation: non-Level-0 callers can only grant permissions they themselves possess
             if (!$isLevel0) {

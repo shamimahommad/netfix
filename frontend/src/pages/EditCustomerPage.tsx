@@ -765,7 +765,7 @@ export default function EditCustomerPage() {
                   <option value="">Current: {formData.packageName || 'Select Package'}</option>
                   {packages.map((pkg) => (
                     <option key={pkg.id} value={pkg.id}>
-                      {pkg.name} — ৳{pkg.price}/month
+                      {pkg.name}{pkg.serverName ? ` (${pkg.serverName})` : ''} — ৳{pkg.price}/month
                     </option>
                   ))}
                 </select>

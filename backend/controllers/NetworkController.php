@@ -4017,15 +4017,26 @@ class NetworkController {
             return;
         }
 
-        // Fetch packages to map
-        $pkgStmt = $db->prepare("SELECT access_profile_id, profile_code, profile_name, price FROM access_profiles WHERE (tenant_id = :tid OR :is_saas = 1) AND status = 'active'");
+        // Fetch packages to map (prefer packages scoped to this specific router)
+        $syncRouterId = (int)$router['network_device_id'];
+        $pkgStmt = $db->prepare("SELECT access_profile_id, network_device_id, profile_code, profile_name, mikrotik_profile_name, price FROM access_profiles WHERE (tenant_id = :tid OR :is_saas = 1) AND status IN ('active','enabled')");
         $pkgStmt->execute(['tid' => $tenantId, 'is_saas' => (($user['role'] ?? '') === 'saas_admin' ? 1 : 0)]);
         $dbPackages = $pkgStmt->fetchAll();
-        $pkgMap = [];
+        $pkgMapRouter = [];
+        $pkgMapFallback = [];
         foreach ($dbPackages as $p) {
-            $pkgMap[strtolower(trim($p['profile_name']))] = $p;
-            if (!empty($p['profile_code'])) {
-                $pkgMap[strtolower(trim($p['profile_code']))] = $p;
+            $pDevId = (int)($p['network_device_id'] ?? 0);
+            $keys = array_filter([
+                strtolower(trim((string)$p['profile_name'])),
+                strtolower(trim((string)($p['profile_code'] ?? ''))),
+                strtolower(trim((string)($p['mikrotik_profile_name'] ?? ''))),
+            ]);
+            foreach ($keys as $k) {
+                if ($pDevId === $syncRouterId) {
+                    $pkgMapRouter[$k] = $p;
+                } elseif (!isset($pkgMapFallback[$k]) || $pDevId === 0) {
+                    $pkgMapFallback[$k] = $p;
+                }
             }
         }
 
@@ -4132,8 +4143,9 @@ class NetworkController {
                 $suggestedArea = $parsed['area'] ?? null;
                 $suggestedExpiry = $parsed['expiry_date'] ?? null;
 
-                // Match package
-                $matchedPkg = $pkgMap[strtolower($profile)] ?? null;
+                // Match package (prefer package configured for this exact router)
+                $pLower = strtolower($profile);
+                $matchedPkg = $pkgMapRouter[$pLower] ?? $pkgMapFallback[$pLower] ?? null;
 
                 $users[] = [
                     'username' => $username,
@@ -4461,22 +4473,34 @@ class NetworkController {
             $ownerLevel = $ownerCtx['ownerLevel'];
             $ownerPath = $ownerCtx['ownerPath'];
 
-            // Pre-fetch packages
-            $pkgStmt = $db->prepare("SELECT access_profile_id, LOWER(COALESCE(profile_name, '')) as pname, LOWER(COALESCE(profile_code, '')) as pcode, COALESCE(NULLIF(TRIM(mikrotik_profile_name), ''), profile_name) as mprof, price FROM access_profiles WHERE tenant_id = :tid OR :is_saas = 1");
+            // Pre-fetch packages (prefer packages belonging to this target router)
+            $pkgStmt = $db->prepare("SELECT access_profile_id, network_device_id, LOWER(COALESCE(profile_name, '')) as pname, LOWER(COALESCE(profile_code, '')) as pcode, COALESCE(NULLIF(TRIM(mikrotik_profile_name), ''), profile_name) as mprof, price FROM access_profiles WHERE tenant_id = :tid OR :is_saas = 1");
             $pkgStmt->execute(['tid' => $effectiveTenantId, 'is_saas' => (($user['role'] ?? '') === 'saas_admin' ? 1 : 0)]);
+            $pkgMapRouter = [];
             $pkgMap = [];
             $pkgPrices = [];
             $pkgProfiles = [];
             $firstPkgId = null;
             while ($p = $pkgStmt->fetch()) {
-                if (!$firstPkgId) $firstPkgId = $p['access_profile_id'];
-                if (trim($p['pname']) !== '') {
-                    $pkgMap[trim($p['pname'])] = $p['access_profile_id'];
+                $pid = $p['access_profile_id'];
+                $pDevId = (int)($p['network_device_id'] ?? 0);
+                if (!$firstPkgId) $firstPkgId = $pid;
+                if ($pDevId === (int)$deviceId) {
+                    $firstPkgId = $firstPkgId === $pid ? $pid : $firstPkgId;
                 }
-                $pkgPrices[$p['access_profile_id']] = (float)$p['price'];
-                $pkgProfiles[$p['access_profile_id']] = trim((string)($p['mprof'] ?? ''));
-                if (!empty($p['pcode'])) {
-                    $pkgMap[trim($p['pcode'])] = $p['access_profile_id'];
+                $pkgPrices[$pid] = (float)$p['price'];
+                $pkgProfiles[$pid] = trim((string)($p['mprof'] ?? ''));
+                $keys = array_filter([
+                    trim((string)$p['pname']),
+                    trim((string)($p['pcode'] ?? '')),
+                    strtolower(trim((string)($p['mprof'] ?? ''))),
+                ]);
+                foreach ($keys as $k) {
+                    if ($pDevId === (int)$deviceId) {
+                        $pkgMapRouter[$k] = $pid;
+                    } elseif (!isset($pkgMap[$k]) || $pDevId === 0) {
+                        $pkgMap[$k] = $pid;
+                    }
                 }
             }
 
@@ -4547,11 +4571,11 @@ class NetworkController {
                 $disabled = !empty($u['disabled']);
                 $custStatus = $disabled ? 'suspended' : 'active';
 
-                // Resolve package
+                // Resolve package (prefer this router's matching profile over another router's)
                 $pkgId = !empty($u['packageId']) ? $u['packageId'] : (!empty($u['matched_package_id']) ? $u['matched_package_id'] : null);
                 $profileKey = strtolower(trim((string)($u['profile'] ?? '')));
-                if (!$pkgId && $profileKey !== '' && isset($pkgMap[$profileKey])) {
-                    $pkgId = $pkgMap[$profileKey];
+                if (!$pkgId && $profileKey !== '') {
+                    $pkgId = $pkgMapRouter[$profileKey] ?? $pkgMap[$profileKey] ?? null;
                 }
                 if (!$pkgId) {
                     $pkgId = $defaultPackageId ?: $firstPkgId;

@@ -491,6 +491,12 @@ class HierarchySecurityService {
         'can_manage_permissions',
     ];
 
+    public const PARTIAL_RENEW_DAYS = [1, 3, 5, 7, 10, 15, 20];
+
+    public static function partialRenewPermissionCode(int $days): string {
+        return "can_partial_renew_{$days}d";
+    }
+
     /**
      * Canonical ISP/Reseller permission catalog seeded idempotently so fresh or minimal DBs
      * always expose the full Permission Manager checklist (excluding SaaS platform permissions).
@@ -518,6 +524,13 @@ class HierarchySecurityService {
         ['can_change_zone', 'Change Zone', 'customers', 'Permission to change customer zone/area'],
         ['can_import_customers', 'Import Customers', 'customers', 'Permission to import customers from Excel or MikroTik'],
         ['can_partial_renew', 'Partial Renewal', 'billing', 'Permission to perform partial/custom day renewals'],
+        ['can_partial_renew_1d', 'Partial Renew: 1 Day', 'billing', 'Permission to recharge customer for 1 day'],
+        ['can_partial_renew_3d', 'Partial Renew: 3 Days', 'billing', 'Permission to recharge customer for 3 days'],
+        ['can_partial_renew_5d', 'Partial Renew: 5 Days', 'billing', 'Permission to recharge customer for 5 days'],
+        ['can_partial_renew_7d', 'Partial Renew: 7 Days', 'billing', 'Permission to recharge customer for 7 days'],
+        ['can_partial_renew_10d', 'Partial Renew: 10 Days', 'billing', 'Permission to recharge customer for 10 days'],
+        ['can_partial_renew_15d', 'Partial Renew: 15 Days', 'billing', 'Permission to recharge customer for 15 days'],
+        ['can_partial_renew_20d', 'Partial Renew: 20 Days', 'billing', 'Permission to recharge customer for 20 days'],
         ['can_edit_invoice', 'Edit Invoices', 'billing', 'Permission to edit invoices and provide custom discounts'],
         ['can_collect_payment', 'Collect Payment', 'billing', 'Permission to collect bill payments'],
         ['can_manage_permissions', 'Manage Permissions', 'reseller', 'Permission to configure feature access for downlines'],
@@ -591,6 +604,14 @@ class HierarchySecurityService {
             return (bool)$val;
         }
 
+        // Backward compatibility for live resellers who had can_partial_renew granted before per-day options existed
+        if (preg_match('/^can_partial_renew_(1|3|5|7|10|15|20)d$/', $permissionCode)) {
+            if (!self::hasExplicitPartialDayRows($userId, $db)) {
+                return self::hasPermission($userId, 'can_partial_renew');
+            }
+            return false;
+        }
+
         // Default role permissions if not explicitly stored
         $role = strtolower($user['role'] ?? '');
         if (in_array($role, [self::ROLE_RESELLER, self::ROLE_SUB_RESELLER, self::ROLE_DEALER, self::ROLE_AGENT], true)) {
@@ -598,6 +619,45 @@ class HierarchySecurityService {
         }
 
         return false;
+    }
+
+    /**
+     * Check if user has any explicit partial-day permission rows persisted in user_permissions
+     */
+    public static function hasExplicitPartialDayRows(int $userId, ?PDO $db = null): bool {
+        $conn = $db ?: Database::getConnection();
+        $stmt = $conn->prepare("SELECT COUNT(*) FROM user_permissions up
+            JOIN permissions p ON p.permission_id = up.permission_id
+            WHERE up.user_id = :uid AND p.permission_code LIKE 'can_partial_renew_%d'");
+        $stmt->execute(['uid' => $userId]);
+        return ((int)$stmt->fetchColumn()) > 0;
+    }
+
+    /**
+     * Resolve exact allowed partial/day-based recharge durations for a user (empty array if disallowed)
+     */
+    public static function getAllowedPartialDays(int $userId, ?PDO $db = null): array {
+        if (!self::hasPermission($userId, 'can_partial_renew')) {
+            return [];
+        }
+        $user = self::getUser($userId);
+        if (!$user) {
+            return [];
+        }
+        if (self::getHierarchyLevel($user['role'] ?? '') === 0 || ($user['role'] ?? '') === 'saas_admin') {
+            return self::PARTIAL_RENEW_DAYS;
+        }
+        $conn = $db ?: Database::getConnection();
+        if (!self::hasExplicitPartialDayRows($userId, $conn)) {
+            return self::PARTIAL_RENEW_DAYS;
+        }
+        $allowed = [];
+        foreach (self::PARTIAL_RENEW_DAYS as $day) {
+            if (self::hasPermission($userId, self::partialRenewPermissionCode($day))) {
+                $allowed[] = $day;
+            }
+        }
+        return $allowed;
     }
 
     /**

@@ -61,12 +61,15 @@ class AccessProfilesController {
             $stmt = $db->prepare("SELECT 
                 ap.access_profile_id as id,
                 ap.profile_name as name,
+                ap.network_device_id as server_id,
+                nd.device_name as server_name,
                 {$selectPrice} as price,
                 ap.download_speed_kbps as download_kbps,
                 ap.upload_speed_kbps as upload_kbps,
                 ap.is_default
                 FROM access_profiles ap 
                 {$joins}
+                LEFT JOIN network_devices nd ON nd.network_device_id = ap.network_device_id
                 WHERE {$whereSql}
                 ORDER BY ap.price ASC");
             $stmt->execute($params);
@@ -76,6 +79,8 @@ class AccessProfilesController {
                 return [
                     'id' => (string)$r['id'],
                     'name' => $r['name'],
+                    'serverId' => (string)($r['server_id'] ?? '0'),
+                    'serverName' => $r['server_name'] ?: null,
                     'price' => (float)($r['effective_price'] ?? $r['price']),
                     'retailPrice' => (float)$r['price'],
                     'download_kbps' => (int)$r['download_kbps'],
@@ -104,7 +109,7 @@ class AccessProfilesController {
         $callerId = (int)$user['user_id'];
         $page = max(1, (int)($_GET['page'] ?? 1));
         $limit = max(1, min(500, (int)($_GET['limit'] ?? 10)));
-        $serverIdParam = $callerLevel === 0 ? trim((string)($_GET['serverId'] ?? '')) : '';
+        $serverIdParam = trim((string)($_GET['serverId'] ?? ''));
         $protocolParam = trim((string)($_GET['protocol'] ?? ''));
         $searchParam = trim((string)($_GET['search'] ?? ''));
 
@@ -139,6 +144,10 @@ class AccessProfilesController {
                 $params['tid_tp'] = $tenantId;
 
                 $selectPrice = "COALESCE(tp.cost_price, rpp.sell_price, ap.price)";
+                if ($serverIdParam !== '') {
+                    $where[] = "(ap.network_device_id = :sid OR ap.network_device_id = 0)";
+                    $params['sid'] = $serverIdParam;
+                }
             } elseif ($serverIdParam !== '') {
                 $where[] = "ap.network_device_id = :sid";
                 $params['sid'] = $serverIdParam;
@@ -536,9 +545,10 @@ class AccessProfilesController {
                 $results = [];
             }
 
-            // Existing packages in DB to check duplicates
-            $pkgStmt = $db->prepare("SELECT access_profile_id, LOWER(profile_name) as pname, LOWER(COALESCE(mikrotik_profile_name, '')) as mpname, price, download_speed_kbps, upload_speed_kbps FROM access_profiles WHERE tenant_id = :tid");
-            $pkgStmt->execute(['tid' => $tenantId]);
+            // Existing packages in DB scoped to THIS router and protocol
+            $routerDeviceId = (int)$router['network_device_id'];
+            $pkgStmt = $db->prepare("SELECT access_profile_id, LOWER(profile_name) as pname, LOWER(COALESCE(mikrotik_profile_name, '')) as mpname, price, download_speed_kbps, upload_speed_kbps FROM access_profiles WHERE tenant_id = :tid AND network_device_id = :did AND protocol = :proto");
+            $pkgStmt->execute(['tid' => $tenantId, 'did' => $routerDeviceId, 'proto' => $protocol]);
             $existing = [];
             while ($p = $pkgStmt->fetch()) {
                 if (!empty($p['mpname'])) {
@@ -642,10 +652,17 @@ class AccessProfilesController {
             $ulKbps = $ulMbps * 1024;
             $code = strtoupper(preg_replace('/[^a-zA-Z0-9]/', '', $name)) . '-' . rand(100, 999);
 
-            // Check if profile exists for this tenant
-            $checkStmt = $db->prepare("SELECT access_profile_id FROM access_profiles WHERE tenant_id = :tid AND (LOWER(profile_name) = LOWER(:pname) OR LOWER(mikrotik_profile_name) = LOWER(:mpname)) LIMIT 1");
-            $checkStmt->execute(['tid' => $tenantId, 'pname' => $name, 'mpname' => $mtkName]);
+            // Check if profile already exists for THIS exact router and protocol
+            $checkStmt = $db->prepare("SELECT access_profile_id FROM access_profiles WHERE tenant_id = :tid AND network_device_id = :did AND protocol = :proto AND (LOWER(profile_name) = LOWER(:pname) OR LOWER(mikrotik_profile_name) = LOWER(:mpname)) LIMIT 1");
+            $checkStmt->execute(['tid' => $tenantId, 'did' => $deviceId, 'proto' => $protocol, 'pname' => $name, 'mpname' => $mtkName]);
             $existingId = $checkStmt->fetchColumn();
+
+            // Adopt unassigned legacy package (network_device_id = 0) only if no router-specific row exists
+            if (!$existingId && $deviceId > 0) {
+                $legacyStmt = $db->prepare("SELECT access_profile_id FROM access_profiles WHERE tenant_id = :tid AND network_device_id = 0 AND protocol = :proto AND (LOWER(profile_name) = LOWER(:pname) OR LOWER(mikrotik_profile_name) = LOWER(:mpname)) LIMIT 1");
+                $legacyStmt->execute(['tid' => $tenantId, 'proto' => $protocol, 'pname' => $name, 'mpname' => $mtkName]);
+                $existingId = $legacyStmt->fetchColumn();
+            }
 
             if ($existingId) {
                 // Update existing package price and speed

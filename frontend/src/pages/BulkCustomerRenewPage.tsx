@@ -43,7 +43,7 @@ export default function BulkCustomerRenewPage() {
   const navState = (location.state as { customerIds?: string[]; duration?: string } | null) || null;
   const user = useAuthStore((s) => s.user);
   const { isSmsEnabled } = useFeatureAvailability();
-  const { canPartialRenew } = usePermissions();
+  const { canPartialRenew, allowedPartialDays } = usePermissions();
   const isAdmin = ['admin', 'manager', 'isp_admin', 'tenant_admin', 'saas_admin', 'super_admin'].includes(
     (user?.role_code || (user as any)?.role || '').toLowerCase()
   );
@@ -70,7 +70,7 @@ export default function BulkCustomerRenewPage() {
     const dur = navState?.duration;
     if (dur && dur !== 'full_month') {
       const days = parseInt(dur, 10);
-      if (!Number.isNaN(days) && days > 0) return `${days}d`;
+      if (!Number.isNaN(days) && days > 0 && allowedPartialDays.includes(days)) return `${days}d`;
     }
     return '1m';
   });
@@ -483,7 +483,7 @@ export default function BulkCustomerRenewPage() {
                   {opt.label}
                 </button>
               ))}
-              {canPartialRenew && (
+              {canPartialRenew && allowedPartialDays.length > 0 && (
                 <select
                   value={renewalPeriod.endsWith('d') ? renewalPeriod : ''}
                   onChange={(e) => {
@@ -496,11 +496,13 @@ export default function BulkCustomerRenewPage() {
                   }`}
                 >
                   <option value="">Partial Days...</option>
-                  {[20, 15, 10, 7, 5, 3, 1].map((d) => (
-                    <option key={d} value={`${d}d`} className="bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100">
-                      {d} {d === 1 ? 'Day' : 'Days'}
-                    </option>
-                  ))}
+                  {[20, 15, 10, 7, 5, 3, 1]
+                    .filter((d) => allowedPartialDays.includes(d))
+                    .map((d) => (
+                      <option key={d} value={`${d}d`} className="bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100">
+                        {d} {d === 1 ? 'Day' : 'Days'}
+                      </option>
+                    ))}
                 </select>
               )}
             </div>
