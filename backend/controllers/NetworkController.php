@@ -3120,6 +3120,129 @@ class NetworkController {
     }
 
     /**
+     * Spawn non-blocking background MikroTik customer sync worker and write initial progress state.
+     */
+    private static function launchBackgroundClientSync(PDO $db, int $realDeviceId, string $deviceName): array {
+        require_once __DIR__ . '/../lib/RedisClient.php';
+        $cacheDir = __DIR__ . '/../cache';
+        $statusKey = 'mikrotik:client_sync:' . $realDeviceId;
+        $statusFile = $cacheDir . '/mikrotik_client_sync_' . $realDeviceId . '.json';
+
+        $existingRaw = RedisClient::cacheGet($statusKey, $statusFile);
+        if ($existingRaw !== null) {
+            $existing = json_decode($existingRaw, true) ?: [];
+            $startedAt = (int)($existing['startedAt'] ?? 0);
+            $updatedAt = (int)($existing['updatedAt'] ?? $startedAt);
+            if (($existing['status'] ?? '') === 'running' && (time() - $startedAt) < 600 && (time() - $updatedAt) < 45) {
+                return $existing;
+            }
+        }
+
+        $cntStmt = $db->prepare("SELECT COUNT(*) FROM customer_network_accounts WHERE network_device_id = :did AND protocol = 'pppoe' AND username IS NOT NULL AND username != ''");
+        $cntStmt->execute(['did' => $realDeviceId]);
+        $totalClients = (int)$cntStmt->fetchColumn();
+
+        $initialData = [
+            'deviceId' => $realDeviceId,
+            'deviceName' => $deviceName,
+            'status' => 'running',
+            'step' => 'Starting background customer sync...',
+            'totalClients' => $totalClients,
+            'processed' => 0,
+            'createdCount' => 0,
+            'updatedCount' => 0,
+            'unchangedCount' => 0,
+            'syncedCount' => 0,
+            'onlineCount' => 0,
+            'percentage' => 0,
+            'currentUsername' => null,
+            'startedAt' => time(),
+            'updatedAt' => time(),
+            'durationSeconds' => 0,
+        ];
+        RedisClient::cacheSet($statusKey, json_encode($initialData) ?: '{}', 600, $statusFile);
+
+        $workerScript = str_replace('\\', '/', realpath(__DIR__ . '/../cron/sync_mikrotik_clients.php'));
+        $phpBinary = Database::resolvePhpCliBinary();
+
+        if (PHP_OS_FAMILY === 'Windows') {
+            $cmd = 'cmd /c start /B "" ' . escapeshellarg($phpBinary) . ' ' . escapeshellarg($workerScript) . ' ' . $realDeviceId;
+            pclose(popen($cmd, 'r'));
+        } else {
+            if (!is_dir($cacheDir)) {
+                @mkdir($cacheDir, 0777, true);
+            }
+            $workerLog = $cacheDir . '/mikrotik_client_sync_worker_' . $realDeviceId . '.log';
+            $cmd = 'nohup ' . escapeshellcmd($phpBinary) . ' ' . escapeshellarg($workerScript) . ' ' . $realDeviceId . ' > ' . escapeshellarg($workerLog) . ' 2>&1 &';
+            exec($cmd);
+        }
+
+        return $initialData;
+    }
+
+    /**
+     * GET /network/devices/{deviceId}/client-sync-status
+     * Non-blocking check of background MikroTik customer sync progress.
+     */
+    public static function clientSyncStatus(string $deviceId): void {
+        $user = AuthMiddleware::requireAuth();
+        self::requireAdminOrCompanyRole($user, false);
+        $tenantId = AuthMiddleware::getTenantId();
+        $db = Database::getConnection();
+
+        if (!self::isSaasOperator($user) || $tenantId !== null) {
+            $stmt = $db->prepare("SELECT network_device_id, device_name, last_sync_at FROM network_devices WHERE (network_device_id = :id OR device_code = :code) AND tenant_id = :tid LIMIT 1");
+            $stmt->execute(['id' => $deviceId, 'code' => $deviceId, 'tid' => $tenantId]);
+            $device = $stmt->fetch();
+        } else {
+            $stmt = $db->prepare("SELECT network_device_id, device_name, last_sync_at FROM network_devices WHERE network_device_id = :id OR device_code = :code LIMIT 1");
+            $stmt->execute(['id' => $deviceId, 'code' => $deviceId]);
+            $device = $stmt->fetch();
+        }
+
+        if (!$device) {
+            Response::error('Router not found', 404);
+            return;
+        }
+
+        require_once __DIR__ . '/../lib/RedisClient.php';
+        $realDeviceId = (int)$device['network_device_id'];
+        $statusKey = 'mikrotik:client_sync:' . $realDeviceId;
+        $statusFile = __DIR__ . '/../cache/mikrotik_client_sync_' . $realDeviceId . '.json';
+
+        $statusRaw = RedisClient::cacheGet($statusKey, $statusFile);
+        if ($statusRaw !== null) {
+            $statusData = json_decode($statusRaw, true) ?: [];
+            $startedAt = (int)($statusData['startedAt'] ?? 0);
+            $updatedAt = (int)($statusData['updatedAt'] ?? $startedAt);
+            $step = (string)($statusData['step'] ?? '');
+            $neverBooted = (($statusData['status'] ?? '') === 'running' && $step === 'Starting background customer sync...' && (time() - $startedAt) > 25);
+            $stalled = (($statusData['status'] ?? '') === 'running' && (time() - $updatedAt) > 120);
+            if ($neverBooted || $stalled || (($statusData['status'] ?? '') === 'running' && (time() - $startedAt) > 600)) {
+                $statusData['status'] = 'failed';
+                $statusData['error'] = $neverBooted ? 'Background customer sync worker failed to start.' : 'Customer sync timed out.';
+                $statusData['finishedAt'] = time();
+                RedisClient::cacheSet($statusKey, json_encode($statusData) ?: '{}', 600, $statusFile);
+            }
+            Response::json([
+                'success' => true,
+                'data' => $statusData,
+            ]);
+            return;
+        }
+
+        Response::json([
+            'success' => true,
+            'data' => [
+                'deviceId' => $realDeviceId,
+                'deviceName' => $device['device_name'],
+                'status' => 'idle',
+                'lastSyncAt' => $device['last_sync_at'],
+            ],
+        ]);
+    }
+
+    /**
      * Execute an action on a MikroTik network device:
      * - sync_clients (Sync all customers to router secrets with standard comment)
      * - restart
@@ -3157,6 +3280,27 @@ class NetworkController {
                 Response::error('Hotspot module is disabled for this ISP. Please contact your SaaS Administrator.', 403);
                 return;
             }
+        }
+
+        if ($action === 'sync_clients') {
+            $realDeviceId = (int)$router['network_device_id'];
+            $initialData = self::launchBackgroundClientSync(
+                $db,
+                $realDeviceId,
+                (string)($router['device_name'] ?? ('Router #' . $realDeviceId))
+            );
+            $execTime = (int)round((microtime(true) - $startTime) * 1000);
+            Response::json([
+                'success' => true,
+                'action' => $action,
+                'deviceId' => $deviceId,
+                'action_status' => 'success',
+                'isBackground' => true,
+                'execution_time' => $execTime,
+                'error_message' => null,
+                'data' => $initialData,
+            ]);
+            return;
         }
 
         require_once __DIR__ . '/../lib/MikrotikSyncService.php';
@@ -3379,9 +3523,19 @@ class NetworkController {
         if (!self::isSaasOperator($user) || $tenantId !== null) {
             $stmt = $db->prepare("DELETE FROM network_devices WHERE network_device_id = :id AND tenant_id = :tid");
             $stmt->execute(['id' => $id, 'tid' => $tenantId]);
+            foreach (['router_tamper_alerts', 'router_user_audits', 'device_alert_states'] as $cleanupTbl) {
+                try {
+                    $db->prepare("DELETE FROM {$cleanupTbl} WHERE network_device_id = :id AND tenant_id = :tid")->execute(['id' => $id, 'tid' => $tenantId]);
+                } catch (\Throwable $ignore) {}
+            }
         } else {
             $stmt = $db->prepare("DELETE FROM network_devices WHERE network_device_id = :id");
             $stmt->execute(['id' => $id]);
+            foreach (['router_tamper_alerts', 'router_user_audits', 'device_alert_states'] as $cleanupTbl) {
+                try {
+                    $db->prepare("DELETE FROM {$cleanupTbl} WHERE network_device_id = :id")->execute(['id' => $id]);
+                } catch (\Throwable $ignore) {}
+            }
         }
         RedisClient::invalidateTenantScope($tenantId, ['network', 'packages']);
         RedisClient::bumpNamespaceVersion('network:0');
@@ -4213,6 +4367,25 @@ class NetworkController {
         require_once __DIR__ . '/../lib/BillingCronService.php';
         BillingCronService::ensureTamperAlertsTable($db);
 
+        // Auto-resolve any orphaned alerts whose customer or router no longer exists (or customer was cancelled/Left)
+        try {
+            $pruneStmt = $db->prepare("
+                UPDATE router_tamper_alerts rta
+                LEFT JOIN customers c ON c.customer_id = rta.customer_id AND c.tenant_id = rta.tenant_id
+                LEFT JOIN network_devices nd ON nd.network_device_id = rta.network_device_id AND nd.tenant_id = rta.tenant_id
+                SET rta.status = 'resolved', rta.resolved_at = NOW()
+                WHERE rta.tenant_id = :tid
+                  AND rta.status = 'open'
+                  AND (
+                    c.customer_id IS NULL
+                    OR nd.network_device_id IS NULL
+                    OR c.status IN ('cancelled', 'terminated')
+                    OR COALESCE(c.billing_status, '') = 'Left'
+                  )
+            ");
+            $pruneStmt->execute(['tid' => $tenantId]);
+        } catch (\Throwable $ignore) {}
+
         $stmt = $db->prepare("
             SELECT
                 rta.id,
@@ -4233,10 +4406,12 @@ class NetworkController {
                 c.billing_status,
                 nd.device_name AS router_name
             FROM router_tamper_alerts rta
-            LEFT JOIN customers c ON c.customer_id = rta.customer_id
-            LEFT JOIN network_devices nd ON nd.network_device_id = rta.network_device_id
+            INNER JOIN customers c ON c.customer_id = rta.customer_id AND c.tenant_id = rta.tenant_id
+            INNER JOIN network_devices nd ON nd.network_device_id = rta.network_device_id AND nd.tenant_id = rta.tenant_id
             WHERE rta.tenant_id = :tid
               AND rta.status = 'open'
+              AND c.status NOT IN ('cancelled', 'terminated')
+              AND COALESCE(c.billing_status, '') != 'Left'
             ORDER BY rta.last_detected_at DESC
             LIMIT 100
         ");
@@ -4273,6 +4448,30 @@ class NetworkController {
         Response::json([
             'success' => true,
             'message' => 'Tamper alert marked as resolved.',
+        ]);
+    }
+
+    public static function resolveAllTamperAlerts(): void {
+        $user = AuthMiddleware::requireAuth();
+        self::requireAdminOrCompanyRole($user);
+        $tenantId = (int)(AuthMiddleware::getTenantId() ?: 0);
+        $db = Database::getConnection();
+
+        require_once __DIR__ . '/../lib/BillingCronService.php';
+        BillingCronService::ensureTamperAlertsTable($db);
+
+        $stmt = $db->prepare("UPDATE router_tamper_alerts
+            SET status = 'resolved', resolved_at = NOW(), resolved_by = :uid
+            WHERE tenant_id = :tid AND status = 'open'");
+        $stmt->execute([
+            'uid' => (int)$user['user_id'],
+            'tid' => $tenantId,
+        ]);
+
+        Response::json([
+            'success' => true,
+            'resolvedCount' => $stmt->rowCount(),
+            'message' => 'All open tamper alerts marked as resolved.',
         ]);
     }
 

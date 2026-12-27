@@ -12,6 +12,7 @@ import {
   DeviceActionPayload,
   DeviceActionResponse,
   NetworkProtocol,
+  ClientSyncProgress,
 } from '@/types/network.types';
 
 export interface TestDeviceConnectionPayload {
@@ -202,6 +203,13 @@ export const networkService = {
     return response.data;
   },
 
+  async getClientSyncStatus(deviceId: string): Promise<{ success: boolean; data: ClientSyncProgress }> {
+    const response = await api.get<{ success: boolean; data: ClientSyncProgress }>(
+      `/network/devices/${deviceId}/client-sync-status`
+    );
+    return response.data;
+  },
+
   async deleteOltOnu(deviceId: string, onuRecordIdOrMac: string): Promise<{ success: boolean; message: string }> {
     const response = await api.delete<{ success: boolean; message: string }>(
       `/network/devices/${deviceId}/onus/${onuRecordIdOrMac}`
@@ -331,6 +339,11 @@ export const networkService = {
 
   async resolveTamperAlert(id: number): Promise<{ success: boolean; message: string }> {
     const response = await api.post(`/network/tamper-alerts/${id}/resolve`);
+    return response.data;
+  },
+
+  async resolveAllTamperAlerts(): Promise<{ success: boolean; resolvedCount?: number; message: string }> {
+    const response = await api.post('/network/tamper-alerts/resolve-all');
     return response.data;
   },
 };

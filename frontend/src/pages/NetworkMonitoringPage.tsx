@@ -134,6 +134,7 @@ export default function NetworkMonitoringPage() {
   } | null>(null);
   const [auditTab, setAuditTab] = useState<'missing' | 'tampered'>('missing');
   const [isReLocking, setIsReLocking] = useState(false);
+  const [isResolvingAllAlerts, setIsResolvingAllAlerts] = useState(false);
   const [isTamperModalOpen, setIsTamperModalOpen] = useState(false);
   const [auditSearch, setAuditSearch] = useState('');
   const [tamperAlerts, setTamperAlerts] = useState<
@@ -385,6 +386,20 @@ export default function NetworkMonitoringPage() {
     }
   };
 
+  const handleResolveAllTamperAlerts = async () => {
+    if (tamperAlerts.length === 0) return;
+    setIsResolvingAllAlerts(true);
+    try {
+      await networkService.resolveAllTamperAlerts();
+      setTamperAlerts([]);
+      toast.success('All unauthorized reactivation alerts cleared');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Failed to clear alerts');
+    } finally {
+      setIsResolvingAllAlerts(false);
+    }
+  };
+
   const handleReLockTampered = async (deviceId: string) => {
     setIsReLocking(true);
     try {
@@ -404,6 +419,7 @@ export default function NetworkMonitoringPage() {
       await networkService.deleteNetworkDevice(device.networkDeviceId);
       toast.success(`${device.deviceName} removed`);
       setDevices((prev) => prev.filter((d) => d.networkDeviceId !== device.networkDeviceId));
+      loadTamperAlerts();
     } catch (err: any) {
       toast.error(err.response?.data?.message || 'Failed to remove device');
     }
@@ -947,7 +963,19 @@ export default function NetworkMonitoringPage() {
               )}
             </div>
 
-            <div className="p-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 flex justify-end">
+            <div className="p-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 flex items-center justify-between gap-2">
+              {tamperAlerts.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={handleResolveAllTamperAlerts}
+                  disabled={isResolvingAllAlerts}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white shadow-sm transition-colors disabled:opacity-50"
+                >
+                  {isResolvingAllAlerts ? 'Clearing...' : `Resolve All (${tamperAlerts.length})`}
+                </button>
+              ) : (
+                <span />
+              )}
               <button
                 type="button"
                 onClick={() => setIsTamperModalOpen(false)}

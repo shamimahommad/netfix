@@ -1820,7 +1820,7 @@ class MikrotikSyncService {
      * High-speed bulk sync of active PPPoE sessions from MikroTik routers into database.
      * Completes in < 1 second for thousands of sessions.
      */
-    public static function syncAllActiveSessions(PDO $db, ?int $tenantId = null, ?int $routerId = null): array {
+    public static function syncAllActiveSessions(PDO $db, ?int $tenantId = null, ?int $routerId = null, string $mode = 'sessions'): array {
         $where = ["(device_type = 'router' OR vendor = 'mikrotik') AND status NOT IN ('inactive', 'decommissioned')"];
         $params = [];
         if ($tenantId !== null) {
@@ -2017,7 +2017,8 @@ class MikrotikSyncService {
                 } catch (\Throwable $t) {}
 
                 // During 30m reconcile, cache router vs software PPPoE user counts for instant display on Monitoring page
-                if ($mode === 'reconcile' && is_array($secretRawMap)) {
+                $rTenantId = (int)($router['tenant_id'] ?? $tenantId ?? 0);
+                if ($mode === 'reconcile' && is_array($secretRawMap) && $rTenantId > 0) {
                     try {
                         $stKnown = $db->prepare("SELECT LOWER(username) FROM customer_network_accounts WHERE tenant_id = :tid AND protocol = 'pppoe'");
                         $stKnown->execute(['tid' => $rTenantId]);
@@ -2217,7 +2218,7 @@ class MikrotikSyncService {
      * Pushes secret credentials, profiles, enabled/disabled state, and
      * standardized comment: ID Number | Name | Phone | Area | Expire Date
      */
-    public static function syncAllRouterCustomers(PDO $db, array $router, object $api, int $tenantId): array {
+    public static function syncAllRouterCustomers(PDO $db, array $router, object $api, int $tenantId, ?callable $onProgress = null): array {
         @set_time_limit(0);
         $deviceId = (int)$router['network_device_id'];
 
@@ -2272,6 +2273,29 @@ class MikrotikSyncService {
             WHERE na.network_device_id = :did AND na.protocol = 'pppoe' AND na.username IS NOT NULL AND na.username != ''");
         $stmt->execute(['did' => $deviceId]);
         $clients = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $totalClients = count($clients);
+
+        $emitProgress = function (string $step, int $processed, int $createdCount, int $updatedCount, ?string $currentUsername = null) use ($onProgress, $totalClients): void {
+            if ($onProgress === null) {
+                return;
+            }
+            $unchanged = max(0, $processed - $createdCount - $updatedCount);
+            // Reserve 95%..100% for final active-session reconciliation
+            $pct = $totalClients > 0 ? min(95, (int)floor(($processed / $totalClients) * 95)) : 95;
+            $onProgress([
+                'step' => $step,
+                'totalClients' => $totalClients,
+                'processed' => $processed,
+                'createdCount' => $createdCount,
+                'updatedCount' => $updatedCount,
+                'unchangedCount' => $unchanged,
+                'syncedCount' => $createdCount + $updatedCount,
+                'percentage' => $pct,
+                'currentUsername' => $currentUsername,
+            ]);
+        };
+
+        $emitProgress('Fetching router secrets and profiles...', 0, 0, 0, null);
 
         $secrets = $api->comm('/ppp/secret/print');
         $secretMap = [];
@@ -2313,10 +2337,21 @@ class MikrotikSyncService {
 
         $createdCount = 0;
         $updatedCount = 0;
+        $processedCount = 0;
+        $lastEmitAt = microtime(true);
+
+        $emitProgress("Syncing {$totalClients} customer secrets to router...", 0, 0, 0, null);
 
         foreach ($clients as $c) {
+            $processedCount++;
             $username = trim($c['username']);
-            if (empty($username)) continue;
+            if (empty($username)) {
+                if ($onProgress !== null && ($processedCount === $totalClients || ($processedCount % 5 === 0 && (microtime(true) - $lastEmitAt) >= 0.35))) {
+                    $emitProgress("Syncing {$processedCount} / {$totalClients} customers...", $processedCount, $createdCount, $updatedCount, null);
+                    $lastEmitAt = microtime(true);
+                }
+                continue;
+            }
 
             $lowerUname = strtolower($username);
             $comment = self::formatSecretComment($c);
@@ -2415,12 +2450,20 @@ class MikrotikSyncService {
                 'kicked' => $kicked,
                 'nid'    => (int)$c['network_account_id'],
             ]);
+
+            if ($onProgress !== null && ($processedCount === $totalClients || $processedCount === 1 || $processedCount % 5 === 0 || (microtime(true) - $lastEmitAt) >= 0.35)) {
+                $emitProgress("Syncing {$processedCount} / {$totalClients} customers...", $processedCount, $createdCount, $updatedCount, $username);
+                $lastEmitAt = microtime(true);
+            }
         }
 
+        $unchangedCount = max(0, $totalClients - $createdCount - $updatedCount);
+
         return [
-            'totalClients' => count($clients),
+            'totalClients' => $totalClients,
             'createdCount' => $createdCount,
             'updatedCount' => $updatedCount,
+            'unchangedCount' => $unchangedCount,
             'syncedCount'  => $createdCount + $updatedCount,
             'cutoffAction' => $cutoffAction,
             'usedPool'     => $cutoffAction === 'suspended_profile' ? $suspendedProfile : null,
@@ -3135,7 +3178,8 @@ class MikrotikSyncService {
                 } catch (\Throwable $t) {}
 
                 // During 30m reconcile, cache router vs software PPPoE user counts for instant display on Monitoring page
-                if ($mode === 'reconcile' && is_array($secretRawMap)) {
+                $rTenantId = (int)($router['tenant_id'] ?? $tenantId ?? 0);
+                if ($mode === 'reconcile' && is_array($secretRawMap) && $rTenantId > 0) {
                     try {
                         $stKnown = $db->prepare("SELECT LOWER(username) FROM customer_network_accounts WHERE tenant_id = :tid AND protocol = 'pppoe'");
                         $stKnown->execute(['tid' => $rTenantId]);

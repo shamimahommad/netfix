@@ -901,6 +901,9 @@ if ($method === 'POST' && preg_match('#^/network/devices/([^/]+)/sync-olt$#', $u
 if ($method === 'GET' && preg_match('#^/network/devices/([^/]+)/sync-status$#', $uri, $m)) {
     NetworkController::syncStatus($m[1]);
 }
+if ($method === 'GET' && preg_match('#^/network/devices/([^/]+)/client-sync-status$#', $uri, $m)) {
+    NetworkController::clientSyncStatus($m[1]);
+}
 if ($method === 'POST' && preg_match('#^/network/devices/([^/]+)/action$#', $uri, $m)) {
     NetworkController::executeAction($m[1]);
 }
@@ -968,6 +971,9 @@ if ($method === 'POST' && $uri === '/network/mikrotik/relock-tampered') {
 }
 if ($method === 'GET' && $uri === '/network/tamper-alerts') {
     NetworkController::tamperAlerts();
+}
+if ($method === 'POST' && $uri === '/network/tamper-alerts/resolve-all') {
+    NetworkController::resolveAllTamperAlerts();
 }
 if ($method === 'POST' && preg_match('#^/network/tamper-alerts/([^/]+)/resolve$#', $uri, $m)) {
     NetworkController::resolveTamperAlert($m[1]);

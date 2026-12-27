@@ -162,9 +162,32 @@ export interface DeviceActionResponse {
   action: MikroTikAction;
   deviceId: string;
   action_status: 'success' | 'failed' | 'timeout';
+  isBackground?: boolean;
   execution_time: number;
   error_message: string | null;
   data?: any;
+}
+
+export interface ClientSyncProgress {
+  deviceId: number | string;
+  deviceName?: string;
+  status: 'idle' | 'running' | 'completed' | 'failed';
+  step?: string;
+  totalClients?: number;
+  processed?: number;
+  createdCount?: number;
+  updatedCount?: number;
+  unchangedCount?: number;
+  syncedCount?: number;
+  onlineCount?: number;
+  percentage?: number;
+  currentUsername?: string | null;
+  durationSeconds?: number;
+  message?: string;
+  error?: string;
+  startedAt?: number;
+  updatedAt?: number;
+  finishedAt?: number;
 }
 
 export type NetworkProtocol = 'pppoe' | 'hotspot' | 'static' | 'ovpn' | 'pptp';

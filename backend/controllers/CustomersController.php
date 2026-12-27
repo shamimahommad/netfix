@@ -1944,6 +1944,9 @@ require_once __DIR__ . '/../lib/RedisClient.php';
             $db->prepare("DELETE FROM payment_intents WHERE customer_id = :cid")->execute(['cid' => $cid]);
             $db->prepare("DELETE FROM invoices WHERE customer_id = :cid")->execute(['cid' => $cid]);
             $db->prepare("DELETE FROM transactions WHERE customer_id = :cid")->execute(['cid' => $cid]);
+            try {
+                $db->prepare("DELETE FROM router_tamper_alerts WHERE customer_id = :cid")->execute(['cid' => $cid]);
+            } catch (\Throwable $ignore) {}
             $db->prepare("UPDATE wallet_ledger SET source_customer_id = NULL WHERE source_customer_id = :cid")->execute(['cid' => $cid]);
 
             if (!empty($customer['login_user_id'])) {
@@ -2101,6 +2104,9 @@ require_once __DIR__ . '/../lib/RedisClient.php';
                 foreach ($tablesByCid as $tbl) {
                     $db->prepare("DELETE FROM {$tbl} WHERE customer_id IN ({$ph})")->execute($idChunk);
                 }
+                try {
+                    $db->prepare("DELETE FROM router_tamper_alerts WHERE customer_id IN ({$ph})")->execute($idChunk);
+                } catch (\Throwable $ignore) {}
                 $db->prepare("UPDATE wallet_ledger SET source_customer_id = NULL WHERE source_customer_id IN ({$ph})")->execute($idChunk);
                 $db->prepare("DELETE FROM customers WHERE tenant_id = ? AND customer_id IN ({$ph})")->execute(array_merge([$tenantId], $idChunk));
             }

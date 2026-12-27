@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useToastContext } from '@/contexts/ToastContext';
 import { networkService, WinboxAccessResponse } from '@/services/network.service';
 import RemoteWinboxModal from '@/components/network/RemoteWinboxModal';
-import { NetworkDevice, CreateNetworkDevicePayload, UpdateNetworkDevicePayload, MikroTikAction } from '@/types/network.types';
+import { NetworkDevice, CreateNetworkDevicePayload, UpdateNetworkDevicePayload, MikroTikAction, ClientSyncProgress } from '@/types/network.types';
 import { showDeleteConfirm, showSuccess, showError, showConfirm, showLoading, showProgressBar, closeAlert, escapeHtml, Swal } from '@/lib/swal';
 import { ActionDropdown } from '@/components/ui/ActionDropdown';
 import { usePingStatus } from '@/hooks/usePingStatus';
@@ -170,6 +170,69 @@ export default function MikroTikPage() {
   const [isClosingWinbox, setIsClosingWinbox] = useState(false);
   const [isSyncingWinbox, setIsSyncingWinbox] = useState(false);
   const [winboxModalData, setWinboxModalData] = useState<WinboxAccessResponse | null>(null);
+
+  // Live Client Sync Progress States
+  const [activeClientSyncs, setActiveClientSyncs] = useState<Record<string, ClientSyncProgress>>({});
+  const [syncProgressModalDeviceId, setSyncProgressModalDeviceId] = useState<string | null>(null);
+  const clientSyncTimersRef = useRef<Record<string, ReturnType<typeof setInterval>>>({});
+  const syncModalIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    syncModalIdRef.current = syncProgressModalDeviceId;
+  }, [syncProgressModalDeviceId]);
+
+  useEffect(() => {
+    return () => {
+      Object.values(clientSyncTimersRef.current).forEach((t) => clearInterval(t));
+      clientSyncTimersRef.current = {};
+    };
+  }, []);
+
+  const stopClientSyncPolling = (deviceId: string) => {
+    const existing = clientSyncTimersRef.current[deviceId];
+    if (existing) {
+      clearInterval(existing);
+      delete clientSyncTimersRef.current[deviceId];
+    }
+  };
+
+  const startClientSyncPolling = (deviceId: string, deviceName: string) => {
+    stopClientSyncPolling(deviceId);
+
+    const pollOnce = async () => {
+      try {
+        const res = await networkService.getClientSyncStatus(deviceId);
+        const prog = res?.data;
+        if (!prog || !prog.status || prog.status === 'idle') {
+          stopClientSyncPolling(deviceId);
+          return;
+        }
+
+        setActiveClientSyncs((prev) => ({
+          ...prev,
+          [deviceId]: prog,
+        }));
+
+        if (prog.status === 'completed') {
+          stopClientSyncPolling(deviceId);
+          loadDevices();
+          if (syncModalIdRef.current !== deviceId) {
+            toast.success(prog.message || `${deviceName}: Customer sync completed.`);
+          }
+        } else if (prog.status === 'failed') {
+          stopClientSyncPolling(deviceId);
+          if (syncModalIdRef.current !== deviceId) {
+            toast.error(prog.error || `${deviceName}: Customer sync failed.`);
+          }
+        }
+      } catch {
+        // Keep polling across transient network blips until status settles or worker times out
+      }
+    };
+
+    pollOnce();
+    clientSyncTimersRef.current[deviceId] = setInterval(pollOnce, 1000);
+  };
 
   useEffect(() => {
     networkService.getPublicVpnMeta().then((res) => {
@@ -898,7 +961,30 @@ export default function MikroTikPage() {
       if (isPppMacAction) closeAlert();
 
       if (response.success && response.action_status === 'success') {
-        if (action === MikroTikAction.SYNC_CLIENTS && response.data?.syncedCount !== undefined) {
+        if (action === MikroTikAction.SYNC_CLIENTS && (response.isBackground || response.data?.status === 'running')) {
+          const devId = String(device.networkDeviceId);
+          const initialProg: ClientSyncProgress = {
+            deviceId: devId,
+            deviceName: device.deviceName,
+            status: 'running',
+            step: response.data?.step || 'Starting background customer sync...',
+            totalClients: response.data?.totalClients ?? 0,
+            processed: response.data?.processed ?? 0,
+            createdCount: response.data?.createdCount ?? 0,
+            updatedCount: response.data?.updatedCount ?? 0,
+            unchangedCount: response.data?.unchangedCount ?? 0,
+            syncedCount: response.data?.syncedCount ?? 0,
+            onlineCount: response.data?.onlineCount ?? 0,
+            percentage: response.data?.percentage ?? 0,
+            currentUsername: response.data?.currentUsername ?? null,
+            startedAt: response.data?.startedAt,
+            updatedAt: response.data?.updatedAt,
+            durationSeconds: response.data?.durationSeconds ?? 0,
+          };
+          setActiveClientSyncs((prev) => ({ ...prev, [devId]: initialProg }));
+          setSyncProgressModalDeviceId(devId);
+          startClientSyncPolling(devId, device.deviceName);
+        } else if (action === MikroTikAction.SYNC_CLIENTS && response.data?.syncedCount !== undefined) {
           const count = response.data.syncedCount;
           const msg = count === 0
             ? (response.data?.message || 'All customers already present on router')
@@ -2545,6 +2631,18 @@ export default function MikroTikPage() {
                             </span>
                           </div>
                         )}
+                        {activeClientSyncs[String(device.networkDeviceId)]?.status === 'running' && (
+                          <button
+                            type="button"
+                            onClick={() => setSyncProgressModalDeviceId(String(device.networkDeviceId))}
+                            className="mt-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/40 transition-colors"
+                          >
+                            <RefreshCw className="w-3 h-3 animate-spin shrink-0" />
+                            <span>
+                              Syncing {activeClientSyncs[String(device.networkDeviceId)].processed ?? 0}/{activeClientSyncs[String(device.networkDeviceId)].totalClients ?? 0} ({activeClientSyncs[String(device.networkDeviceId)].percentage ?? 0}%)
+                            </span>
+                          </button>
+                        )}
                       </div>
                       <div className="shrink-0">
                         <DeviceStatusBadge deviceId={device.networkDeviceId} fallbackStatus={device.status} />
@@ -2667,6 +2765,21 @@ export default function MikroTikPage() {
                               <Building2 className="w-2.5 h-2.5 flex-shrink-0" />
                               <span className="truncate max-w-[130px]">{device.tenantName}</span>
                             </span>
+                          </div>
+                        )}
+                        {activeClientSyncs[String(device.networkDeviceId)]?.status === 'running' && (
+                          <div className="mt-1">
+                            <button
+                              type="button"
+                              onClick={() => setSyncProgressModalDeviceId(String(device.networkDeviceId))}
+                              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/40 transition-colors"
+                              title="Click to open live sync progress"
+                            >
+                              <RefreshCw className="w-3 h-3 animate-spin shrink-0" />
+                              <span>
+                                Syncing {activeClientSyncs[String(device.networkDeviceId)].processed ?? 0}/{activeClientSyncs[String(device.networkDeviceId)].totalClients ?? 0} ({activeClientSyncs[String(device.networkDeviceId)].percentage ?? 0}%)
+                              </span>
+                            </button>
                           </div>
                         )}
                       </td>
@@ -2968,6 +3081,169 @@ export default function MikroTikPage() {
             </div>
           </div>
         )}
+
+        {/* Live Customer Sync Progress Modal */}
+        {syncProgressModalDeviceId && (() => {
+          const syncProg = activeClientSyncs[syncProgressModalDeviceId];
+          if (!syncProg) return null;
+          const total = syncProg.totalClients ?? 0;
+          const processed = syncProg.processed ?? 0;
+          const pct = Math.min(100, Math.max(0, syncProg.percentage ?? (total > 0 ? Math.round((processed / total) * 100) : 0)));
+          const isRunning = syncProg.status === 'running';
+          const isCompleted = syncProg.status === 'completed';
+          const isFailed = syncProg.status === 'failed';
+
+          return (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+              <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden">
+                {/* Modal Header */}
+                <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                      isCompleted
+                        ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400'
+                        : isFailed
+                        ? 'bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-400'
+                        : 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400'
+                    }`}>
+                      {isCompleted ? (
+                        <CheckCircle2 className="w-5 h-5" />
+                      ) : isFailed ? (
+                        <AlertTriangle className="w-5 h-5" />
+                      ) : (
+                        <RefreshCw className="w-5 h-5 animate-spin" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                        {isCompleted ? 'Customer Sync Completed' : isFailed ? 'Customer Sync Failed' : 'Syncing Customers'}
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                        {syncProg.deviceName || `Router #${syncProgressModalDeviceId}`}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSyncProgressModalDeviceId(null)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                    title={isRunning ? 'Run in background' : 'Close'}
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Modal Body */}
+                <div className="p-5 space-y-4">
+                  {/* Live Progress Counter & Bar */}
+                  <div className="space-y-2">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                        {processed.toLocaleString()} <span className="text-sm font-medium text-slate-400">/ {total.toLocaleString()} Customers</span>
+                      </span>
+                      <span className={`text-sm font-bold tabular-nums ${
+                        isCompleted
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : isFailed
+                          ? 'text-red-600 dark:text-red-400'
+                          : 'text-indigo-600 dark:text-indigo-400'
+                      }`}>
+                        {pct}%
+                      </span>
+                    </div>
+
+                    <div className="w-full h-3 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden border border-slate-200/70 dark:border-slate-700/70">
+                      <div
+                        className={`h-full rounded-full transition-all duration-300 ${
+                          isCompleted
+                            ? 'bg-emerald-500'
+                            : isFailed
+                            ? 'bg-red-500'
+                            : 'bg-gradient-to-r from-indigo-500 via-blue-500 to-cyan-500'
+                        }`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Step & Active Username */}
+                  <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/70 dark:border-slate-800 space-y-1">
+                    <p className="text-xs font-medium text-slate-700 dark:text-slate-300 break-words">
+                      {isFailed ? (syncProg.error || syncProg.step || 'Synchronization failed.') : (syncProg.step || 'Processing...')}
+                    </p>
+                    {isRunning && syncProg.currentUsername && (
+                      <p className="text-[11px] font-mono text-indigo-600 dark:text-indigo-400 truncate">
+                        Current PPPoE: {syncProg.currentUsername}
+                      </p>
+                    )}
+                    {typeof syncProg.durationSeconds === 'number' && (
+                      <p className="text-[11px] text-slate-400 dark:text-slate-500 tabular-nums">
+                        Elapsed: {syncProg.durationSeconds}s
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Live Breakdown Grid */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <div className="p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/60 dark:border-emerald-800/50 text-center">
+                      <div className="text-sm font-bold tabular-nums text-emerald-700 dark:text-emerald-300">
+                        {syncProg.createdCount ?? 0}
+                      </div>
+                      <div className="text-[10px] font-semibold uppercase tracking-wide text-emerald-600/80 dark:text-emerald-400/80">
+                        New
+                      </div>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/60 dark:border-blue-800/50 text-center">
+                      <div className="text-sm font-bold tabular-nums text-blue-700 dark:text-blue-300">
+                        {syncProg.updatedCount ?? 0}
+                      </div>
+                      <div className="text-[10px] font-semibold uppercase tracking-wide text-blue-600/80 dark:text-blue-400/80">
+                        Updated
+                      </div>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60 text-center">
+                      <div className="text-sm font-bold tabular-nums text-slate-700 dark:text-slate-200">
+                        {syncProg.unchangedCount ?? 0}
+                      </div>
+                      <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Unchanged
+                      </div>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/60 dark:border-indigo-800/50 text-center">
+                      <div className="text-sm font-bold tabular-nums text-indigo-700 dark:text-indigo-300">
+                        {syncProg.onlineCount ?? 0}
+                      </div>
+                      <div className="text-[10px] font-semibold uppercase tracking-wide text-indigo-600/80 dark:text-indigo-400/80">
+                        Online
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Modal Footer */}
+                <div className="px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/60 flex items-center justify-end gap-2">
+                  {isRunning ? (
+                    <button
+                      type="button"
+                      onClick={() => setSyncProgressModalDeviceId(null)}
+                      className="px-4 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors"
+                    >
+                      Run in Background
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setSyncProgressModalDeviceId(null)}
+                      className="px-5 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition-colors"
+                    >
+                      Done
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         <RemoteWinboxModal
           isOpen={showWinboxModal}
