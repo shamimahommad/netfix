@@ -1241,6 +1241,7 @@ class PaymentGatewayService {
                 $settlingInvoices = $stmtFindInvs->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
                 $isCreditDueSettlement = false;
+                $resellerCreditSettledAmount = 0.0;
                 $skipSplitInvoiceIds = [];
                 require_once __DIR__ . '/WalletLedgerService.php';
                 require_once __DIR__ . '/HierarchySecurityService.php';
@@ -1270,6 +1271,7 @@ class PaymentGatewayService {
                                         "Credit due customer #{$customerId} invoice #{$sInv['invoice_number']} settled online via {$gateway} (Ref: {$transRef})",
                                         $tenantId
                                     );
+                                    $resellerCreditSettledAmount += $reimburseAmount;
                                     $skipSplitInvoiceIds[(int)$sInv['invoice_id']] = true;
                                 } catch (\Throwable $rErr) {
                                     error_log("Failed to reimburse reseller #{$chargedUid}: " . $rErr->getMessage());
@@ -1277,6 +1279,18 @@ class PaymentGatewayService {
                             }
                         }
                     }
+                }
+
+                if ($resellerCreditSettledAmount > 0) {
+                    require_once __DIR__ . '/CustomerWalletService.php';
+                    CustomerWalletService::settleNegativeCreditBalanceOnPayment(
+                        $db,
+                        $tenantId,
+                        (int)$customerId,
+                        $resellerCreditSettledAmount,
+                        $transRef,
+                        strtoupper($gateway) . " Credit Due Settlement (Ref: {$transRef})"
+                    );
                 }
 
                 // Validate paid amount against settling invoice(s) or active package price to prevent partial-amount full renewal

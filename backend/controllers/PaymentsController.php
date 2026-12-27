@@ -182,6 +182,32 @@ class PaymentsController {
                     }
                 }
 
+                // If settling a RESELLER_CREDIT_DUE invoice, reconcile customer negative credit balance
+                // and reimburse reseller if an ISP Admin directly collected the payment.
+                $invModeNow = strtoupper((string)($inv['renew_mode'] ?? ''));
+                $invChargedNow = !empty($inv['charged_user_id']) ? (int)$inv['charged_user_id'] : 0;
+                if ($invModeNow === 'RESELLER_CREDIT_DUE') {
+                    require_once __DIR__ . '/../lib/CustomerWalletService.php';
+                    CustomerWalletService::settleNegativeCreditBalanceOnPayment(
+                        $db,
+                        (int)$tenantId,
+                        (int)$customerId,
+                        $amount,
+                        $ref,
+                        "Credit due invoice #{$inv['invoice_number']} settled via {$method}"
+                    );
+                    if ($callerLevel === 0 && $invChargedNow > 0 && $invChargedNow !== (int)$user['user_id']) {
+                        require_once __DIR__ . '/../lib/WalletLedgerService.php';
+                        WalletLedgerService::topup(
+                            $invChargedNow,
+                            $invChargedNow,
+                            $amount,
+                            "Credit due customer #{$customerId} invoice #{$inv['invoice_number']} collected by Admin (Ref: {$ref})",
+                            (int)$tenantId
+                        );
+                    }
+                }
+
                 $invoiceData = [
                     'invoiceId' => (string)$inv['invoice_id'],
                     'invoiceNumber' => $inv['invoice_number'],

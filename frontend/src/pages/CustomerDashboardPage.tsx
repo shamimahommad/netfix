@@ -588,11 +588,14 @@ export default function CustomerDashboardPage() {
             </div>
             <div className="flex items-center justify-between">
               <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1">
-                <Wallet className="w-3 h-3 text-violet-500" /> Prepaid Wallet:
+                <Wallet className={`w-3 h-3 ${(d.walletBalance ?? 0) < 0 ? 'text-rose-500' : 'text-violet-500'}`} />
+                {(d.walletBalance ?? 0) < 0 ? 'Credit Wallet:' : 'Prepaid Wallet:'}
               </span>
               <div className="flex items-center gap-1.5">
-                <span className="font-bold text-violet-600 dark:text-violet-400">
-                  ৳{(d.walletBalance ?? 0).toFixed(0)}
+                <span className={`font-bold ${(d.walletBalance ?? 0) < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-violet-600 dark:text-violet-400'}`}>
+                  {(d.walletBalance ?? 0) < 0
+                    ? `-৳${Math.abs(d.walletBalance ?? 0).toFixed(0)}`
+                    : `৳${(d.walletBalance ?? 0).toFixed(0)}`}
                 </span>
                 <button
                   type="button"

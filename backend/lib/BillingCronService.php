@@ -613,10 +613,45 @@ class BillingCronService {
                 $suspProfile = $settings['suspendedProfileName'];
                 $cutoffTime = self::normalizeCutoffTime($settings['cutoffTime'] ?? '10:00') . ':00';
 
-                // 4. Find expired customers respecting Free exemption + VIP exemption/extra-grace policy
+                // 3a. Reseller-backed VIP & Postpaid Credit Auto-Renew (before cutoff evaluation)
+                // If reseller/agent has wallet balance, renew 1 cycle, deduct reseller cost & set customer -balance.
+                try {
+                    $creditPass = CustomerWalletService::processResellerCreditAutoRenewals($db, $tid);
+                    foreach ($creditPass['items'] ?? [] as $cItem) {
+                        $cRes = $cItem['result'] ?? [];
+                        $cIdItem = (int)($cItem['customer_id'] ?? 0);
+                        if ($cItem['mode'] === 'reseller_credit' && $cIdItem > 0) {
+                            try {
+                                ActivityLogger::log([
+                                    'tenant_id'   => $tid,
+                                    'user_id'     => $cRes['reseller_id'] ?? null,
+                                    'log_type'    => 'client_task',
+                                    'action'      => 'auto_renew_reseller_credit',
+                                    'module'      => 'billing',
+                                    'target_id'   => (string)$cIdItem,
+                                    'target_type' => 'customer',
+                                    'description' => "Auto-Renewed " . strtoupper((string)($cRes['customer_category'] ?? 'VIP')) . " customer #{$cIdItem} on Reseller Credit (Deducted ৳{$cRes['amount_debited']} from reseller #{$cRes['reseller_id']}, Inv #{$cRes['invoice_number']}, Customer Balance: ৳{$cRes['wallet_balance']})",
+                                    'metadata'    => [
+                                        'customer_id'    => $cIdItem,
+                                        'reseller_id'    => $cRes['reseller_id'] ?? null,
+                                        'invoice_id'     => $cRes['invoice_id'] ?? null,
+                                        'amount_debited' => $cRes['amount_debited'] ?? 0,
+                                        'wallet_balance' => $cRes['wallet_balance'] ?? 0,
+                                        'run_id'         => $runId,
+                                    ],
+                                ]);
+                            } catch (\Throwable $cActErr) {}
+                        }
+                    }
+                } catch (\Throwable $creditPassErr) {
+                    error_log("Reseller credit auto-renew pass notice (tenant #{$tid}): " . $creditPassErr->getMessage());
+                }
+
+                // 4. Find expired customers respecting Free exemption + Admin-only VIP exemption/extra-grace policy
+                // Note: Reseller/Agent-owned VIP & Postpaid share identical rules (no permanent free VIP bypass).
                 $categoryFilter = "AND COALESCE(c.customer_category, 'prepaid') != 'free'";
                 if ($vipExempt) {
-                    $categoryFilter .= " AND COALESCE(c.customer_category, 'prepaid') != 'vip'";
+                    $categoryFilter .= " AND NOT (COALESCE(c.customer_category, 'prepaid') = 'vip' AND LOWER(COALESCE(NULLIF(c.owner_role, ''), 'admin')) NOT IN ('reseller', 'sub_reseller', 'dealer', 'agent'))";
                 }
 
                 // 3b. Retry any pending router cutoffs (from earlier offline routers) + expired-but-active accounts
@@ -627,7 +662,7 @@ class BillingCronService {
 
                 $graceExpr = $vipExempt
                     ? "DATE_ADD(DATE(cs.expires_at), INTERVAL :grace DAY)"
-                    : "DATE_ADD(DATE(cs.expires_at), INTERVAL (CASE WHEN COALESCE(c.customer_category, 'prepaid') = 'vip' THEN :vip_grace ELSE :grace END) DAY)";
+                    : "DATE_ADD(DATE(cs.expires_at), INTERVAL (CASE WHEN COALESCE(c.customer_category, 'prepaid') = 'vip' AND LOWER(COALESCE(NULLIF(c.owner_role, ''), 'admin')) NOT IN ('reseller', 'sub_reseller', 'dealer', 'agent') THEN :vip_grace ELSE :grace END) DAY)";
 
                 $query = "
                     SELECT 

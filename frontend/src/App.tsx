@@ -496,6 +496,7 @@ function AppContent() {
               <Route path="settings/company-setup" element={<Navigate to="/dashboard/settings/company-profile" replace />} />
               <Route path="settings/company" element={<Navigate to="/dashboard/settings/company-profile" replace />} />
               <Route path="settings/import" element={<AdminOnlyGuard><ImportPage /></AdminOnlyGuard>} />
+              <Route path="import" element={<Navigate to="/dashboard/settings/import" replace />} />
               <Route path="profile" element={<AdminOnlyGuard><CompanyProfilePage /></AdminOnlyGuard>} />
               <Route path="change-password" element={<ChangePasswordPage />} />
               {/* Dashboard catch-all: 404 for unknown paths under /dashboard */}

@@ -1218,7 +1218,7 @@ export default function NetworkMonitoringPage() {
                   type="button"
                   onClick={() => {
                     setAuditModal(null);
-                    navigate('/dashboard/import');
+                    navigate('/dashboard/settings/import');
                   }}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm"
                 >
