@@ -2568,7 +2568,14 @@ require_once __DIR__ . '/../lib/RedisClient.php';
 
     public static function macStatus(string $id): void {
         $user = AuthMiddleware::requireAuth();
-        HierarchySecurityService::requirePermission((int)$user['user_id'], 'pppoe_manage');
+        $callerUid = (int)$user['user_id'];
+        if (
+            !HierarchySecurityService::hasPermission($callerUid, 'pppoe_manage')
+            && !HierarchySecurityService::hasPermission($callerUid, 'pppoe_bind_mac')
+        ) {
+            Response::error("Forbidden: You do not have permission to view MAC binding status", 403);
+            return;
+        }
         $tenantId = AuthMiddleware::getTenantId();
         $db = Database::getConnection();
 

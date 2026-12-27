@@ -586,8 +586,9 @@ export default function CustomerDetailPage() {
         callerId: d?.callerId || null,
       });
     } catch (err) {
-      // If API fails, assume no caller-id
-      setMacBindingStatus({ hasCallerId: false, callerId: null });
+      // Fallback to stored bound MAC if live router check fails
+      const fallbackMac = customerData?.network?.macAddress || null;
+      setMacBindingStatus({ hasCallerId: Boolean(fallbackMac), callerId: fallbackMac });
     }
   };
 
@@ -1404,7 +1405,9 @@ export default function CustomerDetailPage() {
     }
     if (!id || !customerData) return;
 
-    const hasCallerId = macBindingStatus?.hasCallerId || false;
+    const hasCallerId = macBindingStatus
+      ? macBindingStatus.hasCallerId
+      : Boolean(customerData.network.macAddress);
     const isOnline = customerData.network.onlineStatus;
 
     if (hasCallerId) {
@@ -1421,9 +1424,13 @@ export default function CustomerDetailPage() {
       });
       if (!result.isConfirmed) return;
       try {
-        await customersService.bindMac(id);
+        const res: any = await customersService.bindMac(id);
+        if (res && res.success === false) {
+          throw new Error(res.message || 'Failed to unbind MAC address.');
+        }
         setMacBindingStatus({ hasCallerId: false, callerId: null });
         await Swal.fire({ title: 'Done', text: 'MAC address unbound successfully from PPPoE secret.', icon: 'success', timer: 1000, showConfirmButton: false });
+        void loadCustomerDetail(true);
       } catch (err: any) {
         const msg = err?.response?.data?.message ?? err?.message ?? 'Failed to unbind MAC address.';
         await Swal.fire({ title: 'Error', text: msg, icon: 'error' });
@@ -1460,9 +1467,13 @@ export default function CustomerDetailPage() {
       });
       if (!result.isConfirmed) return;
       try {
-        await customersService.bindMac(id);
+        const res: any = await customersService.bindMac(id);
+        if (res && res.success === false) {
+          throw new Error(res.message || 'Failed to bind MAC address.');
+        }
         setMacBindingStatus({ hasCallerId: true, callerId: activeMac });
         await Swal.fire({ title: 'Done', text: `MAC address "${activeMac}" bound successfully to PPPoE secret.`, icon: 'success', timer: 1000, showConfirmButton: false });
+        void loadCustomerDetail(true);
       } catch (err: any) {
         const msg = err?.response?.data?.message ?? err?.message ?? 'Failed to bind MAC address.';
         await Swal.fire({ title: 'Error', text: msg, icon: 'error' });

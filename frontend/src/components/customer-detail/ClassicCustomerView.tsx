@@ -664,8 +664,8 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
                 </button>
                 <button
                   onClick={onSuspendRestore}
-                  disabled={isSuspending || network.protocolType !== 'pppoe'}
-                  title={network.protocolType !== 'pppoe' ? 'Suspend/Restore is only available for PPPoE customers' : (isSuspended ? 'Restore customer' : 'Suspend customer')}
+                  disabled={isSuspending || isLeft || network.protocolType !== 'pppoe'}
+                  title={isLeft ? 'Left customers cannot be suspended' : (network.protocolType !== 'pppoe' ? 'Suspend/Restore is only available for PPPoE customers' : (isSuspended ? 'Restore customer' : 'Suspend customer'))}
                   className={`flex items-center justify-center gap-1 sm:gap-2 px-1.5 py-1.5 sm:px-4 sm:py-2.5 rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 hover:scale-105 hover:shadow-lg shadow-md min-w-0 ${
                     isSuspended
                       ? 'bg-teal-500 hover:bg-teal-600 dark:bg-teal-600 dark:hover:bg-teal-500 text-white'
@@ -836,19 +836,33 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
                   <ChartBarIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0" />
                   <span className="truncate">Traffic</span>
                 </button>
-                <button
-                  onClick={onBindMac}
-                  disabled={network.protocolType !== 'pppoe' || !network.onlineStatus}
-                  title={!network.onlineStatus ? 'Available when customer is online' : undefined}
-                  className={`flex items-center justify-center gap-1 sm:gap-2 px-1.5 py-1.5 sm:px-3 sm:py-2.5 rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 hover:scale-105 hover:shadow-lg shadow-md disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 min-w-0 ${
-                    macBindingStatus?.hasCallerId
-                      ? 'bg-red-500 hover:bg-red-600 dark:bg-red-600 dark:hover:bg-red-500 text-white'
-                      : 'bg-sky-500 hover:bg-sky-600 dark:bg-teal-600 dark:hover:bg-teal-500 text-white'
-                  }`}
-                >
-                  <WifiIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0" />
-                  <span className="truncate">{macBindingStatus?.hasCallerId ? 'Unbind' : 'Bind'}</span>
-                </button>
+                {props.pppoeBindMac !== false && (() => {
+                  const isMacBound = macBindingStatus ? Boolean(macBindingStatus.hasCallerId) : Boolean(network.macAddress);
+                  const isBindDisabled = network.protocolType !== 'pppoe' || (!isMacBound && !network.onlineStatus);
+                  return (
+                    <button
+                      onClick={onBindMac}
+                      disabled={isBindDisabled}
+                      title={
+                        network.protocolType !== 'pppoe'
+                          ? 'MAC binding is only available for PPPoE accounts'
+                          : !isMacBound && !network.onlineStatus
+                            ? 'Customer must be online to bind MAC address'
+                            : isMacBound
+                              ? 'Unbind MAC (caller-id) from PPPoE secret'
+                              : 'Bind active MAC address to PPPoE secret'
+                      }
+                      className={`flex items-center justify-center gap-1 sm:gap-2 px-1.5 py-1.5 sm:px-3 sm:py-2.5 rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 hover:scale-105 hover:shadow-lg shadow-md disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 min-w-0 ${
+                        isMacBound
+                          ? 'bg-red-500 hover:bg-red-600 dark:bg-red-600 dark:hover:bg-red-500 text-white'
+                          : 'bg-sky-500 hover:bg-sky-600 dark:bg-teal-600 dark:hover:bg-teal-500 text-white'
+                      }`}
+                    >
+                      <WifiIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0" />
+                      <span className="truncate">{isMacBound ? 'Unbind' : 'Bind'}</span>
+                    </button>
+                  );
+                })()}
                 <button
                   onClick={onRouterLoginOpen}
                   disabled={!network.onlineStatus && !props.pppoeRemoteRouter}
@@ -877,16 +891,18 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
                   <ArrowPathIcon className={`w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0 ${isSyncing ? 'animate-spin' : ''}`} />
                   <span className="truncate">{isSyncing ? '...' : 'Sync'}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={onDisconnectOpen}
-                  disabled={isDisconnecting || network.protocolType !== 'pppoe' || !network.onlineStatus}
-                  title={!network.onlineStatus ? 'Customer is already offline' : undefined}
-                  className="flex items-center justify-center gap-1 sm:gap-2 px-1.5 py-1.5 sm:px-3 sm:py-2.5 bg-red-500 hover:bg-red-600 dark:bg-red-600 dark:hover:bg-red-500 text-white rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 hover:scale-105 hover:shadow-lg shadow-md disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 min-w-0"
-                >
-                  <XMarkIcon className={`w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0 ${isDisconnecting ? 'animate-spin' : ''}`} />
-                  <span className="truncate">{isDisconnecting ? '...' : 'Disconnect'}</span>
-                </button>
+                {props.pppoeDisconnect !== false && (
+                  <button
+                    type="button"
+                    onClick={onDisconnectOpen}
+                    disabled={isDisconnecting || network.protocolType !== 'pppoe' || !network.onlineStatus}
+                    title={!network.onlineStatus ? 'Customer is already offline' : undefined}
+                    className="flex items-center justify-center gap-1 sm:gap-2 px-1.5 py-1.5 sm:px-3 sm:py-2.5 bg-red-500 hover:bg-red-600 dark:bg-red-600 dark:hover:bg-red-500 text-white rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 hover:scale-105 hover:shadow-lg shadow-md disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 min-w-0"
+                  >
+                    <XMarkIcon className={`w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0 ${isDisconnecting ? 'animate-spin' : ''}`} />
+                    <span className="truncate">{isDisconnecting ? '...' : 'Disconnect'}</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>

@@ -532,8 +532,8 @@ export default function ModernCustomerView(props: CustomerViewProps) {
             <button
               type="button"
               onClick={onSuspendRestore}
-              disabled={isSuspending || network.protocolType !== 'pppoe'}
-              title={network.protocolType !== 'pppoe' ? 'PPPoE customers only' : (isSuspended ? 'Restore customer' : 'Suspend customer')}
+              disabled={isSuspending || isLeft || network.protocolType !== 'pppoe'}
+              title={isLeft ? 'Left customers cannot be suspended' : (network.protocolType !== 'pppoe' ? 'PPPoE customers only' : (isSuspended ? 'Restore customer' : 'Suspend customer'))}
               className={`h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold border transition-colors disabled:opacity-50 cursor-pointer ${
                 isSuspended
                   ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100'
@@ -616,17 +616,30 @@ export default function ModernCustomerView(props: CustomerViewProps) {
               <span className="truncate">Router CPE</span>
             </button>
 
-            {pppoeBindMac !== false && (
-              <button
-                type="button"
-                onClick={onBindMac}
-                disabled={network.protocolType !== 'pppoe' || !network.onlineStatus}
-                className="h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-              >
-                {macBindingStatus?.hasCallerId ? <Unlock className="w-3.5 h-3.5 text-rose-500 shrink-0" /> : <Lock className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />}
-                <span className="truncate">{macBindingStatus?.hasCallerId ? 'Unbind MAC' : 'Bind MAC'}</span>
-              </button>
-            )}
+            {pppoeBindMac !== false && (() => {
+              const isMacBound = macBindingStatus ? Boolean(macBindingStatus.hasCallerId) : Boolean(network.macAddress);
+              const isBindDisabled = network.protocolType !== 'pppoe' || (!isMacBound && !network.onlineStatus);
+              return (
+                <button
+                  type="button"
+                  onClick={onBindMac}
+                  disabled={isBindDisabled}
+                  title={
+                    network.protocolType !== 'pppoe'
+                      ? 'MAC binding is only available for PPPoE accounts'
+                      : !isMacBound && !network.onlineStatus
+                        ? 'Customer must be online to bind MAC address'
+                        : isMacBound
+                          ? 'Unbind MAC (caller-id) from PPPoE secret'
+                          : 'Bind active MAC address to PPPoE secret'
+                  }
+                  className="h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  {isMacBound ? <Unlock className="w-3.5 h-3.5 text-rose-500 shrink-0" /> : <Lock className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />}
+                  <span className="truncate">{isMacBound ? 'Unbind MAC' : 'Bind MAC'}</span>
+                </button>
+              );
+            })()}
 
             {pppoeDisconnect !== false && (
               <button
