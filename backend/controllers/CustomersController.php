@@ -62,7 +62,7 @@ class CustomersController {
             } elseif ($type === 'offline') {
                 $where[] = "(na.is_online = 0 OR na.is_online IS NULL)";
             } elseif ($type === 'suspended') {
-                $where[] = "c.status = 'suspended' AND (c.billing_status != 'Expired' AND (cs.expires_at IS NULL OR cs.expires_at >= NOW()))";
+                $where[] = "c.status = 'suspended' AND (COALESCE(c.billing_status, '') != 'Expired' AND (cs.expires_at IS NULL OR cs.expires_at >= NOW()))";
             } elseif ($type === 'expired') {
                 $where[] = "NOT {$isFreeSql} AND (c.billing_status = 'Expired' OR (cs.expires_at IS NOT NULL AND cs.expires_at < NOW())) AND c.status != 'cancelled' AND c.status != 'terminated'";
             } elseif ($type === 'expiring-soon') {
@@ -87,9 +87,9 @@ class CustomersController {
             if (strcasecmp($status, 'expired') === 0) {
                 $where[] = "NOT {$isFreeSql} AND (c.billing_status = 'Expired' OR (cs.expires_at IS NOT NULL AND cs.expires_at < NOW())) AND c.status != 'cancelled' AND c.status != 'terminated'";
             } elseif ($status === 'suspended') {
-                $where[] = "c.status = 'suspended' AND (c.billing_status != 'Expired' AND (cs.expires_at IS NULL OR cs.expires_at >= NOW()))";
+                $where[] = "c.status = 'suspended' AND (COALESCE(c.billing_status, '') != 'Expired' AND (cs.expires_at IS NULL OR cs.expires_at >= NOW()))";
             } elseif ($status === 'active') {
-                $where[] = "c.status = 'active' AND ({$isFreeSql} OR (c.billing_status != 'Expired' AND (cs.expires_at IS NULL OR cs.expires_at >= NOW())))";
+                $where[] = "c.status = 'active' AND ({$isFreeSql} OR (COALESCE(c.billing_status, '') != 'Expired' AND (cs.expires_at IS NULL OR cs.expires_at >= NOW())))";
             } elseif (strcasecmp($status, 'free') === 0) {
                 $where[] = $isFreeSql;
             } elseif (strcasecmp($status, 'due') === 0) {

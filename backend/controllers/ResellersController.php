@@ -10,6 +10,7 @@ require_once __DIR__ . '/../lib/AuthMiddleware.php';
 require_once __DIR__ . '/../lib/HierarchySecurityService.php';
 require_once __DIR__ . '/../lib/PackageAssignmentService.php';
 require_once __DIR__ . '/../lib/WalletLedgerService.php';
+require_once __DIR__ . '/../lib/RedisClient.php';
 
 class ResellersController {
     private static function requireResellerModule(?string $tenantId, ?PDO $db = null): void {
@@ -375,6 +376,14 @@ class ResellersController {
                 }
             }
         } catch (Throwable $permErr) {}
+
+        // Auto-seed parent's allowed packages at 100% Retail MRP (0% commission) for downline Reseller/Sub-Reseller/Agent
+        if ($parentLevel > 0) {
+            try {
+                PackageAssignmentService::seedDefaultPackagesForDownline($db, $parentId, $userId, (int)($tenantId ?: 1));
+                RedisClient::invalidateTenantScope($tenantId, ['packages', 'resellers']);
+            } catch (Throwable $seedErr) {}
+        }
 
         // If opening balance, record in ledger and transactions
         if ($openingBalance > 0) {
@@ -1264,6 +1273,8 @@ class ResellersController {
             'tid_rpp' => $tenantId,
         ];
 
+        $callerFloorJoin = "";
+        $callerFloorSelect = "0.00 as parentCostFloor,";
         // If caller is downline reseller/sub-reseller, scope packages to what the caller is authorized to sell
         if ($callerLevel > 0) {
             $where[] = "(
@@ -1272,6 +1283,13 @@ class ResellersController {
             )";
             $params['cuid1'] = $callerId;
             $params['cuid2'] = $callerId;
+            $params['p_uid_tp'] = $callerId;
+            $params['p_tid_tp'] = $tenantId;
+            $params['p_uid_rpp'] = $callerId;
+            $params['p_tid_rpp'] = $tenantId;
+            $callerFloorJoin = " LEFT JOIN tier_packages ptp ON ptp.package_id = ap.access_profile_id AND ptp.user_id = :p_uid_tp AND ptp.tenant_id = :p_tid_tp
+                LEFT JOIN reseller_plan_permission prpp ON prpp.access_profile_id = ap.access_profile_id AND prpp.user_id = :p_uid_rpp AND prpp.tenant_id = :p_tid_rpp";
+            $callerFloorSelect = "COALESCE(ptp.cost_price, prpp.sell_price, ap.price) as parentCostFloor,";
         }
 
         $whereSql = implode(' AND ', $where);
@@ -1295,6 +1313,7 @@ class ResellersController {
                 ),
                 'PPPoE Server'
             ) as serverName,
+            {$callerFloorSelect}
             COALESCE(tp.cost_price, rpp.sell_price, ap.price) as sellPrice,
             COALESCE(tp.commission_rate, rpp.pop_profit_percent, 0) as popProfitPercent,
             COALESCE(rpp.pop_profit, 0) as popProfit,
@@ -1303,12 +1322,18 @@ class ResellersController {
             LEFT JOIN network_devices nd ON nd.network_device_id = ap.network_device_id
             LEFT JOIN tier_packages tp ON tp.package_id = ap.access_profile_id AND tp.user_id = :uid_tp AND tp.tenant_id = :tid_tp
             LEFT JOIN reseller_plan_permission rpp ON rpp.access_profile_id = ap.access_profile_id AND rpp.user_id = :uid_rpp AND rpp.tenant_id = :tid_rpp
+            {$callerFloorJoin}
             WHERE {$whereSql}
             ORDER BY ap.access_profile_id ASC");
         $stmt->execute($params);
         $rows = $stmt->fetchAll();
 
         $items = array_map(function($r) {
+            $retailPrice = (float)$r['price'];
+            $parentCostFloor = round((float)($r['parentCostFloor'] ?? 0), 2);
+            $maxAllowedCommission = $retailPrice > 0
+                ? round(max(0.0, (($retailPrice - $parentCostFloor) / $retailPrice) * 100.0), 2)
+                : 0.0;
             return [
                 'id' => (string)$r['packageId'],
                 'packageId' => (string)$r['packageId'],
@@ -1318,7 +1343,10 @@ class ResellersController {
                 'packageCode' => $r['packageCode'],
                 'protocol' => $r['protocol'] ?? 'pppoe',
                 'serverName' => $r['serverName'] ?? 'PPPoE Server',
-                'price' => (float)$r['price'],
+                'price' => $retailPrice,
+                'retailPrice' => $retailPrice,
+                'parentCostFloor' => $parentCostFloor,
+                'maxAllowedCommission' => $maxAllowedCommission,
                 'sellPrice' => (float)$r['sellPrice'],
                 'popProfit' => (float)$r['popProfit'],
                 'popProfitPercent' => (float)$r['popProfitPercent'],
@@ -1382,6 +1410,8 @@ class ResellersController {
                     'metadata' => ['item_count' => count($items)],
                 ]);
             } catch (Throwable $actErr) {}
+
+            RedisClient::invalidateTenantScope($tenantId, ['packages', 'resellers']);
 
             Response::json(['success' => true, 'message' => 'Package permissions and price floors updated successfully']);
         } catch (DomainException $de) {

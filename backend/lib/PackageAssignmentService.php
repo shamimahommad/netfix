@@ -235,6 +235,73 @@ class PackageAssignmentService {
     }
 
     /**
+     * Seed default 0%-commission (100% Retail MRP) packages for a newly created downline
+     * when created under a Reseller / Sub-Reseller / Dealer (parentLevel > 0).
+     * Never overwrites existing explicit package permissions.
+     */
+    public static function seedDefaultPackagesForDownline(PDO $db, int $parentUserId, int $childUserId, int $tenantId): int {
+        $parent = HierarchySecurityService::getUser($parentUserId);
+        if (!$parent) {
+            return 0;
+        }
+        $parentLevel = HierarchySecurityService::getHierarchyLevel($parent['role'] ?? '');
+        if ($parentLevel <= 0 || ($parent['role'] ?? '') === 'saas_admin') {
+            return 0;
+        }
+
+        $effectiveTenantId = $tenantId > 0 ? $tenantId : (int)($parent['tenant_id'] ?: 1);
+
+        $pkgStmt = $db->prepare("SELECT ap.access_profile_id, ap.price
+            FROM access_profiles ap
+            WHERE ap.tenant_id = :tid
+              AND (
+                ap.access_profile_id IN (SELECT package_id FROM tier_packages WHERE user_id = :p_tp AND is_allowed = 1)
+                OR ap.access_profile_id IN (SELECT access_profile_id FROM reseller_plan_permission WHERE user_id = :p_rpp AND is_allowed = 1)
+              )");
+        $pkgStmt->execute([
+            'tid' => $effectiveTenantId,
+            'p_tp' => $parentUserId,
+            'p_rpp' => $parentUserId,
+        ]);
+        $pkgs = $pkgStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        $pkgStmt->closeCursor();
+
+        if (empty($pkgs)) {
+            return 0;
+        }
+
+        $insTp = $db->prepare("INSERT IGNORE INTO tier_packages
+            (tenant_id, package_id, user_id, assigned_by, cost_price, commission_rate, retail_price, is_allowed)
+            VALUES (:tid, :pid, :uid, :assigned_by, :cost, 0.00, :retail, 1)");
+        $insRpp = $db->prepare("INSERT IGNORE INTO reseller_plan_permission
+            (tenant_id, user_id, access_profile_id, sell_price, pop_profit, pop_profit_percent, is_allowed)
+            VALUES (:tid, :uid, :pid, :sell, 0.00, 0.00, 1)");
+
+        $seeded = 0;
+        foreach ($pkgs as $pkg) {
+            $pid = (int)$pkg['access_profile_id'];
+            $retail = round((float)$pkg['price'], 2);
+            $insTp->execute([
+                'tid' => $effectiveTenantId,
+                'pid' => $pid,
+                'uid' => $childUserId,
+                'assigned_by' => $parentUserId,
+                'cost' => $retail,
+                'retail' => $retail,
+            ]);
+            $insRpp->execute([
+                'tid' => $effectiveTenantId,
+                'uid' => $childUserId,
+                'pid' => $pid,
+                'sell' => $retail,
+            ]);
+            $seeded++;
+        }
+
+        return $seeded;
+    }
+
+    /**
      * Retrieve full pricing matrix for child with parent cost floors
      */
     public static function getPricingMatrix(int $parentUserId, int $childUserId, ?int $tenantId = null): array {

@@ -40,6 +40,7 @@ export default function PlanPermissionPage() {
   const [packages, setPackages] = useState<NetworkPackage[]>([]);
   const [commissionPercent, setCommissionPercent] = useState<number>(0);
   const [sellPrices, setSellPrices] = useState<Record<string, number>>({});
+  const [costFloors, setCostFloors] = useState<Record<string, number>>({});
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [filterMode, setFilterMode] = useState<'all' | 'allowed' | 'restricted'>('all');
@@ -70,6 +71,23 @@ export default function PlanPermissionPage() {
           : [];
         const items = permRes?.items ?? (Array.isArray((permRes as any)?.data) ? (permRes as any).data : []);
 
+        const permMap = new Map<
+          string,
+          { sellPrice: number; retailPrice: number; parentCostFloor: number; popProfit: number; popProfitPercent: number; allowed: boolean }
+        >(
+          items.map((i: any) => [
+            String(i.packageId || i.id),
+            {
+              sellPrice: Number(i.sellPrice ?? 0),
+              retailPrice: Number(i.retailPrice ?? i.price ?? 0),
+              parentCostFloor: Number(i.parentCostFloor ?? 0),
+              popProfit: Number(i.popProfit ?? 0),
+              popProfitPercent: Number(i.popProfitPercent ?? 0),
+              allowed: Boolean(i.allowed),
+            },
+          ]),
+        );
+
         // Fallback: If networkPackagesService.list is empty, use package definitions from getPlanPermissions
         if (list.length === 0 && Array.isArray(items) && items.length > 0) {
           list = items.map((i: any) => ({
@@ -79,7 +97,7 @@ export default function PlanPermissionPage() {
             packageCode: i.packageCode || i.code || '',
             protocol: i.protocol || 'pppoe',
             serverName: i.serverName || 'PPPoE Server',
-            price: Number(i.price ?? i.sellPrice ?? 0),
+            price: Number(i.retailPrice ?? i.price ?? i.sellPrice ?? 0),
             color: '#2563EB',
             count: 0,
             validity: { days: 30, hours: 0 },
@@ -89,33 +107,49 @@ export default function PlanPermissionPage() {
             createdAt: '',
             updatedAt: '',
           })) as any[];
+        } else {
+          // Always normalize p.price to true Retail MRP (not caller's wholesale effective_price)
+          list = list.map((p: any) => {
+            const id = String(p?.id ?? '');
+            const permRow = permMap.get(id);
+            const trueRetail = Number(p?.retailPrice ?? (permRow && permRow.retailPrice > 0 ? permRow.retailPrice : p?.price) ?? 0);
+            const inferredFloor =
+              permRow && permRow.parentCostFloor > 0
+                ? permRow.parentCostFloor
+                : (p?.retailPrice != null && Number(p.price) < trueRetail ? Number(p.price) : 0);
+            if (permRow && permRow.parentCostFloor <= 0 && inferredFloor > 0) {
+              permRow.parentCostFloor = inferredFloor;
+            }
+            return {
+              ...p,
+              price: trueRetail,
+              parentCostFloor: inferredFloor,
+            };
+          });
         }
 
         setPackages(list);
 
-        const permMap = new Map(
-          items.map((i: any) => [
-            String(i.packageId || i.id),
-            { sellPrice: Number(i.sellPrice ?? 0), popProfit: Number(i.popProfit ?? 0), popProfitPercent: Number(i.popProfitPercent ?? 0), allowed: Boolean(i.allowed) },
-          ]),
-        );
-
         const initial: Record<string, number> = {};
+        const floors: Record<string, number> = {};
         const selected = new Set<string>();
 
-        list.forEach((p) => {
+        list.forEach((p: any) => {
           const id = String(p?.id ?? '');
           if (!id) return;
           const saved = permMap.get(id);
+          const floor = Number(saved?.parentCostFloor ?? p?.parentCostFloor ?? 0);
+          floors[id] = floor;
           if (saved) {
-            initial[id] = saved.sellPrice;
+            initial[id] = Math.max(floor, saved.sellPrice);
             if (saved.allowed) selected.add(id);
           } else {
             initial[id] = Number(p.price);
-            // Newly created/imported packages remain unselected until admin explicitly assigns them
+            // Newly created/imported packages remain unselected until explicitly assigned
           }
         });
 
+        setCostFloors(floors);
         setSellPrices(initial);
         setSelectedIds(selected);
       })
@@ -151,16 +185,18 @@ export default function PlanPermissionPage() {
       if (!id) continue;
       const price = Number(p?.price);
       if (!Number.isFinite(price)) continue;
+      const floor = Number(costFloors[id] ?? 0);
       const popProfit = Math.round(price * (pct / 100) * 100) / 100;
-      const sellPrice = Math.round((price - popProfit) * 100) / 100;
-      next[id] = sellPrice;
+      const rawSell = Math.round((price - popProfit) * 100) / 100;
+      next[id] = Math.max(floor, Math.min(price, rawSell));
     }
     setSellPrices((prev) => ({ ...prev, ...next }));
     toast.success(`Applied ${pct}% commission to all packages`);
   };
 
   const handleSellPriceChange = (pkgId: string, value: number, maxPrice: number) => {
-    const clamped = Math.max(0, Math.min(maxPrice, value));
+    const floor = Number(costFloors[pkgId] ?? 0);
+    const clamped = Math.max(floor, Math.min(maxPrice, value));
     setSellPrices((prev) => ({ ...prev, [pkgId]: clamped }));
   };
 
@@ -614,6 +650,7 @@ export default function PlanPermissionPage() {
               {sortedPackages.map((pkg, idx) => {
                 const pkgId = String(pkg?.id ?? '');
                 const price = Number(pkg.price) || 0;
+                const floor = Number(costFloors[pkgId] ?? 0);
                 const sell = sellPrices[pkgId] ?? price;
                 const popProfit = Math.round((price - sell) * 100) / 100;
                 const popProfitPercent = price > 0 ? Math.round((popProfit / price) * 10000) / 100 : 0;
@@ -675,21 +712,28 @@ export default function PlanPermissionPage() {
 
                     {/* Reseller Sell Price Input */}
                     <td className="py-3 px-4 text-right">
-                      <div className="inline-flex items-center relative">
-                        <span className="absolute left-2.5 text-xs text-slate-400 font-semibold pointer-events-none">
-                          ৳
-                        </span>
-                        <input
-                          type="number"
-                          min={0}
-                          max={price}
-                          step={0.01}
-                          value={sellPrices[pkgId] ?? sell}
-                          onChange={(e) =>
-                            handleSellPriceChange(pkgId, Number(e.target.value) || 0, price)
-                          }
-                          className="w-24 pl-6 pr-2 py-1 text-right text-xs sm:text-sm font-mono font-bold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all"
-                        />
+                      <div className="inline-flex flex-col items-end">
+                        <div className="inline-flex items-center relative">
+                          <span className="absolute left-2.5 text-xs text-slate-400 font-semibold pointer-events-none">
+                            ৳
+                          </span>
+                          <input
+                            type="number"
+                            min={floor}
+                            max={price}
+                            step={0.01}
+                            value={sellPrices[pkgId] ?? sell}
+                            onChange={(e) =>
+                              handleSellPriceChange(pkgId, Number(e.target.value) || 0, price)
+                            }
+                            className="w-24 pl-6 pr-2 py-1 text-right text-xs sm:text-sm font-mono font-bold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all"
+                          />
+                        </div>
+                        {floor > 0 && (
+                          <span className="text-[10px] font-mono text-slate-400 mt-0.5">
+                            Floor: ৳{floor}
+                          </span>
+                        )}
                       </div>
                     </td>
 

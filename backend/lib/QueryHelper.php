@@ -6,9 +6,10 @@
 class QueryHelper {
     /**
      * SQL predicate matching customers exempt from billing expiry ("Free" category).
+     * Always evaluates to strict TRUE/FALSE (never SQL NULL) so `NOT ...` works safely.
      */
     public static function freeCategorySql(string $alias = 'c'): string {
-        return "(COALESCE({$alias}.customer_category, 'prepaid') = 'free' OR LOWER(JSON_UNQUOTE(JSON_EXTRACT({$alias}.metadata, '$.clientCategory'))) = 'free' OR LOWER(JSON_UNQUOTE(JSON_EXTRACT({$alias}.metadata, '$.is_free'))) = 'true')";
+        return "(COALESCE({$alias}.customer_category, 'prepaid') = 'free' OR COALESCE(LOWER(JSON_UNQUOTE(JSON_EXTRACT({$alias}.metadata, '$.clientCategory'))), '') = 'free' OR COALESCE(LOWER(JSON_UNQUOTE(JSON_EXTRACT({$alias}.metadata, '$.is_free'))), '') = 'true')";
     }
 
     /**

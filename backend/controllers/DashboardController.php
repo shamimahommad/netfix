@@ -39,13 +39,13 @@ class DashboardController {
             // 1. Customer metrics scoped downward to user and descendants (sargable date predicates)
             $stmt = $db->prepare("SELECT 
                 COUNT(c.customer_id) as total_customers,
-                SUM(CASE WHEN c.status = 'active' AND ({$isFreeSql} OR (c.billing_status != 'Expired' AND (cs.expires_at IS NULL OR cs.expires_at >= NOW()))) THEN 1 ELSE 0 END) as active_customers,
+                SUM(CASE WHEN c.status = 'active' AND ({$isFreeSql} OR (COALESCE(c.billing_status, '') != 'Expired' AND (cs.expires_at IS NULL OR cs.expires_at >= NOW()))) THEN 1 ELSE 0 END) as active_customers,
                 SUM(CASE WHEN c.created_at >= CURDATE() AND c.created_at < DATE_ADD(CURDATE(), INTERVAL 1 DAY) THEN 1 ELSE 0 END) as today_join,
                 SUM(CASE WHEN c.customer_type = 'individual' THEN 1 ELSE 0 END) as home_customers,
                 SUM(CASE WHEN c.created_at >= DATE_SUB(CURDATE(), INTERVAL 1 MONTH) AND c.created_at < DATE_FORMAT(NOW(), '%Y-%m-01') THEN 1 ELSE 0 END) as last_month_join,
                 SUM(CASE WHEN c.created_at >= DATE_FORMAT(NOW(), '%Y-%m-01') THEN 1 ELSE 0 END) as this_month_join,
                 SUM(CASE WHEN NOT {$isFreeSql} AND (c.billing_status = 'Expired' OR (cs.expires_at IS NOT NULL AND cs.expires_at < NOW())) AND c.status != 'cancelled' AND c.status != 'terminated' THEN 1 ELSE 0 END) as expired_customers,
-                SUM(CASE WHEN c.status = 'suspended' AND (c.billing_status != 'Expired' AND (cs.expires_at IS NULL OR cs.expires_at >= NOW())) THEN 1 ELSE 0 END) as suspended_customers,
+                SUM(CASE WHEN c.status = 'suspended' AND (COALESCE(c.billing_status, '') != 'Expired' AND (cs.expires_at IS NULL OR cs.expires_at >= NOW())) THEN 1 ELSE 0 END) as suspended_customers,
                 SUM(CASE WHEN c.status = 'cancelled' OR c.status = 'terminated' THEN 1 ELSE 0 END) as left_customers
                 FROM customers c
                 LEFT JOIN users u ON u.user_id = c.owner_id
@@ -331,7 +331,7 @@ class DashboardController {
 
             // Exact live active customer count for the current month (matches dashboard stats)
             $isFreeChartSql = QueryHelper::freeCategorySql('c');
-            $stmtLiveActive = $db->prepare("SELECT COUNT(DISTINCT CASE WHEN c.status = 'active' AND ({$isFreeChartSql} OR (c.billing_status != 'Expired' AND (cs.expires_at IS NULL OR cs.expires_at >= NOW()))) THEN c.customer_id END) FROM customers c {$sc['join']} LEFT JOIN customer_services cs ON cs.customer_id = c.customer_id AND cs.status != 'cancelled' WHERE {$sc['where']}");
+            $stmtLiveActive = $db->prepare("SELECT COUNT(DISTINCT CASE WHEN c.status = 'active' AND ({$isFreeChartSql} OR (COALESCE(c.billing_status, '') != 'Expired' AND (cs.expires_at IS NULL OR cs.expires_at >= NOW()))) THEN c.customer_id END) FROM customers c {$sc['join']} LEFT JOIN customer_services cs ON cs.customer_id = c.customer_id AND cs.status != 'cancelled' WHERE {$sc['where']}");
             $stmtLiveActive->execute($sc['params']);
             $liveActiveCustomers = (int)($stmtLiveActive->fetchColumn() ?: 0);
 
