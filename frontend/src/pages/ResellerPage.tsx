@@ -633,6 +633,11 @@ export default function ResellerPage() {
       } else {
         await store.refreshMe();
       }
+      try {
+        sessionStorage.setItem('impersonation_return_url', window.location.pathname + window.location.search);
+      } catch {
+        /* ignore storage errors */
+      }
       toast.success('Switching account…');
       window.location.href = toSafeRedirectPath(data.redirect_url, '/dashboard');
     } catch (e: any) {

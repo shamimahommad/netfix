@@ -1131,8 +1131,6 @@ export default function TenantDashboard() {
                             {inv.customerId ? (
                               <Link
                                 to={`/dashboard/customers/view/${inv.customerId}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
                                 className="text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:underline truncate max-w-[120px] sm:max-w-[140px] block font-medium text-left"
                                 title={inv.username || inv.customerName || (inv as any).customerCode || ''}
                               >
@@ -1243,8 +1241,6 @@ export default function TenantDashboard() {
                             {row.customer_id ? (
                               <Link
                                 to={`/dashboard/customers/view/${row.customer_id}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
                                 className="text-slate-800 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 hover:underline truncate block text-left"
                                 title={row.username ?? ''}
                               >
@@ -1358,8 +1354,6 @@ export default function TenantDashboard() {
                             {row.customer_id ? (
                               <Link
                                 to={`/dashboard/customers/view/${row.customer_id}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
                                 className="text-slate-800 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 hover:underline truncate block text-left"
                                 title={row.username ?? ''}
                               >

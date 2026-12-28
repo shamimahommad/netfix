@@ -488,7 +488,18 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
       } else {
         await store.refreshMe();
       }
-      window.location.href = toSafeRedirectPath(data.redirect_url, '/dashboard');
+      const fallbackUrl = toSafeRedirectPath(data.redirect_url, '/dashboard');
+      let targetUrl = fallbackUrl;
+      try {
+        const savedReturnUrl = sessionStorage.getItem('impersonation_return_url');
+        sessionStorage.removeItem('impersonation_return_url');
+        if (savedReturnUrl && (savedReturnUrl.startsWith('/dashboard') || savedReturnUrl.startsWith('/saas'))) {
+          targetUrl = toSafeRedirectPath(savedReturnUrl, fallbackUrl);
+        }
+      } catch {
+        /* ignore storage errors */
+      }
+      window.location.href = targetUrl;
     } catch {
       setExitingImpersonation(false);
     }
