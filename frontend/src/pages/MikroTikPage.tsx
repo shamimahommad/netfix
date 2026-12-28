@@ -40,6 +40,45 @@ const getStatusLabel = (status: NetworkDevice['status']): string => {
   return labels[status] || status;
 };
 
+/**
+ * Format RouterOS uptime strings (e.g. "14w5d14h52m10s") into compact D/H/M format (e.g. "103D 14H 52M").
+ */
+const formatRouterUptime = (raw?: string | null): string => {
+  if (!raw || raw === '—') return '—';
+  const str = String(raw).trim();
+  const tokenRegex = /(\d+)\s*([ywdhms])/gi;
+  let years = 0;
+  let weeks = 0;
+  let days = 0;
+  let hours = 0;
+  let minutes = 0;
+  let seconds = 0;
+  let matched = false;
+
+  let match: RegExpExecArray | null;
+  while ((match = tokenRegex.exec(str)) !== null) {
+    matched = true;
+    const val = parseInt(match[1], 10) || 0;
+    const unit = match[2].toLowerCase();
+    if (unit === 'y') years += val;
+    else if (unit === 'w') weeks += val;
+    else if (unit === 'd') days += val;
+    else if (unit === 'h') hours += val;
+    else if (unit === 'm') minutes += val;
+    else if (unit === 's') seconds += val;
+  }
+
+  if (!matched) return str;
+
+  const totalDays = years * 365 + weeks * 7 + days;
+  const parts: string[] = [];
+  if (totalDays > 0) parts.push(`${totalDays}D`);
+  if (hours > 0 || totalDays > 0) parts.push(`${hours}H`);
+  if (minutes > 0 || hours > 0 || totalDays > 0) parts.push(`${minutes}M`);
+  if (parts.length === 0) parts.push(`${seconds}S`);
+  return parts.join(' ');
+};
+
 // Memoized Ping Status Component
 const PingStatusIndicator = memo(({
   deviceId,
@@ -2020,8 +2059,8 @@ export default function MikroTikPage() {
                           <Clock className="w-5 h-5" />
                           <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-emerald-200/60 dark:bg-emerald-900/60">Uptime</span>
                         </div>
-                        <div className="text-lg font-bold text-slate-900 dark:text-slate-100 truncate" title={diagData.uptime}>
-                          {diagData.uptime}
+                        <div className="text-[15px] sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate" title={diagData.uptime}>
+                          {formatRouterUptime(diagData.uptime)}
                         </div>
                         <div className="text-xs text-slate-600 dark:text-slate-400 font-medium mt-0.5">
                           Continuous Running
