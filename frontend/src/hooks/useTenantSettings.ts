@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { tenantSettingsService } from '@/services/tenant-settings.service';
 import { TenantSettings, PaymentGatewaySettings, SmsGatewaySettings } from '@/types/tenant-profile.types';
 import { useAuthStore } from '@/stores/authStore';
+import { useTenantStore } from '@/stores/tenantStore';
 
 export interface TenantSettingsData {
   settings: TenantSettings | null;
@@ -37,15 +38,17 @@ export function useTenantSettings(): TenantSettingsData {
   const userRole = useAuthStore((s) => s.user?.role_code);
   const userType = useAuthStore((s) => s.user?.user_type);
   const tenantId = useAuthStore((s) => s.user?.tenant_id);
+  const selectedTenantId = useTenantStore((s) => s.selectedTenant?.tenantId);
+  const effectiveTenantId = tenantId || (userType === 'saas' ? selectedTenantId : null);
 
   const canFetchTenantSettings = Boolean(
     userRole &&
       userType !== 'customer' &&
       SETTINGS_ALLOWED_ROLES.has(userRole.toLowerCase()) &&
-      (userType !== 'saas' || Boolean(tenantId))
+      (userType !== 'saas' || Boolean(effectiveTenantId))
   );
 
-  const cacheKey = `${tenantId ?? 'none'}:${userRole ?? ''}:${userType ?? ''}`;
+  const cacheKey = `${effectiveTenantId ?? 'none'}:${userRole ?? ''}:${userType ?? ''}`;
   const hasFreshCache = Boolean(
     canFetchTenantSettings &&
       sharedSettingsCache &&

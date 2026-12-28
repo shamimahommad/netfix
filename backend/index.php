@@ -931,6 +931,9 @@ if ($method === 'GET' && preg_match('#^/network/devices/([^/]+)/vpn-status$#', $
 if ($method === 'POST' && preg_match('#^/network/devices/([^/]+)/winbox-access$#', $uri, $m)) {
     NetworkController::winboxAccess($m[1]);
 }
+if ($method === 'POST' && preg_match('#^/network/devices/([^/]+)/olt-nat-sync$#', $uri, $m)) {
+    NetworkController::syncOltRouterNat($m[1]);
+}
 if ($method === 'GET' && preg_match('#^/network/devices/([^/]+)$#', $uri, $m)) {
     NetworkController::show($m[1]);
 }

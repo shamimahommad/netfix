@@ -144,6 +144,13 @@ class BillingController {
         $countStmt->execute($params);
         $total = (int)$countStmt->fetchColumn();
 
+        $orderBySql = "ORDER BY c.customer_id DESC";
+        if (in_array($filterType, ['expire-3-days', 'expire-7-days'], true)) {
+            $orderBySql = "ORDER BY cs.expires_at ASC, c.customer_id DESC";
+        } elseif ($filterType === 'expired') {
+            $orderBySql = "ORDER BY cs.expires_at DESC, c.customer_id DESC";
+        }
+
         $query = "SELECT 
             c.customer_id,
             c.customer_code,
@@ -166,7 +173,7 @@ class BillingController {
             LEFT JOIN access_profiles ap ON ap.access_profile_id = cs.access_profile_id
             LEFT JOIN customer_network_accounts na ON na.customer_id = c.customer_id
             WHERE {$whereSql}
-            ORDER BY c.customer_id DESC
+            {$orderBySql}
             LIMIT {$limit} OFFSET {$offset}";
 
         $stmt = $db->prepare($query);
@@ -1188,7 +1195,7 @@ require_once __DIR__ . '/../lib/QueryHelper.php';
             LEFT JOIN users u_chg ON u_chg.user_id = i.charged_user_id
             LEFT JOIN users u_coll ON u_coll.user_id = COALESCE(i.collected_by, i.created_by, i.creator_id)
             WHERE {$whereSql}
-            ORDER BY i.invoice_id DESC
+            ORDER BY COALESCE(i.invoice_date, i.created_at) DESC, i.invoice_id DESC
             LIMIT {$limit} OFFSET {$offset}";
 
         $stmt = $db->prepare($query);

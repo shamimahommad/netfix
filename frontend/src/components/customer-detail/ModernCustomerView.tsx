@@ -471,13 +471,13 @@ export default function ModernCustomerView(props: CustomerViewProps) {
             </h3>
           </div>
 
-          <div className="grid grid-cols-1 xs:grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={onCash}
               disabled={billing.billingStatus === 'Left' || canCollectPayment === false}
               title={canCollectPayment === false ? 'No permission to collect payments' : undefined}
-              className="h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              className="min-w-0 h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 rounded-xl text-xs font-semibold border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               <DollarSign className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
               <span className="truncate">Collect Cash</span>
@@ -488,7 +488,7 @@ export default function ModernCustomerView(props: CustomerViewProps) {
               onClick={onRenew}
               disabled={billing.billingStatus === 'Left' || canRecharge === false}
               title={canRecharge === false ? 'No permission to recharge subscriptions' : undefined}
-              className="h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              className="min-w-0 h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 rounded-xl text-xs font-semibold border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               <RefreshCw className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
               <span className="truncate">Renew Plan</span>
@@ -500,7 +500,7 @@ export default function ModernCustomerView(props: CustomerViewProps) {
                 onClick={onWalletTopup}
                 disabled={billing.billingStatus === 'Left' || (canCollectPayment === false && canRecharge === false)}
                 title={canCollectPayment === false && canRecharge === false ? 'No permission to top up customer wallet' : 'Add advance prepaid wallet balance for auto-renew'}
-                className="h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold border border-violet-200 dark:border-violet-800 bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 hover:bg-violet-100 dark:hover:bg-violet-900/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                className="min-w-0 h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 rounded-xl text-xs font-semibold border border-violet-200 dark:border-violet-800 bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 hover:bg-violet-100 dark:hover:bg-violet-900/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
                 <Wallet className="w-4 h-4 text-violet-600 dark:text-violet-400 shrink-0" />
                 <span className="truncate">Wallet Top-Up</span>
@@ -512,7 +512,7 @@ export default function ModernCustomerView(props: CustomerViewProps) {
               onClick={onMigrate}
               disabled={billing.billingStatus === 'Left' || canChangePackage === false}
               title={canChangePackage === false ? 'No permission to change packages' : (billing.billingStatus === 'Left' ? 'Left customers cannot migrate' : 'Change or upgrade customer package plan')}
-              className="h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              className="min-w-0 h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               <Receipt className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 shrink-0" />
               <span className="truncate">Migrate Plan</span>
@@ -523,7 +523,7 @@ export default function ModernCustomerView(props: CustomerViewProps) {
               onClick={onInvoices}
               disabled={canViewInvoice === false}
               title={canViewInvoice === false ? 'No permission to view invoices' : undefined}
-              className="h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors disabled:opacity-50 cursor-pointer"
+              className="min-w-0 h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors disabled:opacity-50 cursor-pointer"
             >
               <FileText className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400 shrink-0" />
               <span className="truncate">Invoices</span>
@@ -534,7 +534,7 @@ export default function ModernCustomerView(props: CustomerViewProps) {
               onClick={onSuspendRestore}
               disabled={isSuspending || isLeft || network.protocolType !== 'pppoe'}
               title={isLeft ? 'Left customers cannot be suspended' : (network.protocolType !== 'pppoe' ? 'PPPoE customers only' : (isSuspended ? 'Restore customer' : 'Suspend customer'))}
-              className={`h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold border transition-colors disabled:opacity-50 cursor-pointer ${
+              className={`min-w-0 h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 rounded-xl text-xs font-semibold border transition-colors disabled:opacity-50 cursor-pointer ${
                 isSuspended
                   ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100'
                   : 'border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100'
@@ -549,7 +549,7 @@ export default function ModernCustomerView(props: CustomerViewProps) {
               onClick={onMarkLeftActivate}
               disabled={isMarkingLeft || isActivating || canDeleteCustomer === false || (isLeft ? network.protocolType !== 'pppoe' : false)}
               title={canDeleteCustomer === false ? 'No permission to cancel or mark customer left' : undefined}
-              className={`h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold border transition-colors disabled:opacity-50 cursor-pointer ${
+              className={`min-w-0 h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 rounded-xl text-xs font-semibold border transition-colors disabled:opacity-50 cursor-pointer ${
                 isLeft
                   ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100'
                   : 'border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-100'
@@ -571,13 +571,13 @@ export default function ModernCustomerView(props: CustomerViewProps) {
             </h3>
           </div>
 
-          <div className="grid grid-cols-1 xs:grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={onLiveTraffic}
               disabled={!network.username || !network.serverName || !network.onlineStatus}
               title={!network.onlineStatus ? 'Available when online' : 'Monitor live customer bandwidth'}
-              className="h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              className="min-w-0 h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 rounded-xl text-xs font-semibold border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               <Activity className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
               <span className="truncate">Live Traffic</span>
@@ -588,7 +588,7 @@ export default function ModernCustomerView(props: CustomerViewProps) {
               onClick={onPing}
               disabled={isPingLoading || network.protocolType !== 'pppoe' || !network.onlineStatus}
               title={!network.onlineStatus ? 'Available when online' : 'ICMP Ping customer IP from MikroTik'}
-              className="h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              className="min-w-0 h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               <Gauge className={`w-3.5 h-3.5 text-amber-500 dark:text-amber-400 shrink-0 ${isPingLoading ? 'animate-spin' : ''}`} />
               <span className="truncate">{isPingLoading ? 'Pinging...' : 'Ping IP'}</span>
@@ -599,7 +599,7 @@ export default function ModernCustomerView(props: CustomerViewProps) {
               onClick={onSync}
               disabled={isSyncing || network.protocolType !== 'pppoe'}
               title="Synchronize PPPoE secret profile with MikroTik"
-              className="h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors disabled:opacity-50 cursor-pointer"
+              className="min-w-0 h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors disabled:opacity-50 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 text-sky-500 dark:text-sky-400 shrink-0 ${isSyncing ? 'animate-spin' : ''}`} />
               <span className="truncate">{isSyncing ? 'Syncing...' : 'Sync Secret'}</span>
@@ -610,7 +610,7 @@ export default function ModernCustomerView(props: CustomerViewProps) {
               onClick={onRouterLoginOpen}
               disabled={!network.onlineStatus && !pppoeRemoteRouter}
               title={!network.onlineStatus && !pppoeRemoteRouter ? 'Available when online' : 'Remote Customer App Tunnel & CPE Router'}
-              className="h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              className="min-w-0 h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               <Cpu className="w-3.5 h-3.5 text-purple-500 dark:text-purple-400 shrink-0" />
               <span className="truncate">Router CPE</span>
@@ -633,7 +633,7 @@ export default function ModernCustomerView(props: CustomerViewProps) {
                           ? 'Unbind MAC (caller-id) from PPPoE secret'
                           : 'Bind active MAC address to PPPoE secret'
                   }
-                  className="h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                  className="min-w-0 h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
                   {isMacBound ? <Unlock className="w-3.5 h-3.5 text-rose-500 shrink-0" /> : <Lock className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />}
                   <span className="truncate">{isMacBound ? 'Unbind MAC' : 'Bind MAC'}</span>
@@ -647,7 +647,7 @@ export default function ModernCustomerView(props: CustomerViewProps) {
                 onClick={onDisconnectOpen}
                 disabled={isDisconnecting || network.protocolType !== 'pppoe' || !network.onlineStatus}
                 title={!network.onlineStatus ? 'Customer already offline' : 'Terminate active PPPoE session'}
-                className="h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                className="min-w-0 h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 rounded-xl text-xs font-semibold border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
                 <XCircle className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">Disconnect</span>

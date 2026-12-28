@@ -1897,42 +1897,40 @@ export default function CustomerDetailPage() {
       )}
 
       {/* Router Login & Remote Access Modal */}
-      {isRouterModalOpen && createPortal(
+      {isRouterModalOpen && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-[10000] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+          className="fixed inset-0 z-[100] bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4 md:p-6"
           onClick={() => !isSavingRouter && setIsRouterModalOpen(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-2xl flex flex-col max-h-[84dvh] my-auto overflow-hidden"
+            className="w-full max-w-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col max-h-[94dvh] sm:max-h-[92dvh] overflow-hidden min-w-0"
           >
-            {/* Compact Header */}
-            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 bg-white dark:bg-slate-900 shrink-0">
+            {/* Clean Flat Header */}
+            <div className="shrink-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-700 px-4 sm:px-5 py-2.5 sm:py-3.5 flex items-center justify-between gap-2 z-10 rounded-t-3xl sm:rounded-t-2xl">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/60 border border-blue-100 dark:border-blue-900/50 flex items-center justify-center shrink-0">
-                  <Router className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                <div className="p-1.5 bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 rounded-lg shrink-0">
+                  <Router className="w-5 h-5" />
                 </div>
-                <div className="min-w-0">
-                  <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate">
-                    Customer Router Details
-                  </h3>
-                </div>
+                <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 truncate">
+                  Customer Router Details
+                </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setIsRouterModalOpen(false)}
                 aria-label="Close modal"
-                className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition-colors shrink-0"
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors p-1.5 min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg shrink-0"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
 
             {/* Compact Body */}
-            <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-3">
+            <div className="flex-1 min-h-0 min-w-0 overflow-y-auto p-3 sm:p-4 space-y-2.5 sm:space-y-3 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
               {/* 1. Compact Customer App Remote Access Card */}
               {pppoeRemoteRouter && (
-                <div className="bg-slate-50/80 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 rounded-xl p-3 space-y-2.5">
+                <div className="bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5 sm:p-3 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-bold text-slate-800 dark:text-slate-100 inline-flex items-center gap-1.5 min-w-0 truncate">
                       <Smartphone className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
@@ -1976,7 +1974,7 @@ export default function CustomerDetailPage() {
                           type="button"
                           onClick={handleRequestRemoteRouter}
                           disabled={isRemoteLoading}
-                          className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition-all active:scale-95 disabled:opacity-50"
+                          className="w-full min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition-colors disabled:opacity-50"
                         >
                           <Wifi className="w-3.5 h-3.5" />
                           <span>{isRemoteLoading ? 'Sending...' : 'Request Remote Access'}</span>
@@ -2035,13 +2033,13 @@ export default function CustomerDetailPage() {
                             }
                           }}
                           placeholder="6-digit code"
-                          className="flex-1 min-w-0 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm font-mono font-bold tracking-[0.2em] text-center text-slate-900 dark:text-slate-100 placeholder:text-xs placeholder:tracking-normal placeholder:font-sans placeholder:font-normal placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                          className="flex-1 min-w-0 min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-sm font-mono font-bold tracking-[0.2em] text-center text-slate-900 dark:text-slate-100 placeholder:text-xs placeholder:tracking-normal placeholder:font-sans placeholder:font-normal placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                         />
                         <button
                           type="button"
                           onClick={handleVerifyRemoteRouter}
                           disabled={isRemoteVerifying || remoteCodeInput.length !== 6}
-                          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm transition-all active:scale-95 disabled:opacity-50 shrink-0"
+                          className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition-colors disabled:opacity-50 shrink-0"
                         >
                           <ShieldCheck className="w-3.5 h-3.5" />
                           <span>{isRemoteVerifying ? 'Checking...' : 'Connect'}</span>
@@ -2076,7 +2074,7 @@ export default function CustomerDetailPage() {
                           <button
                             type="button"
                             onClick={() => window.open(sess.relayUrl, '_blank', 'noopener,noreferrer')}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-all"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors"
                           >
                             <ExternalLink className="w-3.5 h-3.5" />
                             <span>Open Router</span>
@@ -2086,7 +2084,7 @@ export default function CustomerDetailPage() {
                           type="button"
                           onClick={handleCloseRemoteRouter}
                           disabled={isRemoteLoading}
-                          className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition-all disabled:opacity-50"
+                          className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition-colors disabled:opacity-50"
                         >
                           End
                         </button>
@@ -2097,8 +2095,8 @@ export default function CustomerDetailPage() {
               )}
 
               {/* 2. Compact Saved Router Details / Direct WAN Card */}
-              <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-3 space-y-2.5">
-                <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2">
+              <div className="bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5 sm:p-3 space-y-2">
+                <div className="flex items-center justify-between border-b border-slate-200/80 dark:border-slate-700/80 pb-1.5">
                   <span className="text-xs font-bold text-slate-800 dark:text-slate-100 inline-flex items-center gap-1.5">
                     <Globe className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                     <span>Saved Router / Direct WAN</span>
@@ -2106,34 +2104,35 @@ export default function CustomerDetailPage() {
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                  <div className="min-w-0">
+                    <label className="block text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
                       Router IP
                     </label>
                     <input
                       type="text"
                       value={routerData.routerIp}
                       readOnly
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100/70 dark:bg-slate-800/50 text-slate-700 dark:text-slate-300 cursor-not-allowed font-mono text-xs"
+                      className="w-full min-h-[38px] px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100/70 dark:bg-slate-800/50 text-slate-700 dark:text-slate-300 cursor-not-allowed font-mono text-base sm:text-xs"
                       placeholder="Auto IP"
                     />
                   </div>
 
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                  <div className="min-w-0">
+                    <label className="block text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
                       Port
                     </label>
                     <input
                       type="text"
+                      inputMode="numeric"
                       value={routerData.routerPort}
                       onChange={(e) => setRouterData({ ...routerData, routerPort: e.target.value })}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                      className="w-full min-h-[38px] px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 text-base sm:text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                       placeholder="80"
                     />
                   </div>
 
-                  <div className="col-span-2">
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                  <div className="col-span-2 min-w-0">
+                    <label className="block text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
                       Router Model
                     </label>
                     <div className="relative">
@@ -2144,14 +2143,14 @@ export default function CustomerDetailPage() {
                         type="text"
                         value={routerData.routerModel}
                         onChange={(e) => setRouterData({ ...routerData, routerModel: e.target.value })}
-                        className="w-full pl-8 pr-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                        className="w-full min-h-[38px] pl-8 pr-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 text-base sm:text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                         placeholder="TP-Link / Tenda / MikroTik"
                       />
                     </div>
                   </div>
 
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                  <div className="min-w-0">
+                    <label className="block text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
                       Username
                     </label>
                     <div className="relative">
@@ -2162,14 +2161,14 @@ export default function CustomerDetailPage() {
                         type="text"
                         value={routerData.routerUsername}
                         onChange={(e) => setRouterData({ ...routerData, routerUsername: e.target.value })}
-                        className="w-full pl-8 pr-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                        className="w-full min-h-[38px] pl-8 pr-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 text-base sm:text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                         placeholder="admin"
                       />
                     </div>
                   </div>
 
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                  <div className="min-w-0">
+                    <label className="block text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
                       Password
                     </label>
                     <div className="relative">
@@ -2180,7 +2179,7 @@ export default function CustomerDetailPage() {
                         type={showRouterPassword ? 'text' : 'password'}
                         value={routerData.routerPassword}
                         onChange={(e) => setRouterData({ ...routerData, routerPassword: e.target.value })}
-                        className="w-full pl-8 pr-8 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                        className="w-full min-h-[38px] pl-8 pr-8 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 text-base sm:text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                         placeholder="••••••"
                       />
                       <button
@@ -2197,13 +2196,13 @@ export default function CustomerDetailPage() {
               </div>
             </div>
 
-            {/* Compact Footer */}
-            <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/70 flex flex-wrap items-center justify-end gap-2 shrink-0">
+            {/* Sticky Footer */}
+            <div className={`shrink-0 grid ${canEditCustomer ? 'grid-cols-3' : 'grid-cols-2'} sm:flex sm:flex-row sm:justify-end gap-2 px-3 sm:px-5 py-2.5 sm:py-3.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800`}>
               <button
                 type="button"
                 onClick={() => setIsRouterModalOpen(false)}
                 disabled={isSavingRouter}
-                className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors disabled:opacity-50"
+                className="min-h-[40px] px-2.5 sm:px-4 py-2 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 rounded-xl font-semibold transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5 text-xs sm:text-sm whitespace-nowrap"
               >
                 Close
               </button>
@@ -2212,9 +2211,9 @@ export default function CustomerDetailPage() {
                 type="button"
                 onClick={handleRouterLogin}
                 disabled={isSavingRouter || !routerData.routerIp || !routerData.routerPort}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-blue-200 dark:border-blue-800/60 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold border border-blue-200 dark:border-blue-800/60 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
               >
-                <ExternalLink className="w-3.5 h-3.5" />
+                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                 <span>WAN Login</span>
               </button>
 
@@ -2223,7 +2222,7 @@ export default function CustomerDetailPage() {
                   type="button"
                   onClick={handleSaveRouter}
                   disabled={isSavingRouter || !routerData.routerIp}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-sm transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs sm:text-sm shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
                 >
                   {isSavingRouter ? (
                     <>
@@ -2232,7 +2231,7 @@ export default function CustomerDetailPage() {
                     </>
                   ) : (
                     <>
-                      <Save className="w-3.5 h-3.5" />
+                      <Save className="w-3.5 h-3.5 shrink-0" />
                       <span>Save</span>
                     </>
                   )}
@@ -2246,7 +2245,7 @@ export default function CustomerDetailPage() {
 
       {/* Add Area Modal */}
       {isAddAreaModalOpen && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="rounded-2xl bg-white dark:bg-slate-800 shadow-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto border border-sky-200/80 dark:border-slate-600">
             <div className="p-4 border-b border-sky-200/60 dark:border-slate-600 flex justify-between items-center bg-sky-50/80 dark:bg-sky-900/20 rounded-t-2xl">
               <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
@@ -2326,7 +2325,7 @@ export default function CustomerDetailPage() {
 
       {/* Ping Modal - sky/teal modern UI */}
       {isPingModalOpen && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="rounded-2xl bg-white/95 dark:bg-slate-800/95 backdrop-blur-lg shadow-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto border border-sky-200/80 dark:border-slate-600">
             <div className="bg-gradient-to-r from-sky-500 to-teal-600 dark:from-sky-600 dark:to-teal-700 px-5 py-4 flex justify-between items-center">
               <h3 className="text-lg font-semibold text-white flex items-center gap-2">
@@ -2397,7 +2396,7 @@ export default function CustomerDetailPage() {
 
       {/* Sync Modal - sky/teal */}
       {isSyncModalOpen && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="rounded-2xl bg-white/95 dark:bg-slate-800/95 backdrop-blur-lg shadow-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto border border-sky-200/80 dark:border-slate-600">
             <div className="bg-gradient-to-r from-sky-500 to-teal-600 dark:from-sky-600 dark:to-teal-700 px-5 py-4 flex justify-between items-center">
               <h3 className="text-lg font-semibold text-white flex items-center gap-2">
@@ -2488,7 +2487,7 @@ export default function CustomerDetailPage() {
 
       {/* Disconnect PPPoE Session Modal */}
       {isDisconnectModalOpen && customerData && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="rounded-2xl bg-white/95 dark:bg-slate-800/95 backdrop-blur-lg shadow-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto border border-red-200/80 dark:border-red-900/50">
             <div className="bg-gradient-to-r from-red-600 to-rose-600 px-5 py-4 flex justify-between items-center text-white">
               <h3 className="text-lg font-bold flex items-center gap-2">
@@ -2583,37 +2582,38 @@ export default function CustomerDetailPage() {
       )}
 
       {/* Renew Modal */}
-      {isRenewModalOpen && customerData && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center z-50 p-0 sm:p-4 md:p-6">
-          <div className="bg-white dark:bg-slate-800 rounded-t-3xl sm:rounded-2xl shadow-2xl max-w-2xl w-full max-h-[92dvh] overflow-hidden flex flex-col border border-sky-200/80 dark:border-slate-600">
+      {isRenewModalOpen && customerData && typeof document !== 'undefined' && createPortal(
+        <div className="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center z-[100] p-0 sm:p-4 md:p-6">
+          <div className="bg-white dark:bg-slate-800 rounded-t-3xl sm:rounded-2xl shadow-2xl max-w-2xl w-full max-h-[94dvh] sm:max-h-[92dvh] overflow-hidden flex flex-col border border-slate-200 dark:border-slate-700 min-w-0">
             {/* Header */}
-            <div className="shrink-0 bg-gradient-to-r from-sky-500 to-teal-600 dark:from-sky-600 dark:to-teal-700 px-4 sm:px-6 py-3.5 sm:py-4 flex items-center justify-between z-10 rounded-t-3xl sm:rounded-t-2xl">
+            <div className="shrink-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-700 px-4 sm:px-5 py-2.5 sm:py-3.5 flex items-center justify-between z-10 rounded-t-3xl sm:rounded-t-2xl">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="p-1.5 bg-white/20 rounded-lg backdrop-blur-sm shrink-0">
-                  <CalendarIcon className="w-5 h-5 text-white" />
+                <div className="p-1.5 bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 rounded-lg shrink-0">
+                  <CalendarIcon className="w-5 h-5" />
                 </div>
-                <h2 className="text-base sm:text-xl font-bold text-white truncate">Renew Service</h2>
+                <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 truncate">Renew Service</h2>
               </div>
               <button
                 type="button"
                 onClick={() => setIsRenewModalOpen(false)}
-                className="text-white/90 hover:text-white hover:bg-white/20 transition-all duration-200 p-1.5 rounded-lg shrink-0"
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors p-1.5 min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg shrink-0"
+                aria-label="Close renew modal"
               >
-                <XMarkIcon className="w-5 h-5 text-white" />
+                <XMarkIcon className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="p-4 sm:p-5 md:p-6 space-y-4 overflow-y-auto flex-1 min-h-0 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+            <div className="p-3 sm:p-4 space-y-2 sm:space-y-3 overflow-y-auto flex-1 min-h-0 min-w-0 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
               {/* Expiry Dates */}
-              <div className="bg-gradient-to-br from-slate-50 to-indigo-50/30 dark:from-slate-900/50 dark:to-indigo-900/10 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 p-3.5 sm:p-4">
-                  <div className="flex items-start gap-2.5 min-w-0">
-                    <div className="p-1.5 bg-red-100 dark:bg-red-900/20 rounded-lg shrink-0">
-                      <ClockIcon className="w-4 h-4 text-red-600 dark:text-red-400" />
+              <div className="bg-slate-50 dark:bg-slate-900/50 rounded-xl border border-slate-200 dark:border-slate-700">
+                <div className="grid grid-cols-2 gap-2.5 sm:gap-4 p-2.5 sm:p-3">
+                  <div className="flex items-start gap-2 min-w-0">
+                    <div className="p-1 sm:p-1.5 bg-red-100 dark:bg-red-900/20 rounded-lg shrink-0">
+                      <ClockIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-red-600 dark:text-red-400" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-0.5">Old Expire Date</p>
-                      <p className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200 break-words tabular-nums">
+                      <p className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 leading-tight mb-0.5">Old Expire</p>
+                      <p className="text-[11px] sm:text-sm font-semibold text-slate-800 dark:text-slate-200 break-words tabular-nums leading-snug">
                         {customerData.billing.expiryDate 
                           ? (isLifetimeExpiry(customerData.billing.expiryDate) ? 'Lifetime' : new Date(customerData.billing.expiryDate).toLocaleString('en-US', {
                               year: 'numeric',
@@ -2629,13 +2629,13 @@ export default function CustomerDetailPage() {
                     </div>
                   </div>
                   {calculateNewExpiryDate() && (
-                    <div className="flex items-start gap-2.5 min-w-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-200/70 dark:border-slate-700/70">
-                      <div className="p-1.5 bg-emerald-100 dark:bg-emerald-900/20 rounded-lg shrink-0">
-                        <CalendarIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    <div className="flex items-start gap-2 min-w-0">
+                      <div className="p-1 sm:p-1.5 bg-emerald-100 dark:bg-emerald-900/20 rounded-lg shrink-0">
+                        <CalendarIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-600 dark:text-emerald-400" />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-0.5">New Expire Date</p>
-                        <p className="text-xs sm:text-sm font-semibold text-emerald-600 dark:text-emerald-400 break-words tabular-nums">
+                        <p className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 leading-tight mb-0.5">New Expire</p>
+                        <p className="text-[11px] sm:text-sm font-semibold text-emerald-600 dark:text-emerald-400 break-words tabular-nums leading-snug">
                           {new Date(calculateNewExpiryDate()!).toLocaleString('en-US', {
                             year: 'numeric',
                             month: '2-digit',
@@ -2653,11 +2653,11 @@ export default function CustomerDetailPage() {
               </div>
 
               {/* Billing Cycle & Months/Days */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
                 <div className="min-w-0">
-                  <label className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                    <CreditCardIcon className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                    Billing Cycle <span className="text-red-500">*</span>
+                  <label className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    <CreditCardIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                    <span className="truncate">Billing Cycle</span> <span className="text-red-500">*</span>
                   </label>
                   <div className="relative">
                     <select
@@ -2673,26 +2673,26 @@ export default function CustomerDetailPage() {
                               : prev.selected_days,
                         }));
                       }}
-                      className="w-full px-3 py-2.5 pl-10 rounded-xl border-2 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 appearance-none bg-[url('data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%236366f1%22%20stroke-width%3D%222%22%3E%3Cpath%20d%3D%22m6%209%206%206%206-6%22/%3E%3C/svg%3E')] bg-no-repeat bg-right-2 bg-[length:18px_18px] pr-8 transition-all text-sm"
+                      className="w-full min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 py-1.5 pl-8 sm:pl-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 appearance-none bg-[url('data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%232563eb%22%20stroke-width%3D%222%22%3E%3Cpath%20d%3D%22m6%209%206%206%206-6%22/%3E%3C/svg%3E')] bg-no-repeat bg-[position:right_0.6rem_center] bg-[length:16px_16px] pr-7 transition-all text-base sm:text-sm"
                     >
                       <option value="Monthly">Monthly</option>
                       {canPartialRenew ? (
                         <option value="Day-based">Day-based</option>
                       ) : (
                         <option value="Day-based" disabled>
-                          Day-based (Partial Renewal Disabled)
+                          Day-based (Disabled)
                         </option>
                       )}
                     </select>
-                    <CreditCardIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-indigo-500 pointer-events-none" />
+                    <CreditCardIcon className="absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-blue-600 dark:text-blue-400 pointer-events-none" />
                   </div>
                 </div>
 
-                {renewForm.billing_cycle === 'Monthly' && (
+                {renewForm.billing_cycle === 'Monthly' ? (
                   <div className="min-w-0">
-                    <label className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                      <CalendarIcon className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                      Number of Months <span className="text-red-500">*</span>
+                    <label className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      <CalendarIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                      <span className="truncate">Months</span> <span className="text-red-500">*</span>
                     </label>
                     <div className="relative">
                       <input
@@ -2700,62 +2700,52 @@ export default function CustomerDetailPage() {
                         min={1}
                         value={renewForm.no_of_month}
                         onChange={(e) => setRenewForm((prev) => ({ ...prev, no_of_month: parseInt(e.target.value) || 1 }))}
-                        className="w-full px-3 py-2.5 pl-10 rounded-xl border-2 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all text-sm"
+                        className="w-full min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 py-1.5 pl-8 sm:pl-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-base sm:text-sm"
                       />
-                      <CalendarIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-indigo-500 pointer-events-none" />
+                      <CalendarIcon className="absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-blue-600 dark:text-blue-400 pointer-events-none" />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="min-w-0">
+                    <label className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      <ClockIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                      <span className="truncate">Select Days</span> <span className="text-red-500">*</span>
+                    </label>
+                    <div className="relative">
+                      <select
+                        value={renewForm.selected_days}
+                        onChange={(e) => setRenewForm((prev) => ({ ...prev, selected_days: parseInt(e.target.value, 10) || 1 }))}
+                        className="w-full min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 py-1.5 pl-8 sm:pl-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 appearance-none bg-[url('data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%232563eb%22%20stroke-width%3D%222%22%3E%3Cpath%20d%3D%22m6%209%206%206%206-6%22/%3E%3C/svg%3E')] bg-no-repeat bg-[position:right_0.6rem_center] bg-[length:16px_16px] pr-7 transition-all text-base sm:text-sm"
+                      >
+                        {[20, 15, 10, 7, 5, 3, 1]
+                          .filter((days) => allowedPartialDays.includes(days))
+                          .map((days) => (
+                            <option key={days} value={days}>
+                              {days} {days === 1 ? 'Day' : 'Days'}
+                            </option>
+                          ))}
+                      </select>
+                      <ClockIcon className="absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-blue-600 dark:text-blue-400 pointer-events-none" />
                     </div>
                   </div>
                 )}
               </div>
 
-              {renewForm.billing_cycle === 'Day-based' && (
-                <div>
-                  <label className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
-                    <ClockIcon className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                    Select Days <span className="text-red-500">*</span>
-                  </label>
-                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-                    {[20, 15, 10, 7, 5, 3, 1]
-                      .filter((days) => allowedPartialDays.includes(days))
-                      .map((days) => (
-                      <button
-                        key={days}
-                        type="button"
-                        onClick={() => setRenewForm((prev) => ({ ...prev, selected_days: days }))}
-                        className={`px-2 sm:px-3 py-2 rounded-xl border-2 transition-all duration-200 font-medium text-xs sm:text-sm ${
-                          renewForm.selected_days === days
-                            ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 shadow-sm'
-                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 text-slate-700 dark:text-slate-300 hover:border-indigo-300 hover:bg-indigo-50/50 dark:hover:bg-indigo-900/10'
-                        }`}
-                      >
-                        {days} {days === 1 ? 'Day' : 'Days'}
-                      </button>
-                    ))}
-                  </div>
-                  {renewForm.selected_days && (
-                    <div className="mt-2 flex items-center gap-2 text-xs text-indigo-600 dark:text-indigo-400 font-medium">
-                      <div className="w-1.5 h-1.5 bg-indigo-500 rounded-full animate-pulse"></div>
-                      Selected: {renewForm.selected_days} day(s)
-                    </div>
-                  )}
-                </div>
-              )}
-
               {/* Plan, Balance, Price, Remark Grid */}
-              <div className="bg-gradient-to-br from-slate-50 to-indigo-50/30 dark:from-slate-900/50 dark:to-indigo-900/10 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4 p-3.5 sm:p-4">
+              <div className="bg-slate-50 dark:bg-slate-900/50 rounded-xl border border-slate-200 dark:border-slate-700">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 p-2.5 sm:p-3.5">
                   <div className="min-w-0">
-                    <label className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                      <WifiIcon className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                    <label className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      <WifiIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-blue-600 dark:text-blue-400 shrink-0" />
                       Plan: <span className="text-red-500">*</span>
                     </label>
                     {isLoadingPackages ? (
-                      <div className="flex items-center gap-2 text-sm text-slate-500 py-2">
-                        <div className="w-4 h-4 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin"></div>
+                      <div className="flex items-center gap-2 text-sm text-slate-500 py-1.5">
+                        <div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
                         Loading packages...
                       </div>
                     ) : (
-                      <div className="flex flex-wrap sm:flex-nowrap gap-2 min-w-0">
+                      <div className="flex gap-2 min-w-0">
                         <div className="relative flex-1 min-w-0">
                           <select
                             value={renewForm.plan_id}
@@ -2767,7 +2757,7 @@ export default function CustomerDetailPage() {
                                 plan_price: selectedPackage?.price || 0,
                               }));
                             }}
-                            className="w-full min-w-0 px-3 py-2.5 pl-10 rounded-xl border-2 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm appearance-none bg-[url('data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%236366f1%22%20stroke-width%3D%222%22%3E%3Cpath%20d%3D%22m6%209%206%206%206-6%22/%3E%3C/svg%3E')] bg-no-repeat bg-right-2 bg-[length:16px_16px] pr-8 transition-all truncate"
+                            className="w-full min-w-0 min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 py-1.5 pl-8 sm:pl-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-base sm:text-sm appearance-none bg-[url('data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%232563eb%22%20stroke-width%3D%222%22%3E%3Cpath%20d%3D%22m6%209%206%206%206-6%22/%3E%3C/svg%3E')] bg-no-repeat bg-[position:right_0.6rem_center] bg-[length:16px_16px] pr-7 transition-all truncate"
                           >
                             <option key="select-placeholder" value="">Select Package</option>
                             {packages.length === 0 ? (
@@ -2789,52 +2779,64 @@ export default function CustomerDetailPage() {
                                 })
                             )}
                           </select>
-                          <WifiIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-indigo-500 pointer-events-none" />
+                          <WifiIcon className="absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-blue-600 dark:text-blue-400 pointer-events-none" />
                         </div>
                         {renewForm.plan_price > 0 && (
-                          <div className="px-3 py-2.5 bg-gradient-to-r from-blue-600 to-cyan-600 text-white rounded-xl text-xs sm:text-sm font-bold shrink-0 text-center shadow-sm tabular-nums flex items-center justify-center">
+                          <div className="px-2.5 sm:px-3 py-1.5 bg-blue-600 text-white rounded-xl text-xs sm:text-sm font-bold shrink-0 text-center tabular-nums flex items-center justify-center">
                             ৳{renewForm.plan_price}
                           </div>
                         )}
                       </div>
                     )}
                   </div>
-                  <div className="min-w-0">
-                    <label className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                      <CreditCardIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                      Customer Current Balance:
-                    </label>
-                    <div
-                    className={`px-3 py-2.5 bg-white dark:bg-slate-900/40 border-2 rounded-xl text-xs sm:text-sm font-semibold tabular-nums ${
-                      (customerData.billing.balance ?? 0) < 0
-                        ? 'border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 font-bold'
-                        : 'border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-400'
-                    }`}
-                  >
-                    ৳{(customerData.billing.balance ?? 0).toLocaleString('en-BD')}
-                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-1 gap-2.5 sm:gap-0 min-w-0">
+                    <div className="min-w-0">
+                      <label className="flex items-center gap-1.5 text-[11px] sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+                        <CreditCardIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <span className="sm:hidden truncate">Customer Bal:</span>
+                        <span className="hidden sm:inline">Customer Current Balance:</span>
+                      </label>
+                      <div
+                        className={`px-2.5 sm:px-3 py-1.5 min-h-[38px] sm:min-h-[40px] flex items-center bg-white dark:bg-slate-900/40 border rounded-xl text-xs sm:text-sm font-semibold tabular-nums ${
+                          (customerData.billing.balance ?? 0) < 0
+                            ? 'border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 font-bold'
+                            : 'border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-400'
+                        }`}
+                      >
+                        ৳{(customerData.billing.balance ?? 0).toLocaleString('en-BD')}
+                      </div>
+                    </div>
+                    <div className="sm:hidden min-w-0">
+                      <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+                        <ChartBarIcon className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                        My Price:
+                      </label>
+                      <div className="px-2.5 py-1.5 min-h-[38px] flex items-center bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-xl text-xs font-bold text-amber-700 dark:text-amber-400 tabular-nums">
+                        ৳{renewBillAmount.toLocaleString('en-BD')}
+                      </div>
+                    </div>
                   </div>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4 p-3.5 sm:p-4 pt-3.5 border-t border-slate-200 dark:border-slate-700">
-                  <div className="min-w-0">
-                    <label className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 px-2.5 pb-2.5 pt-2 sm:px-3.5 sm:pb-3.5 sm:pt-2.5 border-t border-slate-200 dark:border-slate-700">
+                  <div className="hidden sm:block min-w-0">
+                    <label className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1">
                       <ChartBarIcon className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
                       My Price:
                     </label>
-                    <div className="px-3 py-2.5 bg-gradient-to-r from-amber-50 to-orange-50 dark:from-amber-900/20 dark:to-orange-900/20 border-2 border-amber-200 dark:border-amber-800 rounded-xl text-xs sm:text-sm font-bold text-amber-700 dark:text-amber-400 tabular-nums">
+                    <div className="px-3 py-2 min-h-[40px] flex items-center bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-xl text-xs sm:text-sm font-bold text-amber-700 dark:text-amber-400 tabular-nums">
                       ৳{renewBillAmount.toLocaleString('en-BD')}
                     </div>
                   </div>
                   <div className="min-w-0">
-                    <label className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                      <DocumentTextIcon className="w-4 h-4 text-slate-600 dark:text-slate-400 shrink-0" />
+                    <label className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      <DocumentTextIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-600 dark:text-slate-400 shrink-0" />
                       Remark:
                     </label>
                     <div className="relative">
                       <input
                         type="text"
                         placeholder="Enter remark (optional)"
-                        className="w-full px-3 py-2.5 pl-9 rounded-xl border-2 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm transition-all"
+                        className="w-full min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 py-1.5 pl-8 sm:pl-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-base sm:text-sm transition-all"
                       />
                       <DocumentTextIcon className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
                     </div>
@@ -2843,93 +2845,85 @@ export default function CustomerDetailPage() {
               </div>
 
               {/* Options */}
-              <div className="bg-gradient-to-br from-slate-50 to-indigo-50/30 dark:from-slate-900/50 dark:to-indigo-900/10 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm p-3 sm:p-4">
-                <div className="space-y-2.5">
+              <div className="bg-slate-50 dark:bg-slate-900/50 rounded-xl border border-slate-200 dark:border-slate-700 p-2 sm:p-3">
+                <div className="space-y-1">
                   {showRenewAsReseller && (
-                    <div className="space-y-1">
-                      <label className="flex items-center gap-2.5 cursor-pointer group p-2 rounded-lg hover:bg-white/50 dark:hover:bg-slate-800/50 transition-all">
-                        <div className="relative">
-                          <input
-                            type="checkbox"
-                            checked={renewForm.renew_as_reseller}
-                            onChange={(e) => setRenewForm((prev) => ({ ...prev, renew_as_reseller: e.target.checked }))}
-                            className="w-4 h-4 text-indigo-600 bg-white border-2 border-slate-300 dark:border-slate-600 rounded focus:ring-2 focus:ring-indigo-500 focus:ring-offset-0 checked:bg-indigo-600 checked:border-indigo-600 dark:bg-slate-800 dark:checked:bg-indigo-500 dark:checked:border-indigo-500 transition-all duration-200 cursor-pointer"
-                          />
-                        </div>
-                        <div className="flex items-center gap-2 flex-1">
-                          <UserIcon className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                          <span className="text-sm font-medium text-slate-700 dark:text-slate-300 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
+                    <div className="space-y-0.5">
+                      <label className="flex items-center gap-2 cursor-pointer group px-2 py-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-800/60 transition-colors">
+                        <input
+                          type="checkbox"
+                          checked={renewForm.renew_as_reseller}
+                          onChange={(e) => setRenewForm((prev) => ({ ...prev, renew_as_reseller: e.target.checked }))}
+                          className="w-4 h-4 text-blue-600 bg-white border border-slate-300 dark:border-slate-600 rounded focus:ring-2 focus:ring-blue-500/30 checked:bg-blue-600 checked:border-blue-600 dark:bg-slate-800 cursor-pointer shrink-0"
+                        />
+                        <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                          <UserIcon className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                          <span className="text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors truncate">
                             Renew As Reseller {connectedResellerName ? `(${connectedResellerName})` : ''} ?
                           </span>
                         </div>
                       </label>
                       {renewForm.renew_as_reseller && (
-                        <p className="text-xs text-indigo-600 dark:text-indigo-400 pl-8 font-medium">
+                        <p className="text-[11px] sm:text-xs text-blue-600 dark:text-blue-400 pl-8 font-medium">
                           Bill amount will be deducted directly from {connectedResellerName}&apos;s account balance.
                         </p>
                       )}
                     </div>
                   )}
                   {(customerData.billing.balance ?? 0) !== 0 && (
-                    <label className="flex items-center gap-2.5 cursor-pointer group p-2 rounded-lg hover:bg-white/50 dark:hover:bg-slate-800/50 transition-all" title="Use customer balance first; shortfall will be deducted from your (logged-in) balance.">
-                      <div className="relative">
-                        <input
-                          type="checkbox"
-                          checked={renewForm.pay_from_customer_balance}
-                          onChange={(e) => setRenewForm((prev) => ({ ...prev, pay_from_customer_balance: e.target.checked }))}
-                          className="w-4 h-4 text-indigo-600 bg-white border-2 border-slate-300 dark:border-slate-600 rounded focus:ring-2 focus:ring-indigo-500 focus:ring-offset-0 checked:bg-indigo-600 checked:border-indigo-600 dark:bg-slate-800 dark:checked:bg-indigo-500 dark:checked:border-indigo-500 transition-all duration-200 cursor-pointer"
-                        />
-                      </div>
-                      <div className="flex items-center gap-2 flex-1">
-                        <span className="text-sm font-medium text-slate-700 dark:text-slate-300 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">Pay from balance (customer + your balance for shortfall)</span>
-                      </div>
+                    <label className="flex items-center gap-2 cursor-pointer group px-2 py-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-800/60 transition-colors" title="Use customer balance first; shortfall will be deducted from your (logged-in) balance.">
+                      <input
+                        type="checkbox"
+                        checked={renewForm.pay_from_customer_balance}
+                        onChange={(e) => setRenewForm((prev) => ({ ...prev, pay_from_customer_balance: e.target.checked }))}
+                        className="w-4 h-4 text-blue-600 bg-white border border-slate-300 dark:border-slate-600 rounded focus:ring-2 focus:ring-blue-500/30 checked:bg-blue-600 checked:border-blue-600 dark:bg-slate-800 cursor-pointer shrink-0"
+                      />
+                      <span className="text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+                        Pay from balance (customer + your balance for shortfall)
+                      </span>
                     </label>
                   )}
                   {/* Credit / Due Renewal Option */}
-                  <div className="space-y-1">
-                    <label className={`flex items-center gap-2.5 cursor-pointer group p-2.5 rounded-xl border transition-all ${
+                  <div className="space-y-0.5">
+                    <label className={`flex items-center gap-2 cursor-pointer group px-2 py-1.5 rounded-lg border transition-colors ${
                       renewForm.is_credit_due
-                        ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-300 dark:border-amber-700/60 shadow-xs'
-                        : 'border-transparent hover:bg-white/60 dark:hover:bg-slate-800/60'
+                        ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-300 dark:border-amber-700/60'
+                        : 'border-transparent hover:bg-white dark:hover:bg-slate-800/60'
                     }`}>
-                      <div className="relative">
-                        <input
-                          type="checkbox"
-                          checked={renewForm.is_credit_due}
-                          onChange={(e) => setRenewForm((prev) => ({ ...prev, is_credit_due: e.target.checked }))}
-                          className="w-4 h-4 text-amber-600 bg-white border-2 border-slate-300 dark:border-slate-600 rounded focus:ring-2 focus:ring-amber-500 focus:ring-offset-0 checked:bg-amber-600 checked:border-amber-600 dark:bg-slate-800 dark:checked:bg-amber-500 dark:checked:border-amber-500 transition-all duration-200 cursor-pointer"
-                        />
-                      </div>
-                      <div className="flex items-center gap-2 flex-1">
-                        <BanknotesIcon className={`w-4 h-4 ${renewForm.is_credit_due ? 'text-amber-600 dark:text-amber-400' : 'text-slate-500 dark:text-slate-400'}`} />
-                        <span className={`text-sm font-semibold ${renewForm.is_credit_due ? 'text-amber-900 dark:text-amber-300' : 'text-slate-700 dark:text-slate-300'}`}>
+                      <input
+                        type="checkbox"
+                        checked={renewForm.is_credit_due}
+                        onChange={(e) => setRenewForm((prev) => ({ ...prev, is_credit_due: e.target.checked }))}
+                        className="w-4 h-4 text-amber-600 bg-white border border-slate-300 dark:border-slate-600 rounded focus:ring-2 focus:ring-amber-500/30 checked:bg-amber-600 checked:border-amber-600 dark:bg-slate-800 cursor-pointer shrink-0"
+                      />
+                      <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                        <BanknotesIcon className={`w-4 h-4 shrink-0 ${renewForm.is_credit_due ? 'text-amber-600 dark:text-amber-400' : 'text-slate-500 dark:text-slate-400'}`} />
+                        <span className={`text-xs sm:text-sm font-semibold ${renewForm.is_credit_due ? 'text-amber-900 dark:text-amber-300' : 'text-slate-700 dark:text-slate-300'}`}>
                           Credit / Due Renewal
                         </span>
-                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                        <span className="text-[10px] sm:text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
                           Due
                         </span>
                       </div>
                     </label>
                     {renewForm.is_credit_due && (
-                      <p className="text-xs text-amber-700 dark:text-amber-400 pl-8 font-medium leading-relaxed tabular-nums">
+                      <p className="text-[11px] sm:text-xs text-amber-700 dark:text-amber-400 pl-8 font-medium leading-snug tabular-nums">
                         The customer will pay this bill later. The due amount (-৳{renewBillAmount.toLocaleString('en-BD')}) will be added to the customer&apos;s balance, and the package cost will be deducted from your wallet as usual.
                       </p>
                     )}
                   </div>
 
                   {canSendSms && isSmsEnabled && (
-                  <label className="flex items-center gap-2.5 cursor-pointer group p-2 rounded-lg hover:bg-white/50 dark:hover:bg-slate-800/50 transition-all">
-                    <div className="relative">
-                      <input
-                        type="checkbox"
-                        checked={renewForm.send_sms}
-                        onChange={(e) => setRenewForm((prev) => ({ ...prev, send_sms: e.target.checked }))}
-                        className="w-4 h-4 text-indigo-600 bg-white border-2 border-slate-300 dark:border-slate-600 rounded focus:ring-2 focus:ring-indigo-500 focus:ring-offset-0 checked:bg-indigo-600 checked:border-indigo-600 dark:bg-slate-800 dark:checked:bg-indigo-500 dark:checked:border-indigo-500 transition-all duration-200 cursor-pointer"
-                      />
-                    </div>
-                    <div className="flex items-center gap-2 flex-1">
-                      <DevicePhoneMobileIcon className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                      <span className="text-sm font-medium text-slate-700 dark:text-slate-300 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">Send SMS ?</span>
+                  <label className="flex items-center gap-2 cursor-pointer group px-2 py-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-800/60 transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={renewForm.send_sms}
+                      onChange={(e) => setRenewForm((prev) => ({ ...prev, send_sms: e.target.checked }))}
+                      className="w-4 h-4 text-blue-600 bg-white border border-slate-300 dark:border-slate-600 rounded focus:ring-2 focus:ring-blue-500/30 checked:bg-blue-600 checked:border-blue-600 dark:bg-slate-800 cursor-pointer shrink-0"
+                    />
+                    <div className="flex items-center gap-1.5 flex-1">
+                      <DevicePhoneMobileIcon className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                      <span className="text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">Send SMS ?</span>
                     </div>
                   </label>
                   )}
@@ -2939,12 +2933,12 @@ export default function CustomerDetailPage() {
             </div>
 
             {/* Sticky Actions Footer */}
-            <div className="shrink-0 flex flex-col-reverse sm:flex-row gap-2.5 px-4 sm:px-6 py-3.5 sm:py-4 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
+            <div className="shrink-0 grid grid-cols-2 sm:flex sm:flex-row gap-2.5 px-3 sm:px-5 py-2.5 sm:py-3.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
               <button
                 type="button"
                 onClick={() => setIsRenewModalOpen(false)}
                 disabled={isRenewing}
-                className="flex-1 px-4 py-2.5 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-300 rounded-xl font-semibold transition-all disabled:opacity-50 flex items-center justify-center gap-2 text-sm"
+                className="flex-1 min-h-[40px] px-4 py-2 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-300 rounded-xl font-semibold transition-colors disabled:opacity-50 flex items-center justify-center gap-2 text-sm whitespace-nowrap"
               >
                 <XMarkIcon className="w-4 h-4" />
                 Cancel
@@ -2953,7 +2947,7 @@ export default function CustomerDetailPage() {
                 type="button"
                 onClick={handleRenew}
                 disabled={isRenewing || !renewForm.plan_id}
-                className="flex-1 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-semibold transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-sm hover:shadow flex items-center justify-center gap-2 text-sm"
+                className="flex-1 min-h-[40px] px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-sm flex items-center justify-center gap-2 text-sm whitespace-nowrap"
               >
                 {isRenewing ? (
                   <>
@@ -2969,80 +2963,100 @@ export default function CustomerDetailPage() {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
       {/* Migration Modal */}
-      {isChangePackageModalOpen && customerData && id && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-4 md:p-6">
-          <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto flex flex-col">
-            <div className="sticky top-0 bg-gradient-to-r from-orange-500 to-red-600 dark:from-orange-600 dark:to-red-700 px-4 py-4 flex items-center justify-between z-10">
-              <div className="flex items-center gap-2.5">
-                <div className="p-1.5 bg-white/20 rounded-lg backdrop-blur-sm">
-                  <DocumentTextIcon className="w-5 h-5 text-white" />
+      {isChangePackageModalOpen && customerData && id && typeof document !== 'undefined' && createPortal(
+        <div
+          className="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center z-[100] p-0 sm:p-4 md:p-6"
+          onClick={() => !isChangingPackage && setIsChangePackageModalOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white dark:bg-slate-800 rounded-t-3xl sm:rounded-2xl shadow-2xl max-w-md w-full max-h-[94dvh] sm:max-h-[92dvh] overflow-hidden flex flex-col border border-slate-200 dark:border-slate-700 min-w-0"
+          >
+            {/* Clean Flat Header */}
+            <div className="shrink-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-700 px-4 sm:px-5 py-2.5 sm:py-3.5 flex items-center justify-between z-10 rounded-t-3xl sm:rounded-t-2xl">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="p-1.5 bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 rounded-lg shrink-0">
+                  <DocumentTextIcon className="w-5 h-5" />
                 </div>
-                <h2 className="text-lg font-bold text-white">Migration</h2>
+                <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 truncate">Migrate Plan</h2>
               </div>
               <button
+                type="button"
                 onClick={() => setIsChangePackageModalOpen(false)}
                 disabled={isChangingPackage}
-                className="text-white/90 hover:text-white hover:bg-white/20 transition-all duration-200 p-1.5 rounded-lg disabled:opacity-50"
+                aria-label="Close migrate plan modal"
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors p-1.5 min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg disabled:opacity-50 shrink-0"
               >
                 <XMarkIcon className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-4 space-y-4 overflow-y-auto">
-              <p className="text-sm text-slate-600 dark:text-slate-400">
-                Current package: <span className="font-semibold text-slate-800 dark:text-slate-200">{customerData.service.packageName || '—'}</span>
-              </p>
+
+            {/* Body */}
+            <div className="p-3 sm:p-4 space-y-2.5 sm:space-y-3 overflow-y-auto flex-1 min-h-0 min-w-0 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+              <div className="bg-slate-50 dark:bg-slate-900/50 rounded-xl border border-slate-200 dark:border-slate-700 p-2.5 sm:p-3 flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-500 dark:text-slate-400 shrink-0">Current Package</span>
+                <span className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200 truncate">
+                  {customerData.service.packageName || '—'}
+                </span>
+              </div>
+
               <div>
-                <label className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
-                  <WifiIcon className="w-4 h-4 text-orange-600 dark:text-orange-400" />
+                <label className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <WifiIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-blue-600 dark:text-blue-400 shrink-0" />
                   New Package <span className="text-red-500">*</span>
                 </label>
                 {isLoadingChangePackagePackages ? (
-                  <div className="flex items-center gap-2 text-sm text-slate-500">
-                    <div className="w-4 h-4 border-2 border-orange-500 border-t-transparent rounded-full animate-spin" />
+                  <div className="flex items-center gap-2 text-sm text-slate-500 py-1.5">
+                    <div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
                     Loading packages...
                   </div>
                 ) : (
-                  <div className="flex gap-2">
-                    <select
-                      value={changePackageForm.plan_id}
-                      onChange={(e) => {
-                        const selectedPackage = changePackagePackages.find((pkg) => pkg.id === e.target.value);
-                        setChangePackageForm((prev) => ({
-                          ...prev,
-                          plan_id: e.target.value,
-                          plan_price: selectedPackage?.price ?? 0,
-                        }));
-                      }}
-                      className="w-full px-3 py-2.5 rounded-lg border-2 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-orange-500 focus:border-orange-500 text-sm"
-                    >
-                      <option value="">Select Package</option>
-                      {changePackagePackages.length === 0 ? (
-                        <option value="" disabled>No packages available</option>
-                      ) : (
-                        changePackagePackages
-                          .filter((pkg) => pkg.id)
-                          .map((pkg) => {
-                            const isCurrentPkg = getActivePlanId(changePackagePackages) === String(pkg.id);
-                            return (
-                              <option key={pkg.id} value={pkg.id}>
-                                {pkg.name}{pkg.serverName ? ` (${pkg.serverName})` : ''} {isCurrentPkg ? '(Current)' : ''} — ৳{pkg.price ?? 0}
-                              </option>
-                            );
-                          })
-                      )}
-                    </select>
+                  <div className="flex gap-2 min-w-0">
+                    <div className="relative flex-1 min-w-0">
+                      <select
+                        value={changePackageForm.plan_id}
+                        onChange={(e) => {
+                          const selectedPackage = changePackagePackages.find((pkg) => pkg.id === e.target.value);
+                          setChangePackageForm((prev) => ({
+                            ...prev,
+                            plan_id: e.target.value,
+                            plan_price: selectedPackage?.price ?? 0,
+                          }));
+                        }}
+                        className="w-full min-w-0 min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 py-1.5 pl-8 sm:pl-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-base sm:text-sm appearance-none bg-[url('data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%232563eb%22%20stroke-width%3D%222%22%3E%3Cpath%20d%3D%22m6%209%206%206%206-6%22/%3E%3C/svg%3E')] bg-no-repeat bg-[position:right_0.6rem_center] bg-[length:16px_16px] pr-7 transition-all truncate"
+                      >
+                        <option value="">Select Package</option>
+                        {changePackagePackages.length === 0 ? (
+                          <option value="" disabled>No packages available</option>
+                        ) : (
+                          changePackagePackages
+                            .filter((pkg) => pkg.id)
+                            .map((pkg) => {
+                              const isCurrentPkg = getActivePlanId(changePackagePackages) === String(pkg.id);
+                              return (
+                                <option key={pkg.id} value={pkg.id}>
+                                  {pkg.name}{pkg.serverName ? ` (${pkg.serverName})` : ''} {isCurrentPkg ? '(Current)' : ''} — ৳{pkg.price ?? 0}
+                                </option>
+                              );
+                            })
+                        )}
+                      </select>
+                      <WifiIcon className="absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-blue-600 dark:text-blue-400 pointer-events-none" />
+                    </div>
                     {changePackageForm.plan_price > 0 && (
-                      <div className="px-3 py-2 bg-gradient-to-r from-orange-500 to-red-600 text-white rounded-lg text-sm font-bold min-w-[70px] text-center">
+                      <div className="px-2.5 sm:px-3 py-1.5 bg-blue-600 text-white rounded-xl text-xs sm:text-sm font-bold shrink-0 text-center tabular-nums flex items-center justify-center">
                         ৳{changePackageForm.plan_price}
                       </div>
                     )}
                   </div>
                 )}
               </div>
+
               {(() => {
                 const selectedPkg = changePackagePackages.find((pkg) => pkg.id === changePackageForm.plan_id);
                 const oldPrice = Number(customerData.billing.planPrice || 0);
@@ -3058,252 +3072,299 @@ export default function CustomerDetailPage() {
                 const rawDiff = priceDiff > 0 ? (priceDiff / 30) * remDays : 0;
                 const estCharge = rawDiff > 0 ? (rawDiff < 1 ? Math.max(1, Math.round(rawDiff * 100) / 100) : Math.round(rawDiff)) : 0;
                 return (
-                  <div className="rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/30 p-3 text-xs space-y-1">
-                    <div className="flex items-center justify-between font-semibold text-amber-900 dark:text-amber-300">
+                  <div className="rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/30 p-2.5 sm:p-3 text-xs space-y-1">
+                    <div className="flex items-center justify-between gap-2 font-semibold text-amber-900 dark:text-amber-300">
                       <span>Remaining Validity: {remDays} day(s)</span>
                       {estCharge > 0 ? (
-                        <span className="font-bold text-amber-700 dark:text-amber-200">Est. Upgrade Charge: ৳{estCharge.toLocaleString('en-BD')}</span>
+                        <span className="font-bold text-amber-700 dark:text-amber-200 tabular-nums">Charge: ৳{estCharge.toLocaleString('en-BD')}</span>
                       ) : (
                         <span className="text-emerald-700 dark:text-emerald-400">No extra charge (৳0)</span>
                       )}
                     </div>
-                    <p className="text-amber-700/90 dark:text-amber-300/80">
+                    <p className="text-[11px] sm:text-xs text-amber-700/90 dark:text-amber-300/80 leading-snug">
                       Expiry date stays unchanged and the router profile syncs immediately. Full ৳{newPrice.toLocaleString('en-BD')} applies from next renewal.
                     </p>
                   </div>
                 );
               })()}
-              <div className="flex gap-2 pt-2 border-t border-slate-200 dark:border-slate-700">
-                <button
-                  onClick={() => setIsChangePackageModalOpen(false)}
-                  disabled={isChangingPackage}
-                  className="flex-1 px-3 py-2.5 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-300 rounded-xl font-semibold text-sm disabled:opacity-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={handleChangePackage}
-                  disabled={isChangingPackage || !changePackageForm.plan_id || isLoadingChangePackagePackages}
-                  className="flex-1 px-3 py-2.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-semibold text-sm disabled:opacity-50 disabled:cursor-not-allowed shadow-sm hover:shadow flex items-center justify-center gap-2"
-                >
-                  {isChangingPackage ? (
-                    <>
-                      <ArrowPathIcon className="w-4 h-4 animate-spin" />
-                      Migrating...
-                    </>
-                  ) : (
-                    'Migration'
-                  )}
-                </button>
-              </div>
+            </div>
+
+            {/* Sticky Footer */}
+            <div className="shrink-0 grid grid-cols-2 sm:flex sm:flex-row gap-2.5 px-3 sm:px-5 py-2.5 sm:py-3.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
+              <button
+                type="button"
+                onClick={() => setIsChangePackageModalOpen(false)}
+                disabled={isChangingPackage}
+                className="flex-1 min-h-[40px] px-4 py-2 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-300 rounded-xl font-semibold transition-colors disabled:opacity-50 flex items-center justify-center gap-2 text-sm whitespace-nowrap"
+              >
+                <XMarkIcon className="w-4 h-4" />
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleChangePackage}
+                disabled={isChangingPackage || !changePackageForm.plan_id || isLoadingChangePackagePackages}
+                className="flex-1 min-h-[40px] px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-sm flex items-center justify-center gap-2 text-sm whitespace-nowrap"
+              >
+                {isChangingPackage ? (
+                  <>
+                    <ArrowPathIcon className="w-4 h-4 animate-spin" />
+                    Migrating...
+                  </>
+                ) : (
+                  'Migrate Plan'
+                )}
+              </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Cash Received Modal */}
-      {isCashReceivedModalOpen && id && customerData && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4 sm:p-5 md:p-6">
-          <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto border border-sky-200/80 dark:border-slate-600">
-            <div className="sticky top-0 bg-gradient-to-r from-sky-500 to-teal-600 dark:from-sky-600 dark:to-teal-700 px-5 py-4 sm:px-6 sm:py-5 flex items-center justify-between z-10 rounded-t-2xl">
-              <div className="flex items-center gap-2.5">
-                <div className="p-1.5 bg-white/20 rounded-lg backdrop-blur-sm">
-                  <BanknotesIcon className="w-5 h-5 text-white" />
+      {isCashReceivedModalOpen && id && customerData && typeof document !== 'undefined' && createPortal(
+        <div
+          className="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center z-[100] p-0 sm:p-4 md:p-6"
+          onClick={() => {
+            if (!isSubmittingCashReceived) {
+              setIsCashReceivedModalOpen(false);
+              setCashReceivedForm({ amount: '', notes: '', receivedByUserId: '', receivedByRole: '', sendSms: true });
+            }
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white dark:bg-slate-800 rounded-t-3xl sm:rounded-2xl shadow-2xl max-w-lg w-full max-h-[94dvh] sm:max-h-[92dvh] overflow-hidden flex flex-col border border-slate-200 dark:border-slate-700 min-w-0"
+          >
+            {/* Clean Flat Header */}
+            <div className="shrink-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-700 px-4 sm:px-5 py-2.5 sm:py-3.5 flex items-center justify-between z-10 rounded-t-3xl sm:rounded-t-2xl">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="p-1.5 bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 rounded-lg shrink-0">
+                  <BanknotesIcon className="w-5 h-5" />
                 </div>
-                <h2 className="text-lg font-bold text-white">Collect Cash (Due Payment)</h2>
+                <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 truncate">Collect Cash</h2>
               </div>
               <button
+                type="button"
                 onClick={() => {
                   setIsCashReceivedModalOpen(false);
                   setCashReceivedForm({ amount: '', notes: '', receivedByUserId: '', receivedByRole: '', sendSms: true });
                 }}
                 disabled={isSubmittingCashReceived}
-                className="text-white/90 hover:text-white hover:bg-white/20 transition-all duration-200 p-1.5 rounded-lg disabled:opacity-50"
-              >
-                <XMarkIcon className="w-5 h-5 text-white" />
-              </button>
-            </div>
-            <div className="p-5 sm:p-6 space-y-4 overflow-y-auto max-h-[calc(100vh-12rem)]">
-              {/* Read-only: Customer Name */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">Customer Name</label>
-                <div className="px-3 py-2.5 rounded-lg bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-600 text-slate-800 dark:text-slate-200 text-sm font-medium">
-                  {customerData.customer.fullName || '—'}
-                </div>
-              </div>
-              {/* Read-only: Current Balance */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">Current Balance</label>
-                <div
-                  className={`px-3 py-2.5 rounded-lg bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-600 text-sm font-bold ${
-                    (customerData.billing.balance ?? 0) < 0 ? 'text-red-600 dark:text-red-400' : 'text-slate-800 dark:text-slate-200'
-                  }`}
-                >
-                  {formatCurrencyBDT(customerData.billing.balance ?? 0) || '৳0'}
-                </div>
-              </div>
-              {/* Required: Amount */}
-              <div>
-                <label className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
-                  <CreditCardIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                  Amount (৳) <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  placeholder="Enter amount"
-                  value={cashReceivedForm.amount}
-                  onChange={(e) => setCashReceivedForm((prev) => ({ ...prev, amount: e.target.value }))}
-                  className="w-full px-3 py-2.5 rounded-lg border-2 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 text-sm"
-                />
-              </div>
-              {/* Required: Received By */}
-              <div>
-                <label className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
-                  <UserIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                  Received By <span className="text-red-500">*</span>
-                </label>
-                {isLoadingReceivedBy ? (
-                  <div className="px-3 py-2.5 rounded-lg bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-600 text-slate-500 text-sm">Loading...</div>
-                ) : (
-                  <select
-                    value={cashReceivedForm.receivedByUserId}
-                    onChange={(e) => {
-                      const opt = receivedByOptions.find((o) => o.userId === e.target.value);
-                      setCashReceivedForm((prev) => ({
-                        ...prev,
-                        receivedByUserId: e.target.value,
-                        receivedByRole: opt?.roleCode ?? '',
-                      }));
-                    }}
-                    required
-                    className="w-full px-3 py-2.5 rounded-lg border-2 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 text-sm appearance-none bg-[url('data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%230d9488%22%20stroke-width%3D%222%22%3E%3Cpath%20d%3D%22m6%209%206%206%206-6%22/%3E%3C/svg%3E')] bg-no-repeat bg-right-2 bg-[length:18px_18px] pr-9"
-                  >
-                    <option value="">Select received by / collector...</option>
-                    {receivedByOptions.map((opt) => (
-                      <option key={opt.userId} value={opt.userId}>
-                        {opt.fullName}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </div>
-              {/* Notes */}
-              <div>
-                <label className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
-                  <DocumentTextIcon className="w-4 h-4 text-slate-500" />
-                  Notes
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Monthly bill payment"
-                  value={cashReceivedForm.notes}
-                  onChange={(e) => setCashReceivedForm((prev) => ({ ...prev, notes: e.target.value }))}
-                  className="w-full px-3 py-2.5 rounded-lg border-2 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 text-sm"
-                />
-              </div>
-              {/* Send SMS checkbox */}
-              {canSendSms && isSmsEnabled && (
-              <label className="flex items-center gap-2.5 cursor-pointer p-2.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
-                <input
-                  type="checkbox"
-                  checked={cashReceivedForm.sendSms}
-                  onChange={(e) => setCashReceivedForm((prev) => ({ ...prev, sendSms: e.target.checked }))}
-                  className="w-4 h-4 text-emerald-600 bg-white border-2 border-slate-300 dark:border-slate-600 rounded focus:ring-2 focus:ring-emerald-500 cursor-pointer"
-                />
-                <span className="text-sm font-medium text-slate-700 dark:text-slate-300">Send SMS notification</span>
-              </label>
-              )}
-              <div className="flex gap-2 pt-4 pb-1 border-t border-slate-200 dark:border-slate-700 mt-2">
-                <button
-                  onClick={() => {
-                    setIsCashReceivedModalOpen(false);
-                    setCashReceivedForm({ amount: '', notes: '', receivedByUserId: '', receivedByRole: '', sendSms: true });
-                  }}
-                  disabled={isSubmittingCashReceived}
-                  className="flex-1 px-3 py-2.5 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-300 rounded-xl font-semibold transition-all disabled:opacity-50 flex items-center justify-center gap-2 text-sm"
-                >
-                  <XMarkIcon className="w-4 h-4" />
-                  Cancel
-                </button>
-                <button
-                  onClick={handleRecordCashReceived}
-                  disabled={
-                    isSubmittingCashReceived ||
-                    !cashReceivedForm.amount ||
-                    parseFloat(cashReceivedForm.amount) <= 0 ||
-                    !cashReceivedForm.receivedByUserId?.trim()
-                  }
-                  className="flex-1 px-3 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-semibold transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-sm hover:shadow flex items-center justify-center gap-2 text-sm"
-                >
-                  {isSubmittingCashReceived ? (
-                    <>
-                      <ArrowPathIcon className="w-4 h-4 animate-spin" />
-                      Saving...
-                    </>
-                  ) : (
-                    <>
-                      <BanknotesIcon className="w-4 h-4" />
-                      Record Cash
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-      {/* Customer Prepaid Wallet Top-Up Modal */}
-      {isWalletTopupModalOpen && id && customerData && createPortal(
-        <div
-          className="fixed inset-0 z-[10000] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => !isSubmittingWalletTopup && setIsWalletTopupModalOpen(false)}
-        >
-          <div
-            className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200 dark:border-slate-800"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="bg-gradient-to-r from-violet-600 via-indigo-600 to-blue-600 px-5 py-4 flex items-center justify-between text-white">
-              <div>
-                <h2 className="text-base sm:text-lg font-bold">Customer Wallet Top-Up</h2>
-                <p className="text-xs text-violet-100/90 mt-0.5">
-                  Advance prepaid balance for automatic monthly renewal
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => !isSubmittingWalletTopup && setIsWalletTopupModalOpen(false)}
-                className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center text-white transition-colors"
+                aria-label="Close collect cash modal"
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors p-1.5 min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg disabled:opacity-50 shrink-0"
               >
                 <XMarkIcon className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-5 sm:p-6 space-y-4">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
-                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase block">Prepaid Wallet</span>
-                  <span className="text-base font-mono font-bold text-violet-600 dark:text-violet-400">
+
+            {/* Body */}
+            <div className="p-3 sm:p-4 space-y-2.5 sm:space-y-3 overflow-y-auto flex-1 min-h-0 min-w-0 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+              {/* Read-only Summary: Customer Name + Current Balance */}
+              <div className="bg-slate-50 dark:bg-slate-900/50 rounded-xl border border-slate-200 dark:border-slate-700 grid grid-cols-2 gap-2.5 sm:gap-4 p-2.5 sm:p-3">
+                <div className="min-w-0">
+                  <p className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 mb-0.5">Customer Name</p>
+                  <p className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200 truncate">
+                    {customerData.customer.fullName || '—'}
+                  </p>
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 mb-0.5">Current Balance</p>
+                  <p
+                    className={`text-xs sm:text-sm font-bold tabular-nums truncate ${
+                      (customerData.billing.balance ?? 0) < 0 ? 'text-red-600 dark:text-red-400' : 'text-emerald-700 dark:text-emerald-400'
+                    }`}
+                  >
+                    {formatCurrencyBDT(customerData.billing.balance ?? 0) || '৳0'}
+                  </p>
+                </div>
+              </div>
+
+              {/* Amount & Received By side by side */}
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+                <div className="min-w-0">
+                  <label className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    <CreditCardIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                    <span className="truncate">Amount (৳)</span> <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    placeholder="Enter amount"
+                    value={cashReceivedForm.amount}
+                    onChange={(e) => setCashReceivedForm((prev) => ({ ...prev, amount: e.target.value }))}
+                    className="w-full min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-base sm:text-sm tabular-nums"
+                  />
+                </div>
+
+                <div className="min-w-0">
+                  <label className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    <UserIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                    <span className="truncate">Received By</span> <span className="text-red-500">*</span>
+                  </label>
+                  {isLoadingReceivedBy ? (
+                    <div className="min-h-[38px] sm:min-h-[40px] px-2.5 flex items-center rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-500 text-xs sm:text-sm">Loading...</div>
+                  ) : (
+                    <select
+                      value={cashReceivedForm.receivedByUserId}
+                      onChange={(e) => {
+                        const opt = receivedByOptions.find((o) => o.userId === e.target.value);
+                        setCashReceivedForm((prev) => ({
+                          ...prev,
+                          receivedByUserId: e.target.value,
+                          receivedByRole: opt?.roleCode ?? '',
+                        }));
+                      }}
+                      required
+                      className="w-full min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-base sm:text-sm appearance-none bg-[url('data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%232563eb%22%20stroke-width%3D%222%22%3E%3Cpath%20d%3D%22m6%209%206%206%206-6%22/%3E%3C/svg%3E')] bg-no-repeat bg-[position:right_0.6rem_center] bg-[length:16px_16px] pr-7 truncate"
+                    >
+                      <option value="">Select collector...</option>
+                      {receivedByOptions.map((opt) => (
+                        <option key={opt.userId} value={opt.userId}>
+                          {opt.fullName}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              </div>
+
+              {/* Notes */}
+              <div>
+                <label className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <DocumentTextIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-500 shrink-0" />
+                  Notes
+                </label>
+                <div className="relative">
+                  <input
+                    type="text"
+                    placeholder="e.g. Monthly bill payment"
+                    value={cashReceivedForm.notes}
+                    onChange={(e) => setCashReceivedForm((prev) => ({ ...prev, notes: e.target.value }))}
+                    className="w-full min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 py-1.5 pl-8 sm:pl-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-base sm:text-sm"
+                  />
+                  <DocumentTextIcon className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                </div>
+              </div>
+
+              {/* Send SMS checkbox */}
+              {canSendSms && isSmsEnabled && (
+                <div className="bg-slate-50 dark:bg-slate-900/50 rounded-xl border border-slate-200 dark:border-slate-700 p-2 sm:p-2.5">
+                  <label className="flex items-center gap-2 cursor-pointer px-1.5 py-1 rounded-lg hover:bg-white dark:hover:bg-slate-800/60 transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={cashReceivedForm.sendSms}
+                      onChange={(e) => setCashReceivedForm((prev) => ({ ...prev, sendSms: e.target.checked }))}
+                      className="w-4 h-4 text-blue-600 bg-white border border-slate-300 dark:border-slate-600 rounded focus:ring-2 focus:ring-blue-500/30 checked:bg-blue-600 checked:border-blue-600 dark:bg-slate-800 cursor-pointer shrink-0"
+                    />
+                    <DevicePhoneMobileIcon className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                    <span className="text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300">Send SMS notification</span>
+                  </label>
+                </div>
+              )}
+            </div>
+
+            {/* Sticky Footer */}
+            <div className="shrink-0 grid grid-cols-2 sm:flex sm:flex-row gap-2.5 px-3 sm:px-5 py-2.5 sm:py-3.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsCashReceivedModalOpen(false);
+                  setCashReceivedForm({ amount: '', notes: '', receivedByUserId: '', receivedByRole: '', sendSms: true });
+                }}
+                disabled={isSubmittingCashReceived}
+                className="flex-1 min-h-[40px] px-4 py-2 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-300 rounded-xl font-semibold transition-colors disabled:opacity-50 flex items-center justify-center gap-2 text-sm whitespace-nowrap"
+              >
+                <XMarkIcon className="w-4 h-4" />
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleRecordCashReceived}
+                disabled={
+                  isSubmittingCashReceived ||
+                  !cashReceivedForm.amount ||
+                  parseFloat(cashReceivedForm.amount) <= 0 ||
+                  !cashReceivedForm.receivedByUserId?.trim()
+                }
+                className="flex-1 min-h-[40px] px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-sm flex items-center justify-center gap-2 text-sm whitespace-nowrap"
+              >
+                {isSubmittingCashReceived ? (
+                  <>
+                    <ArrowPathIcon className="w-4 h-4 animate-spin" />
+                    Saving...
+                  </>
+                ) : (
+                  <>
+                    <BanknotesIcon className="w-4 h-4" />
+                    Record Cash
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Customer Prepaid Wallet Top-Up Modal */}
+      {isWalletTopupModalOpen && id && customerData && typeof document !== 'undefined' && createPortal(
+        <div
+          className="fixed inset-0 z-[100] bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4 md:p-6"
+          onClick={() => !isSubmittingWalletTopup && setIsWalletTopupModalOpen(false)}
+        >
+          <div
+            className="bg-white dark:bg-slate-800 rounded-t-3xl sm:rounded-2xl shadow-2xl max-w-md w-full max-h-[94dvh] sm:max-h-[92dvh] overflow-hidden flex flex-col border border-slate-200 dark:border-slate-700 min-w-0"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Clean Flat Header */}
+            <div className="shrink-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-700 px-4 sm:px-5 py-2.5 sm:py-3.5 flex items-center justify-between gap-2 z-10 rounded-t-3xl sm:rounded-t-2xl">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="p-1.5 bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 rounded-lg shrink-0">
+                  <CreditCardIcon className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 truncate">Customer Wallet Top-Up</h2>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => !isSubmittingWalletTopup && setIsWalletTopupModalOpen(false)}
+                aria-label="Close wallet top-up modal"
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors p-1.5 min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg shrink-0"
+              >
+                <XMarkIcon className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="p-3 sm:p-4 space-y-2.5 sm:space-y-3 overflow-y-auto flex-1 min-h-0 min-w-0 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+              <div className="bg-slate-50 dark:bg-slate-900/50 rounded-xl border border-slate-200 dark:border-slate-700 grid grid-cols-2 gap-2.5 sm:gap-3 p-2.5 sm:p-3">
+                <div className="min-w-0">
+                  <span className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 block mb-0.5">Prepaid Wallet</span>
+                  <span className="text-sm sm:text-base font-mono font-bold text-blue-600 dark:text-blue-400 tabular-nums">
                     {formatCurrencyBDT(customerData.billing.walletBalance ?? 0) || '৳0'}
                   </span>
                 </div>
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
-                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase block">Monthly Plan</span>
-                  <span className="text-base font-mono font-bold text-slate-900 dark:text-white">
+                <div className="min-w-0">
+                  <span className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 block mb-0.5">Monthly Plan</span>
+                  <span className="text-sm sm:text-base font-mono font-bold text-slate-900 dark:text-white tabular-nums">
                     {formatCurrencyBDT(customerData.billing.planPrice ?? 0) || '—'}
                   </span>
                 </div>
               </div>
 
               {!['admin', 'isp_admin', 'saas_admin', 'tenant_admin', 'manager'].includes((user?.role_code || '').toLowerCase()) && (
-                <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300">
+                <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-[11px] sm:text-xs text-amber-800 dark:text-amber-300 leading-snug">
                   The exact top-up amount will be deducted from your reseller wallet now. Your commission is credited automatically when the customer&apos;s plan auto-renews each month.
                 </div>
               )}
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Top-Up Amount (৳) <span className="text-rose-500">*</span>
+                <label className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <CreditCardIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                  Top-Up Amount (৳) <span className="text-red-500">*</span>
                 </label>
                 <input
                   type="number"
@@ -3312,12 +3373,13 @@ export default function CustomerDetailPage() {
                   placeholder="e.g. 2000 for 4 months"
                   value={walletTopupForm.amount}
                   onChange={(e) => setWalletTopupForm((prev) => ({ ...prev, amount: e.target.value }))}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-white font-mono focus:outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-500"
+                  className="w-full min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 text-base sm:text-sm text-slate-900 dark:text-white font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                <label className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <DocumentTextIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-500 shrink-0" />
                   Notes
                 </label>
                 <input
@@ -3325,28 +3387,30 @@ export default function CustomerDetailPage() {
                   placeholder="e.g. 3 months advance wallet deposit"
                   value={walletTopupForm.notes}
                   onChange={(e) => setWalletTopupForm((prev) => ({ ...prev, notes: e.target.value }))}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-500"
+                  className="w-full min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 text-base sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                 />
               </div>
+            </div>
 
-              <div className="flex gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => !isSubmittingWalletTopup && setIsWalletTopupModalOpen(false)}
-                  disabled={isSubmittingWalletTopup}
-                  className="flex-1 px-4 py-2.5 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors disabled:opacity-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleWalletTopupSubmit}
-                  disabled={isSubmittingWalletTopup || !walletTopupForm.amount || parseFloat(walletTopupForm.amount) < 1}
-                  className="flex-1 px-4 py-2.5 rounded-xl text-sm font-semibold bg-violet-600 hover:bg-violet-700 text-white shadow-sm transition-all disabled:opacity-50"
-                >
-                  {isSubmittingWalletTopup ? 'Processing...' : 'Add to Wallet'}
-                </button>
-              </div>
+            {/* Sticky Footer */}
+            <div className="shrink-0 grid grid-cols-2 sm:flex sm:flex-row gap-2.5 px-3 sm:px-5 py-2.5 sm:py-3.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
+              <button
+                type="button"
+                onClick={() => !isSubmittingWalletTopup && setIsWalletTopupModalOpen(false)}
+                disabled={isSubmittingWalletTopup}
+                className="flex-1 min-h-[40px] px-4 py-2 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-300 rounded-xl font-semibold transition-colors disabled:opacity-50 flex items-center justify-center gap-2 text-sm whitespace-nowrap"
+              >
+                <XMarkIcon className="w-4 h-4" />
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleWalletTopupSubmit}
+                disabled={isSubmittingWalletTopup || !walletTopupForm.amount || parseFloat(walletTopupForm.amount) < 1}
+                className="flex-1 min-h-[40px] px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-semibold shadow-sm transition-colors disabled:opacity-50 flex items-center justify-center gap-2 text-sm whitespace-nowrap"
+              >
+                {isSubmittingWalletTopup ? 'Processing...' : 'Add to Wallet'}
+              </button>
             </div>
           </div>
         </div>,
@@ -3354,7 +3418,7 @@ export default function CustomerDetailPage() {
       )}
       {/* Quick SMS Notification Modal */}
       {isSmsModalOpen && customerData && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4 sm:p-5 md:p-6 animate-in fade-in duration-200">
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 sm:p-5 md:p-6 animate-in fade-in duration-200">
           <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl border border-sky-200/80 dark:border-slate-700 max-w-lg w-full max-h-[90dvh] overflow-y-auto">
             <div className="bg-gradient-to-r from-teal-500 to-emerald-600 px-5 py-4 flex items-center justify-between text-white">
               <div className="flex items-center gap-2.5">

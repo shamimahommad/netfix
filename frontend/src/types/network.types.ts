@@ -6,6 +6,10 @@ export interface NetworkDevice {
   vendor: 'mikrotik' | 'olt' | 'vsol' | 'bdcom' | 'btpon' | 'focuscom' | 'atop' | 'huawei' | 'zte' | 'cdata' | 'cisco' | 'ubiquiti' | 'other' | string;
   status: 'active' | 'inactive' | 'maintenance' | 'offline' | 'decommissioned';
   connectionMode?: 'direct' | 'vpn_tunnel';
+  parentRouterId?: string | null;
+  parentRouterName?: string | null;
+  targetLanIp?: string | null;
+  targetLanPort?: number | null;
   managementIp: string | null;
   vpnIp?: string | null;
   vpnUsername?: string | null;
@@ -66,6 +70,10 @@ export interface CreateNetworkDevicePayload {
 export interface CreateOltDevicePayload {
   deviceCode: string;
   deviceName: string;
+  connectionMode?: 'direct' | 'vpn_tunnel';
+  parentRouterId?: string;
+  targetLanIp?: string;
+  targetLanPort?: number;
   managementIp: string;
   dnsName?: string;
   vendor?: string;
@@ -86,6 +94,9 @@ export interface UpdateNetworkDevicePayload {
   deviceName?: string;
   vendor?: string;
   connectionMode?: 'direct' | 'vpn_tunnel';
+  parentRouterId?: string | null;
+  targetLanIp?: string | null;
+  targetLanPort?: number | null;
   managementIp?: string;
   dnsName?: string;
   managementPort?: number;
@@ -119,6 +130,8 @@ export interface CreateNetworkDeviceResponse {
     vpnProvisioned?: boolean | null;
     vpnMessage?: string | null;
     vpnScript?: string | null;
+    routerNatProvisioned?: boolean | null;
+    routerNatMessage?: string | null;
   };
 }
 

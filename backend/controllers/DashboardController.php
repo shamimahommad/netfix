@@ -461,7 +461,7 @@ class DashboardController {
                 FROM activity_logs l
                 LEFT JOIN users u ON u.user_id = l.user_id
                 WHERE {$whereSql}
-                ORDER BY l.id DESC
+                ORDER BY l.created_at DESC, l.id DESC
                 LIMIT :lim");
 
             foreach ($params as $k => $v) {

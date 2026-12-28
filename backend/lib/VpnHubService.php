@@ -48,6 +48,15 @@ class VpnHubService {
         if (!isset($colSet['connection_mode'])) {
             $db->exec("ALTER TABLE `network_devices` ADD COLUMN `connection_mode` enum('direct','vpn_tunnel') NOT NULL DEFAULT 'direct' AFTER `status`");
         }
+        if (!isset($colSet['parent_router_id'])) {
+            $db->exec("ALTER TABLE `network_devices` ADD COLUMN `parent_router_id` bigint(20) unsigned DEFAULT NULL AFTER `connection_mode`");
+        }
+        if (!isset($colSet['target_lan_ip'])) {
+            $db->exec("ALTER TABLE `network_devices` ADD COLUMN `target_lan_ip` varchar(45) DEFAULT NULL AFTER `parent_router_id`");
+        }
+        if (!isset($colSet['target_lan_port'])) {
+            $db->exec("ALTER TABLE `network_devices` ADD COLUMN `target_lan_port` int(11) DEFAULT NULL AFTER `target_lan_ip`");
+        }
         if (!isset($colSet['vpn_ip'])) {
             $db->exec("ALTER TABLE `network_devices` ADD COLUMN `vpn_ip` varchar(45) DEFAULT NULL AFTER `management_ip`");
         }
@@ -1593,6 +1602,220 @@ class VpnHubService {
                ->execute(['id' => $routerId]);
         }
         return ['success' => true, 'isOpen' => false, 'message' => 'Remote Winbox port closed on Main Hub.'];
+    }
+
+    /**
+     * Automatically configure dst-nat, masquerade return-NAT, and forward firewall rules on an ISP's
+     * MikroTik router so the SaaS server can reach a private-IP OLT through the router's VPN tunnel / IP.
+     */
+    public static function provisionOltRouterForward(PDO $db, array $oltRow, ?array $parentRouter = null): array {
+        self::ensureSchema($db);
+        $oltId = (int)($oltRow['network_device_id'] ?? 0);
+        $parentRouterId = (int)($oltRow['parent_router_id'] ?? 0);
+        $targetLanIp = trim((string)($oltRow['target_lan_ip'] ?? ''));
+        $targetLanPort = (int)($oltRow['target_lan_port'] ?? 0);
+        $forwardedPort = (int)(!empty($oltRow['web_port']) ? $oltRow['web_port'] : ($oltRow['management_port'] ?? 0));
+
+        if ($oltId <= 0 || $parentRouterId <= 0 || $targetLanIp === '' || $targetLanPort <= 0 || $forwardedPort <= 0) {
+            return ['provisioned' => false, 'message' => 'Incomplete OLT router forwarding parameters.'];
+        }
+
+        if ($parentRouter === null) {
+            $rStmt = $db->prepare("SELECT * FROM network_devices WHERE network_device_id = :rid AND tenant_id = :tid LIMIT 1");
+            $rStmt->execute(['rid' => $parentRouterId, 'tid' => (int)$oltRow['tenant_id']]);
+            $parentRouter = $rStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+        }
+        if (!$parentRouter) {
+            return ['provisioned' => false, 'message' => 'Parent ISP router not found.'];
+        }
+
+        $rApi = MikrotikSyncService::connect($parentRouter, 5, true);
+        if (!$rApi) {
+            return [
+                'provisioned' => false,
+                'message' => "Saved OLT, but ISP router '{$parentRouter['device_name']}' is currently unreachable via API. Re-sync router NAT once the router is online.",
+            ];
+        }
+
+        try {
+            $routerMode = strtolower(trim((string)($parentRouter['connection_mode'] ?? 'direct')));
+            $routerReachableIp = ($routerMode === 'vpn_tunnel' && !empty($parentRouter['vpn_ip']))
+                ? trim((string)$parentRouter['vpn_ip'])
+                : trim((string)$parentRouter['management_ip']);
+
+            $cfg = self::getHubConfig($db, false);
+            $gatewayIp = trim((string)($cfg['vpnGatewayIp'] ?? self::DEFAULT_GATEWAY_IP));
+
+            $namedTunnel = ($routerMode === 'vpn_tunnel')
+                ? self::findNamedRow($rApi, '/interface/sstp-client/print', 'mugdho-vpn-uplink')
+                : null;
+            $hasNamedTunnel = is_array($namedTunnel) && (($namedTunnel['disabled'] ?? 'false') !== 'true');
+
+            $fwdComment = "Mugdho OLT FWD #{$oltId}";
+            $snatComment = "Mugdho OLT SNAT #{$oltId}";
+            $filterComment = "Mugdho OLT Allow #{$oltId}";
+
+            $firstNatId = self::removeMugdhoFirewallRules($rApi, '/ip/firewall/nat', [$fwdComment, $snatComment], true);
+            $dstNatParams = [
+                '=chain=dstnat',
+                '=protocol=tcp',
+                '=dst-port=' . $forwardedPort,
+                '=action=dst-nat',
+                '=to-addresses=' . $targetLanIp,
+                '=to-ports=' . $targetLanPort,
+                '=comment=' . $fwdComment,
+            ];
+            if ($hasNamedTunnel) {
+                $dstNatParams[] = '=in-interface=mugdho-vpn-uplink';
+            } elseif ($routerReachableIp !== '') {
+                $dstNatParams[] = '=dst-address=' . $routerReachableIp;
+            }
+            self::execAddRuleBefore($rApi, '/ip/firewall/nat', $dstNatParams, $firstNatId, $fwdComment);
+
+            $srcNatParams = [
+                '=chain=srcnat',
+                '=protocol=tcp',
+                '=dst-address=' . $targetLanIp,
+                '=dst-port=' . $targetLanPort,
+                '=action=masquerade',
+                '=comment=' . $snatComment,
+            ];
+            if ($routerMode === 'vpn_tunnel' && $gatewayIp !== '') {
+                $srcNatParams[] = '=src-address=' . $gatewayIp;
+            }
+            self::execAddRuleBefore($rApi, '/ip/firewall/nat', $srcNatParams, $firstNatId, $snatComment);
+
+            // Ensure router forward firewall does not drop dst-natted OLT packets
+            $firstFilterId = self::removeMugdhoFirewallRules($rApi, '/ip/firewall/filter', [$filterComment], true);
+            $filterParams = [
+                '=chain=forward',
+                '=protocol=tcp',
+                '=dst-address=' . $targetLanIp,
+                '=dst-port=' . $targetLanPort,
+                '=connection-nat-state=dstnat',
+                '=action=accept',
+                '=comment=' . $filterComment,
+            ];
+            if ($hasNamedTunnel) {
+                $filterParams[] = '=in-interface=mugdho-vpn-uplink';
+            }
+            try {
+                self::execAddRuleBefore($rApi, '/ip/firewall/filter', $filterParams, $firstFilterId, $filterComment);
+            } catch (\Throwable $fallbackErr) {
+                $basicFilter = [
+                    '=chain=forward',
+                    '=protocol=tcp',
+                    '=dst-address=' . $targetLanIp,
+                    '=dst-port=' . $targetLanPort,
+                    '=action=accept',
+                    '=comment=' . $filterComment,
+                ];
+                if ($hasNamedTunnel) {
+                    $basicFilter[] = '=in-interface=mugdho-vpn-uplink';
+                }
+                self::execAddRuleBefore($rApi, '/ip/firewall/filter', $basicFilter, $firstFilterId, $filterComment);
+            }
+
+            return [
+                'provisioned' => true,
+                'forwardedIp' => $routerReachableIp,
+                'forwardedPort' => $forwardedPort,
+                'message' => "Auto-configured port forward on '{$parentRouter['device_name']}' ({$routerReachableIp}:{$forwardedPort} -> {$targetLanIp}:{$targetLanPort}).",
+            ];
+        } catch (\Throwable $e) {
+            error_log("VpnHubService::provisionOltRouterForward error for OLT #{$oltId}: " . $e->getMessage());
+            return [
+                'provisioned' => false,
+                'message' => 'Failed to write port-forward rules to ISP router. Please check router API permissions and try Sync Router NAT.',
+            ];
+        } finally {
+            try { $rApi->disconnect(); } catch (\Throwable $ignored) {}
+        }
+    }
+
+    /**
+     * Remove auto-provisioned OLT NAT & firewall rules from the parent ISP MikroTik router.
+     */
+    public static function removeOltRouterForward(PDO $db, int $oltId, int $parentRouterId): void {
+        if ($oltId <= 0 || $parentRouterId <= 0) return;
+        $stmt = $db->prepare("SELECT * FROM network_devices WHERE network_device_id = :rid LIMIT 1");
+        $stmt->execute(['rid' => $parentRouterId]);
+        $parentRouter = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$parentRouter) return;
+
+        $rApi = MikrotikSyncService::connect($parentRouter, 4, true);
+        if (!$rApi) return;
+
+        try {
+            self::removeMugdhoFirewallRules($rApi, '/ip/firewall/nat', [
+                "Mugdho OLT FWD #{$oltId}",
+                "Mugdho OLT SNAT #{$oltId}",
+            ], true);
+            self::removeMugdhoFirewallRules($rApi, '/ip/firewall/filter', [
+                "Mugdho OLT Allow #{$oltId}",
+            ], true);
+        } catch (\Throwable $ignored) {
+        } finally {
+            try { $rApi->disconnect(); } catch (\Throwable $ignored) {}
+        }
+    }
+
+    /**
+     * Test whether a parent ISP MikroTik router can reach a LAN OLT IP via RouterOS /ping.
+     */
+    public static function testLanPingViaRouter(array $parentRouter, string $targetLanIp): array {
+        $rApi = MikrotikSyncService::connect($parentRouter, 4, true);
+        if (!$rApi) {
+            return [
+                'success' => false,
+                'status' => 'offline',
+                'message' => "ISP router '{$parentRouter['device_name']}' is currently unreachable via VPN/API.",
+            ];
+        }
+        try {
+            $res = self::execRouterCmd($rApi, '/ping', [
+                '=address=' . $targetLanIp,
+                '=count=2',
+            ]);
+            $received = 0;
+            $avgRtt = null;
+            if (is_array($res)) {
+                foreach ($res as $row) {
+                    if (!is_array($row)) continue;
+                    if (isset($row['received']) && (int)$row['received'] > $received) {
+                        $received = (int)$row['received'];
+                    }
+                    if (!empty($row['time']) && preg_match('/(\d+(?:\.\d+)?)\s*ms/i', (string)$row['time'], $m)) {
+                        $avgRtt = (float)$m[1];
+                    }
+                    if (!empty($row['avg-rtt']) && preg_match('/(\d+(?:\.\d+)?)\s*ms/i', (string)$row['avg-rtt'], $m)) {
+                        $avgRtt = (float)$m[1];
+                    }
+                }
+            }
+            if ($received > 0) {
+                $rttText = $avgRtt !== null ? " ({$avgRtt} ms)" : '';
+                return [
+                    'success' => true,
+                    'status' => 'online',
+                    'latencyMs' => $avgRtt,
+                    'message' => "Router '{$parentRouter['device_name']}' reached OLT {$targetLanIp} on LAN{$rttText}! Save to auto-configure port forwarding.",
+                ];
+            }
+            return [
+                'success' => false,
+                'status' => 'offline',
+                'message' => "Router '{$parentRouter['device_name']}' is online, but OLT at {$targetLanIp} did not reply to LAN ping.",
+            ];
+        } catch (\Throwable $e) {
+            return [
+                'success' => false,
+                'status' => 'error',
+                'message' => "Connected to router '{$parentRouter['device_name']}', but LAN ping failed.",
+            ];
+        } finally {
+            try { $rApi->disconnect(); } catch (\Throwable $ignored) {}
+        }
     }
 
     /**

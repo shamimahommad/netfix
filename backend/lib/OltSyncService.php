@@ -65,31 +65,9 @@ class OltSyncService {
         $isFocuscom = ($vendor === 'focuscom');
         $isAtop = ($vendor === 'atop');
         $isCdata = in_array($vendor, ['cdata', 'itlink', 'it-link', 'itcom', 'cortina']);
+        $mode = strtolower(trim((string)($oltDev['connection_mode'] ?? 'direct')));
 
-        if ($isBdcom) {
-            // BDCOM supports GoAhead Web Engine (port 2321 / 80) and Telnet CLI (port 23 / 1081)
-            $webP = (int)($oltDev['web_port'] ?? 0);
-            $mgmtP = (int)($oltDev['management_port'] ?? 0);
-
-            if ($webP > 0 || $mgmtP === 2321 || $mgmtP === 80 || $mgmtP === 8080) {
-                $port = $webP ?: ($mgmtP ?: 2321);
-                $proto = ($port == 443) ? 'https' : 'http';
-            } else {
-                $port = $mgmtP ?: 23;
-                $proto = 'telnet';
-            }
-        } elseif ($isCdata) {
-            $defaultPort = 1014;
-            $port = (int)($oltDev['web_port'] ?: ($oltDev['management_port'] ?: $defaultPort));
-            $proto = ($port == 443) ? 'https' : 'http';
-        } else {
-            $defaultPort = $isBtpon ? 16148 : ($isFocuscom ? 2322 : ($isAtop ? 2000 : 1010));
-            $port = (int)($oltDev['web_port'] ?: ($oltDev['management_port'] ?: $defaultPort));
-            $proto = ($port == 443) ? 'https' : 'http';
-            if ($vendor === 'vsol' && $port != 80) {
-                $proto = 'https';
-            }
-        }
+        [$port, $proto] = self::resolvePortAndProtocol($oltDev);
         $user = $oltDev['api_username'] ?: ($isAtop ? 'root' : (($isBdcom || $isFocuscom || $isBtpon || $isCdata) ? 'admin' : 'star'));
         $pass = $oltDev['api_password'] ?: (($isBdcom || $isFocuscom || $isBtpon || $isAtop || $isCdata) ? 'admin' : 'star321');
 
@@ -103,7 +81,7 @@ class OltSyncService {
         $oltOfflineFile = __DIR__ . '/../cache/olt_' . $deviceId . '_unreachable.txt';
 
         $fp = @fsockopen($ip, $port, $errno, $errstr, 2.5);
-        if (!$fp && $vendor === 'vsol') {
+        if (!$fp && $vendor === 'vsol' && $mode !== 'vpn_tunnel') {
             // Auto-fallback between standard web ports (80 <-> 443) for VSOL web management
             $altPort = ($port === 443) ? 80 : (($port === 80) ? 443 : 0);
             if ($altPort > 0) {
@@ -949,6 +927,49 @@ class OltSyncService {
     }
 
     /**
+     * Resolve connect port and protocol, honoring target_lan_port when OLT is behind a VPN router forward.
+     */
+    private static function resolvePortAndProtocol(array $oltDev): array {
+        $vendor = strtolower(trim($oltDev['vendor'] ?? 'vsol'));
+        $isBdcom = ($vendor === 'bdcom');
+        $isBtpon = in_array($vendor, ['btpon', 'tbs', 'ip-com', 'ipcom']);
+        $isFocuscom = ($vendor === 'focuscom');
+        $isAtop = ($vendor === 'atop');
+        $isCdata = in_array($vendor, ['cdata', 'itlink', 'it-link', 'itcom', 'cortina']);
+        $targetLanPort = (int)($oltDev['target_lan_port'] ?? 0);
+
+        if ($isBdcom) {
+            $webP = (int)($oltDev['web_port'] ?? 0);
+            $mgmtP = (int)($oltDev['management_port'] ?? 0);
+            if ($webP > 0 || $mgmtP === 2321 || $mgmtP === 80 || $mgmtP === 8080) {
+                $port = $webP ?: ($mgmtP ?: 2321);
+                $protoPort = $targetLanPort > 0 ? $targetLanPort : $port;
+                $proto = ($protoPort == 443) ? 'https' : 'http';
+            } else {
+                $port = $mgmtP ?: 23;
+                $proto = 'telnet';
+            }
+            return [$port, $proto];
+        }
+
+        if ($isCdata) {
+            $port = (int)($oltDev['web_port'] ?: ($oltDev['management_port'] ?: 1014));
+            $protoPort = $targetLanPort > 0 ? $targetLanPort : $port;
+            $proto = ($protoPort == 443) ? 'https' : 'http';
+            return [$port, $proto];
+        }
+
+        $defaultPort = $isBtpon ? 16148 : ($isFocuscom ? 2322 : ($isAtop ? 2000 : 1010));
+        $port = (int)($oltDev['web_port'] ?: ($oltDev['management_port'] ?: $defaultPort));
+        $protoPort = $targetLanPort > 0 ? $targetLanPort : $port;
+        $proto = ($protoPort == 443) ? 'https' : 'http';
+        if ($vendor === 'vsol' && $protoPort != 80) {
+            $proto = 'https';
+        }
+        return [$port, $proto];
+    }
+
+    /**
      * Build the right vendor OLT client cleanly for both full sync & ultra-fast single-PON check.
      */
     private static function buildVendorClient(PDO $db, array $oltDev, int $timeout = 12): array {
@@ -966,33 +987,13 @@ class OltSyncService {
         $isAtop = ($vendor === 'atop');
         $isCdata = in_array($vendor, ['cdata', 'itlink', 'it-link', 'itcom', 'cortina']);
 
-        if ($isBdcom) {
-            $webP = (int)($oltDev['web_port'] ?? 0);
-            $mgmtP = (int)($oltDev['management_port'] ?? 0);
-            if ($webP > 0 || $mgmtP === 2321 || $mgmtP === 80 || $mgmtP === 8080) {
-                $port = $webP ?: ($mgmtP ?: 2321);
-                $proto = ($port == 443) ? 'https' : 'http';
-            } else {
-                $port = $mgmtP ?: 23;
-                $proto = 'telnet';
-            }
-        } elseif ($isCdata) {
-            $port = (int)($oltDev['web_port'] ?: ($oltDev['management_port'] ?: 1014));
-            $proto = ($port == 443) ? 'https' : 'http';
-        } else {
-            $defaultPort = $isBtpon ? 16148 : ($isFocuscom ? 2322 : ($isAtop ? 2000 : 1010));
-            $port = (int)($oltDev['web_port'] ?: ($oltDev['management_port'] ?: $defaultPort));
-            $proto = ($port == 443) ? 'https' : 'http';
-            if ($vendor === 'vsol' && $port != 80) {
-                $proto = 'https';
-            }
-        }
+        [$port, $proto] = self::resolvePortAndProtocol($oltDev);
 
         $user = $oltDev['api_username'] ?: ($isAtop ? 'root' : (($isBdcom || $isFocuscom || $isBtpon || $isCdata) ? 'admin' : 'star'));
         $pass = $oltDev['api_password'] ?: (($isBdcom || $isFocuscom || $isBtpon || $isAtop || $isCdata) ? 'admin' : 'star321');
 
         $fp = @fsockopen($ip, $port, $errno, $errstr, 2.5);
-        if (!$fp && $vendor === 'vsol') {
+        if (!$fp && $vendor === 'vsol' && $mode !== 'vpn_tunnel') {
             $altPort = ($port === 443) ? 80 : (($port === 80) ? 443 : 0);
             if ($altPort > 0) {
                 $altFp = @fsockopen($ip, $altPort, $errno, $errstr, 2.5);

@@ -168,6 +168,8 @@ class NetworkController {
             $stmt = $db->prepare("SELECT
                 nd.network_device_id, nd.tenant_id, nd.device_code, nd.device_name,
                 nd.device_type, nd.vendor, nd.status, nd.connection_mode,
+                nd.parent_router_id, pr.device_name AS parent_router_name,
+                nd.target_lan_ip, nd.target_lan_port,
                 nd.management_ip, nd.vpn_ip, nd.vpn_username, nd.dns_name,
                 nd.management_port, nd.winbox_port, nd.remote_winbox_port, nd.web_port,
                 nd.api_type, nd.api_username, nd.is_production, nd.custom_ping_interval, nd.auto_mac_bind,
@@ -175,6 +177,7 @@ class NetworkController {
                 nd.last_sync_at, nd.created_at, t.tenant_name, t.tenant_code,
                 rua.router_total_users, rua.software_users, rua.missing_users_count, rua.audited_at
                 FROM network_devices nd
+                LEFT JOIN network_devices pr ON pr.network_device_id = nd.parent_router_id
                 LEFT JOIN tenants t ON t.tenant_id = nd.tenant_id
                 LEFT JOIN router_user_audits rua ON rua.network_device_id = nd.network_device_id
                 {$whereSql}
@@ -195,6 +198,10 @@ class NetworkController {
                     'vendor' => $r['vendor'],
                     'status' => $r['status'],
                     'connectionMode' => $r['connection_mode'] ?? 'direct',
+                    'parentRouterId' => !empty($r['parent_router_id']) ? (string)$r['parent_router_id'] : null,
+                    'parentRouterName' => $r['parent_router_name'] ?? null,
+                    'targetLanIp' => $r['target_lan_ip'] ?? null,
+                    'targetLanPort' => !empty($r['target_lan_port']) ? (int)$r['target_lan_port'] : null,
                     'managementIp' => $r['management_ip'],
                     'vpnIp' => $r['vpn_ip'] ?? null,
                     'vpnUsername' => $r['vpn_username'] ?? null,
@@ -271,6 +278,9 @@ class NetworkController {
             'vendor' => $r['vendor'],
             'status' => $r['status'],
             'connectionMode' => $r['connection_mode'] ?? 'direct',
+            'parentRouterId' => !empty($r['parent_router_id']) ? (string)$r['parent_router_id'] : null,
+            'targetLanIp' => $r['target_lan_ip'] ?? null,
+            'targetLanPort' => !empty($r['target_lan_port']) ? (int)$r['target_lan_port'] : null,
             'managementIp' => $r['management_ip'],
             'vpnIp' => $r['vpn_ip'] ?? null,
             'vpnUsername' => $r['vpn_username'] ?? null,
@@ -425,7 +435,12 @@ class NetworkController {
         $code = TenantSequenceService::generateNextCode($db, (string)$tenantId, 'device', 6);
 
         $deviceType = $data['deviceType'] ?? 'router';
-        if ($connectionMode === 'vpn_tunnel' && $deviceType !== 'router') {
+        $parentRouterId = !empty($data['parentRouterId']) ? (int)$data['parentRouterId'] : null;
+        $targetLanIp = isset($data['targetLanIp']) ? trim((string)$data['targetLanIp']) : null;
+        $targetLanPort = isset($data['targetLanPort']) && $data['targetLanPort'] !== '' ? (int)$data['targetLanPort'] : null;
+        $parentRouter = null;
+
+        if ($connectionMode === 'vpn_tunnel' && !in_array($deviceType, ['router', 'olt'], true)) {
             $connectionMode = 'direct';
         }
         if ($connectionMode === 'direct' && $ip === '') {
@@ -441,7 +456,13 @@ class NetworkController {
         $hubCfg = null;
         $autoApiUsername = null;
         $autoApiPassword = null;
-        if ($connectionMode === 'vpn_tunnel') {
+        $vendor = $data['vendor'] ?? ($deviceType === 'olt' ? 'olt' : ($deviceType === 'router' ? 'mikrotik' : 'other'));
+        $defaultPort = $deviceType === 'olt' ? 23 : ($deviceType === 'router' ? 8728 : 80);
+        $webPort = isset($data['webPort']) ? (int)$data['webPort'] : 80;
+        $port = isset($data['managementPort']) ? (int)$data['managementPort'] : $defaultPort;
+        $isOltViaRouter = ($deviceType === 'olt' && $connectionMode === 'vpn_tunnel');
+
+        if ($deviceType === 'router' && $connectionMode === 'vpn_tunnel') {
             $hubCfg = VpnHubService::getHubConfig($db, false);
             $vpnIp = VpnHubService::allocateStaticVpnIp($db);
             $creds = VpnHubService::generateRouterVpnCredentials((int)$tenantId, $code);
@@ -453,19 +474,62 @@ class NetworkController {
             }
             $autoApiUsername = VpnHubService::generateAutoApiUsername();
             $autoApiPassword = substr(str_replace(['+', '/', '='], ['A', '9', 'x'], base64_encode(random_bytes(15))), 0, 16);
+            $port = VpnHubService::allocateUniquePort($db, 18000, 34999);
+        } elseif ($isOltViaRouter) {
+            if (empty($parentRouterId)) {
+                Response::error('Please select the ISP MikroTik router for this OLT.', 400);
+                return;
+            }
+            $prStmt = $db->prepare("SELECT * FROM network_devices WHERE network_device_id = :rid AND tenant_id = :tid AND (device_type = 'router' OR vendor = 'mikrotik') LIMIT 1");
+            $prStmt->execute(['rid' => $parentRouterId, 'tid' => (int)$tenantId]);
+            $parentRouter = $prStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+            if (!$parentRouter) {
+                Response::error('Selected ISP router was not found in this organization.', 404);
+                return;
+            }
+            if (empty($targetLanIp)) {
+                $targetLanIp = $ip;
+            }
+            if (!filter_var($targetLanIp, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+                Response::error('Valid OLT private IPv4 address is required.', 400);
+                return;
+            }
+            self::assertSafeTargetHost($targetLanIp, $db, $user, $tenantId ? (string)$tenantId : null, true);
+
+            $isTelnetOnlyOlt = ($webPort === 0 && $port > 0);
+            if (empty($targetLanPort)) {
+                $targetLanPort = $isTelnetOnlyOlt ? ($port ?: 23) : ($webPort ?: 80);
+            }
+            if ($targetLanPort < 1 || $targetLanPort > 65535) {
+                Response::error('OLT LAN port must be between 1 and 65535.', 400);
+                return;
+            }
+
+            $routerMode = strtolower(trim((string)($parentRouter['connection_mode'] ?? 'direct')));
+            $routerReachableIp = ($routerMode === 'vpn_tunnel' && !empty($parentRouter['vpn_ip']))
+                ? trim((string)$parentRouter['vpn_ip'])
+                : trim((string)$parentRouter['management_ip']);
+            if ($routerReachableIp === '') {
+                Response::error('Selected ISP router has no reachable IP address.', 400);
+                return;
+            }
+
+            $forwardedPort = VpnHubService::allocateUniquePort($db, 20000, 34999);
+            $ip = $routerReachableIp;
+            if ($isTelnetOnlyOlt) {
+                $port = $forwardedPort;
+                $webPort = 0;
+            } else {
+                $webPort = $forwardedPort;
+                $port = 0;
+            }
         }
-        $vendor = $data['vendor'] ?? ($deviceType === 'olt' ? 'olt' : ($deviceType === 'router' ? 'mikrotik' : 'other'));
-        $defaultPort = $deviceType === 'olt' ? 23 : ($deviceType === 'router' ? 8728 : 80);
-        $port = ($connectionMode === 'vpn_tunnel')
-            ? VpnHubService::allocateUniquePort($db, 18000, 34999)
-            : (isset($data['managementPort']) ? (int)$data['managementPort'] : $defaultPort);
         $rawWinbox = isset($data['winboxPort']) && $data['winboxPort'] !== '' ? (int)$data['winboxPort'] : null;
         $winbox = ($rawWinbox !== null && $rawWinbox >= 1 && $rawWinbox <= 65535)
             ? $rawWinbox
             : ($deviceType === 'router' ? 8291 : null);
-        $webPort = isset($data['webPort']) ? (int)$data['webPort'] : 80;
         $rawApiType = strtolower(trim((string)($data['apiType'] ?? '')));
-        if ($connectionMode === 'vpn_tunnel') {
+        if ($deviceType === 'router' && $connectionMode === 'vpn_tunnel') {
             $apiType = 'api';
         } elseif (in_array($rawApiType, ['api', 'api-ssl', 'rest'], true)) {
             $apiType = $rawApiType;
@@ -480,7 +544,7 @@ class NetworkController {
         } else {
             $apiType = null;
         }
-        if ($connectionMode === 'vpn_tunnel') {
+        if ($deviceType === 'router' && $connectionMode === 'vpn_tunnel') {
             $effectiveApiUsername = $autoApiUsername;
             $effectiveApiPassword = $autoApiPassword;
         } else {
@@ -498,8 +562,8 @@ class NetworkController {
 
         try {
             $stmt = $db->prepare("INSERT INTO network_devices 
-                (tenant_id, device_code, device_name, device_type, vendor, status, connection_mode, management_ip, vpn_ip, vpn_username, vpn_password, dns_name, management_port, winbox_port, web_port, api_type, api_username, api_password, snmp_community, snmp_port, pon_type, total_pon_ports, auto_mac_bind)
-                VALUES (:tid, :code, :name, :type, :vendor, 'active', :conn_mode, :ip, :vpn_ip, :vpn_user, :vpn_pass, :dns_name, :port, :winbox, :web, :api_type, :user, :pwd, :snmp_comm, :snmp_port, :pon_type, :pon_ports, :auto_mac_bind)");
+                (tenant_id, device_code, device_name, device_type, vendor, status, connection_mode, parent_router_id, target_lan_ip, target_lan_port, management_ip, vpn_ip, vpn_username, vpn_password, dns_name, management_port, winbox_port, web_port, api_type, api_username, api_password, snmp_community, snmp_port, pon_type, total_pon_ports, auto_mac_bind)
+                VALUES (:tid, :code, :name, :type, :vendor, 'active', :conn_mode, :parent_rid, :target_lan_ip, :target_lan_port, :ip, :vpn_ip, :vpn_user, :vpn_pass, :dns_name, :port, :winbox, :web, :api_type, :user, :pwd, :snmp_comm, :snmp_port, :pon_type, :pon_ports, :auto_mac_bind)");
             $stmt->execute([
                 'tid' => $tenantId,
                 'code' => $code,
@@ -507,6 +571,9 @@ class NetworkController {
                 'type' => $deviceType,
                 'vendor' => $vendor,
                 'conn_mode' => $connectionMode,
+                'parent_rid' => $isOltViaRouter ? $parentRouterId : null,
+                'target_lan_ip' => $isOltViaRouter ? $targetLanIp : null,
+                'target_lan_port' => $isOltViaRouter ? $targetLanPort : null,
                 'ip' => $ip,
                 'vpn_ip' => $vpnIp,
                 'vpn_user' => $vpnUsername,
@@ -528,6 +595,7 @@ class NetworkController {
             $id = $db->lastInsertId();
             $vpnResult = null;
             $vpnScript = null;
+            $oltNatResult = null;
             $savedRow = null;
             $isRouterDevice = ($deviceType === 'router' || strtolower($vendor) === 'mikrotik');
             if ($id && ($connectionMode === 'vpn_tunnel' || $isRouterDevice)) {
@@ -535,9 +603,11 @@ class NetworkController {
                 $rStmt->execute(['id' => $id]);
                 $savedRow = $rStmt->fetch(PDO::FETCH_ASSOC) ?: null;
             }
-            if ($connectionMode === 'vpn_tunnel' && $savedRow) {
+            if ($deviceType === 'router' && $connectionMode === 'vpn_tunnel' && $savedRow) {
                 $vpnResult = VpnHubService::provisionSecretOnHub($db, $savedRow);
                 $vpnScript = VpnHubService::generateRemoteRouterVpnScript($db, $savedRow);
+            } elseif ($isOltViaRouter && $savedRow) {
+                $oltNatResult = VpnHubService::provisionOltRouterForward($db, $savedRow, $parentRouter);
             } elseif ($isRouterDevice && $connectionMode === 'direct' && $savedRow && !empty($savedRow['management_ip']) && !empty($savedRow['api_username'])) {
                 try {
                     require_once __DIR__ . '/../lib/MikrotikSyncService.php';
@@ -558,7 +628,7 @@ class NetworkController {
                 'olt', 'vsol', 'bdcom', 'huawei', 'zte', 'cdata', 'itlink', 'it-link', 'itcom', 'syrotech', 'focuscom', 'btpon', 'tbs', 'ip-com', 'atop'
             ], true);
             $syncStatus = null;
-            if ($isOlt && $id) {
+            if ($isOlt && $id && (!$isOltViaRouter || !empty($oltNatResult['provisioned']))) {
                 $syncStatus = self::launchBackgroundOltSync((int)$id, $deviceName, $ip);
             }
             RedisClient::invalidateTenantScope($tenantId, ['network', 'packages']);
@@ -566,15 +636,23 @@ class NetworkController {
 
             Response::json([
                 'success' => true,
-                'message' => $isOlt ? 'OLT device added and background sync started' : 'Network device added successfully',
-                'syncStarted' => $isOlt,
+                'message' => $isOlt
+                    ? ($isOltViaRouter && empty($oltNatResult['provisioned'])
+                        ? ($oltNatResult['message'] ?? 'OLT saved, but router NAT setup failed.')
+                        : 'OLT device added and background sync started')
+                    : 'Network device added successfully',
+                'syncStarted' => ($isOlt && (!$isOltViaRouter || !empty($oltNatResult['provisioned']))),
                 'data' => [
                     'deviceId' => (string)$id,
                     'deviceCode' => $code,
                     'deviceName' => $deviceName,
                     'connectionMode' => $connectionMode,
+                    'parentRouterId' => $isOltViaRouter ? (string)$parentRouterId : null,
+                    'targetLanIp' => $isOltViaRouter ? $targetLanIp : null,
+                    'targetLanPort' => $isOltViaRouter ? $targetLanPort : null,
                     'managementIp' => $ip,
                     'managementPort' => $port,
+                    'webPort' => $webPort,
                     'winboxPort' => $winbox,
                     'vpnIp' => $vpnIp,
                     'vpnUsername' => $vpnUsername,
@@ -583,6 +661,8 @@ class NetworkController {
                     'vpnProvisioned' => $vpnResult ? (bool)$vpnResult['provisioned'] : null,
                     'vpnMessage' => $vpnResult['message'] ?? null,
                     'vpnScript' => $vpnScript,
+                    'routerNatProvisioned' => $oltNatResult ? (bool)$oltNatResult['provisioned'] : null,
+                    'routerNatMessage' => $oltNatResult['message'] ?? null,
                     'syncStatus' => $syncStatus,
                 ],
             ], 201);
@@ -629,17 +709,114 @@ class NetworkController {
 
         $fields = [];
         $params = ['id' => $id];
+        $devType = strtolower(trim((string)($existingDevice['device_type'] ?? 'router')));
         $oldMode = $existingDevice['connection_mode'] ?? 'direct';
         $targetMode = isset($data['connectionMode'])
             ? (strtolower(trim((string)$data['connectionMode'])) === 'vpn_tunnel' ? 'vpn_tunnel' : 'direct')
             : $oldMode;
 
-        if (($existingDevice['device_type'] ?? 'router') !== 'router') {
+        if (!in_array($devType, ['router', 'olt'], true)) {
             $targetMode = 'direct';
         }
 
         $vpnActionNeeded = null;
-        if ($targetMode !== $oldMode) {
+        $oltNatAction = null;
+        $oltOldParentId = !empty($existingDevice['parent_router_id']) ? (int)$existingDevice['parent_router_id'] : 0;
+        $oltParentRouter = null;
+
+        if ($devType === 'olt') {
+            if ($targetMode === 'vpn_tunnel') {
+                $effVendor = strtolower(trim((string)($data['vendor'] ?? $existingDevice['vendor'] ?? 'vsol')));
+                $nextParentRid = isset($data['parentRouterId'])
+                    ? (int)$data['parentRouterId']
+                    : (int)($existingDevice['parent_router_id'] ?? 0);
+                $nextTargetLanIp = isset($data['targetLanIp'])
+                    ? trim((string)$data['targetLanIp'])
+                    : trim((string)($existingDevice['target_lan_ip'] ?? ''));
+                $nextTargetLanPort = isset($data['targetLanPort']) && $data['targetLanPort'] !== ''
+                    ? (int)$data['targetLanPort']
+                    : (int)($existingDevice['target_lan_port'] ?? 0);
+
+                if ($nextParentRid <= 0) {
+                    Response::error('Please select the ISP MikroTik router for this OLT.', 400);
+                    return;
+                }
+                $prStmt = $db->prepare("SELECT * FROM network_devices WHERE network_device_id = :rid AND tenant_id = :tid AND (device_type = 'router' OR vendor = 'mikrotik') LIMIT 1");
+                $prStmt->execute(['rid' => $nextParentRid, 'tid' => (int)$existingDevice['tenant_id']]);
+                $oltParentRouter = $prStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+                if (!$oltParentRouter) {
+                    Response::error('Selected ISP router was not found in this organization.', 404);
+                    return;
+                }
+                if ($nextTargetLanIp === '' && isset($data['managementIp'])) {
+                    $nextTargetLanIp = trim((string)$data['managementIp']);
+                }
+                if (!filter_var($nextTargetLanIp, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+                    Response::error('Valid OLT private IPv4 address is required.', 400);
+                    return;
+                }
+                self::assertSafeTargetHost($nextTargetLanIp, $db, $user, (string)$existingDevice['tenant_id'], true);
+
+                $isTelnetOnlyOlt = (
+                    (isset($data['webPort']) && (int)$data['webPort'] === 0)
+                    || (!isset($data['webPort']) && (int)($existingDevice['web_port'] ?? 0) === 0 && (int)($existingDevice['management_port'] ?? 0) > 0)
+                );
+                if ($nextTargetLanPort <= 0) {
+                    $nextTargetLanPort = $isTelnetOnlyOlt
+                        ? ((int)($data['managementPort'] ?? $existingDevice['management_port'] ?? 23) ?: 23)
+                        : ((int)($data['webPort'] ?? $existingDevice['web_port'] ?? 80) ?: 80);
+                }
+                if ($nextTargetLanPort < 1 || $nextTargetLanPort > 65535) {
+                    Response::error('OLT LAN port must be between 1 and 65535.', 400);
+                    return;
+                }
+
+                $rMode = strtolower(trim((string)($oltParentRouter['connection_mode'] ?? 'direct')));
+                $routerReachableIp = ($rMode === 'vpn_tunnel' && !empty($oltParentRouter['vpn_ip']))
+                    ? trim((string)$oltParentRouter['vpn_ip'])
+                    : trim((string)$oltParentRouter['management_ip']);
+                if ($routerReachableIp === '') {
+                    Response::error('Selected ISP router has no reachable IP address.', 400);
+                    return;
+                }
+
+                $existingFwdPort = $isTelnetOnlyOlt
+                    ? (int)($existingDevice['management_port'] ?? 0)
+                    : (int)($existingDevice['web_port'] ?? 0);
+                $forwardedPort = ($oldMode === 'vpn_tunnel' && $existingFwdPort >= 20000 && $existingFwdPort <= 34999)
+                    ? $existingFwdPort
+                    : VpnHubService::allocateUniquePort($db, 20000, 34999, (int)$id);
+
+                $fields[] = "connection_mode = :conn_mode";
+                $params['conn_mode'] = 'vpn_tunnel';
+                $fields[] = "parent_router_id = :parent_rid";
+                $params['parent_rid'] = $nextParentRid;
+                $fields[] = "target_lan_ip = :target_lan_ip";
+                $params['target_lan_ip'] = $nextTargetLanIp;
+                $fields[] = "target_lan_port = :target_lan_port";
+                $params['target_lan_port'] = $nextTargetLanPort;
+                $fields[] = "management_ip = :olt_fwd_ip";
+                $params['olt_fwd_ip'] = $routerReachableIp;
+                if ($isTelnetOnlyOlt) {
+                    $fields[] = "management_port = :olt_fwd_mport";
+                    $fields[] = "web_port = 0";
+                    $params['olt_fwd_mport'] = $forwardedPort;
+                } else {
+                    $fields[] = "web_port = :olt_fwd_wport";
+                    $fields[] = "management_port = 0";
+                    $params['olt_fwd_wport'] = $forwardedPort;
+                }
+                unset($data['managementIp'], $data['webPort'], $data['managementPort']);
+                $oltNatAction = 'provision';
+            } elseif ($oldMode === 'vpn_tunnel') {
+                $fields[] = "connection_mode = :conn_mode";
+                $params['conn_mode'] = 'direct';
+                $fields[] = "parent_router_id = NULL";
+                $fields[] = "target_lan_ip = NULL";
+                $fields[] = "target_lan_port = NULL";
+                $oltNatAction = 'remove';
+            }
+        } elseif ($targetMode !== $oldMode) {
             $fields[] = "connection_mode = :conn_mode";
             $params['conn_mode'] = $targetMode;
 
@@ -790,6 +967,16 @@ class NetworkController {
         $rStmt->execute(['id' => $id]);
         $finalRow = $rStmt->fetch(PDO::FETCH_ASSOC);
 
+        $oltNatResult = null;
+        if ($oltNatAction === 'remove' && $oltOldParentId > 0) {
+            VpnHubService::removeOltRouterForward($db, (int)$id, $oltOldParentId);
+        } elseif ($oltNatAction === 'provision' && $finalRow) {
+            if ($oltOldParentId > 0 && $oltOldParentId !== (int)($finalRow['parent_router_id'] ?? 0)) {
+                VpnHubService::removeOltRouterForward($db, (int)$id, $oltOldParentId);
+            }
+            $oltNatResult = VpnHubService::provisionOltRouterForward($db, $finalRow, $oltParentRouter);
+        }
+
         if ($finalRow && (strtolower((string)($finalRow['device_type'] ?? '')) === 'router' || strtolower((string)($finalRow['vendor'] ?? '')) === 'mikrotik')
             && !empty($finalRow['management_ip']) && !empty($finalRow['api_username'])) {
             try {
@@ -805,14 +992,23 @@ class NetworkController {
 
         Response::json([
             'success' => true,
-            'message' => 'Device updated successfully',
+            'message' => ($oltNatResult && empty($oltNatResult['provisioned']))
+                ? ($oltNatResult['message'] ?? 'OLT updated, but router NAT setup failed.')
+                : 'Device updated successfully',
             'data' => [
                 'deviceId' => $id,
                 'connectionMode' => $finalRow['connection_mode'] ?? 'direct',
+                'parentRouterId' => !empty($finalRow['parent_router_id']) ? (string)$finalRow['parent_router_id'] : null,
+                'targetLanIp' => $finalRow['target_lan_ip'] ?? null,
+                'targetLanPort' => !empty($finalRow['target_lan_port']) ? (int)$finalRow['target_lan_port'] : null,
                 'managementIp' => $finalRow['management_ip'] ?? null,
+                'managementPort' => isset($finalRow['management_port']) ? (int)$finalRow['management_port'] : null,
+                'webPort' => isset($finalRow['web_port']) ? (int)$finalRow['web_port'] : null,
                 'winboxPort' => !empty($finalRow['winbox_port']) ? (int)$finalRow['winbox_port'] : null,
                 'vpnIp' => $finalRow['vpn_ip'] ?? null,
                 'vpnUsername' => $finalRow['vpn_username'] ?? null,
+                'routerNatProvisioned' => $oltNatResult ? (bool)$oltNatResult['provisioned'] : null,
+                'routerNatMessage' => $oltNatResult['message'] ?? null,
             ],
         ]);
     }
@@ -1130,6 +1326,10 @@ class NetworkController {
         $testType = strtolower(trim($input['testType'] ?? 'ping'));
         $deviceType = strtolower(trim($input['deviceType'] ?? 'router'));
         $vendor = strtolower(trim($input['vendor'] ?? ($deviceType === 'router' ? 'mikrotik' : 'vsol')));
+        $connectionMode = strtolower(trim((string)($input['connectionMode'] ?? 'direct')));
+        $parentRouterId = !empty($input['parentRouterId']) ? (int)$input['parentRouterId'] : 0;
+        $targetLanIp = trim((string)($input['targetLanIp'] ?? ''));
+        $targetLanPort = !empty($input['targetLanPort']) ? (int)$input['targetLanPort'] : 0;
         $rawIp = trim($input['managementIp'] ?? '');
         $username = trim($input['apiUsername'] ?? '');
         $password = (string)($input['apiPassword'] ?? '');
@@ -1139,11 +1339,8 @@ class NetworkController {
         $ip = preg_replace('#^https?://#i', '', $rawIp);
         $ip = rtrim($ip, '/');
 
-        if (empty($ip)) {
-            Response::error('Management IP address is required for testing', 400);
-            return;
-        }
         $db = Database::getConnection();
+        VpnHubService::ensureSchema($db);
         $tenantId = AuthMiddleware::getTenantId();
         if (self::isSaasOperator($user)) {
             if (!empty($input['tenantId'])) {
@@ -1152,18 +1349,81 @@ class NetworkController {
                 $tenantId = (string)$input['tenant_id'];
             }
         }
-        self::assertSafeTargetHost($ip, $db, $user, $tenantId ? (string)$tenantId : null, true);
+
+        // Support testing OLT behind an ISP router before saving (or reusing saved forward when editing)
+        $savedOlt = null;
+        if ($deviceId) {
+            if ($user['role'] === 'saas_admin' && $tenantId === null) {
+                $oStmt = $db->prepare("SELECT * FROM network_devices WHERE network_device_id = :did LIMIT 1");
+                $oStmt->execute(['did' => $deviceId]);
+            } else {
+                $oStmt = $db->prepare("SELECT * FROM network_devices WHERE network_device_id = :did AND tenant_id = :tid LIMIT 1");
+                $oStmt->execute(['did' => $deviceId, 'tid' => $tenantId]);
+            }
+            $savedOlt = $oStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+        }
+
+        if ($deviceType === 'olt' && $connectionMode === 'vpn_tunnel') {
+            $checkLanIp = $targetLanIp !== '' ? $targetLanIp : $ip;
+            if (!filter_var($checkLanIp, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+                Response::error('Valid OLT private IPv4 address is required for testing', 400);
+                return;
+            }
+            self::assertSafeTargetHost($checkLanIp, $db, $user, $tenantId ? (string)$tenantId : null, true);
+
+            $sameSavedForward = $savedOlt
+                && ($savedOlt['connection_mode'] ?? 'direct') === 'vpn_tunnel'
+                && (int)($savedOlt['parent_router_id'] ?? 0) === $parentRouterId
+                && trim((string)($savedOlt['target_lan_ip'] ?? '')) === $checkLanIp
+                && ($targetLanPort <= 0 || (int)($savedOlt['target_lan_port'] ?? 0) === $targetLanPort)
+                && !empty($savedOlt['management_ip'])
+                && (!empty($savedOlt['web_port']) || !empty($savedOlt['management_port']));
+
+            if ($sameSavedForward) {
+                $ip = trim((string)$savedOlt['management_ip']);
+                $input['webPort'] = (int)($savedOlt['web_port'] ?? 0);
+                $input['managementPort'] = (int)($savedOlt['management_port'] ?? 0);
+                $targetLanPort = (int)($savedOlt['target_lan_port'] ?? $targetLanPort);
+            } else {
+                if ($parentRouterId <= 0) {
+                    Response::error('Please select the ISP MikroTik router first.', 400);
+                    return;
+                }
+                if ($user['role'] === 'saas_admin' && $tenantId === null) {
+                    $prStmt = $db->prepare("SELECT * FROM network_devices WHERE network_device_id = :rid AND (device_type = 'router' OR vendor = 'mikrotik') LIMIT 1");
+                    $prStmt->execute(['rid' => $parentRouterId]);
+                } else {
+                    $prStmt = $db->prepare("SELECT * FROM network_devices WHERE network_device_id = :rid AND tenant_id = :tid AND (device_type = 'router' OR vendor = 'mikrotik') LIMIT 1");
+                    $prStmt->execute(['rid' => $parentRouterId, 'tid' => (int)$tenantId]);
+                }
+                $parentRouter = $prStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+                if (!$parentRouter) {
+                    Response::error('Selected ISP router was not found.', 404);
+                    return;
+                }
+                if ($testType === 'ping') {
+                    $lanPing = VpnHubService::testLanPingViaRouter($parentRouter, $checkLanIp);
+                    Response::json($lanPing);
+                    return;
+                }
+                Response::json([
+                    'success' => false,
+                    'status' => 'error',
+                    'message' => 'Save the OLT first so port forwarding is auto-configured on the router, then run Login Test.',
+                ]);
+                return;
+            }
+        } else {
+            if (empty($ip)) {
+                Response::error('Management IP address is required for testing', 400);
+                return;
+            }
+            self::assertSafeTargetHost($ip, $db, $user, $tenantId ? (string)$tenantId : null, true);
+        }
 
         // On Edit OLT Login Test with blank password ("keep current"), reuse stored credential for authorized tenant
-        if ($testType === 'login' && $password === '' && $deviceId) {
-            if ($user['role'] === 'saas_admin' && $tenantId === null) {
-                $pStmt = $db->prepare("SELECT api_password FROM network_devices WHERE network_device_id = :did LIMIT 1");
-                $pStmt->execute(['did' => $deviceId]);
-            } else {
-                $pStmt = $db->prepare("SELECT api_password FROM network_devices WHERE network_device_id = :did AND tenant_id = :tid LIMIT 1");
-                $pStmt->execute(['did' => $deviceId, 'tid' => $tenantId]);
-            }
-            $savedPass = $pStmt->fetchColumn();
+        if ($testType === 'login' && $password === '' && $savedOlt) {
+            $savedPass = $savedOlt['api_password'] ?? '';
             if (is_string($savedPass) && $savedPass !== '') {
                 $password = $savedPass;
             }
@@ -1368,7 +1628,9 @@ class NetworkController {
                         // Web mode testing:
                         if ($webP > 0 || $cliP === 2321 || $cliP === 80 || $cliP === 8080) {
                             $targetWebPort = $webP ?: ($cliP ?: 2321);
-                            $webClient = new BdcomWebOltClient($ip, $targetWebPort, $username, $password, 'http', 8);
+                            $protoPort = $targetLanPort > 0 ? $targetLanPort : $targetWebPort;
+                            $proto = ($protoPort == 443) ? 'https' : 'http';
+                            $webClient = new BdcomWebOltClient($ip, $targetWebPort, $username, $password, $proto, 8);
                             if ($webClient->login()) {
                                 $sys = $webClient->getSystemInfo(4);
                                 $model = $sys['model'] ?? 'BDCOM OLT';
@@ -1495,7 +1757,8 @@ class NetworkController {
                     } elseif (in_array($vendor, ['cdata', 'itlink', 'it-link', 'itcom', 'cortina'])) {
                         require_once __DIR__ . '/../lib/CdataOltClient.php';
                         $port = $webPort ?: ($managementPort ?: 1014);
-                        $proto = ($port == 443) ? 'https' : 'http';
+                        $protoPort = $targetLanPort > 0 ? $targetLanPort : $port;
+                        $proto = ($protoPort == 443) ? 'https' : 'http';
                         $client = new CdataOltClient($ip, $port, $username, $password, $proto, 6);
                         $ok = @$client->login();
                         if ($ok) {
@@ -1521,7 +1784,8 @@ class NetworkController {
                         @set_time_limit(60);
                         require_once __DIR__ . '/../lib/VsolOltClient.php';
                         $port = $webPort ?: ($managementPort ?: 80);
-                        $proto = ($port == 443 || $port != 80) ? 'https' : 'http';
+                        $protoPort = $targetLanPort > 0 ? $targetLanPort : $port;
+                        $proto = ($protoPort == 443 || $protoPort != 80) ? 'https' : 'http';
                         $client = new VsolOltClient($ip, $port, $username, $password, $proto, 8);
                         $ok = @$client->login();
                         $sys = $ok ? $client->getSystemInfo(8) : null;
@@ -3496,17 +3760,21 @@ class NetworkController {
         $db = Database::getConnection();
         VpnHubService::ensureSchema($db);
 
-        // Clean up any SSTP VPN secret on the Main MikroTik Hub before removing device record
+        // Clean up any SSTP VPN secret on the Main MikroTik Hub or OLT router NAT rules before removing device record
         if (!self::isSaasOperator($user) || $tenantId !== null) {
-            $chk = $db->prepare("SELECT connection_mode, vpn_username FROM network_devices WHERE network_device_id = :id AND tenant_id = :tid LIMIT 1");
+            $chk = $db->prepare("SELECT device_type, connection_mode, vpn_username, parent_router_id FROM network_devices WHERE network_device_id = :id AND tenant_id = :tid LIMIT 1");
             $chk->execute(['id' => $id, 'tid' => $tenantId]);
         } else {
-            $chk = $db->prepare("SELECT connection_mode, vpn_username FROM network_devices WHERE network_device_id = :id LIMIT 1");
+            $chk = $db->prepare("SELECT device_type, connection_mode, vpn_username, parent_router_id FROM network_devices WHERE network_device_id = :id LIMIT 1");
             $chk->execute(['id' => $id]);
         }
         $existingDev = $chk->fetch(PDO::FETCH_ASSOC);
         if ($existingDev && ($existingDev['connection_mode'] ?? 'direct') === 'vpn_tunnel') {
-            VpnHubService::removeSecretFromHub($db, $existingDev['vpn_username'] ?? null, (int)$id);
+            if (($existingDev['device_type'] ?? 'router') === 'olt' && !empty($existingDev['parent_router_id'])) {
+                VpnHubService::removeOltRouterForward($db, (int)$id, (int)$existingDev['parent_router_id']);
+            } else {
+                VpnHubService::removeSecretFromHub($db, $existingDev['vpn_username'] ?? null, (int)$id);
+            }
         }
 
         // Unlink or nullify any access profiles tied to this router so deletion succeeds smoothly
@@ -5307,6 +5575,42 @@ class NetworkController {
 
         $status = VpnHubService::getTunnelStatus($db, $router['vpn_username'] ?? null);
         Response::json($status);
+    }
+
+    /**
+     * POST /network/devices/{id}/olt-nat-sync
+     * Re-provisions dst-nat, src-nat, and firewall forward rules on the parent ISP MikroTik router for a private-IP OLT.
+     */
+    public static function syncOltRouterNat(string $id): void {
+        $user = AuthMiddleware::requireAuth();
+        self::requireAdminOrCompanyRole($user);
+        $tenantId = AuthMiddleware::getTenantId();
+        $db = Database::getConnection();
+        VpnHubService::ensureSchema($db);
+
+        if (!self::isSaasOperator($user) || $tenantId !== null) {
+            $stmt = $db->prepare("SELECT * FROM network_devices WHERE (network_device_id = :id OR device_code = :code) AND tenant_id = :tid LIMIT 1");
+            $stmt->execute(['id' => $id, 'code' => $id, 'tid' => $tenantId]);
+        } else {
+            $stmt = $db->prepare("SELECT * FROM network_devices WHERE network_device_id = :id OR device_code = :code LIMIT 1");
+            $stmt->execute(['id' => $id, 'code' => $id]);
+        }
+        $olt = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$olt || ($olt['device_type'] ?? '') !== 'olt') {
+            Response::error('OLT device not found', 404);
+            return;
+        }
+        if (($olt['connection_mode'] ?? 'direct') !== 'vpn_tunnel' || empty($olt['parent_router_id'])) {
+            Response::error('This OLT is configured in Direct IP mode.', 400);
+            return;
+        }
+
+        $res = VpnHubService::provisionOltRouterForward($db, $olt);
+        Response::json([
+            'success' => !empty($res['provisioned']),
+            'message' => $res['message'] ?? 'NAT sync completed',
+            'data' => $res,
+        ], !empty($res['provisioned']) ? 200 : 400);
     }
 }
 

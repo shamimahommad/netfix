@@ -652,8 +652,20 @@ class AuthController {
 
         // Calculate balance from wallets table (primary) or reseller_ledger with auto self-healing
         $balance = 0.00;
-        if (!empty($user['user_id']) && !empty($user['tenant_id'])) {
-            $uid = (int)$user['user_id'];
+        $balanceUserId = (!empty($user['user_id']) && !empty($user['tenant_id'])) ? (int)$user['user_id'] : 0;
+        $balanceTenantId = !empty($user['tenant_id']) ? (int)$user['tenant_id'] : 0;
+        if ($balanceUserId <= 0 && $userType === 'saas' && !empty($effectiveTid)) {
+            $admStmt = $db->prepare("SELECT user_id FROM users WHERE tenant_id = :tid AND LOWER(role) IN ('admin', 'isp_admin', 'tenant_admin') AND status = 'active' ORDER BY user_id ASC LIMIT 1");
+            $admStmt->execute(['tid' => (int)$effectiveTid]);
+            $admUid = $admStmt->fetchColumn();
+            $admStmt->closeCursor();
+            if ($admUid !== false) {
+                $balanceUserId = (int)$admUid;
+                $balanceTenantId = (int)$effectiveTid;
+            }
+        }
+        if ($balanceUserId > 0 && $balanceTenantId > 0) {
+            $uid = $balanceUserId;
             $stmt = $db->prepare("SELECT balance FROM wallets WHERE user_id = :uid LIMIT 1");
             $stmt->execute(['uid' => $uid]);
             $wBal = $stmt->fetchColumn();
@@ -676,7 +688,7 @@ class AuthController {
             } else {
                 $balance = $lBal;
                 require_once __DIR__ . '/../lib/WalletLedgerService.php';
-                WalletLedgerService::ensureWallet($uid, (int)$user['tenant_id']);
+                WalletLedgerService::ensureWallet($uid, $balanceTenantId);
                 $db->prepare("UPDATE wallets SET balance = :bal, updated_at = NOW() WHERE user_id = :uid")
                    ->execute(['bal' => $balance, 'uid' => $uid]);
             }
@@ -728,6 +740,9 @@ class AuthController {
             $assignedServer = HierarchySecurityService::getAssignedServer($uid);
         }
 
+        $isImpersonated = !empty($user['impersonated']);
+        $isBalanceHidden = !empty($permissions['hide_dashboard_balance']) && !$isImpersonated;
+
         Response::json([
             'user_id' => (string)$user['user_id'],
             'tenant_id' => $tenantId,
@@ -743,8 +758,8 @@ class AuthController {
             'hierarchy_level' => $level,
             'hierarchy_path' => $hRow['hierarchy_path'] ?? "/{$uid}/",
             'parent_id' => $hRow['parent_id'] ?? null,
-            'balance' => !empty($permissions['hide_dashboard_balance']) ? 0.0 : $balance,
-            'balance_hidden' => !empty($permissions['hide_dashboard_balance']),
+            'balance' => $isBalanceHidden ? 0.0 : $balance,
+            'balance_hidden' => $isBalanceHidden,
             'first_name' => $user['first_name'],
             'last_name' => $user['last_name'],
             'email' => $user['email'],

@@ -31,7 +31,7 @@ interface AuthState {
     tenant_logo_invoice?: string | null;
     tenant_logo_hotspot?: string | null;
   }) => void;
-  refreshMe: () => Promise<void>;
+  refreshMe: (force?: boolean) => Promise<void>;
   logout: () => void;
 }
 
@@ -108,11 +108,11 @@ export const useAuthStore = create<AuthState>()(
           return { user: updatedUser };
         });
       },
-      refreshMe: async () => {
+      refreshMe: async (force = false) => {
         if (refreshMePromise) {
           return refreshMePromise;
         }
-        if (Date.now() - lastRefreshMeCompletedAt < 4000) {
+        if (!force && Date.now() - lastRefreshMeCompletedAt < 4000) {
           return;
         }
         refreshMePromise = (async () => {

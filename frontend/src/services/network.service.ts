@@ -20,6 +20,11 @@ export interface TestDeviceConnectionPayload {
   deviceType: 'router' | 'olt';
   deviceId?: string | number;
   vendor?: string;
+  connectionMode?: 'direct' | 'vpn_tunnel';
+  parentRouterId?: string;
+  targetLanIp?: string;
+  targetLanPort?: number;
+  tenantId?: string;
   managementIp: string;
   managementPort?: number;
   webPort?: number;
@@ -311,6 +316,20 @@ export const networkService = {
     };
   }> {
     const response = await api.get(`/network/devices/${deviceId}/vpn-status`);
+    return response.data;
+  },
+
+  async syncOltRouterNat(deviceId: string): Promise<{
+    success: boolean;
+    message: string;
+    data?: {
+      provisioned?: boolean;
+      forwardedIp?: string;
+      forwardedPort?: number;
+      message?: string;
+    };
+  }> {
+    const response = await api.post(`/network/devices/${deviceId}/olt-nat-sync`);
     return response.data;
   },
 

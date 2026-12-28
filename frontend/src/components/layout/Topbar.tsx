@@ -151,9 +151,12 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
       document.title = `${pageTitle} | Mugdho`;
     }
   }, [pageTitle]);
-  const { user, balance, refreshMe, logout } = useAuthStore();
+  const { user, balance, refreshMe, logout, impersonated, impersonatedBy, user: authUser } = useAuthStore();
   const { hideDashboardBalance, canSendSms, isLevel0 } = usePermissions();
   const { isSmsEnabled, isFeaturesLoading } = useFeatureAvailability();
+  const isSaasInspectingTenant =
+    userType === 'saas' && location.pathname.startsWith('/dashboard') && Boolean(selectedTenant?.tenantId);
+  const showTenantHeaderMetrics = userType === 'isp' || userType === 'tenant' || isSaasInspectingTenant;
   const [balanceLoading, setBalanceLoading] = useState(false);
   const [smsBalance, setSmsBalance] = useState<number | null>(null);
   const { theme, toggleTheme } = useTheme();
@@ -359,15 +362,15 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
     window.location.replace('/login');
   };
 
-  // Load balance on mount and on refresh for reseller-type (isp) users
-  // Load SMS balance for dashboard header (isp/tenant)
+  // Load SMS balance for dashboard header (isp/tenant or SaaS Admin inspecting a tenant)
   useEffect(() => {
     if (isFeaturesLoading) return;
-    if (!user || !isSmsEnabled || (userType !== 'isp' && userType !== 'tenant')) {
+    if (!user || !isSmsEnabled || !showTenantHeaderMetrics) {
       setSmsBalance(null);
       return;
     }
-    const key = `${user.tenant_id ?? '0'}:${user.user_id}`;
+    const effectiveTenantId = user.tenant_id ?? selectedTenant?.tenantId ?? '0';
+    const key = `${effectiveTenantId}:${user.user_id}`;
     if (cachedSmsBalanceEntry && cachedSmsBalanceEntry.key === key && Date.now() - cachedSmsBalanceEntry.at < 30_000) {
       setSmsBalance(cachedSmsBalanceEntry.val);
       return;
@@ -388,13 +391,28 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
       inFlightSmsBalancePromise = { key, promise };
     }
     inFlightSmsBalancePromise.promise.then((val) => setSmsBalance(val));
-  }, [user?.user_id, user?.tenant_id, userType, isSmsEnabled, isFeaturesLoading]);
+  }, [user?.user_id, user?.tenant_id, selectedTenant?.tenantId, showTenantHeaderMetrics, isSmsEnabled, isFeaturesLoading]);
+
+  // Refresh tenant balance when SaaS Admin switches into an ISP dashboard
+  useEffect(() => {
+    if (isSaasInspectingTenant) {
+      refreshMe(true);
+    }
+  }, [isSaasInspectingTenant, selectedTenant?.tenantId]);
 
   const handleRefreshBalance = async () => {
-    if (userType !== 'isp' && userType !== 'tenant') return;
+    if (!showTenantHeaderMetrics) return;
     setBalanceLoading(true);
     try {
-      await refreshMe();
+      await refreshMe(true);
+      if (isSmsEnabled) {
+        const effectiveTenantId = user?.tenant_id ?? selectedTenant?.tenantId ?? '0';
+        const key = `${effectiveTenantId}:${user?.user_id ?? ''}`;
+        cachedSmsBalanceEntry = null;
+        const val = await smsService.getBalance().catch(() => null);
+        cachedSmsBalanceEntry = { key, val, at: Date.now() };
+        setSmsBalance(val);
+      }
     } finally {
       setBalanceLoading(false);
     }
@@ -457,7 +475,6 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
     navigate('/saas/tenants');
   };
 
-  const { impersonated, impersonatedBy, user: authUser } = useAuthStore();
   const [exitingImpersonation, setExitingImpersonation] = useState(false);
   const handleExitImpersonation = async () => {
     try {
@@ -760,7 +777,7 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
           )}
         </button>
 
-        {/* Dashboard header badges: User ID, SMS, Balance, Refresh (ISP/Tenant only; never shown in SaaS panel) */}
+        {/* Dashboard header badges: User ID, SMS, Balance, Refresh (ISP/Tenant or SaaS Admin inspecting tenant) */}
         {user && (
           <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap justify-end">
             {userType !== 'saas' && (
@@ -768,12 +785,12 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
                 P{user.user_id}
               </span>
             )}
-            {userType !== 'saas' && !user?.tenant_suspended && canSendSms && isSmsEnabled && (
+            {showTenantHeaderMetrics && !user?.tenant_suspended && (canSendSms || impersonated) && isSmsEnabled && (
               <span className="hidden sm:inline-flex items-center px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full text-xs sm:text-sm font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700" title="SMS credit balance">
                 SMS: {smsBalance != null ? smsBalance.toLocaleString('en-BD') : '—'}
               </span>
             )}
-            {(userType === 'isp' || userType === 'tenant') && !user?.tenant_suspended && !hideDashboardBalance && (
+            {showTenantHeaderMetrics && !user?.tenant_suspended && (!hideDashboardBalance || impersonated) && (
               <>
                 <span className={`inline-flex items-center gap-1 px-2 sm:px-3 py-1 sm:py-1.5 rounded-full text-xs sm:text-sm font-bold border ${
                   balance != null && balance < 0
@@ -798,24 +815,6 @@ export default function Topbar({ onMenuClick, userType }: TopbarProps) {
               </>
             )}
           </div>
-        )}
-
-        {/* SaaS Super Admin Quick Exit Button */}
-        {user?.user_type === 'saas' && location.pathname.startsWith('/dashboard') && (
-          <button
-            type="button"
-            onClick={() => {
-              clearSelectedTenant();
-              navigate('/saas/dashboard');
-            }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-xl shadow-sm transition-all active:scale-95 shrink-0"
-            title="Exit Tenant and Return to SaaS Admin Portal"
-          >
-            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-            </svg>
-            <span className="hidden sm:inline">Back to SaaS</span>
-          </button>
         )}
 
         {/* User info + Avatar dropdown (single ref wraps both desktop and mobile) */}
