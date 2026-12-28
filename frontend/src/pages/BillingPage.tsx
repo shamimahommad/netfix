@@ -1692,10 +1692,8 @@ export default function BillingPage() {
                         <td className="px-2 py-2 text-sm font-medium text-slate-900 dark:text-slate-100">
                           <Link
                             to={`/dashboard/customers/view/${customerId}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
                             className="text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline cursor-pointer transition-colors font-semibold"
-                            title="View customer profile (opens in new tab)"
+                            title="View customer profile"
                           >
                             {formatCustomerIdDisplay(customerCode)}
                           </Link>
@@ -1704,10 +1702,8 @@ export default function BillingPage() {
                           {username && username !== '—' ? (
                             <Link
                               to={`/dashboard/customers/view/${customerId}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
                               className="text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline cursor-pointer transition-colors"
-                              title="View customer profile (opens in new tab)"
+                              title="View customer profile"
                             >
                               {username}
                             </Link>
@@ -1718,10 +1714,8 @@ export default function BillingPage() {
                         <td className="px-2 py-2 text-sm font-medium text-slate-900 dark:text-slate-100 truncate max-w-[200px]" title={fullName}>
                           <Link
                             to={`/dashboard/customers/view/${customerId}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
                             className="text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline cursor-pointer transition-colors font-semibold truncate max-w-[200px] block"
-                            title={`View ${fullName}'s profile (opens in new tab)`}
+                            title={`View ${fullName}'s profile`}
                           >
                             {fullName}
                           </Link>
@@ -1769,7 +1763,7 @@ export default function BillingPage() {
                             <svg className="w-3.5 h-3.5 text-orange-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
                             </svg>
-                            <span>{formatExpiryDisplay(customer.expiry_date || customer.expiryDate)}</span>
+                            <span>{formatExpiryDisplay(customer.expiry_date || customer.expiryDate, undefined, Boolean((customer as any).isFree || (customer as any).is_free || (customer as any).customerCategory === 'free'))}</span>
                           </div>
                         </td>
                         <td className="px-2 py-2 text-sm whitespace-nowrap">

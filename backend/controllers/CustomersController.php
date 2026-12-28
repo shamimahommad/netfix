@@ -53,6 +53,8 @@ class CustomersController {
         $rawStatus = strtolower(trim((string)($_GET['status'] ?? '')));
         $hasSearch = trim((string)($_GET['search'] ?? '')) !== '';
 
+        $isFreeSql = QueryHelper::freeCategorySql('c');
+
         if (!empty($_GET['type'])) {
             $type = $rawType;
             if ($type === 'online') {
@@ -62,15 +64,15 @@ class CustomersController {
             } elseif ($type === 'suspended') {
                 $where[] = "c.status = 'suspended' AND (c.billing_status != 'Expired' AND (cs.expires_at IS NULL OR cs.expires_at >= NOW()))";
             } elseif ($type === 'expired') {
-                $where[] = "(c.billing_status = 'Expired' OR (cs.expires_at IS NOT NULL AND cs.expires_at < NOW())) AND c.status != 'cancelled' AND c.status != 'terminated'";
+                $where[] = "NOT {$isFreeSql} AND (c.billing_status = 'Expired' OR (cs.expires_at IS NOT NULL AND cs.expires_at < NOW())) AND c.status != 'cancelled' AND c.status != 'terminated'";
             } elseif ($type === 'expiring-soon') {
-                $where[] = "c.status = 'active' AND COALESCE(c.customer_category, 'prepaid') != 'free' AND cs.expires_at BETWEEN NOW() AND DATE_ADD(NOW(), INTERVAL 7 DAY)";
+                $where[] = "c.status = 'active' AND NOT {$isFreeSql} AND cs.expires_at BETWEEN NOW() AND DATE_ADD(NOW(), INTERVAL 7 DAY)";
             } elseif ($type === 'left') {
                 $where[] = "(c.status IN ('cancelled', 'terminated') OR c.billing_status = 'Left')";
             } elseif ($type === 'vip') {
                 $where[] = "(c.customer_category = 'vip' OR LOWER(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.clientCategory'))) = 'vip' OR LOWER(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.is_vip'))) = 'true')";
             } elseif ($type === 'free') {
-                $where[] = "(c.customer_category = 'free' OR LOWER(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.clientCategory'))) = 'free' OR LOWER(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.is_free'))) = 'true')";
+                $where[] = $isFreeSql;
             }
         }
 
@@ -83,11 +85,13 @@ class CustomersController {
         if (!empty($_GET['status']) && $_GET['status'] !== 'all') {
             $status = trim($_GET['status']);
             if (strcasecmp($status, 'expired') === 0) {
-                $where[] = "(c.billing_status = 'Expired' OR (cs.expires_at IS NOT NULL AND cs.expires_at < NOW())) AND c.status != 'cancelled' AND c.status != 'terminated'";
+                $where[] = "NOT {$isFreeSql} AND (c.billing_status = 'Expired' OR (cs.expires_at IS NOT NULL AND cs.expires_at < NOW())) AND c.status != 'cancelled' AND c.status != 'terminated'";
             } elseif ($status === 'suspended') {
                 $where[] = "c.status = 'suspended' AND (c.billing_status != 'Expired' AND (cs.expires_at IS NULL OR cs.expires_at >= NOW()))";
             } elseif ($status === 'active') {
-                $where[] = "c.status = 'active' AND c.billing_status != 'Expired' AND (cs.expires_at IS NULL OR cs.expires_at >= NOW())";
+                $where[] = "c.status = 'active' AND ({$isFreeSql} OR (c.billing_status != 'Expired' AND (cs.expires_at IS NULL OR cs.expires_at >= NOW())))";
+            } elseif (strcasecmp($status, 'free') === 0) {
+                $where[] = $isFreeSql;
             } elseif (strcasecmp($status, 'due') === 0) {
                 $where[] = "(c.billing_status = 'Due' OR EXISTS (SELECT 1 FROM invoices inv_chk WHERE inv_chk.customer_id = c.customer_id AND inv_chk.status = 'pending' AND inv_chk.balance_due > 0))";
             } elseif (in_array($status, ['Paid', 'Left', 'Suspended', 'Pending'])) {
@@ -405,8 +409,8 @@ class CustomersController {
                 'balance' => $balance,
                 'balance_due' => $dueAmount,
                 'balanceDue' => $dueAmount,
-                'expiry_date' => $row['expiry_date'],
-                'expiryDate' => $row['expiry_date'],
+                'expiry_date' => ($custCategory === 'free' ? null : $row['expiry_date']),
+                'expiryDate' => ($custCategory === 'free' ? null : $row['expiry_date']),
                 'billing_cycle' => $row['billing_cycle'] ?: 'monthly',
                 'billingCycle' => $row['billing_cycle'] ?: 'monthly',
                 'last_payment_date' => $row['last_payment_date'],
@@ -798,7 +802,7 @@ class CustomersController {
                 'service' => [
                     'packageId' => !empty($service['access_profile_id']) ? (string)$service['access_profile_id'] : null,
                     'packageName' => $service['profile_name'] ?? 'None',
-                    'expiryDate' => $service['expires_at'] ?? null,
+                    'expiryDate' => ($resolvedCategory === 'free' ? null : ($service['expires_at'] ?? null)),
                     'dataUsed' => '0 GB',
                     'price' => (float)($service['price'] ?? 0),
                     'billingCycle' => $service['billing_cycle'] ?? 'monthly',
@@ -2252,8 +2256,8 @@ require_once __DIR__ . '/../lib/RedisClient.php';
             COALESCE(NULLIF(TRIM(CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, ''))), ''), u.username, 'Direct / Admin') as resellerName,
             u.role as resellerRole,
             COUNT(c.customer_id) as total,
-            SUM(CASE WHEN c.status = 'active' THEN 1 ELSE 0 END) as active,
-            SUM(CASE WHEN c.billing_status = 'Expired' THEN 1 ELSE 0 END) as expired,
+            SUM(CASE WHEN c.status = 'active' AND (COALESCE(c.customer_category, 'prepaid') = 'free' OR COALESCE(c.billing_status, '') != 'Expired') THEN 1 ELSE 0 END) as active,
+            SUM(CASE WHEN c.billing_status = 'Expired' AND COALESCE(c.customer_category, 'prepaid') != 'free' THEN 1 ELSE 0 END) as expired,
             SUM(CASE WHEN c.status = 'cancelled' THEN 1 ELSE 0 END) as `left`,
             SUM(CASE WHEN c.status = 'pending_activation' THEN 1 ELSE 0 END) as pending,
             COUNT(c.customer_id) as pppoe,
@@ -2314,8 +2318,8 @@ require_once __DIR__ . '/../lib/RedisClient.php';
         $stmt = $db->prepare("SELECT 
             COALESCE(sa.name, NULLIF(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.area_name')), ''), NULLIF(JSON_UNQUOTE(JSON_EXTRACT(c.metadata, '$.area')), ''), 'Unassigned Area') as areaName,
             COUNT(DISTINCT c.customer_id) as total,
-            COUNT(DISTINCT CASE WHEN c.status = 'active' AND COALESCE(c.billing_status, '') NOT IN ('Expired', 'Left') THEN c.customer_id END) as active,
-            COUNT(DISTINCT CASE WHEN (c.billing_status = 'Expired' OR (cs.expires_at IS NOT NULL AND cs.expires_at < NOW())) AND c.status NOT IN ('cancelled', 'terminated') THEN c.customer_id END) as expired,
+            COUNT(DISTINCT CASE WHEN c.status = 'active' AND (COALESCE(c.customer_category, 'prepaid') = 'free' OR COALESCE(c.billing_status, '') NOT IN ('Expired', 'Left')) THEN c.customer_id END) as active,
+            COUNT(DISTINCT CASE WHEN COALESCE(c.customer_category, 'prepaid') != 'free' AND (c.billing_status = 'Expired' OR (cs.expires_at IS NOT NULL AND cs.expires_at < NOW())) AND c.status NOT IN ('cancelled', 'terminated') THEN c.customer_id END) as expired,
             COUNT(DISTINCT CASE WHEN c.status IN ('cancelled', 'terminated', 'left') OR c.billing_status = 'Left' THEN c.customer_id END) as `left`,
             COUNT(DISTINCT CASE WHEN c.status = 'pending_activation' OR c.billing_status = 'Pending' THEN c.customer_id END) as pending,
             COUNT(DISTINCT CASE WHEN COALESCE(na.protocol, cs.protocol, 'pppoe') = 'pppoe' AND c.customer_id IS NOT NULL THEN c.customer_id END) as pppoe,

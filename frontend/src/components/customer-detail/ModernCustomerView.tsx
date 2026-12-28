@@ -155,6 +155,12 @@ export default function ModernCustomerView(props: CustomerViewProps) {
   } = props;
 
   const { customer, billing, network, onu } = customerData;
+  const isFreeCustomer = Boolean(
+    customer.isFree ||
+      (customer as any).clientCategory === 'free' ||
+      (customer as any).customerCategory === 'free' ||
+      (customerData as any).service?.billingType === 'Free'
+  );
   const [showPassword, setShowPassword] = useState(false);
   const [billCopied, setBillCopied] = useState(false);
   const [logsMenuOpen, setLogsMenuOpen] = useState(false);
@@ -181,7 +187,7 @@ export default function ModernCustomerView(props: CustomerViewProps) {
       `Package: ${servicePackageName(customerData)} (${formatCurrencyBDT(billing.planPrice) || '—'})\n` +
       `Balance: ${formatCurrencyBDT(billing.balance ?? 0) || '৳0'}\n` +
       `Billing Status: ${billing.billingStatus || 'Active'}\n` +
-      `Expiry: ${billing.expiryDate ? (isLifetimeExpiry(billing.expiryDate) ? 'Lifetime' : formatDateTime(billing.expiryDate)) : 'N/A'}\n` +
+      `Expiry: ${isLifetimeExpiry(billing.expiryDate, isFreeCustomer) ? 'Lifetime / Free' : (billing.expiryDate ? formatDateTime(billing.expiryDate) : 'N/A')}\n` +
       `Address: ${customer.installationAddress || customer.area || 'N/A'}`;
     navigator.clipboard.writeText(summary);
     setBillCopied(true);
@@ -449,7 +455,9 @@ export default function ModernCustomerView(props: CustomerViewProps) {
                 <span className="truncate">Expiry Date</span>
               </div>
               <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100 truncate font-mono tabular-nums">
-                {billing.expiryDate ? (isLifetimeExpiry(billing.expiryDate) ? 'Lifetime' : formatDate(billing.expiryDate)) : '—'}
+                {isLifetimeExpiry(billing.expiryDate, isFreeCustomer)
+                  ? 'Lifetime / Free'
+                  : (billing.expiryDate ? formatDate(billing.expiryDate) : '—')}
               </p>
               <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
                 Cycle: {serviceBillingCycle(customerData)}
@@ -804,7 +812,9 @@ export default function ModernCustomerView(props: CustomerViewProps) {
                 label="Expiry Date"
                 value={
                   <span className={`font-mono tabular-nums ${billing.billingStatus === 'Expired' ? 'text-rose-600 dark:text-rose-400 font-semibold' : ''}`}>
-                    {billing.expiryDate ? (isLifetimeExpiry(billing.expiryDate) ? 'Lifetime' : formatDateTime(billing.expiryDate)) : '—'}
+                    {isLifetimeExpiry(billing.expiryDate, isFreeCustomer)
+                      ? 'Lifetime / Free'
+                      : (billing.expiryDate ? formatDateTime(billing.expiryDate) : '—')}
                   </span>
                 }
               />

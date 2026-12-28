@@ -5,6 +5,32 @@
 
 class QueryHelper {
     /**
+     * SQL predicate matching customers exempt from billing expiry ("Free" category).
+     */
+    public static function freeCategorySql(string $alias = 'c'): string {
+        return "(COALESCE({$alias}.customer_category, 'prepaid') = 'free' OR LOWER(JSON_UNQUOTE(JSON_EXTRACT({$alias}.metadata, '$.clientCategory'))) = 'free' OR LOWER(JSON_UNQUOTE(JSON_EXTRACT({$alias}.metadata, '$.is_free'))) = 'true')";
+    }
+
+    /**
+     * Check whether a fetched customer row belongs to the Free (Lifetime) category.
+     */
+    public static function isFreeCustomerRow(array $row): bool {
+        $cat = strtolower(trim((string)($row['customer_category'] ?? '')));
+        if ($cat === 'free') {
+            return true;
+        }
+        $meta = json_decode((string)($row['metadata'] ?? '{}'), true);
+        if (!is_array($meta)) {
+            return false;
+        }
+        $metaCat = strtolower(trim((string)($meta['clientCategory'] ?? $meta['customer_category'] ?? $meta['customer_type'] ?? '')));
+        if ($metaCat === 'free') {
+            return true;
+        }
+        return !empty($meta['is_free']) && filter_var($meta['is_free'], FILTER_VALIDATE_BOOLEAN);
+    }
+
+    /**
      * Fetch multiple users by ID in a single batched IN (...) query to avoid N+1 loops.
      * Returns an associative map keyed by integer user_id.
      */

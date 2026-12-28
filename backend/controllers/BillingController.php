@@ -56,10 +56,12 @@ class BillingController {
             $where[] = $scope['whereSql'];
         }
 
+        $isFreeSql = QueryHelper::freeCategorySql('c');
+
         // Apply filterType
         switch ($filterType) {
             case 'active':
-                $where[] = "c.status = 'active' AND (c.billing_status IS NULL OR c.billing_status != 'Expired') AND (cs.expires_at IS NULL OR cs.expires_at >= NOW())";
+                $where[] = "c.status = 'active' AND ({$isFreeSql} OR ((c.billing_status IS NULL OR c.billing_status != 'Expired') AND (cs.expires_at IS NULL OR cs.expires_at >= NOW())))";
                 break;
             case 'new-customers':
                 $where[] = "c.status NOT IN ('cancelled', 'terminated')";
@@ -102,13 +104,13 @@ class BillingController {
                 }
                 break;
             case 'expire-3-days':
-                $where[] = "cs.expires_at BETWEEN NOW() AND DATE_ADD(NOW(), INTERVAL 3 DAY)";
+                $where[] = "NOT {$isFreeSql} AND cs.expires_at BETWEEN NOW() AND DATE_ADD(NOW(), INTERVAL 3 DAY)";
                 break;
             case 'expire-7-days':
-                $where[] = "cs.expires_at BETWEEN NOW() AND DATE_ADD(NOW(), INTERVAL 7 DAY)";
+                $where[] = "NOT {$isFreeSql} AND cs.expires_at BETWEEN NOW() AND DATE_ADD(NOW(), INTERVAL 7 DAY)";
                 break;
             case 'expired':
-                $where[] = "(cs.expires_at < NOW() OR c.billing_status = 'Expired') AND c.status != 'cancelled' AND c.status != 'terminated'";
+                $where[] = "NOT {$isFreeSql} AND (cs.expires_at < NOW() OR c.billing_status = 'Expired') AND c.status != 'cancelled' AND c.status != 'terminated'";
                 break;
             case 'suspended':
                 $where[] = "c.status = 'suspended' AND (cs.expires_at IS NULL OR cs.expires_at >= NOW()) AND c.billing_status != 'Expired'";
@@ -158,6 +160,8 @@ class BillingController {
             c.phone,
             c.status,
             c.billing_status as raw_billing_status,
+            c.customer_category,
+            c.metadata,
             c.connection_date,
             c.created_at,
             na.username,
@@ -184,10 +188,11 @@ class BillingController {
         $hidePassword = HierarchySecurityService::hasPermission((int)$user['user_id'], 'hide_customer_password');
         $now = time();
         $data = array_map(function($r) use ($now, $hidePassword) {
+            $isFree = QueryHelper::isFreeCustomerRow($r);
             $expiresAtTs = !empty($r['expiry_date']) ? strtotime($r['expiry_date']) : null;
             $dueAmount = (float)($r['balance_due'] ?? 0);
 
-            $isExpired = (($expiresAtTs !== null && $expiresAtTs < $now) || strcasecmp($r['raw_billing_status'] ?? '', 'expired') === 0);
+            $isExpired = !$isFree && (($expiresAtTs !== null && $expiresAtTs < $now) || strcasecmp($r['raw_billing_status'] ?? '', 'expired') === 0);
 
             if ($r['status'] === 'cancelled' || $r['status'] === 'terminated') {
                 $billingStatus = 'Left';
@@ -237,8 +242,11 @@ class BillingController {
                 'balance' => $balance,
                 'balanceDue' => $dueAmount,
                 'balance_due' => $dueAmount,
-                'expiryDate' => $r['expiry_date'],
-                'expiry_date' => $r['expiry_date'],
+                'isFree' => $isFree,
+                'is_free' => $isFree,
+                'customerCategory' => $isFree ? 'free' : ($r['customer_category'] ?? 'prepaid'),
+                'expiryDate' => $isFree ? null : $r['expiry_date'],
+                'expiry_date' => $isFree ? null : $r['expiry_date'],
                 'billingCycle' => $r['billing_cycle'] ?: 'monthly',
                 'billing_cycle' => $r['billing_cycle'] ?: 'monthly',
                 'status' => $isExpired ? 'expired' : $r['status'],

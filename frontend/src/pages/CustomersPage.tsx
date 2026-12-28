@@ -1920,7 +1920,7 @@ export default function CustomersPage() {
                   <option value="suspended">Suspended</option>
                   <option value="cancelled">Cancelled</option>
                   <option value="pending_activation">Pending Activation</option>
-                  <option value="terminated">Terminated</option>
+                  <option value="free">Free</option>
                 </select>
               </div>
             )}
@@ -2351,10 +2351,8 @@ export default function CustomersPage() {
                             <td className="px-2 py-2 text-sm font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap" style={{ width: '80px' }}>
                               <Link
                                 to={`/dashboard/customers/view/${customerId}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
                                 className="font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline cursor-pointer transition-colors"
-                                title="View customer profile (opens in new tab)"
+                                title="View customer profile"
                               >
                                 {displayId}
                               </Link>
@@ -2366,10 +2364,8 @@ export default function CustomersPage() {
                                 </span>
                                 <Link
                                   to={`/dashboard/customers/view/${customerId}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
                                   className="text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline cursor-pointer transition-colors"
-                                  title="View customer profile (opens in new tab)"
+                                  title="View customer profile"
                                 >
                                   {username}
                                 </Link>
@@ -2378,10 +2374,8 @@ export default function CustomersPage() {
                             <td className="px-2 py-2 text-sm font-medium text-slate-900 dark:text-slate-100 max-w-[170px]" title={fullName}>
                               <Link
                                 to={`/dashboard/customers/view/${customerId}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
                                 className="font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline cursor-pointer transition-colors truncate max-w-[150px] block"
-                                title={`View ${fullName}'s profile (opens in new tab)`}
+                                title={`View ${fullName}'s profile`}
                               >
                                 {fullName}
                               </Link>
@@ -2466,10 +2460,8 @@ export default function CustomersPage() {
                             <td className="px-2 py-2 text-sm font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap" style={{ width: '80px' }}>
                               <Link
                                 to={`/dashboard/customers/view/${customerId}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
                                 className="font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline cursor-pointer transition-colors"
-                                title="View customer profile (opens in new tab)"
+                                title="View customer profile"
                               >
                                 {displayId}
                               </Link>
@@ -2481,10 +2473,8 @@ export default function CustomersPage() {
                                 </span>
                                 <Link
                                   to={`/dashboard/customers/view/${customerId}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
                                   className="text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline cursor-pointer transition-colors"
-                                  title="View customer profile (opens in new tab)"
+                                  title="View customer profile"
                                 >
                                   {username}
                                 </Link>
@@ -2493,10 +2483,8 @@ export default function CustomersPage() {
                             <td className="px-2 py-2 text-sm font-medium text-slate-900 dark:text-slate-100 max-w-[170px]" title={fullName}>
                               <Link
                                 to={`/dashboard/customers/view/${customerId}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
                                 className="font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline cursor-pointer transition-colors truncate max-w-[150px] block"
-                                title={`View ${fullName}'s profile (opens in new tab)`}
+                                title={`View ${fullName}'s profile`}
                               >
                                 {fullName}
                               </Link>
@@ -2561,7 +2549,7 @@ export default function CustomersPage() {
                             <td className={`px-2 py-2 text-sm font-medium whitespace-nowrap ${customer.billing_status === 'Left' ? 'text-amber-600 dark:text-amber-400 font-bold' : 'text-slate-600 dark:text-slate-400'}`}>
                               <div className="flex items-center gap-1.5">
                                 <CalendarIcon className="w-3.5 h-3.5 text-orange-500" />
-                                <span>{formatExpiryDisplay(customer.expiry_date || customer.expiryDate)}</span>
+                                <span>{formatExpiryDisplay(customer.expiry_date || customer.expiryDate, undefined, Boolean(customer.is_free || (customer as any).isFree || (customer.customer_category || (customer as any).clientCategory) === 'free'))}</span>
                               </div>
                             </td>
                             <td className="px-2 py-2 text-sm whitespace-nowrap">
@@ -2581,8 +2569,9 @@ export default function CustomersPage() {
                             </td>
                             <td className="px-2 py-2 whitespace-nowrap">
                               {(() => {
+                                const isFreeCust = Boolean(customer.is_free || (customer as any).isFree || (customer.customer_category || (customer as any).clientCategory) === 'free');
                                 const bStatus = customer.billing_status || customer.billingStatus;
-                                const isExp = bStatus === 'Expired';
+                                const isExp = !isFreeCust && bStatus === 'Expired';
                                 if (isExp) {
                                   return (
                                     <div className="flex items-center gap-1.5 flex-nowrap">
@@ -2973,10 +2962,8 @@ export default function CustomersPage() {
                                 <td className="px-2 py-2 text-sm font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap" style={{ width: '80px' }}>
                                   <Link
                                     to={`/dashboard/customers/view/${customerId}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
                                     className="font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline cursor-pointer transition-colors"
-                                    title="View customer profile (opens in new tab)"
+                                    title="View customer profile"
                                   >
                                     {displayId}
                                   </Link>
@@ -2988,10 +2975,8 @@ export default function CustomersPage() {
                                     </span>
                                     <Link
                                       to={`/dashboard/customers/view/${customerId}`}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
                                       className="text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline cursor-pointer transition-colors"
-                                      title="View customer profile (opens in new tab)"
+                                      title="View customer profile"
                                     >
                                       {username}
                                     </Link>
@@ -3000,10 +2985,8 @@ export default function CustomersPage() {
                                 <td className="px-2 py-2 text-sm font-medium text-slate-900 dark:text-slate-100 truncate max-w-[150px]" title={fullName}>
                                   <Link
                                     to={`/dashboard/customers/view/${customerId}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
                                     className="font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline cursor-pointer transition-colors truncate max-w-[150px] block"
-                                    title={`View ${fullName}'s profile (opens in new tab)`}
+                                    title={`View ${fullName}'s profile`}
                                   >
                                     {fullName}
                                   </Link>
@@ -3065,10 +3048,8 @@ export default function CustomersPage() {
                                 <td className="px-2 py-2 text-sm font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap" style={{ width: '80px' }}>
                                   <Link
                                     to={`/dashboard/customers/view/${customerId}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
                                     className="font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline cursor-pointer transition-colors"
-                                    title="View customer profile (opens in new tab)"
+                                    title="View customer profile"
                                   >
                                     {displayId}
                                   </Link>
@@ -3080,10 +3061,8 @@ export default function CustomersPage() {
                                     </span>
                                     <Link
                                       to={`/dashboard/customers/view/${customerId}`}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
                                       className="text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline cursor-pointer transition-colors"
-                                      title="View customer profile (opens in new tab)"
+                                      title="View customer profile"
                                     >
                                       {username}
                                     </Link>
@@ -3092,10 +3071,8 @@ export default function CustomersPage() {
                                 <td className="px-2 py-2 text-sm font-medium text-slate-900 dark:text-slate-100 truncate max-w-[150px]" title={fullName}>
                                   <Link
                                     to={`/dashboard/customers/view/${customerId}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
                                     className="font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline cursor-pointer transition-colors truncate max-w-[150px] block"
-                                    title={`View ${fullName}'s profile (opens in new tab)`}
+                                    title={`View ${fullName}'s profile`}
                                   >
                                     {fullName}
                                   </Link>
@@ -3137,7 +3114,7 @@ export default function CustomersPage() {
                                 <td className={`px-2 py-2 text-sm font-medium whitespace-nowrap ${customer.billing_status === 'Left' ? 'text-amber-600 dark:text-amber-400 font-bold' : 'text-slate-600 dark:text-slate-400'}`}>
                                   <div className="flex items-center gap-1.5">
                                     <CalendarIcon className="w-3.5 h-3.5 text-orange-500" />
-                                    <span>{formatExpiryDisplay(customer.expiry_date || customer.expiryDate)}</span>
+                                    <span>{formatExpiryDisplay(customer.expiry_date || customer.expiryDate, undefined, Boolean(customer.is_free || (customer as any).isFree || (customer.customer_category || (customer as any).clientCategory) === 'free'))}</span>
                                   </div>
                                 </td>
                                 <td className="px-2 py-2 text-sm whitespace-nowrap">
@@ -3157,8 +3134,9 @@ export default function CustomersPage() {
                                 </td>
                                 <td className="px-2 py-2 whitespace-nowrap">
                                   {(() => {
+                                    const isFreeCust = Boolean(customer.is_free || (customer as any).isFree || (customer.customer_category || (customer as any).clientCategory) === 'free');
                                     const bStatus = customer.billing_status || customer.billingStatus;
-                                    const isExp = bStatus === 'Expired';
+                                    const isExp = !isFreeCust && bStatus === 'Expired';
                                     if (isExp) {
                                       return (
                                         <div className="flex items-center gap-1.5 flex-nowrap">

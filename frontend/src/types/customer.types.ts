@@ -97,6 +97,10 @@ export interface CustomerDetailResponse {
       resellerId?: string | null;
       resellerName?: string | null;
       isResellerCustomer?: boolean;
+      isFree?: boolean;
+      isVip?: boolean;
+      clientCategory?: string;
+      customerCategory?: string;
     };
     service: {
       packageName: string | null;

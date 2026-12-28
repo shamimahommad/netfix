@@ -275,6 +275,12 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
   } = props;
 
   const { customer, billing, network, onu } = customerData;
+  const isFreeCustomer = Boolean(
+    customer.isFree ||
+      (customer as any).clientCategory === 'free' ||
+      (customer as any).customerCategory === 'free' ||
+      (customerData as any).service?.billingType === 'Free'
+  );
   const rxPower = onu?.rxPower;
   const hasValidRxPower = rxPower != null && Math.abs(rxPower) >= 0.001 && (!onu?.status || onu.status.toLowerCase() === 'online');
   const isOptimalPower = hasValidRxPower && rxPower >= -24;
@@ -611,7 +617,9 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
                 label="Expiry Date"
                 value={
                   <span className={billing.billingStatus === 'Left' ? 'text-amber-600 dark:text-amber-400 font-bold' : ''}>
-                    {billing.expiryDate ? (isLifetimeExpiry(billing.expiryDate) ? 'Lifetime' : formatDateTime(billing.expiryDate)) : '—'}
+                    {isLifetimeExpiry(billing.expiryDate, isFreeCustomer)
+                      ? 'Lifetime / Free'
+                      : (billing.expiryDate ? formatDateTime(billing.expiryDate) : '—')}
                   </span>
                 }
               />

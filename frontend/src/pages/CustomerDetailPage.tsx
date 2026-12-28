@@ -2614,17 +2614,19 @@ export default function CustomerDetailPage() {
                     <div className="flex-1 min-w-0">
                       <p className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 leading-tight mb-0.5">Old Expire</p>
                       <p className="text-[11px] sm:text-sm font-semibold text-slate-800 dark:text-slate-200 break-words tabular-nums leading-snug">
-                        {customerData.billing.expiryDate 
-                          ? (isLifetimeExpiry(customerData.billing.expiryDate) ? 'Lifetime' : new Date(customerData.billing.expiryDate).toLocaleString('en-US', {
-                              year: 'numeric',
-                              month: '2-digit',
-                              day: '2-digit',
-                              hour: '2-digit',
-                              minute: '2-digit',
-                              second: '2-digit',
-                              hour12: false
-                            }).replace(',', ''))
-                          : '—'}
+                        {isLifetimeExpiry(customerData.billing.expiryDate, Boolean(customerData.customer.isFree || (customerData.customer as any).clientCategory === 'free' || (customerData.customer as any).customerCategory === 'free' || customerData.service?.billingType === 'Free'))
+                          ? 'Lifetime / Free'
+                          : (customerData.billing.expiryDate
+                            ? new Date(customerData.billing.expiryDate).toLocaleString('en-US', {
+                                year: 'numeric',
+                                month: '2-digit',
+                                day: '2-digit',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                                second: '2-digit',
+                                hour12: false
+                              }).replace(',', '')
+                            : '—')}
                       </p>
                     </div>
                   </div>
