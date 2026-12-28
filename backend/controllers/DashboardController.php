@@ -57,24 +57,29 @@ class DashboardController {
             // 2. Collection metrics scoped downward to user's branch
             $isLevel0 = (HierarchySecurityService::getHierarchyLevel($user['role'] ?? '') === 0 || ($user['role'] ?? '') === 'saas_admin');
             $txParams = ['scope_tenant_id' => $tenantId];
+            $onlineCondition = "(t.transaction_type != 'REFUND' AND (t.transaction_type = 'GATEWAY_PAYMENT' OR LOWER(COALESCE(t.method, '')) IN ('bkash', 'nagad', 'rocket', 'upay', 'sslcommerz', 'ssl', 'surjopay', 'shurjopay', 'aamarpay', 'online', 'webhook', 'paybill', 'pgw')))";
 
             if ($isLevel0) {
                 $txWhere = "WHERE t.tenant_id = :scope_tenant_id";
+                $txJoinCollector = "";
             } else {
                 $rawPath = $user['hierarchy_path'] ?? "/{$callerId}/";
                 $userPath = '/' . trim($rawPath, '/') . '/';
                 $txParams['scope_uid'] = $callerId;
                 $txParams['scope_path_wildcard'] = $userPath . '%';
+                $txJoinCollector = "LEFT JOIN users u_coll ON u_coll.user_id = t.collector_user_id";
                 $txWhere = "WHERE t.tenant_id = :scope_tenant_id 
-                    AND (c.owner_id = :scope_uid 
-                         OR u.hierarchy_path LIKE :scope_path_wildcard 
-                         OR c.owner_path LIKE :scope_path_wildcard 
-                         OR t.initiator_user_id = :scope_uid 
-                         OR u_init.hierarchy_path LIKE :scope_path_wildcard 
-                         OR t.collector_user_id = :scope_uid)";
+                    AND (
+                        t.initiator_user_id = :scope_uid
+                        OR u_init.hierarchy_path LIKE :scope_path_wildcard
+                        OR t.collector_user_id = :scope_uid
+                        OR u_coll.hierarchy_path LIKE :scope_path_wildcard
+                        OR (
+                            {$onlineCondition}
+                            AND (c.owner_id = :scope_uid OR u.hierarchy_path LIKE :scope_path_wildcard OR c.owner_path LIKE :scope_path_wildcard)
+                        )
+                    )";
             }
-
-            $onlineCondition = "(t.transaction_type != 'REFUND' AND (t.transaction_type = 'GATEWAY_PAYMENT' OR LOWER(COALESCE(t.method, '')) IN ('bkash', 'nagad', 'rocket', 'upay', 'sslcommerz', 'ssl', 'surjopay', 'shurjopay', 'aamarpay', 'online', 'webhook', 'paybill', 'pgw')))";
 
             $stmt = $db->prepare("SELECT 
                 SUM(CASE WHEN t.created_at >= CURDATE() AND t.created_at < DATE_ADD(CURDATE(), INTERVAL 1 DAY) AND t.transaction_type != 'REFUND' THEN t.amount ELSE 0 END) as today_collection,
@@ -87,6 +92,7 @@ class DashboardController {
                 LEFT JOIN customers c ON c.customer_id = t.customer_id
                 LEFT JOIN users u ON u.user_id = c.owner_id
                 LEFT JOIN users u_init ON u_init.user_id = t.initiator_user_id
+                {$txJoinCollector}
                 {$txWhere}");
             $stmt->execute($txParams);
             $t = $stmt->fetch() ?: [];

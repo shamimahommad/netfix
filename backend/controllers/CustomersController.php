@@ -522,6 +522,43 @@ class CustomersController {
         $stmtBilling->execute(['cid' => $realCid]);
         $inv = $stmtBilling->fetch();
 
+        $lastRechargedByName = null;
+        $lastRechargedByRole = null;
+        $lastRechargedAt = $inv ? ($inv['invoice_date'] ?? $inv['created_at'] ?? null) : null;
+        $rechargerUid = $inv
+            ? (!empty($inv['collected_by']) ? (int)$inv['collected_by'] : (!empty($inv['created_by']) ? (int)$inv['created_by'] : (!empty($inv['charged_user_id']) ? (int)$inv['charged_user_id'] : 0)))
+            : 0;
+        $txFallbackMethod = null;
+        if ($rechargerUid <= 0) {
+            try {
+                $txStmt = $db->prepare("SELECT initiator_user_id, collector_user_id, method, created_at FROM transactions WHERE customer_id = :cid AND transaction_type != 'REFUND' ORDER BY transaction_id DESC LIMIT 1");
+                $txStmt->execute(['cid' => $realCid]);
+                $lastTx = $txStmt->fetch(PDO::FETCH_ASSOC);
+                if ($lastTx) {
+                    $rechargerUid = !empty($lastTx['collector_user_id']) ? (int)$lastTx['collector_user_id'] : (!empty($lastTx['initiator_user_id']) ? (int)$lastTx['initiator_user_id'] : 0);
+                    $txFallbackMethod = !empty($lastTx['method']) ? trim((string)$lastTx['method']) : null;
+                    if (!$lastRechargedAt && !empty($lastTx['created_at'])) {
+                        $lastRechargedAt = $lastTx['created_at'];
+                    }
+                }
+            } catch (\Throwable $ignored) {}
+        }
+        if ($rechargerUid > 0) {
+            $rchUsers = QueryHelper::batchFetchUsersById($db, [$rechargerUid], 'user_id, first_name, last_name, username, role');
+            if (!empty($rchUsers[$rechargerUid])) {
+                $ru = $rchUsers[$rechargerUid];
+                $rRole = strtolower(trim((string)($ru['role'] ?? '')));
+                $rFull = trim(($ru['first_name'] ?? '') . ' ' . ($ru['last_name'] ?? ''));
+                $lastRechargedByName = $rFull !== '' ? $rFull : ($ru['username'] ?? null);
+                $lastRechargedByRole = $rRole ?: null;
+                if (in_array($rRole, ['admin', 'isp_admin', 'tenant_admin', 'saas_admin'], true)) {
+                    $lastRechargedByName = $lastRechargedByName ?: 'Admin';
+                }
+            }
+        } elseif ($txFallbackMethod) {
+            $lastRechargedByName = 'Paid via ' . ucfirst($txFallbackMethod);
+        }
+
         $metadata = json_decode($customer['metadata'] ?? '{}', true) ?: [];
 
         // Resolve ONU Information by matching Customer's Router MAC or PPPoE Username with stored OLT Connected ONUs (Option 2)
@@ -846,6 +883,9 @@ class CustomersController {
                     'accountStatus' => $detailAccountStatus,
                     'expiryDate' => $service['expires_at'] ?? null,
                     'lastPaymentDate' => $inv['invoice_date'] ?? null,
+                    'lastRechargedBy' => $lastRechargedByName,
+                    'lastRechargedByRole' => $lastRechargedByRole,
+                    'lastRechargedAt' => $lastRechargedAt,
                     'connectedBy' => $connectedByName,
                     'connectedById' => $connectedById,
                     'connectedByRole' => $connectedByRole,

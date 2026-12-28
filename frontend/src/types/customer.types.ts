@@ -140,6 +140,9 @@ export interface CustomerDetailResponse {
       accountStatus: 'active' | 'suspended' | 'expired' | 'free' | null;
       expiryDate: string | null;
       lastPaymentDate: string | null;
+      lastRechargedBy?: string | null;
+      lastRechargedByRole?: string | null;
+      lastRechargedAt?: string | null;
       connectedBy: string | null;
       connectedByRole?: string | null;
       connectedById?: string | null;

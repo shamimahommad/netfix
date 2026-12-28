@@ -623,6 +623,28 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
                   </span>
                 }
               />
+              {(billing.lastRechargedBy || billing.lastPaymentDate) && (
+                <InfoRow
+                  label="Recharged By"
+                  value={
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-semibold text-slate-800 dark:text-slate-100">
+                        {billing.lastRechargedBy || 'System'}
+                      </span>
+                      {billing.lastRechargedByRole && !['admin', 'isp_admin', 'saas_admin'].includes(billing.lastRechargedByRole.toLowerCase()) && (
+                        <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800">
+                          {billing.lastRechargedByRole.replace('_', ' ')}
+                        </span>
+                      )}
+                      {(billing.lastRechargedAt || billing.lastPaymentDate) && (
+                        <span className="text-xs text-slate-500 dark:text-slate-400">
+                          ({formatDate(billing.lastRechargedAt || billing.lastPaymentDate)})
+                        </span>
+                      )}
+                    </div>
+                  }
+                />
+              )}
               <InfoRow 
                 label="Connected By" 
                 value={

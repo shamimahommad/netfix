@@ -818,6 +818,26 @@ export default function ModernCustomerView(props: CustomerViewProps) {
                   </span>
                 }
               />
+              {(billing.lastRechargedBy || billing.lastPaymentDate) && (
+                <InfoRow
+                  label="Recharged By"
+                  value={
+                    <span className="inline-flex items-center gap-1.5 justify-end flex-wrap">
+                      <span>{billing.lastRechargedBy || 'System'}</span>
+                      {billing.lastRechargedByRole && !['admin', 'isp_admin', 'saas_admin'].includes(billing.lastRechargedByRole.toLowerCase()) && (
+                        <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                          {billing.lastRechargedByRole.replace('_', ' ')}
+                        </span>
+                      )}
+                      {(billing.lastRechargedAt || billing.lastPaymentDate) && (
+                        <span className="text-[11px] text-slate-400 dark:text-slate-500 font-normal">
+                          ({formatDate(billing.lastRechargedAt || billing.lastPaymentDate)})
+                        </span>
+                      )}
+                    </span>
+                  }
+                />
+              )}
               <InfoRow
                 label="Assigned Owner"
                 value={
