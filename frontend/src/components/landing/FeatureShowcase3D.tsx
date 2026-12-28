@@ -256,7 +256,7 @@ export default function FeatureShowcase3D() {
                   </p>
                   <ul className="space-y-2.5 text-[13px] text-slate-700 dark:text-slate-300">
                     {[
-                      'No Real/Public IP needed: Private Cloud Tunnel across RouterOS v6 & v7 + Auto MAC Bind',
+                      'No Real/Public IP needed: Connect MikroTik (v6/v7) & Private IP OLTs via Router with zero manual port forwarding',
                       'Remote Customer Router Access: Fix subscriber Wi-Fi routers from office via 6-digit Customer App code',
                       '7-brand OLT 15-Day Optical Laser History (Good/Fair/High Loss) + Cross-PON Auto-Discovery',
                       'Monthly High Traffic User Ranking + Router Tamper Guard & Interactive FTTH Fiber Map',
@@ -298,6 +298,10 @@ export default function FeatureShowcase3D() {
                         <span>Live Diagnostics</span>
                       </span>
                       <span className="font-mono">Zero-lag stream</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-slate-700 dark:text-slate-300">
+                      <span>Private IP OLT (Via Router · Zero Manual Port Forward)</span>
+                      <span className="font-mono font-medium text-emerald-600 dark:text-emerald-400">Auto-Synced</span>
                     </div>
                     <div className="flex items-center justify-between gap-2 text-slate-700 dark:text-slate-300">
                       <span>ONU 15-Day Laser History · PON3 · Cross-PON synced</span>

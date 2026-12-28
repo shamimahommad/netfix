@@ -150,12 +150,10 @@ class OltSyncService {
         // Option 2: Live MAC Address Table from OLT (includes Router MAC, VLAN ID, Port ID)
         $macTable = [];
         try {
-            if ($isBdcom || $isBtpon || $isFocuscom || $isAtop || $isCdata) {
-                $macTable = $client->getMacTable(null, $onus);
-            } else {
-                $macTable = $client->getMacTable();
-            }
-        } catch (\Throwable $e) {}
+            $macTable = $client->getMacTable(null, $onus);
+        } catch (\Throwable $e) {
+            error_log("[OLT SYNC] Device #{$deviceId} ({$vendor}) getMacTable warning: " . $e->getMessage());
+        }
 
         if (!$sysInfo && empty($onus)) {
             // If connection failed, return honest error so user knows hardware was unreachable
@@ -242,8 +240,12 @@ class OltSyncService {
                     $bindings = [];
                     foreach ($batch as $onu) {
                         $onuId = $onu['onuId'] ?? 1;
-                        $onuMac = $onu['macAddress'] ?? ($onu['mac'] ?? '');
-                        $macEntry = $macTable[$onuId] ?? ($macTable[$onuMac] ?? null);
+                        $ponNum = (int)($onu['ponPort'] ?? 1);
+                        $subOnuNum = preg_match('/:(\d+)$/', (string)$onuId, $sm) ? (int)$sm[1] : null;
+                        $onuMac = strtoupper(trim((string)($onu['macAddress'] ?? ($onu['mac'] ?? ''))));
+                        $macEntry = $macTable[$onuId]
+                            ?? ($subOnuNum !== null ? ($macTable["EPON0/{$ponNum}:{$subOnuNum}"] ?? $macTable["GPON0/{$ponNum}:{$subOnuNum}"] ?? $macTable["PON0/{$ponNum}:{$subOnuNum}"] ?? $macTable["{$ponNum}:{$subOnuNum}"] ?? null) : null)
+                            ?? ($macTable[$onuMac] ?? null);
                         $routerMac = $macEntry['routerMac'] ?? null;
                         $vlanId = $macEntry['vlanId'] ?? null;
                         $pppoeUser = ($routerMac && isset($custMap[$routerMac])) ? $custMap[$routerMac] : null;

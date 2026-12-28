@@ -107,8 +107,8 @@ const FAQS = [
     a: 'No. Every plan starts with a 1-month (30-day) free trial, ৳0 setup fee, and guided Excel or MikroTik customer migration.',
   },
   {
-    q: 'Can MikroTik routers connect without a Public / Real IP?',
-    a: 'Yes. Routers without a Public/Real IP connect in 1 click using a Private Cloud Tunnel across RouterOS v6 and v7—and if a router ever fails, you can sync all customers to a replacement unit in one click.',
+    q: 'Can MikroTik routers and Private IP OLTs connect without a Public / Real IP?',
+    a: 'Yes. Both MikroTik routers (v6 & v7) and Private LAN OLTs connect without a Public/Real IP—choose Via Router when adding an OLT and Mugdho automatically routes access through your connected router with zero manual port forwarding. If a router ever fails, you can sync all customers to a replacement unit in one click.',
   },
   {
     q: 'How does Router Tamper Protection & WhatsApp NOC Alerting work?',

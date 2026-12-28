@@ -35,13 +35,13 @@ const NODE_TELEMETRY: Record<TopologyNodeId, NodeTelemetry> = {
   },
   olt: {
     id: 'olt',
-    title: 'OLT Telemetry',
+    title: 'Private IP OLT Telemetry',
     metricLabel: 'Average Optical Rx',
     metricValue: '-18.4 dBm',
-    statusText: '7 OLT vendors + 15d History',
+    statusText: 'Via Router (Zero Real IP) · 7 OLT Vendors',
     rows: [
-      { label: '15-day laser trend', value: 'Good / Fair / Loss', tone: 'emerald' },
-      { label: 'VSOL EPON PON-04', value: '61 / 64 ONUs', tone: 'sky' },
+      { label: 'Private LAN OLT via Router', value: 'Auto-Connected', tone: 'emerald' },
+      { label: '15-day laser trend', value: 'Good / Fair / Loss', tone: 'sky' },
       { label: 'Cross-PON auto-discovery', value: 'Auto-Matched', tone: 'amber' },
     ],
   },

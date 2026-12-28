@@ -24,9 +24,9 @@ const COMPARISON_ROWS = [
     mugdho: '365-day high-compression cloud log retention',
   },
   {
-    feature: 'OLT & 15-Day Laser History',
-    legacy: 'Paid extra, slow full-OLT scrapes, no history when customer moves PON',
-    mugdho: 'Native 7-vendor OLT sync, 15-day Good/Fair/High Loss graph & Cross-PON auto-discovery',
+    feature: 'Private IP OLT & 15-Day Laser History',
+    legacy: 'Requires Public IP or manual router port forwarding + no history across PON moves',
+    mugdho: 'Connect Private IP OLTs via your router (zero Real IP, zero manual setup) + 15-day laser history & Cross-PON sync',
   },
   {
     feature: 'High Traffic User Monitoring',
@@ -177,7 +177,7 @@ export default function ComparisonArchitectureSection() {
       <section id="architecture" className="relative z-10 py-10 sm:py-16 max-w-6xl mx-auto px-4 sm:px-8 space-y-8">
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
           {[
-            { value: '6 Vendors', label: 'OLT Support', sub: 'VSOL, BDCOM, C-Data+' },
+            { value: '7 Vendors', label: 'Private IP OLT', sub: 'Zero Real IP · Via Router' },
             { value: '365 Days', label: 'Log Retention', sub: 'Compressed Cloud Archive' },
             { value: '24/7 Auto', label: 'Smart Automation', sub: 'Sync, Cutoff, SMS & OLT' },
             { value: '৳0', label: 'Setup Fee', sub: 'Free data migration' },

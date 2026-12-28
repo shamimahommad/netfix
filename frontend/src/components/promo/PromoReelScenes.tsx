@@ -306,7 +306,7 @@ export function SceneTwoNetwork({ sceneElapsed }: SceneProps) {
                 />
               </div>
               <span className="px-2.5 py-0.5 rounded-full bg-blue-500/20 border border-blue-400/40 text-blue-200 text-[10px] font-bold">
-                ১-সেকেন্ড রিয়েল-টাইম
+                Via Router • অটো সেটআপ
               </span>
             </div>
 
@@ -318,7 +318,7 @@ export function SceneTwoNetwork({ sceneElapsed }: SceneProps) {
             >
               <Radio className="w-6 h-6 text-emerald-300 mx-auto" />
               <p className="text-xs font-bold text-white">প্রাইভেট IP OLT</p>
-              <p className="text-[10px] text-emerald-200/85">LAN OLT-ও সরাসরি সিঙ্ক</p>
+              <p className="text-[10px] text-emerald-200/85">পোর্ট ফরওয়ার্ডিং ছাড়াই অটো সিঙ্ক</p>
             </motion.div>
           </div>
 
@@ -860,8 +860,8 @@ export function SceneSixNocCompliance({ sceneElapsed }: SceneProps) {
 export function SceneSevenWhySwitch({ sceneElapsed }: SceneProps) {
   const rows = [
     {
-      bad: 'প্রতি রাউটারে পাবলিক IP খরচ + প্রাইভেট OLT চলে না',
-      good: 'পাবলিক IP ছাড়াই Cloud VPN + ৭টি OLT ও ১৫-দিন লেজার হিস্ট্রি',
+      bad: 'প্রতি রাউটার ও OLT-তে পাবলিক IP খরচ + ম্যানুয়াল পোর্ট ফরওয়ার্ডিং',
+      good: 'পাবলিক IP ও পোর্ট ফরওয়ার্ডিং ছাড়াই প্রাইভেট IP OLT (Via Router) + ১৫-দিন লেজার হিস্ট্রি',
     },
     {
       bad: 'গ্রাহকের Wi-Fi রাউটার চেক করতে বাসায় টেকনিশিয়ান পাঠাতে হয়',
@@ -952,7 +952,7 @@ export function SceneEightLaunchCta({ sceneElapsed }: SceneProps) {
   const pillars = [
     'MikroTik v6/v7 + Cloud VPN',
     '৬-ডিজিট রিমোট কাস্টমার রাউটার',
-    '৭টি OLT + ১৫-দিন লেজার হিস্ট্রি',
+    '৭টি প্রাইভেট IP OLT (Via Router) + ১৫-দিন লেজার',
     'FTTH GIS ফাইবার ম্যাপ',
     '৪-টিয়ার রিসেলার ক্যাসকেড',
     'bKash IPN + MFS SMS App',

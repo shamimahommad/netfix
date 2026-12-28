@@ -819,26 +819,45 @@ class VsolOltClient {
     }
 
     /**
-     * Retrieve MAC Address Table (Option 2) from macinfo.html
-     * Extracts Router MAC, VLAN ID, and Port ID (e.g. EPON0/1:9 or EPON0/8:19)
-     * Compatible with 4-Port, 8-Port, and 16-Port OLTs
-     * 
+     * Retrieve MAC Address Table (Option 2) from macinfo.html (per-PON to avoid cascaded GE uplink bloat)
+     * with automatic fallback to per-ONU onumacinfo.html?gponid=...&gonuid=... for online ONUs.
+     * Compatible with 4-Port, 8-Port, and 16-Port VSOL EPON & GPON OLTs.
+     *
+     * @param int|null $targetPon Optional specific PON port number
+     * @param array $onus Optional ONU list from getOnus() used for per-ONU MAC fallback
      * @return array Map indexed by portId (e.g. 'EPON0/1:9' => ['vlanId' => 100, 'routerMac' => '50:0F:F5:D4:7E:58', 'type' => 'Dynamic'])
      */
-    public function getMacTable(?int $targetPon = null): array {
+    public function getMacTable(?int $targetPon = null, array $onus = []): array {
         $entries = [];
 
         $normalizeMac = static function (string $val): ?string {
             $s = strtoupper(trim($val));
             if (preg_match('/^[0-9A-F]{4}\.[0-9A-F]{4}\.[0-9A-F]{4}$/', $s)) {
                 $hex = str_replace('.', '', $s);
-                return implode(':', str_split($hex, 2));
+                $colon = implode(':', str_split($hex, 2));
+            } elseif (preg_match('/^[0-9A-F]{12}$/', $s)) {
+                $colon = implode(':', str_split($s, 2));
+            } else {
+                $colon = str_replace(['-', ' '], ':', $s);
             }
-            $colon = str_replace(['-', ' '], ':', $s);
-            return preg_match('/^(?:[0-9A-F]{2}:){5}[0-9A-F]{2}$/', $colon) ? $colon : null;
+            if (!preg_match('/^(?:[0-9A-F]{2}:){5}[0-9A-F]{2}$/', $colon)) {
+                return null;
+            }
+            if ($colon === '00:00:00:00:00:00' || $colon === 'FF:FF:FF:FF:FF:FF') {
+                return null;
+            }
+            return $colon;
         };
 
-        $parseMacHtml = static function (?string $html, array &$out) use ($normalizeMac): void {
+        $storeOnuEntry = static function (array &$out, string $prefix, int $pon, int $sub, array $entry): void {
+            $out["{$prefix}0/{$pon}:{$sub}"] = $entry;
+            $out["EPON0/{$pon}:{$sub}"] = $out["EPON0/{$pon}:{$sub}"] ?? $entry;
+            $out["GPON0/{$pon}:{$sub}"] = $out["GPON0/{$pon}:{$sub}"] ?? $entry;
+            $out["PON0/{$pon}:{$sub}"] = $out["PON0/{$pon}:{$sub}"] ?? $entry;
+            $out["{$pon}:{$sub}"] = $out["{$pon}:{$sub}"] ?? $entry;
+        };
+
+        $parseMacHtml = static function (?string $html, array &$out, ?array $fallbackCoord = null) use ($normalizeMac, $storeOnuEntry): void {
             if (!$html) return;
             if (!preg_match_all('/<tr[^>]*>(.*?)<\/tr>/is', $html, $rowMatches)) {
                 return;
@@ -859,7 +878,7 @@ class VsolOltClient {
                         $cleanMac = $nm;
                     } elseif ($vlan === null && ctype_digit($c) && (int)$c >= 1 && (int)$c <= 4094) {
                         $vlan = (int)$c;
-                    } elseif ($portRaw === '' && preg_match('/^(E?PON|GPON)\s*0?\s*\/?\s*(\d+:\d+)$/i', $c)) {
+                    } elseif ($portRaw === '' && preg_match('/^(?:E?PON|GPON)?\s*0?\s*\/?\s*(\d+)\s*[:\/]\s*(\d+)$/i', $c)) {
                         $portRaw = $c;
                     } elseif ($type === '' && in_array(strtolower($c), ['dynamic', 'static', 'blackhole'], true)) {
                         $type = $c;
@@ -871,8 +890,19 @@ class VsolOltClient {
                 }
 
                 $normPort = $portRaw;
-                if (preg_match('/^(E?PON|GPON)\s*0?\s*\/?\s*(\d+:\d+)$/i', $portRaw, $pm)) {
-                    $normPort = strtoupper($pm[1]) . '0/' . $pm[2];
+                $matchedPon = null;
+                $matchedSub = null;
+                $matchedPrefix = 'EPON';
+                if (preg_match('/^(E?PON|GPON)?\s*0?\s*\/?\s*(\d+)\s*[:\/]\s*(\d+)$/i', $portRaw, $pm)) {
+                    $rawPref = strtoupper(trim((string)($pm[1] ?? '')));
+                    $matchedPrefix = ($rawPref === 'GPON') ? 'GPON' : (($rawPref === 'PON') ? 'PON' : 'EPON');
+                    $matchedPon = (int)$pm[2];
+                    $matchedSub = (int)$pm[3];
+                    $normPort = "{$matchedPrefix}0/{$matchedPon}:{$matchedSub}";
+                } elseif ($fallbackCoord !== null) {
+                    $matchedPon = (int)$fallbackCoord['pon'];
+                    $matchedSub = (int)$fallbackCoord['onu'];
+                    $normPort = "EPON0/{$matchedPon}:{$matchedSub}";
                 }
 
                 $entry = [
@@ -881,58 +911,143 @@ class VsolOltClient {
                     'type' => $type ?: 'Dynamic',
                     'portId' => $normPort,
                 ];
-                if ($normPort !== '') {
+
+                if ($matchedPon !== null && $matchedSub !== null) {
+                    $storeOnuEntry($out, $matchedPrefix, $matchedPon, $matchedSub, $entry);
+                } elseif ($normPort !== '') {
                     $out[$normPort] = $entry;
                 }
-                if ($portRaw !== '' && $portRaw !== $normPort) {
+                if ($portRaw !== '' && !isset($out[$portRaw])) {
                     $out[$portRaw] = $entry;
                 }
                 $out[$cleanMac] = $entry;
             }
         };
 
-        // Fast GET to macinfo.html (20s timeout handles 8-port 500+ ONU tables)
-        $html = $this->request('macinfo.html', [], false, 20);
-        $parseMacHtml($html, $entries);
-
-        // If GET returned empty table, try explicit macport=0 or per-PON <option> values
-        if (empty($entries)) {
-            $ponPortOptions = [];
-            if ($html && preg_match_all('/<option[^>]*value\s*=\s*["\']?([^"\'\s>]+)["\']?[^>]*>([^<]+)<\/option>/i', $html, $optM, PREG_SET_ORDER)) {
-                foreach ($optM as $om) {
-                    $optVal = trim($om[1]);
-                    $optLabel = trim(strip_tags($om[2]));
-                    if (preg_match('/(?:E?PON|GPON)\s*0?\s*\/\s*\d+/i', $optLabel)) {
-                        $ponPortOptions[] = $optVal;
-                    }
+        $hasOnuEntries = static function (array $out): bool {
+            foreach ($out as $k => $_v) {
+                if (is_string($k) && preg_match('/^(?:E?PON|GPON)0?\/\d+:\d+$/i', $k)) {
+                    return true;
                 }
             }
+            return false;
+        };
 
-            if (!$this->lastTimedOut) {
-                $postHtml = $this->request('macinfo.html', ['macport' => '0', 'who' => '100'], true, 22);
-                $parseMacHtml($postHtml, $entries);
-                if (empty($ponPortOptions) && $postHtml && preg_match_all('/<option[^>]*value\s*=\s*["\']?([^"\'\s>]+)["\']?[^>]*>([^<]+)<\/option>/i', $postHtml, $optM, PREG_SET_ORDER)) {
-                    foreach ($optM as $om) {
-                        if (preg_match('/(?:E?PON|GPON)\s*0?\s*\/\s*\d+/i', trim(strip_tags($om[2])))) {
-                            $ponPortOptions[] = trim($om[1]);
+        $extractPonSelect = static function (?string $html): array {
+            if (!$html) return ['macport', []];
+            $fieldName = 'macport';
+            $ponOptions = [];
+
+            if (preg_match_all('/<select\b([^>]*)>(.*?)<\/select>/is', $html, $selMatches, PREG_SET_ORDER)) {
+                foreach ($selMatches as $sm) {
+                    $attrs = $sm[1];
+                    $body = $sm[2];
+                    $name = '';
+                    if (preg_match('/name\s*=\s*["\']?([^"\'\s>]+)/i', $attrs, $nm)) {
+                        $name = trim($nm[1]);
+                    }
+                    $foundPon = [];
+                    if (preg_match_all('/<option[^>]*value\s*=\s*["\']?([^"\'\s>]+)["\']?[^>]*>(.*?)<\/option>/is', $body, $optM, PREG_SET_ORDER)) {
+                        foreach ($optM as $om) {
+                            $optVal = trim($om[1]);
+                            $optLabel = trim(strip_tags($om[2]));
+                            // Include ONLY PON/EPON/GPON ports (exclude ALL and GE/XGE/SFP cascaded uplinks)
+                            if (preg_match('/^(?:E?PON|GPON)\s*(?:0\s*\/\s*)?(\d+)$/i', $optLabel, $pm)) {
+                                $foundPon[(int)$pm[1]] = $optVal;
+                            }
                         }
                     }
+                    if (!empty($foundPon)) {
+                        $fieldName = $name !== '' ? $name : 'macport';
+                        $ponOptions = $foundPon;
+                        break;
+                    }
+                }
+            }
+            return [$fieldName, $ponOptions];
+        };
+
+        // Step 1: Ultra-lightweight probe (macport=999 returns <select> options in ~0.08s without dumping cascaded GE uplinks)
+        $probeHtml = $this->request('macinfo.html', ['macport' => '999', 'who' => '100'], true, 10);
+        [$portField, $ponPortOptions] = $extractPonSelect($probeHtml);
+        if ($probeHtml) {
+            $parseMacHtml($probeHtml, $entries);
+        }
+
+        // Step 2: If lightweight probe didn't yield the PON <select> options, fall back to GET macinfo.html
+        if (empty($ponPortOptions) && !$hasOnuEntries($entries)) {
+            $getHtml = $this->request('macinfo.html', [], false, 20);
+            [$portField, $ponPortOptions] = $extractPonSelect($getHtml);
+            if ($getHtml) {
+                $parseMacHtml($getHtml, $entries);
+            }
+        }
+
+        // Step 3: Fetch ONLY PON ports concurrently (completely skips cascaded GE1..GE8 uplink MAC bloat!)
+        if (!$hasOnuEntries($entries) && !empty($ponPortOptions)) {
+            $targets = $ponPortOptions;
+            if ($targetPon !== null) {
+                $targets = isset($ponPortOptions[$targetPon]) ? [$targetPon => $ponPortOptions[$targetPon]] : [];
+            }
+
+            foreach (array_chunk($targets, 4, true) as $chunk) {
+                $batchItems = [];
+                foreach ($chunk as $ponNum => $optVal) {
+                    $batchItems[$ponNum] = [
+                        'endpoint' => 'macinfo.html',
+                        'post' => [$portField => (string)$optVal, 'who' => '100'],
+                        'isPost' => true,
+                        'timeout' => 14,
+                    ];
+                }
+                foreach ($this->requestMulti($batchItems) as $pHtml) {
+                    $parseMacHtml($pHtml, $entries);
+                }
+            }
+        }
+
+        // Step 4: Explicit ALL fallback only if no PON options were discovered and nothing timed out
+        if (!$hasOnuEntries($entries) && empty($ponPortOptions) && !$this->lastTimedOut) {
+            $postHtml = $this->request('macinfo.html', [$portField => '0', 'who' => '100'], true, 22);
+            if ($postHtml) {
+                $parseMacHtml($postHtml, $entries);
+            }
+        }
+
+        // Step 5: Per-ONU Action fallback (onumacinfo.html?gponid=X&gonuid=Y) for online ONUs
+        // Immune to cascaded OLT uplink MAC tables on GE ports when macinfo.html fails or times out.
+        if (!$hasOnuEntries($entries) && !empty($onus)) {
+            $onuTargets = [];
+            foreach ($onus as $onu) {
+                if (strtolower((string)($onu['status'] ?? '')) !== 'online') {
+                    continue;
+                }
+                $ponNum = (int)($onu['ponPort'] ?? 0);
+                if ($targetPon !== null && $ponNum !== $targetPon) {
+                    continue;
+                }
+                $subOnu = null;
+                if (preg_match('/:(\d+)$/', (string)($onu['onuId'] ?? ''), $sm)) {
+                    $subOnu = (int)$sm[1];
+                }
+                if ($ponNum > 0 && $subOnu !== null && $subOnu > 0) {
+                    $onuTargets[] = ['pon' => $ponNum, 'onu' => $subOnu];
                 }
             }
 
-            if (empty($entries) && !empty($ponPortOptions)) {
-                foreach (array_chunk($ponPortOptions, 4) as $chunk) {
-                    $batchItems = [];
-                    foreach ($chunk as $idx => $optVal) {
-                        $batchItems[$idx] = [
-                            'endpoint' => 'macinfo.html',
-                            'post' => ['macport' => $optVal, 'who' => '100'],
-                            'isPost' => true,
-                            'timeout' => 12,
-                        ];
-                    }
-                    foreach ($this->requestMulti($batchItems) as $pHtml) {
-                        $parseMacHtml($pHtml, $entries);
+            foreach (array_chunk($onuTargets, 8) as $chunk) {
+                $batchItems = [];
+                foreach ($chunk as $idx => $coord) {
+                    $batchItems[$idx] = [
+                        'endpoint' => "onumacinfo.html?gponid={$coord['pon']}&gonuid={$coord['onu']}",
+                        'isPost' => false,
+                        'timeout' => 8,
+                    ];
+                }
+                $responses = $this->requestMulti($batchItems);
+                foreach ($chunk as $idx => $coord) {
+                    if (!empty($responses[$idx])) {
+                        $parseMacHtml($responses[$idx], $entries, $coord);
                     }
                 }
             }
