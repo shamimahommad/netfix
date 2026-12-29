@@ -4,6 +4,7 @@
  */
 
 require_once __DIR__ . '/database.php';
+require_once __DIR__ . '/../lib/RateLimiter.php';
 
 function handleCors(): void {
     // Security Hardening Headers
@@ -22,11 +23,9 @@ function handleCors(): void {
     $allowedOriginsRaw = getenv('CORS_ALLOWED_ORIGINS') ?: ($_ENV['CORS_ALLOWED_ORIGINS'] ?? '');
     $frontendUrl = getenv('FRONTEND_URL') ?: ($_ENV['FRONTEND_URL'] ?? '');
 
-    // Only trust X-Forwarded-* headers when REMOTE_ADDR is an explicitly configured trusted proxy (or loopback)
+    // Only trust X-Forwarded-* headers when REMOTE_ADDR is a trusted reverse proxy (loopback / private network / TRUSTED_PROXIES)
     $remoteAddr = (string)($_SERVER['REMOTE_ADDR'] ?? '');
-    $trustedProxiesEnv = getenv('TRUSTED_PROXIES') ?: ($_ENV['TRUSTED_PROXIES'] ?? '127.0.0.1,::1');
-    $trustedProxyList = array_values(array_filter(array_map('trim', explode(',', $trustedProxiesEnv))));
-    $isTrustedProxy = $remoteAddr !== '' && in_array($remoteAddr, $trustedProxyList, true);
+    $isTrustedProxy = RateLimiter::isTrustedProxy($remoteAddr);
 
     $reqHost = $isTrustedProxy && !empty($_SERVER['HTTP_X_FORWARDED_HOST'])
         ? trim((string)$_SERVER['HTTP_X_FORWARDED_HOST'])

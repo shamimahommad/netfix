@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../lib/Response.php';
+require_once __DIR__ . '/../lib/RateLimiter.php';
 require_once __DIR__ . '/../lib/AuthMiddleware.php';
 require_once __DIR__ . '/../lib/PaymentGatewayService.php';
 require_once __DIR__ . '/../lib/BkashSnsWebhookService.php';
@@ -63,9 +64,7 @@ class PaymentGatewayController {
         $frontendEnv = getenv('FRONTEND_URL') ?: ($_ENV['FRONTEND_URL'] ?? '');
 
         $remoteAddr = (string)($_SERVER['REMOTE_ADDR'] ?? '');
-        $trustedProxiesEnv = getenv('TRUSTED_PROXIES') ?: ($_ENV['TRUSTED_PROXIES'] ?? '127.0.0.1,::1');
-        $trustedProxyList = array_values(array_filter(array_map('trim', explode(',', $trustedProxiesEnv))));
-        $isTrustedProxy = $remoteAddr !== '' && in_array($remoteAddr, $trustedProxyList, true);
+        $isTrustedProxy = RateLimiter::isTrustedProxy($remoteAddr);
         $reqHost = ($isTrustedProxy && !empty($_SERVER['HTTP_X_FORWARDED_HOST']))
             ? trim((string)$_SERVER['HTTP_X_FORWARDED_HOST'])
             : trim((string)($_SERVER['HTTP_HOST'] ?? ''));
