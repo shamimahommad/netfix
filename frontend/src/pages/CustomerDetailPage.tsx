@@ -33,12 +33,14 @@ import { paymentsService } from '@/services/payments.service';
 import { usersService, ReceivedByOption } from '@/services/users.service';
 import { formatCustomerIdDisplay } from '@/lib/formatCustomerId';
 import { isLifetimeExpiry } from '@/lib/formatExpiry';
+import { getPayPortalUrl } from '@/lib/domainRouting';
 import { navigateBack } from '@/lib/navigation';
 import { useAuthStore } from '@/stores/authStore';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useFeatureAvailability } from '@/hooks/useTenantSettings';
 import ClassicCustomerView, { CustomerViewProps } from '@/components/customer-detail/ClassicCustomerView';
 import ModernCustomerView from '@/components/customer-detail/ModernCustomerView';
+import RouterStickerModal from '@/components/customers/RouterStickerModal';
 import { getCustomerViewTemplate, setCustomerViewTemplate, CustomerViewTemplate } from '@/lib/customerViewTemplate';
 
 // Icon Components (matching project pattern)
@@ -403,6 +405,7 @@ export default function CustomerDetailPage() {
   const autoOnuCheckedRef = useRef<string | null>(null);
   const [isDisconnecting, setIsDisconnecting] = useState(false);
   const [isDisconnectModalOpen, setIsDisconnectModalOpen] = useState(false);
+  const [isStickerModalOpen, setIsStickerModalOpen] = useState(false);
   const [isRenewModalOpen, setIsRenewModalOpen] = useState(false);
   const [isCashReceivedModalOpen, setIsCashReceivedModalOpen] = useState(false);
   const [cashReceivedForm, setCashReceivedForm] = useState({
@@ -566,12 +569,15 @@ export default function CustomerDetailPage() {
 
   // Open renew or recharge modal when navigated from customer list with state.openRenew / state.openRecharge
   useEffect(() => {
-    const navState = location.state as { openRenew?: boolean; openRecharge?: boolean } | null;
+    const navState = location.state as { openRenew?: boolean; openRecharge?: boolean; openSticker?: boolean } | null;
     if (customerData && navState?.openRenew) {
       setIsRenewModalOpen(true);
       navigate(location.pathname, { replace: true, state: {} });
     } else if (customerData && navState?.openRecharge) {
       setIsCashReceivedModalOpen(true);
+      navigate(location.pathname, { replace: true, state: {} });
+    } else if (customerData && navState?.openSticker) {
+      setIsStickerModalOpen(true);
       navigate(location.pathname, { replace: true, state: {} });
     }
   }, [customerData, location.state, location.pathname, navigate]);
@@ -1836,6 +1842,13 @@ export default function CustomerDetailPage() {
         return;
       }
       navigate(`/dashboard/customers/view/${id}/invoices`);
+    },
+    onPrintSticker: () => setIsStickerModalOpen(true),
+    onCopyPaymentLink: () => {
+      const code = customerData?.customer?.customerCode || displayId || id || '';
+      const payUrl = getPayPortalUrl(`/?q=${encodeURIComponent(code)}`);
+      navigator.clipboard.writeText(payUrl);
+      toast.success('Payment link copied to clipboard!');
     },
     onLiveTraffic: () => {
       if (customerData && customerData.network.username && customerData.network.serverName) {
@@ -3567,6 +3580,27 @@ export default function CustomerDetailPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {customerData && (
+        <RouterStickerModal
+          open={isStickerModalOpen}
+          onClose={() => setIsStickerModalOpen(false)}
+          hidePassword={hideCustomerPassword || Boolean((customerData.network as any)?.isPasswordHidden)}
+          customers={[
+            {
+              customerId: String(customerData.customer.customerId || id || ''),
+              customerCode: customerData.customer.customerCode || displayId || null,
+              fullName: customerData.customer.fullName || 'Customer',
+              username: customerData.network.username || null,
+              password: (hideCustomerPassword || (customerData.network as any)?.isPasswordHidden) ? null : (customerData.network.password || null),
+              packageName: (customerData as any).service?.packageName || (customerData.network as any)?.package || null,
+              planPrice: customerData.billing.planPrice ?? null,
+              phone: customerData.customer.phone || (customerData.customer as any).mobileNumber || null,
+              tenantId: user?.tenant_id ? String(user.tenant_id) : null,
+            },
+          ]}
+        />
       )}
     </>
   );

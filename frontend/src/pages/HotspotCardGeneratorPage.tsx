@@ -64,17 +64,24 @@ export default function HotspotCardGeneratorPage() {
   const loadMetadata = async () => {
     setLoading(true);
     try {
-      const res = await hotspotService.listVouchers({ limit: 20 });
-      setRouters(res.routers || []);
+      const res = await hotspotService.listVouchers({ limit: 20, configuredOnly: true });
+      const loadedRouters = res.routers || [];
+      setRouters(loadedRouters);
       setPackages(res.packages || []);
       setBatches(res.batches || []);
       setWalletBalance(res.walletBalance ?? null);
       setIsReseller(Boolean(res.isReseller));
       setPortalBaseUrl(res.branding?.portalBaseUrl || '');
 
-      if (!deviceId && res.routers?.length > 0) {
-        setDeviceId(res.routers[0].id);
-        setPortalRouterId(res.routers[0].id);
+      if (loadedRouters.length > 0) {
+        const stillValid = loadedRouters.some((r) => r.id === deviceId);
+        if (!deviceId || !stillValid) {
+          setDeviceId(loadedRouters[0].id);
+          setPortalRouterId(loadedRouters[0].id);
+        }
+      } else {
+        setDeviceId('');
+        setPortalRouterId('');
       }
       if (!packageId && res.packages?.length > 0) {
         setPackageId(res.packages[0].id);
@@ -324,6 +331,18 @@ export default function HotspotCardGeneratorPage() {
                     ))}
                   </select>
                 </div>
+                {routers.length === 0 && (
+                  <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">
+                    No Hotspot-configured router found.{' '}
+                    <button
+                      type="button"
+                      onClick={() => navigate('/dashboard/hotspot/setup')}
+                      className="underline font-semibold hover:text-amber-700 dark:hover:text-amber-300 cursor-pointer"
+                    >
+                      Configure Hotspot first
+                    </button>
+                  </p>
+                )}
               </div>
 
               <div>

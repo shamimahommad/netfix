@@ -202,7 +202,25 @@ class HotspotController {
         $batches = $bStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
         // Routers + Hotspot packages available to caller
-        $rStmt = $db->prepare("SELECT network_device_id AS id, device_name AS name, management_ip AS ip, status FROM network_devices WHERE tenant_id = :tid AND device_type IN ('mikrotik','router') AND status != 'deleted' ORDER BY device_name ASC");
+        $configuredOnly = !empty($_GET['configuredOnly']) && in_array(strtolower((string)$_GET['configuredOnly']), ['1', 'true'], true);
+        $hotspotFilterSql = $configuredOnly
+            ? " AND (
+                    nd.hotspot_configured = 1
+                    OR EXISTS (
+                        SELECT 1 FROM access_profiles ap_hs
+                        WHERE ap_hs.tenant_id = nd.tenant_id
+                          AND ap_hs.network_device_id = nd.network_device_id
+                          AND ap_hs.protocol = 'hotspot'
+                          AND ap_hs.status = 'enabled'
+                    )
+                    OR EXISTS (
+                        SELECT 1 FROM hotspot_vouchers hv_hs
+                        WHERE hv_hs.tenant_id = nd.tenant_id
+                          AND hv_hs.network_device_id = nd.network_device_id
+                    )
+                )"
+            : '';
+        $rStmt = $db->prepare("SELECT nd.network_device_id AS id, nd.device_name AS name, nd.management_ip AS ip, nd.status FROM network_devices nd WHERE nd.tenant_id = :tid AND nd.device_type IN ('mikrotik','router') AND nd.status != 'deleted'{$hotspotFilterSql} ORDER BY nd.device_name ASC");
         $rStmt->execute(['tid' => $tenantId]);
         $routers = $rStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
@@ -768,6 +786,10 @@ class HotspotController {
             $api->disconnect();
         }
 
+        if ($imported > 0 || $skipped > 0) {
+            HotspotService::setRouterHotspotConfigured($db, $deviceId, true);
+        }
+
         Response::json([
             'success' => true,
             'kicked' => $res['kicked'],
@@ -1035,6 +1057,10 @@ class HotspotController {
             $api->disconnect();
         }
 
+        if ($imported > 0 || $skipped > 0) {
+            HotspotService::setRouterHotspotConfigured($db, $deviceId, true);
+        }
+
         Response::json([
             'success' => true,
             'imported' => $imported,
@@ -1062,6 +1088,9 @@ class HotspotController {
         }
 
         $res = HotspotService::configureCaptivePortalOnRouter($db, $router, $tenantId);
+        if (!empty($res['success'])) {
+            HotspotService::setRouterHotspotConfigured($db, (int)$deviceId, true);
+        }
         Response::json($res, !empty($res['success']) ? 200 : 200);
     }
 
@@ -1401,6 +1430,10 @@ class HotspotController {
             $profName = HotspotService::ensureHotspotProfileOnRouter($api, $pkg, true);
         } finally {
             $api->disconnect();
+        }
+
+        if ($imported > 0 || $skipped > 0) {
+            HotspotService::setRouterHotspotConfigured($db, $deviceId, true);
         }
 
         Response::json([

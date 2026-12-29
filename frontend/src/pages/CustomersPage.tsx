@@ -41,6 +41,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { getPayPortalUrl } from '@/lib/domainRouting';
 import { smsService } from '@/services/sms.service';
 import ModernCheckbox from '@/components/common/ModernCheckbox';
+import RouterStickerModal, { RouterStickerCustomer, toRouterStickerCustomer } from '@/components/customers/RouterStickerModal';
 
 const CUSTOMER_TYPES: Record<string, { title: string; description: string; statusFilter?: string }> = {
   all: { title: 'All Customers', description: 'View all customers in your system.' },
@@ -271,6 +272,11 @@ const moreMenuIcons: Record<string, JSX.Element> = {
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
     </svg>
   ),
+  'Print Router Stickers': (
+    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6z" />
+    </svg>
+  ),
   'Export': (
     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
@@ -441,6 +447,7 @@ export default function CustomersPage() {
   const [isBulkRenewModalOpen, setIsBulkRenewModalOpen] = useState(false);
   const [bulkRenewDuration, setBulkRenewDuration] = useState<string>('full_month');
   const [isBulkSmsModalOpen, setIsBulkSmsModalOpen] = useState(false);
+  const [stickerCustomers, setStickerCustomers] = useState<RouterStickerCustomer[] | null>(null);
   const [isSyncingSessions, setIsSyncingSessions] = useState(false);
   const [isDesktopViewport, setIsDesktopViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : true
@@ -1264,6 +1271,7 @@ export default function CustomersPage() {
     ...(permissions.canChangePackage ? ['Change Package'] : []),
     ...(permissions.canRecharge ? ['Advance Renew'] : []),
     ...(permissions.canExtendDate ? ['Change Expiry Date'] : []),
+    'Print Router Stickers',
     ...(permissions.canExportData ? ['BTRC Report', 'Export'] : []),
     ...(permissions.canDeleteCustomer ? ['Left Customer', 'Delete Customer'] : []),
     ...(isSaasAdmin ? ['Delete All Customers'] : []),
@@ -1598,6 +1606,20 @@ export default function CustomersPage() {
         return;
       }
       setIsBulkRenewModalOpen(true);
+      return;
+    }
+
+    if (action === 'Print Router Stickers') {
+      const ids = Array.from(selectedCustomers);
+      const tid = user?.tenant_id ? String(user.tenant_id) : null;
+      const selectedList: RouterStickerCustomer[] = customers
+        .filter((c: any) => ids.includes(String(c.customer_id ?? c.customerId ?? '')))
+        .map((c: any) => toRouterStickerCustomer(c, tid));
+      if (selectedList.length === 0) {
+        toast.error('Please select customers first');
+        return;
+      }
+      setStickerCustomers(selectedList);
       return;
     }
 
@@ -3537,6 +3559,28 @@ export default function CustomersPage() {
                 </svg>
                 <span className="font-normal">Copy Payment Link</span>
               </button>
+
+              {/* 7. Print Router Sticker */}
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const tid = user?.tenant_id ? String(user.tenant_id) : null;
+                  setStickerCustomers([
+                    toRouterStickerCustomer(
+                      { ...(currentCustomer || {}), customerId: String(customerId) },
+                      tid
+                    ),
+                  ]);
+                  setOpenActionMenu(null);
+                  setActionMenuPosition(null);
+                }}
+                className="w-full px-4 py-2.5 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors flex items-center gap-3.5 group cursor-pointer"
+              >
+                <svg className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6z" />
+                </svg>
+                <span className="font-normal">Print Router Sticker</span>
+              </button>
             </div>,
             document.body
           );
@@ -3723,6 +3767,13 @@ export default function CustomersPage() {
       />
 
       <BulkDeleteProgressModal state={deleteProgress} />
+
+      <RouterStickerModal
+        open={stickerCustomers !== null}
+        onClose={() => setStickerCustomers(null)}
+        hidePassword={permissions.hideCustomerPassword}
+        customers={stickerCustomers || []}
+      />
     </div>
   );
 }

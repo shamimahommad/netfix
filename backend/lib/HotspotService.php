@@ -16,7 +16,7 @@ class HotspotService {
         if (self::$schemaEnsured) {
             return;
         }
-        $marker = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mugdho_hotspot_schema_v2.ok';
+        $marker = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mugdho_hotspot_schema_v3.ok';
         if (@file_exists($marker)) {
             self::$schemaEnsured = true;
             return;
@@ -27,6 +27,10 @@ class HotspotService {
             if (!$chkCol) {
                 $db->exec("ALTER TABLE `access_profiles` ADD COLUMN `shared_users` INT UNSIGNED NOT NULL DEFAULT 1 AFTER `data_volume_gb`");
             }
+        } catch (\Throwable $ignore) {}
+
+        try {
+            Database::ensureColumn($db, 'network_devices', 'hotspot_configured', 'TINYINT(1) NOT NULL DEFAULT 0');
         } catch (\Throwable $ignore) {}
 
         $db->exec("CREATE TABLE IF NOT EXISTS `hotspot_vouchers` (
@@ -1189,6 +1193,8 @@ HTML;
             $api->disconnect();
         }
 
+        self::setRouterHotspotConfigured($db, (int)$router['network_device_id'], true);
+
         return [
             'success' => true,
             'routerConnected' => true,
@@ -1767,6 +1773,7 @@ HTML;
             }
 
             $rawDhcpNets = $api->comm('/ip/dhcp-server/network/print');
+            self::setRouterHotspotConfigured($db, (int)$router['network_device_id'], !empty($hotspotServers));
             $dhcpNetworks = is_array($rawDhcpNets) ? $rawDhcpNets : [];
             $occupied = self::buildOccupiedIpRanges($addresses, $pools, $dhcpNetworks);
             $suggested = self::suggestConflictFreeSubnet($occupied, $pools);
@@ -2239,6 +2246,8 @@ HTML;
             $api->disconnect();
         }
 
+        self::setRouterHotspotConfigured($db, (int)$router['network_device_id'], true);
+
         return [
             'success' => true,
             'routerConnected' => true,
@@ -2248,6 +2257,17 @@ HTML;
             'steps' => $steps,
             'message' => "Hotspot Server '{$serverName}' configured successfully on '{$router['device_name']}'.",
         ];
+    }
+
+    public static function setRouterHotspotConfigured(PDO $db, int $deviceId, bool $configured): void {
+        if ($deviceId <= 0) {
+            return;
+        }
+        try {
+            Database::ensureColumn($db, 'network_devices', 'hotspot_configured', 'TINYINT(1) NOT NULL DEFAULT 0');
+            $stmt = $db->prepare("UPDATE `network_devices` SET `hotspot_configured` = :val WHERE `network_device_id` = :did");
+            $stmt->execute(['val' => $configured ? 1 : 0, 'did' => $deviceId]);
+        } catch (\Throwable $ignore) {}
     }
 
     /**

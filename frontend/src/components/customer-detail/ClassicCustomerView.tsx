@@ -4,7 +4,7 @@ import { CustomerDetailResponse } from '@/types/customer.types';
 import { isLifetimeExpiry } from '@/lib/formatExpiry';
 import { formatOnuUptimeText } from '@/lib/formatOnuUptime';
 import { formatOfflineAgo } from '@/lib/formatOfflineAgo';
-import { LayoutGrid, Sparkles, ChevronUp, ChevronDown, Server, MessageSquare, PhoneCall, ClipboardList, Activity, CreditCard as LucideCreditCard, Wifi, Copy, Check, Clock, RefreshCw } from 'lucide-react';
+import { LayoutGrid, Sparkles, ChevronUp, ChevronDown, Server, MessageSquare, PhoneCall, ClipboardList, Activity, CreditCard as LucideCreditCard, Wifi, Copy, Check, Clock, RefreshCw, Printer, Link2 } from 'lucide-react';
 import OnuLaserHistorySection from './OnuLaserHistorySection';
 
 export interface CustomerViewProps {
@@ -38,6 +38,8 @@ export interface CustomerViewProps {
   onSuspendRestore: () => void;
   onMarkLeftActivate: () => void;
   onInvoices: () => void;
+  onPrintSticker?: () => void;
+  onCopyPaymentLink?: () => void;
   onLiveTraffic: () => void;
   onBindMac: () => void;
   onRouterLoginOpen: () => void;
@@ -251,6 +253,8 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
     onSuspendRestore,
     onMarkLeftActivate,
     onInvoices,
+    onPrintSticker,
+    onCopyPaymentLink,
     onLiveTraffic,
     onBindMac,
     onRouterLoginOpen,
@@ -306,31 +310,36 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
   }, [isLogsDropdownOpen]);
 
   return (
-    <div className="min-h-screen w-full bg-gradient-to-br from-sky-50 via-teal-50/30 to-cyan-50 dark:from-slate-900 dark:via-sky-950/30 dark:to-slate-900 p-2 sm:p-4">
-      <div className="w-full max-w-7xl mx-auto space-y-3 sm:space-y-4">
+    <div className="w-full min-w-0 space-y-3 sm:space-y-4">
         {/* Header: back + title + status + template switcher */}
-        <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
-            <button
-              onClick={onBack}
-              className="flex-shrink-0 p-2 sm:p-2.5 rounded-lg sm:rounded-xl bg-white/80 dark:bg-slate-800/80 border border-sky-200/60 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:text-sky-600 dark:hover:text-teal-400 hover:bg-sky-50/80 dark:hover:bg-sky-900/20 shadow-sm hover:shadow-md transition-all duration-300"
-              title="Back to Customers"
-            >
-              <ArrowLeftIcon className="w-4 h-4 sm:w-5 sm:h-5" />
-            </button>
-            <h1 className="text-base sm:text-xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5 sm:gap-2 truncate min-w-0">
-              <UserIcon className="w-5 h-5 sm:w-6 sm:h-6 text-sky-500 dark:text-teal-400 flex-shrink-0" />
-              <span className="truncate">Customer Information</span>
-            </h1>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3">
+          <div className="flex items-center justify-between gap-2 min-w-0 flex-1">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+              <button
+                onClick={onBack}
+                className="flex-shrink-0 p-2 sm:p-2.5 rounded-lg sm:rounded-xl bg-white/80 dark:bg-slate-800/80 border border-sky-200/60 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:text-sky-600 dark:hover:text-teal-400 hover:bg-sky-50/80 dark:hover:bg-sky-900/20 shadow-sm hover:shadow-md transition-all duration-300"
+                title="Back to Customers"
+              >
+                <ArrowLeftIcon className="w-4 h-4 sm:w-5 sm:h-5" />
+              </button>
+              <h1 className="text-base sm:text-xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5 sm:gap-2 truncate min-w-0">
+                <UserIcon className="w-5 h-5 sm:w-6 sm:h-6 text-sky-500 dark:text-teal-400 flex-shrink-0" />
+                <span className="truncate">Customer Information</span>
+              </h1>
+            </div>
+
+            <span className={`sm:hidden inline-flex flex-shrink-0 px-2.5 py-1 rounded-lg text-xs font-semibold border ${getAccountStatusBadgeClass(billing.accountStatus)} shadow-xs whitespace-nowrap`}>
+              {billing.accountStatus ? billing.accountStatus.charAt(0).toUpperCase() + billing.accountStatus.slice(1) : 'Unknown'}
+            </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 w-full sm:w-auto">
             {/* Design switcher pill */}
-            <div className="inline-flex items-center bg-white/90 dark:bg-slate-800/90 border border-sky-200 dark:border-slate-700 rounded-xl p-1 shadow-xs">
+            <div className="w-full sm:w-auto grid grid-cols-2 sm:inline-flex items-center bg-white/90 dark:bg-slate-800/90 border border-sky-200 dark:border-slate-700 rounded-xl p-1 shadow-xs">
               <button
                 type="button"
                 onClick={() => onTemplateChange('classic')}
-                className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all ${
+                className={`px-2.5 py-1.5 sm:py-1 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                   currentTemplate === 'classic'
                     ? 'bg-sky-500 text-white shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -343,7 +352,7 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
               <button
                 type="button"
                 onClick={() => onTemplateChange('modern')}
-                className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all ${
+                className={`px-2.5 py-1.5 sm:py-1 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                   currentTemplate === 'modern'
                     ? 'bg-blue-600 text-white shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400'
@@ -355,7 +364,7 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
               </button>
             </div>
 
-            <span className={`inline-flex flex-shrink-0 px-2 py-1 sm:px-4 sm:py-1.5 rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold border-2 ${getAccountStatusBadgeClass(billing.accountStatus)} shadow-sm whitespace-nowrap`}>
+            <span className={`hidden sm:inline-flex flex-shrink-0 px-4 py-1.5 rounded-xl text-sm font-semibold border-2 ${getAccountStatusBadgeClass(billing.accountStatus)} shadow-sm whitespace-nowrap`}>
               {billing.accountStatus ? billing.accountStatus.charAt(0).toUpperCase() + billing.accountStatus.slice(1) : 'Unknown'}
             </span>
           </div>
@@ -364,7 +373,7 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
         {/* Three Panel Layout */}
         <div className="grid grid-cols-12 gap-3 sm:gap-4">
           {/* LEFT: Account Information */}
-          <div className="col-span-12 md:col-span-6 lg:col-span-4 rounded-xl sm:rounded-2xl bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm border border-sky-200/60 dark:border-slate-600/80 shadow-xl shadow-sky-500/5 p-3 sm:p-5 transition-all duration-300 hover:shadow-lg hover:shadow-sky-500/10 hover:border-sky-300/80 dark:hover:border-teal-500/30">
+          <div className="col-span-12 md:col-span-6 lg:col-span-4 min-w-0 rounded-xl sm:rounded-2xl bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm border border-sky-200/60 dark:border-slate-600/80 shadow-xl shadow-sky-500/5 p-3.5 sm:p-5 transition-all duration-300 hover:shadow-lg hover:shadow-sky-500/10 hover:border-sky-300/80 dark:hover:border-teal-500/30">
             <h2 className="text-base sm:text-lg font-semibold text-slate-900 dark:text-slate-100 mb-3 sm:mb-4 flex items-center gap-2">
               <span className="p-1.5 rounded-lg bg-sky-100 dark:bg-sky-900/40">
                 <UserIcon className="w-5 h-5 text-sky-600 dark:text-teal-400" />
@@ -386,43 +395,43 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
                 <InfoRow label="Name" value={customer.fullName} />
                 <InfoRow label="Address" value={customer.installationAddress || '—'} />
                 <div>
-                  <div className="flex justify-between mb-1">
-                    <p className="text-sm text-gray-600 dark:text-gray-400 font-medium">Mobile No:</p>
-                    <div className="flex gap-1">
-                      <a href={`tel:${customer.phone}`} className="p-1.5 rounded-lg bg-sky-500 hover:bg-sky-600 dark:bg-teal-600 dark:hover:bg-teal-500 text-white transition-all duration-300 hover:scale-110 hover:shadow-md" title="Call">
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-400 font-medium">Mobile No:</p>
+                    <div className="flex gap-1.5">
+                      <a href={`tel:${customer.phone}`} className="p-2 sm:p-1.5 rounded-lg bg-sky-500 hover:bg-sky-600 dark:bg-teal-600 dark:hover:bg-teal-500 text-white transition-all duration-300 hover:scale-110 hover:shadow-md" title="Call">
                         <PhoneIcon className="w-4 h-4" />
                       </a>
-                      <a href={`sms:${customer.phone}`} className="p-1.5 rounded-lg bg-teal-500 hover:bg-teal-600 dark:bg-teal-600 dark:hover:bg-teal-500 text-white transition-all duration-300 hover:scale-110 hover:shadow-md" title="SMS">
+                      <a href={`sms:${customer.phone}`} className="p-2 sm:p-1.5 rounded-lg bg-teal-500 hover:bg-teal-600 dark:bg-teal-600 dark:hover:bg-teal-500 text-white transition-all duration-300 hover:scale-110 hover:shadow-md" title="SMS">
                         <DevicePhoneMobileIcon className="w-4 h-4" />
                       </a>
-                      <a href={`https://wa.me/${customer.phone?.replace(/[^0-9]/g, '')}`} target="_blank" rel="noopener noreferrer" className="p-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white transition-all duration-300 hover:scale-110 hover:shadow-md" title="WhatsApp">
+                      <a href={`https://wa.me/${customer.phone?.replace(/[^0-9]/g, '')}`} target="_blank" rel="noopener noreferrer" className="p-2 sm:p-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white transition-all duration-300 hover:scale-110 hover:shadow-md" title="WhatsApp">
                         <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
                           <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/>
                         </svg>
                       </a>
                     </div>
                   </div>
-                  <p className="text-base font-semibold text-slate-900 dark:text-slate-100">{customer.phone || '—'}</p>
+                  <p className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100">{customer.phone || '—'}</p>
                 </div>
                 <InfoRow label="Email" value={customer.email || '—'} />
-                <div className="flex justify-between gap-4">
-                  <div className="flex gap-2 flex-1">
-                    <p className="text-sm text-gray-600 dark:text-gray-400 font-medium">NID No:</p>
-                    <p className="text-base font-semibold text-slate-900 dark:text-slate-100">{customer.nationalId || '—'}</p>
+                <div className="grid grid-cols-2 gap-2.5 sm:flex sm:justify-between sm:gap-4">
+                  <div className="flex flex-wrap gap-x-1.5 flex-1 min-w-0">
+                    <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-400 font-medium">NID No:</p>
+                    <p className="text-xs sm:text-base font-semibold text-slate-900 dark:text-slate-100 break-all">{customer.nationalId || '—'}</p>
                   </div>
-                  <div className="flex gap-2 flex-1">
-                    <p className="text-sm text-gray-600 dark:text-gray-400 font-medium">DOB:</p>
-                    <p className="text-base font-semibold text-slate-900 dark:text-slate-100">{customer.dob ? formatDate(customer.dob) : '—'}</p>
+                  <div className="flex flex-wrap gap-x-1.5 flex-1 min-w-0">
+                    <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-400 font-medium">DOB:</p>
+                    <p className="text-xs sm:text-base font-semibold text-slate-900 dark:text-slate-100">{customer.dob ? formatDate(customer.dob) : '—'}</p>
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 py-1 text-sm">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 py-1 text-xs sm:text-sm">
                   <span className="text-slate-500 dark:text-slate-400 font-medium">District:</span>
                   <span className="text-slate-800 dark:text-slate-100 font-medium">{customer.district || '—'}</span>
                   <span className="text-slate-300 dark:text-slate-500 select-none">·</span>
                   <span className="text-slate-500 dark:text-slate-400 font-medium">Thana:</span>
                   <span className="text-slate-800 dark:text-slate-100 font-medium">{customer.thana || '—'}</span>
                 </div>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm">
                   <span className="text-gray-600 dark:text-gray-400">Area:</span>
                   <span className="font-semibold text-slate-900 dark:text-slate-100">{customer.area || '—'}</span>
                   <span className="text-slate-300 dark:text-slate-600">|</span>
@@ -430,46 +439,46 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
                   <span className="font-semibold text-slate-900 dark:text-slate-100">{customer.subArea || '—'}</span>
                 </div>
                 <InfoRow label="Notes" value={customer.internalNotes || '—'} />
-                <div className="flex justify-between gap-4">
-                  <div className="flex gap-2 flex-1">
-                    <p className="text-sm text-gray-600 dark:text-gray-400 font-medium">Join:</p>
-                    <p className="text-base font-semibold text-slate-900 dark:text-slate-100">{formatDate(customer.connectionDate || customer.createdAt)}</p>
+                <div className="grid grid-cols-2 gap-2.5 sm:flex sm:justify-between sm:gap-4">
+                  <div className="flex flex-wrap gap-x-1.5 flex-1 min-w-0">
+                    <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-400 font-medium">Join:</p>
+                    <p className="text-xs sm:text-base font-semibold text-slate-900 dark:text-slate-100">{formatDate(customer.connectionDate || customer.createdAt)}</p>
                   </div>
-                  <div className="flex gap-2 flex-1">
-                    <p className="text-sm text-gray-600 dark:text-gray-400 font-medium">Update:</p>
-                    <p className="text-base font-semibold text-slate-900 dark:text-slate-100">{formatDate(customer.updatedAt)}</p>
+                  <div className="flex flex-wrap gap-x-1.5 flex-1 min-w-0">
+                    <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-400 font-medium">Update:</p>
+                    <p className="text-xs sm:text-base font-semibold text-slate-900 dark:text-slate-100">{formatDate(customer.updatedAt)}</p>
                   </div>
                 </div>
               </div>
 
               {/* Action Buttons */}
-              <div className="pt-3 border-t border-sky-200/60 dark:border-slate-600 mt-3 grid grid-cols-3 gap-1 sm:gap-2">
+              <div className="pt-3 border-t border-sky-200/60 dark:border-slate-600 mt-3 grid grid-cols-2 sm:grid-cols-3 gap-2">
                 <button 
                   onClick={onEdit}
-                  className="flex items-center justify-center gap-1 sm:gap-2 px-1.5 py-1.5 sm:px-3 sm:py-2.5 bg-sky-500 hover:bg-sky-600 dark:bg-teal-600 dark:hover:bg-teal-500 text-white rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 hover:scale-105 hover:shadow-lg shadow-md min-w-0"
+                  className="flex items-center justify-center gap-1.5 sm:gap-2 px-3 py-2.5 bg-sky-500 hover:bg-sky-600 dark:bg-teal-600 dark:hover:bg-teal-500 text-white rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 sm:hover:scale-105 hover:shadow-lg shadow-md min-w-0"
                 >
-                  <DocumentTextIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0" />
+                  <DocumentTextIcon className="w-4 h-4 flex-shrink-0" />
                   <span className="truncate">Edit</span>
                 </button>
                 <button
                   type="button"
                   onClick={onSms}
-                  className="flex items-center justify-center gap-1 sm:gap-2 px-1.5 py-1.5 sm:px-3 sm:py-2.5 bg-teal-500 hover:bg-teal-600 dark:bg-teal-600 dark:hover:bg-teal-500 text-white rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 hover:scale-105 hover:shadow-lg shadow-md min-w-0"
+                  className="flex items-center justify-center gap-1.5 sm:gap-2 px-3 py-2.5 bg-teal-500 hover:bg-teal-600 dark:bg-teal-600 dark:hover:bg-teal-500 text-white rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 sm:hover:scale-105 hover:shadow-lg shadow-md min-w-0"
                 >
-                  <DevicePhoneMobileIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0" />
+                  <DevicePhoneMobileIcon className="w-4 h-4 flex-shrink-0" />
                   <span className="truncate">SMS</span>
                 </button>
 
                 {/* Logs Dropdown Split Button */}
-                <div className="relative min-w-0" ref={logsDropdownRef}>
-                  <div className="inline-flex w-full rounded-lg sm:rounded-xl shadow-md overflow-hidden bg-sky-600 hover:bg-sky-700 dark:bg-teal-700 dark:hover:bg-teal-600 transition-all duration-300 hover:shadow-lg">
+                <div className="relative col-span-2 sm:col-span-1 min-w-0" ref={logsDropdownRef}>
+                  <div className="inline-flex w-full rounded-xl shadow-md overflow-hidden bg-sky-600 hover:bg-sky-700 dark:bg-teal-700 dark:hover:bg-teal-600 transition-all duration-300 hover:shadow-lg">
                     <button
                       type="button"
                       onClick={() => onLogs()}
-                      className="flex-1 flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 py-1.5 sm:px-2.5 sm:py-2.5 text-white text-xs sm:text-sm font-semibold min-w-0 truncate"
+                      className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 text-white text-xs sm:text-sm font-semibold min-w-0 truncate"
                       title="View Customer Logs"
                     >
-                      <DocumentTextIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0" />
+                      <DocumentTextIcon className="w-4 h-4 flex-shrink-0" />
                       <span className="truncate">Logs</span>
                     </button>
                     <button
@@ -478,7 +487,7 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
                         e.stopPropagation();
                         setIsLogsDropdownOpen((prev) => !prev);
                       }}
-                      className="px-1.5 sm:px-2 border-l border-white/20 text-white hover:bg-black/15 transition-colors flex items-center justify-center"
+                      className="px-2.5 sm:px-2 border-l border-white/20 text-white hover:bg-black/15 transition-colors flex items-center justify-center"
                       title="Logs Options"
                     >
                       {isLogsDropdownOpen ? (
@@ -558,12 +567,36 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
                     </div>
                   )}
                 </div>
+
+                {onPrintSticker && (
+                <button
+                  type="button"
+                  onClick={onPrintSticker}
+                  className="flex items-center justify-center gap-1.5 sm:gap-2 px-3 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 sm:hover:scale-105 hover:shadow-lg shadow-md min-w-0"
+                  title="Print QR Router Sticker"
+                >
+                  <Printer className="w-4 h-4 flex-shrink-0" />
+                  <span className="truncate">Sticker</span>
+                </button>
+                )}
+
+                {onCopyPaymentLink && (
+                <button
+                  type="button"
+                  onClick={onCopyPaymentLink}
+                  className="flex items-center justify-center gap-1.5 sm:gap-2 px-3 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 sm:hover:scale-105 hover:shadow-lg shadow-md min-w-0"
+                  title="Copy Subscriber Payment Link"
+                >
+                  <Link2 className="w-4 h-4 flex-shrink-0" />
+                  <span className="truncate">Pay Link</span>
+                </button>
+                )}
               </div>
             </div>
           </div>
 
           {/* MIDDLE: Billing Information */}
-          <div className="col-span-12 md:col-span-6 lg:col-span-4 rounded-xl sm:rounded-2xl bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm border border-sky-200/60 dark:border-slate-600/80 shadow-xl shadow-sky-500/5 p-3 sm:p-5 transition-all duration-300 hover:shadow-lg hover:shadow-sky-500/10 hover:border-sky-300/80 dark:hover:border-teal-500/30">
+          <div className="col-span-12 md:col-span-6 lg:col-span-4 min-w-0 rounded-xl sm:rounded-2xl bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm border border-sky-200/60 dark:border-slate-600/80 shadow-xl shadow-sky-500/5 p-3.5 sm:p-5 transition-all duration-300 hover:shadow-lg hover:shadow-sky-500/10 hover:border-sky-300/80 dark:hover:border-teal-500/30">
             <h2 className="text-base sm:text-lg font-semibold text-slate-900 dark:text-slate-100 mb-3 sm:mb-4 flex items-center gap-2">
               <span className="p-1.5 rounded-lg bg-sky-100 dark:bg-sky-900/40">
                 <CreditCardIcon className="w-5 h-5 text-sky-600 dark:text-teal-400" />
@@ -664,68 +697,68 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
               />
               <InfoRow label="Location" value={billing.location || '—'} />
 
-              <div className="pt-3 border-t border-sky-200/60 dark:border-slate-600 mt-3 grid grid-cols-3 gap-1 sm:gap-2">
+              <div className="pt-3 border-t border-sky-200/60 dark:border-slate-600 mt-3 grid grid-cols-2 sm:grid-cols-3 gap-2">
                 <button
                   onClick={onCash}
                   disabled={billing.billingStatus === 'Left' || canCollectPayment === false}
                   title={canCollectPayment === false ? 'No permission to collect payments' : undefined}
-                  className="flex items-center justify-center gap-1 sm:gap-2 px-1.5 py-1.5 sm:px-3 sm:py-2.5 bg-teal-500 hover:bg-teal-600 dark:bg-teal-600 dark:hover:bg-teal-500 text-white rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 hover:scale-105 hover:shadow-lg shadow-md disabled:opacity-50 min-w-0"
+                  className="flex items-center justify-center gap-1.5 sm:gap-2 px-3 py-2.5 bg-teal-500 hover:bg-teal-600 dark:bg-teal-600 dark:hover:bg-teal-500 text-white rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 sm:hover:scale-105 hover:shadow-lg shadow-md disabled:opacity-50 min-w-0"
                 >
-                  <CurrencyDollarIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0" />
+                  <CurrencyDollarIcon className="w-4 h-4 flex-shrink-0" />
                   <span className="truncate">Cash</span>
                 </button>
                 <button
                   onClick={onRenew}
                   disabled={billing.billingStatus === 'Left' || canRecharge === false}
                   title={canRecharge === false ? 'No permission to recharge subscriptions' : undefined}
-                  className="flex items-center justify-center gap-1 sm:gap-2 px-1.5 py-1.5 sm:px-3 sm:py-2.5 bg-sky-500 hover:bg-sky-600 dark:bg-teal-600 dark:hover:bg-teal-500 text-white rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 hover:scale-105 hover:shadow-lg shadow-md disabled:opacity-50 min-w-0"
+                  className="flex items-center justify-center gap-1.5 sm:gap-2 px-3 py-2.5 bg-sky-500 hover:bg-sky-600 dark:bg-teal-600 dark:hover:bg-teal-500 text-white rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 sm:hover:scale-105 hover:shadow-lg shadow-md disabled:opacity-50 min-w-0"
                 >
-                  <CalendarIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0" />
+                  <CalendarIcon className="w-4 h-4 flex-shrink-0" />
                   <span className="truncate">Renew</span>
                 </button>
                 <button
                   onClick={onMigrate}
                   disabled={billing.billingStatus === 'Left' || canChangePackage === false}
                   title={canChangePackage === false ? 'No permission to change packages' : (billing.billingStatus === 'Left' ? 'Left customers cannot migrate' : 'Change or upgrade customer package')}
-                  className="flex items-center justify-center gap-1 sm:gap-2 px-1.5 py-1.5 sm:px-3 sm:py-2.5 bg-amber-500 hover:bg-amber-600 dark:bg-amber-600 dark:hover:bg-amber-500 text-white rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 hover:scale-105 hover:shadow-lg shadow-md disabled:opacity-50 disabled:cursor-not-allowed min-w-0"
+                  className="flex items-center justify-center gap-1.5 sm:gap-2 px-3 py-2.5 bg-amber-500 hover:bg-amber-600 dark:bg-amber-600 dark:hover:bg-amber-500 text-white rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 sm:hover:scale-105 hover:shadow-lg shadow-md disabled:opacity-50 disabled:cursor-not-allowed min-w-0"
                 >
-                  <DocumentTextIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0" />
+                  <DocumentTextIcon className="w-4 h-4 flex-shrink-0" />
                   <span className="truncate">Migrate</span>
                 </button>
                 <button
                   onClick={onSuspendRestore}
                   disabled={isSuspending || isLeft || network.protocolType !== 'pppoe'}
                   title={isLeft ? 'Left customers cannot be suspended' : (network.protocolType !== 'pppoe' ? 'Suspend/Restore is only available for PPPoE customers' : (isSuspended ? 'Restore customer' : 'Suspend customer'))}
-                  className={`flex items-center justify-center gap-1 sm:gap-2 px-1.5 py-1.5 sm:px-4 sm:py-2.5 rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 hover:scale-105 hover:shadow-lg shadow-md min-w-0 ${
+                  className={`flex items-center justify-center gap-1.5 sm:gap-2 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 sm:hover:scale-105 hover:shadow-lg shadow-md min-w-0 ${
                     isSuspended
                       ? 'bg-teal-500 hover:bg-teal-600 dark:bg-teal-600 dark:hover:bg-teal-500 text-white'
                       : 'bg-red-500 hover:bg-red-600 dark:bg-red-600 dark:hover:bg-red-500 text-white'
                   } disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100`}
                 >
-                  <ExclamationTriangleIcon className={`w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0 ${isSuspending ? 'animate-spin' : ''}`} />
+                  <ExclamationTriangleIcon className={`w-4 h-4 flex-shrink-0 ${isSuspending ? 'animate-spin' : ''}`} />
                   <span className="truncate">{isSuspending ? '...' : isSuspended ? 'Restore' : 'Suspend'}</span>
                 </button>
                 <button
                   onClick={onInvoices}
                   disabled={canViewInvoice === false}
                   title={canViewInvoice === false ? 'No permission to view invoices' : undefined}
-                  className="flex items-center justify-center gap-1 sm:gap-2 px-1.5 py-1.5 sm:px-3 sm:py-2.5 bg-sky-600 hover:bg-sky-700 dark:bg-teal-600 dark:hover:bg-teal-500 text-white rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 hover:scale-105 hover:shadow-lg shadow-md disabled:opacity-50 min-w-0"
+                  className="flex items-center justify-center gap-1.5 sm:gap-2 px-3 py-2.5 bg-sky-600 hover:bg-sky-700 dark:bg-teal-600 dark:hover:bg-teal-500 text-white rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 sm:hover:scale-105 hover:shadow-lg shadow-md disabled:opacity-50 min-w-0"
                 >
-                  <DocumentTextIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0" />
+                  <DocumentTextIcon className="w-4 h-4 flex-shrink-0" />
                   <span className="truncate">Invoices</span>
                 </button>
                 <button
                   onClick={onMarkLeftActivate}
                   disabled={isMarkingLeft || isActivating || canDeleteCustomer === false || (isLeft ? network.protocolType !== 'pppoe' : false)}
                   title={canDeleteCustomer === false ? 'No permission to cancel or mark customer left' : undefined}
-                  className={`flex items-center justify-center gap-1 sm:gap-2 px-1.5 py-1.5 sm:px-3 sm:py-2.5 rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 hover:scale-105 hover:shadow-lg shadow-md disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 min-w-0 ${
+                  className={`flex items-center justify-center gap-1.5 sm:gap-2 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 sm:hover:scale-105 hover:shadow-lg shadow-md disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 min-w-0 ${
                     isLeft ? 'bg-teal-500 hover:bg-teal-600 dark:bg-teal-600 dark:hover:bg-teal-500 text-white' : 'bg-amber-500 hover:bg-amber-600 dark:bg-amber-600 dark:hover:bg-amber-500 text-white'
                   }`}
                 >
                   {isMarkingLeft || isActivating ? (
-                    <ArrowPathIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0 animate-spin" />
+                    <ArrowPathIcon className="w-4 h-4 flex-shrink-0 animate-spin" />
                   ) : (
-                    <ChartBarIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0" />
+                    <ChartBarIcon className="w-4 h-4 flex-shrink-0" />
                   )}
                   <span className="truncate">{isMarkingLeft ? '...' : isActivating ? '...' : isLeft ? 'Activate' : 'Left'}</span>
                 </button>
@@ -734,7 +767,7 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
           </div>
 
           {/* RIGHT: Server Information */}
-          <div className="col-span-12 md:col-span-6 lg:col-span-4 rounded-xl sm:rounded-2xl bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm border border-sky-200/60 dark:border-slate-600/80 shadow-xl shadow-sky-500/5 p-3 sm:p-5 transition-all duration-300 hover:shadow-lg hover:shadow-sky-500/10 hover:border-sky-300/80 dark:hover:border-teal-500/30">
+          <div className="col-span-12 md:col-span-6 lg:col-span-4 min-w-0 rounded-xl sm:rounded-2xl bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm border border-sky-200/60 dark:border-slate-600/80 shadow-xl shadow-sky-500/5 p-3.5 sm:p-5 transition-all duration-300 hover:shadow-lg hover:shadow-sky-500/10 hover:border-sky-300/80 dark:hover:border-teal-500/30">
             <h2 className="text-base sm:text-lg font-semibold text-slate-900 dark:text-slate-100 mb-3 sm:mb-4 flex items-center gap-2">
               <span className="p-1.5 rounded-lg bg-sky-100 dark:bg-sky-900/40">
                 <ServerIcon className="w-5 h-5 text-sky-600 dark:text-teal-400" />
@@ -801,9 +834,9 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
                     </div>
                   </>
                 )}
-                <div className="flex gap-2 items-center">
-                  <p className="text-sm text-gray-600 dark:text-gray-400 w-20 font-medium">MAC:</p>
-                  <p className="text-base font-semibold text-slate-900 dark:text-slate-100 font-mono flex items-center gap-1.5">
+                <div className="flex gap-2 items-center min-w-0">
+                  <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-400 w-20 font-medium shrink-0">MAC:</p>
+                  <p className="text-xs sm:text-base font-semibold text-slate-900 dark:text-slate-100 font-mono flex items-center gap-1.5 min-w-0 break-all">
                     <span>{network.activeMacAddress || network.macAddress || onu?.routerMac || '—'}</span>
                     {(network.activeMacAddress || network.macAddress || onu?.routerMac) && (
                       <button
@@ -821,9 +854,9 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
                     )}
                   </p>
                 </div>
-                <div className="flex gap-2">
-                  <p className="text-sm text-gray-600 dark:text-gray-400 w-20 font-medium flex-shrink-0">Last Logout:</p>
-                  <p className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100 min-w-0">
+                <div className="flex gap-2 min-w-0">
+                  <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-400 w-20 font-medium flex-shrink-0">Last Logout:</p>
+                  <p className="text-xs sm:text-base font-semibold text-slate-900 dark:text-slate-100 min-w-0 break-words">
                     {formatDateTime(network.lastLogoutTime) || 'Never'}
                     {offlineAgo ? (
                       <span className={`ml-2 text-xs font-semibold ${!network.onlineStatus ? 'text-red-600 dark:text-red-400' : 'text-slate-500 dark:text-slate-400'}`}>
@@ -837,8 +870,8 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
                     ) : null}
                   </p>
                 </div>
-                <div className="flex gap-2 items-center">
-                  <p className="text-sm text-gray-600 dark:text-gray-400 w-20 font-medium flex-shrink-0">Traffic:</p>
+                <div className="flex gap-2 items-center min-w-0">
+                  <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-400 w-20 font-medium flex-shrink-0">Traffic:</p>
                   <div className="flex items-center gap-3 min-w-0 flex-wrap sm:flex-nowrap">
                     <div className="flex items-center gap-1">
                       <span className="text-xs text-gray-500 dark:text-gray-400 font-medium">Download:</span>
@@ -856,14 +889,14 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
                 </div>
               </div>
 
-              <div className="pt-3 border-t border-sky-200/60 dark:border-slate-600 mt-3 grid grid-cols-3 gap-1 sm:gap-2">
+              <div className="pt-3 border-t border-sky-200/60 dark:border-slate-600 mt-3 grid grid-cols-2 sm:grid-cols-3 gap-2">
                 <button
                   onClick={onLiveTraffic}
                   disabled={!network.username || !network.serverName || !network.onlineStatus}
                   title={!network.onlineStatus ? 'Available when customer is online' : 'Monitor live bandwidth'}
-                  className="flex items-center justify-center gap-1 sm:gap-2 px-1.5 py-1.5 sm:px-3 sm:py-2.5 bg-emerald-500 hover:bg-emerald-600 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 hover:scale-105 hover:shadow-lg shadow-md disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 min-w-0"
+                  className="flex items-center justify-center gap-1.5 sm:gap-2 px-3 py-2.5 bg-emerald-500 hover:bg-emerald-600 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 sm:hover:scale-105 hover:shadow-lg shadow-md disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 min-w-0"
                 >
-                  <ChartBarIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0" />
+                  <ChartBarIcon className="w-4 h-4 flex-shrink-0" />
                   <span className="truncate">Traffic</span>
                 </button>
                 {props.pppoeBindMac !== false && (() => {
@@ -882,13 +915,13 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
                               ? 'Unbind MAC (caller-id) from PPPoE secret'
                               : 'Bind active MAC address to PPPoE secret'
                       }
-                      className={`flex items-center justify-center gap-1 sm:gap-2 px-1.5 py-1.5 sm:px-3 sm:py-2.5 rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 hover:scale-105 hover:shadow-lg shadow-md disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 min-w-0 ${
+                      className={`flex items-center justify-center gap-1.5 sm:gap-2 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 sm:hover:scale-105 hover:shadow-lg shadow-md disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 min-w-0 ${
                         isMacBound
                           ? 'bg-red-500 hover:bg-red-600 dark:bg-red-600 dark:hover:bg-red-500 text-white'
                           : 'bg-sky-500 hover:bg-sky-600 dark:bg-teal-600 dark:hover:bg-teal-500 text-white'
                       }`}
                     >
-                      <WifiIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0" />
+                      <WifiIcon className="w-4 h-4 flex-shrink-0" />
                       <span className="truncate">{isMacBound ? 'Unbind' : 'Bind'}</span>
                     </button>
                   );
@@ -897,18 +930,18 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
                   onClick={onRouterLoginOpen}
                   disabled={!network.onlineStatus && !props.pppoeRemoteRouter}
                   title={!network.onlineStatus && !props.pppoeRemoteRouter ? 'Available when customer is online' : 'Remote Router & CPE Login'}
-                  className="flex items-center justify-center gap-1 sm:gap-2 px-1.5 py-1.5 sm:px-3 sm:py-2.5 bg-teal-500 hover:bg-teal-600 dark:bg-teal-600 dark:hover:bg-teal-500 text-white rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 hover:scale-105 hover:shadow-lg shadow-md disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 min-w-0"
+                  className="flex items-center justify-center gap-1.5 sm:gap-2 px-3 py-2.5 bg-teal-500 hover:bg-teal-600 dark:bg-teal-600 dark:hover:bg-teal-500 text-white rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 sm:hover:scale-105 hover:shadow-lg shadow-md disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 min-w-0"
                 >
-                  <RouterIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0" />
+                  <RouterIcon className="w-4 h-4 flex-shrink-0" />
                   <span className="truncate">R.Login</span>
                 </button>
                 <button
                   onClick={onPing}
                   disabled={isPingLoading || network.protocolType !== 'pppoe' || !network.onlineStatus}
                   title={!network.onlineStatus ? 'Available when customer is online' : (network.protocolType !== 'pppoe' ? 'Ping is only for PPPoE customers' : 'Ping customer IP from MikroTik')}
-                  className="flex items-center justify-center gap-1 sm:gap-2 px-1.5 py-1.5 sm:px-3 sm:py-2.5 bg-amber-500 hover:bg-amber-600 dark:bg-amber-600 dark:hover:bg-amber-500 text-white rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 hover:scale-105 hover:shadow-lg shadow-md disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 min-w-0"
+                  className="flex items-center justify-center gap-1.5 sm:gap-2 px-3 py-2.5 bg-amber-500 hover:bg-amber-600 dark:bg-amber-600 dark:hover:bg-amber-500 text-white rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 sm:hover:scale-105 hover:shadow-lg shadow-md disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 min-w-0"
                 >
-                  <SignalIcon className={`w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0 ${isPingLoading ? 'animate-pulse' : ''}`} />
+                  <SignalIcon className={`w-4 h-4 flex-shrink-0 ${isPingLoading ? 'animate-pulse' : ''}`} />
                   <span className="truncate">{isPingLoading ? '...' : 'Ping'}</span>
                 </button>
                 <button
@@ -916,9 +949,9 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
                   onClick={onSync}
                   disabled={isSyncing || network.protocolType !== 'pppoe'}
                   title={network.protocolType !== 'pppoe' ? 'Sync is only for PPPoE customers' : 'Sync session with MikroTik'}
-                  className="flex items-center justify-center gap-1 sm:gap-2 px-1.5 py-1.5 sm:px-3 sm:py-2.5 bg-sky-600 hover:bg-sky-700 dark:bg-teal-600 dark:hover:bg-teal-500 text-white rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 hover:scale-105 hover:shadow-lg shadow-md disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 min-w-0"
+                  className="flex items-center justify-center gap-1.5 sm:gap-2 px-3 py-2.5 bg-sky-600 hover:bg-sky-700 dark:bg-teal-600 dark:hover:bg-teal-500 text-white rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 sm:hover:scale-105 hover:shadow-lg shadow-md disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 min-w-0"
                 >
-                  <ArrowPathIcon className={`w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0 ${isSyncing ? 'animate-spin' : ''}`} />
+                  <ArrowPathIcon className={`w-4 h-4 flex-shrink-0 ${isSyncing ? 'animate-spin' : ''}`} />
                   <span className="truncate">{isSyncing ? '...' : 'Sync'}</span>
                 </button>
                 {props.pppoeDisconnect !== false && (
@@ -927,9 +960,9 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
                     onClick={onDisconnectOpen}
                     disabled={isDisconnecting || network.protocolType !== 'pppoe' || !network.onlineStatus}
                     title={!network.onlineStatus ? 'Customer is already offline' : undefined}
-                    className="flex items-center justify-center gap-1 sm:gap-2 px-1.5 py-1.5 sm:px-3 sm:py-2.5 bg-red-500 hover:bg-red-600 dark:bg-red-600 dark:hover:bg-red-500 text-white rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 hover:scale-105 hover:shadow-lg shadow-md disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 min-w-0"
+                    className="flex items-center justify-center gap-1.5 sm:gap-2 px-3 py-2.5 bg-red-500 hover:bg-red-600 dark:bg-red-600 dark:hover:bg-red-500 text-white rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 sm:hover:scale-105 hover:shadow-lg shadow-md disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 min-w-0"
                   >
-                    <XMarkIcon className={`w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0 ${isDisconnecting ? 'animate-spin' : ''}`} />
+                    <XMarkIcon className={`w-4 h-4 flex-shrink-0 ${isDisconnecting ? 'animate-spin' : ''}`} />
                     <span className="truncate">{isDisconnecting ? '...' : 'Disconnect'}</span>
                   </button>
                 )}
@@ -1124,7 +1157,6 @@ export default function ClassicCustomerView(props: CustomerViewProps) {
           />
         </div>
         )}
-      </div>
     </div>
   );
 }

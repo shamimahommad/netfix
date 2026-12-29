@@ -43,6 +43,8 @@ import {
   PhoneCall,
   ClipboardList,
   Wallet,
+  Printer,
+  Link2,
 } from 'lucide-react';
 import { CustomerViewProps } from './ClassicCustomerView';
 import OnuLaserHistorySection from './OnuLaserHistorySection';
@@ -129,6 +131,8 @@ export default function ModernCustomerView(props: CustomerViewProps) {
     onSuspendRestore,
     onMarkLeftActivate,
     onInvoices,
+    onPrintSticker,
+    onCopyPaymentLink,
     onLiveTraffic,
     onBindMac,
     onRouterLoginOpen,
@@ -178,17 +182,40 @@ export default function ModernCustomerView(props: CustomerViewProps) {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [logsMenuOpen]);
 
+  const formatNoticeExpiry = (rawDate: string | null | undefined): string => {
+    if (!rawDate) return 'N/A';
+    const d = new Date(String(rawDate).trim().replace(' ', 'T'));
+    if (Number.isNaN(d.getTime())) return formatDateTime(rawDate);
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mmm = months[d.getMonth()] || '';
+    const yy = String(d.getFullYear()).slice(-2);
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    return `${dd}/${mmm}/${yy} ${hh}:${mm}`;
+  };
+
   const handleCopyBillSummary = () => {
+    const isPwdHidden = Boolean(hideCustomerPassword || (network as any)?.isPasswordHidden);
+    const passwordText = isPwdHidden ? '••••••••' : (network.password || 'N/A');
+    const expiryText = isLifetimeExpiry(billing.expiryDate, isFreeCustomer)
+      ? 'Lifetime / Free'
+      : formatNoticeExpiry(billing.expiryDate);
+    const addressText =
+      customer.installationAddress && customer.area && !customer.installationAddress.includes(customer.area)
+        ? `${customer.installationAddress}, ${customer.area}`
+        : (customer.installationAddress || customer.area || 'N/A');
+
     const summary =
-      `Customer Notice\n` +
-      `--------------------------------\n` +
-      `Customer: ${customer.fullName} (${displayId})\n` +
-      `Phone: ${customer.phone || 'N/A'}\n` +
-      `Package: ${servicePackageName(customerData)} (${formatCurrencyBDT(billing.planPrice) || '—'})\n` +
-      `Balance: ${formatCurrencyBDT(billing.balance ?? 0) || '৳0'}\n` +
-      `Billing Status: ${billing.billingStatus || 'Active'}\n` +
-      `Expiry: ${isLifetimeExpiry(billing.expiryDate, isFreeCustomer) ? 'Lifetime / Free' : (billing.expiryDate ? formatDateTime(billing.expiryDate) : 'N/A')}\n` +
-      `Address: ${customer.installationAddress || customer.area || 'N/A'}`;
+      `Customer ID: ${displayId}\n` +
+      `Username: ${network.username || 'N/A'}\n` +
+      `Password: ${passwordText}\n` +
+      `Name: ${customer.fullName || 'N/A'}\n` +
+      `Package: ${servicePackageName(customerData)}\n` +
+      `Package Price: ${billing.planPrice != null ? formatCurrencyBDT(billing.planPrice) : 'N/A'}\n` +
+      `Expiry Date: ${expiryText}\n` +
+      `Mobile: ${customer.phone || (customer as any).mobileNumber || 'N/A'}\n` +
+      `Address: ${addressText}`;
     navigator.clipboard.writeText(summary);
     setBillCopied(true);
     setTimeout(() => setBillCopied(false), 2000);
@@ -301,6 +328,29 @@ export default function ModernCustomerView(props: CustomerViewProps) {
               {billCopied ? <Check className="w-4 h-4 text-emerald-500" /> : <Share2 className="w-4 h-4 text-sky-500 dark:text-sky-400" />}
               <span>{billCopied ? 'Copied' : 'Copy Notice'}</span>
             </button>
+
+            {onPrintSticker && (
+              <button
+                type="button"
+                onClick={onPrintSticker}
+                className="w-full sm:w-auto h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl text-xs sm:text-sm font-semibold border border-teal-200 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/50 transition-colors cursor-pointer"
+              >
+                <Printer className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+                <span>Router Sticker</span>
+              </button>
+            )}
+
+            {onCopyPaymentLink && (
+              <button
+                type="button"
+                onClick={onCopyPaymentLink}
+                title="Copy Subscriber Payment Link"
+                className="w-full sm:w-auto h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl text-xs sm:text-sm font-semibold border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors cursor-pointer"
+              >
+                <Link2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                <span>Pay Link</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -536,6 +586,30 @@ export default function ModernCustomerView(props: CustomerViewProps) {
               <FileText className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400 shrink-0" />
               <span className="truncate">Invoices</span>
             </button>
+
+            {onPrintSticker && (
+              <button
+                type="button"
+                onClick={onPrintSticker}
+                title="Print QR sticker for customer router"
+                className="min-w-0 h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 rounded-xl text-xs font-semibold border border-teal-200 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/50 transition-colors cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                <span className="truncate">Router Sticker</span>
+              </button>
+            )}
+
+            {onCopyPaymentLink && (
+              <button
+                type="button"
+                onClick={onCopyPaymentLink}
+                title="Copy Subscriber Payment Link"
+                className="min-w-0 h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 rounded-xl text-xs font-semibold border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors cursor-pointer"
+              >
+                <Link2 className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                <span className="truncate">Pay Link</span>
+              </button>
+            )}
 
             <button
               type="button"

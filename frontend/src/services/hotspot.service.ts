@@ -251,6 +251,7 @@ export const hotspotService = {
     packageId?: string;
     limit?: number;
     sync?: boolean;
+    configuredOnly?: boolean;
   }) => {
     const q: Record<string, string | number> = {};
     if (params?.search) q.search = params.search;
@@ -260,6 +261,7 @@ export const hotspotService = {
     if (params?.packageId) q.packageId = params.packageId;
     if (params?.limit) q.limit = params.limit;
     if (params?.sync) q.sync = '1';
+    if (params?.configuredOnly) q.configuredOnly = '1';
     const res = await api.get<HotspotListResponse>('/hotspot/vouchers', { params: q });
     return res.data;
   },
