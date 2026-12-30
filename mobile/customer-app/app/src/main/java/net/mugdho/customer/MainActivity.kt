@@ -91,6 +91,7 @@ import net.mugdho.customer.ui.components.Emerald3DPushButton
 import net.mugdho.customer.ui.components.StudioPortalTopBar
 import net.mugdho.customer.ui.components.StudioProfileMenuSheet
 import net.mugdho.customer.ui.components.WebPortalInputBox
+import net.mugdho.customer.ui.components.WebPortalPalette
 import net.mugdho.customer.ui.components.WebStudioBackdrop
 import net.mugdho.customer.ui.components.webPortalPalette
 import net.mugdho.customer.ui.screens.DashboardScreen
@@ -331,6 +332,23 @@ private fun MugdhoCustomerApp(
             delay(5000L)
         }
     }
+
+    AppUpdateAndMaintenanceDialog(
+        cfg = appConfigState,
+        optionalUpdateDismissed = optionalUpdateDismissed,
+        palette = palette,
+        tokenStore = tokenStore,
+        onRefreshConfig = {
+            scope.launch {
+                val refreshed = repository.checkAppConfig()
+                if (refreshed is ApiResult.Success) {
+                    appConfigState = refreshed.data
+                }
+            }
+        },
+        onDismissOptional = { optionalUpdateDismissed = true },
+        onShowMessage = ::showMessage,
+    )
 
     val activeCheckout = checkoutPayload
     if (activeCheckout != null) {
@@ -713,8 +731,19 @@ private fun MugdhoCustomerApp(
             }
         }
     }
+}
 
-    val cfg = appConfigState
+@Composable
+private fun AppUpdateAndMaintenanceDialog(
+    cfg: AppConfigResponse?,
+    optionalUpdateDismissed: Boolean,
+    palette: WebPortalPalette,
+    tokenStore: TokenStore,
+    onRefreshConfig: () -> Unit,
+    onDismissOptional: () -> Unit,
+    onShowMessage: (String) -> Unit,
+) {
+    val context = LocalContext.current
     if (cfg != null && cfg.maintenanceMode) {
         AlertDialog(
             onDismissRequest = {},
@@ -737,14 +766,7 @@ private fun MugdhoCustomerApp(
             },
             confirmButton = {
                 Button(
-                    onClick = {
-                        scope.launch {
-                            val refreshed = repository.checkAppConfig()
-                            if (refreshed is ApiResult.Success) {
-                                appConfigState = refreshed.data
-                            }
-                        }
-                    },
+                    onClick = onRefreshConfig,
                     colors = ButtonDefaults.buttonColors(containerColor = palette.emeraldPrimary, contentColor = Color.White),
                 ) {
                     Text("Check Again")
@@ -755,7 +777,7 @@ private fun MugdhoCustomerApp(
         val isForced = cfg.forceUpdate
         AlertDialog(
             onDismissRequest = {
-                if (!isForced) optionalUpdateDismissed = true
+                if (!isForced) onDismissOptional()
             },
             properties = DialogProperties(dismissOnBackPress = !isForced, dismissOnClickOutside = !isForced),
             containerColor = palette.sheetBg,
@@ -800,7 +822,7 @@ private fun MugdhoCustomerApp(
                             }
                             context.startActivity(intent)
                         }.onFailure {
-                            showMessage("Unable to open update link.")
+                            onShowMessage("Unable to open update link.")
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = palette.emeraldPrimary, contentColor = Color.White),
@@ -810,7 +832,7 @@ private fun MugdhoCustomerApp(
             },
             dismissButton = {
                 if (!isForced) {
-                    TextButton(onClick = { optionalUpdateDismissed = true }) {
+                    TextButton(onClick = onDismissOptional) {
                         Text("Later", color = palette.mutedText)
                     }
                 }

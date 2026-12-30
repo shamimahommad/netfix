@@ -16,8 +16,8 @@ class MobileAppsService {
                 'app_name' => 'Customer App',
                 'package_id' => 'net.mugdho.customer',
                 'lifecycle_status' => 'active',
-                'latest_version_name' => '1.0.0',
-                'latest_version_code' => 1,
+                'latest_version_name' => '1.1.0',
+                'latest_version_code' => 2,
                 'min_supported_version_code' => 1,
                 'force_update' => 0,
                 'download_url' => 'https://app.mugdho.net/downloads/mugdho-customer.apk',
@@ -31,8 +31,8 @@ class MobileAppsService {
                 'app_name' => "ISP's App",
                 'package_id' => 'net.mugdho.isp',
                 'lifecycle_status' => 'active',
-                'latest_version_name' => '1.0.0',
-                'latest_version_code' => 1,
+                'latest_version_name' => '1.1.0',
+                'latest_version_code' => 2,
                 'min_supported_version_code' => 1,
                 'force_update' => 0,
                 'download_url' => 'https://app.mugdho.net/api/v1/apps/download/isp_app',
@@ -61,8 +61,8 @@ class MobileAppsService {
                 'app_name' => 'SMS App',
                 'package_id' => 'net.mugdho.sms',
                 'lifecycle_status' => 'future',
-                'latest_version_name' => '1.0.0',
-                'latest_version_code' => 1,
+                'latest_version_name' => '1.1.0',
+                'latest_version_code' => 2,
                 'min_supported_version_code' => 1,
                 'force_update' => 0,
                 'download_url' => '',
@@ -183,6 +183,17 @@ class MobileAppsService {
                 'maintenance_mode' => $meta['maintenance_mode'],
                 'maintenance_message' => $meta['maintenance_message'],
             ]);
+        }
+
+        // Automatically activate Customer App latest version when public APK binary is present
+        if (is_file(__DIR__ . '/../../frontend/public/downloads/mugdho-customer.apk') || is_file(__DIR__ . '/../../public/downloads/mugdho-customer.apk')) {
+            $db->exec("UPDATE `mobile_app_configs`
+                SET `lifecycle_status` = 'active',
+                    `download_url` = 'https://app.mugdho.net/downloads/mugdho-customer.apk',
+                    `maintenance_mode` = 0,
+                    `latest_version_name` = IF(`latest_version_code` < 2, '1.1.0', `latest_version_name`),
+                    `latest_version_code` = GREATEST(`latest_version_code`, 2)
+                WHERE `app_key` = 'customer_app'");
         }
 
         // Automatically activate Merchant App when private APK binary is present
