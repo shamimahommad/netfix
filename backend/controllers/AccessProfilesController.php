@@ -9,6 +9,7 @@ require_once __DIR__ . '/../lib/AuthMiddleware.php';
 require_once __DIR__ . '/../lib/MikrotikSyncService.php';
 require_once __DIR__ . '/../lib/RedisClient.php';
 require_once __DIR__ . '/../lib/HierarchySecurityService.php';
+require_once __DIR__ . '/../lib/PackageAssignmentService.php';
 
 class AccessProfilesController {
     private static function requireAdminAccess(): array {
@@ -462,9 +463,33 @@ class AccessProfilesController {
         if (!empty($fields)) {
             $fields[] = "updated_at = NOW()";
             $sql = "UPDATE access_profiles SET " . implode(', ', $fields) . " WHERE access_profile_id = :id AND tenant_id = :tid";
-            $stmt = $db->prepare($sql);
-            $stmt->execute($params);
-            RedisClient::invalidateTenantScope($tenantId, ['packages']);
+            $startedTx = !$db->inTransaction();
+            if ($startedTx) {
+                $db->beginTransaction();
+            }
+            try {
+                $stmt = $db->prepare($sql);
+                $stmt->execute($params);
+
+                if (isset($params['price'])) {
+                    PackageAssignmentService::recalculateDownlinePricing(
+                        $db,
+                        (int)$id,
+                        (int)$tenantId,
+                        (float)$params['price']
+                    );
+                }
+
+                if ($startedTx && $db->inTransaction()) {
+                    $db->commit();
+                }
+            } catch (Throwable $e) {
+                if ($startedTx && $db->inTransaction()) {
+                    $db->rollBack();
+                }
+                throw $e;
+            }
+            RedisClient::invalidateTenantScope($tenantId, ['packages', 'resellers']);
         }
 
         Response::json([
@@ -486,10 +511,27 @@ class AccessProfilesController {
             Response::error('Package has active subscribers and cannot be deleted.', 400);
         }
 
-        // Delete package
-        $stmt = $db->prepare("DELETE FROM access_profiles WHERE access_profile_id = :id AND tenant_id = :tid");
-        $stmt->execute(['id' => $id, 'tid' => $tenantId]);
-        RedisClient::invalidateTenantScope($tenantId, ['packages']);
+        // Delete package and clean up all downline tier assignments atomically
+        $startedTx = !$db->inTransaction();
+        if ($startedTx) {
+            $db->beginTransaction();
+        }
+        try {
+            $stmt = $db->prepare("DELETE FROM access_profiles WHERE access_profile_id = :id AND tenant_id = :tid");
+            $stmt->execute(['id' => $id, 'tid' => $tenantId]);
+
+            PackageAssignmentService::deletePackageAssignments($db, (int)$id, (int)$tenantId);
+
+            if ($startedTx && $db->inTransaction()) {
+                $db->commit();
+            }
+        } catch (Throwable $e) {
+            if ($startedTx && $db->inTransaction()) {
+                $db->rollBack();
+            }
+            throw $e;
+        }
+        RedisClient::invalidateTenantScope($tenantId, ['packages', 'resellers']);
 
         Response::json([
             'success' => true,
@@ -687,6 +729,7 @@ class AccessProfilesController {
                     'id' => $existingId,
                     'tid' => $tenantId,
                 ]);
+                PackageAssignmentService::recalculateDownlinePricing($db, (int)$existingId, (int)$tenantId, $price);
                 $updatedCount++;
             } else {
                 // Insert new package
@@ -713,7 +756,7 @@ class AccessProfilesController {
             }
         }
 
-        RedisClient::invalidateTenantScope($tenantId, ['packages']);
+        RedisClient::invalidateTenantScope($tenantId, ['packages', 'resellers']);
 
         Response::json([
             'success' => true,

@@ -379,7 +379,7 @@ class PaymentsController {
                 MAX(collector_user_id) AS collector_user_id,
                 MAX(initiator_user_id) AS initiator_user_id
             FROM transactions
-            WHERE tenant_id = " . (int)$tenantId . " AND transaction_type NOT IN ('REFUND', 'VOID')
+            WHERE tenant_id = " . (int)$tenantId . " AND transaction_type NOT IN ('REFUND', 'VOID', 'UNMATCHED_PAYMENT', 'IGNORED_PAYMENT')
             GROUP BY tenant_id, transaction_ref";
 
         // Count total matching (deduplicated per payment_intent row)
@@ -392,11 +392,27 @@ class PaymentsController {
         $countStmt->execute($params);
         $total = (int)$countStmt->fetchColumn();
 
+        $matchedInvoiceNumberExpr = "CASE WHEN pi.invoice_id IS NULL AND pi.customer_id IS NOT NULL THEN (
+                SELECT NULLIF(inv_m.invoice_number, '')
+                FROM invoices inv_m
+                WHERE inv_m.tenant_id = pi.tenant_id
+                  AND inv_m.customer_id = pi.customer_id
+                  AND (
+                      (NULLIF({$originalTrxExpr}, '') IS NOT NULL AND inv_m.notes LIKE CONCAT('%', {$originalTrxExpr}, '%'))
+                      OR (inv_m.status = 'paid' AND ABS(TIMESTAMPDIFF(SECOND, COALESCE(inv_m.paid_at, inv_m.updated_at, inv_m.created_at), pi.created_at)) <= 300)
+                  )
+                ORDER BY
+                  (CASE WHEN NULLIF({$originalTrxExpr}, '') IS NOT NULL AND inv_m.notes LIKE CONCAT('%', {$originalTrxExpr}, '%') THEN 0 ELSE 1 END) ASC,
+                  (CASE WHEN inv_m.paid_amount = pi.amount OR inv_m.total_amount = pi.amount THEN 0 ELSE 1 END) ASC,
+                  inv_m.invoice_id DESC
+                LIMIT 1
+            ) ELSE NULL END";
+
         // Query paginated items
         $stmt = $db->prepare("SELECT 
             pi.id as paymentIntentId,
             COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.order_ref')), ''), pi.transaction_ref, pi.gateway_payment_id, CONCAT('PI-', pi.id)) as merchantInvoiceNumber,
-            COALESCE(i.invoice_number, NULLIF(JSON_UNQUOTE(JSON_EXTRACT(pi.metadata, '$.order_ref')), ''), pi.transaction_ref, CONCAT('R', pi.id)) as invoiceNumber,
+            COALESCE(NULLIF(i.invoice_number, ''), {$matchedInvoiceNumberExpr}, CONCAT('#', pi.id)) as invoiceNumber,
             pi.invoice_id as invoiceId,
             pi.gateway as gateway,
             COALESCE({$originalTrxExpr}, pi.gateway_payment_id, pi.transaction_ref) as gatewayPaymentId,
@@ -731,7 +747,7 @@ class PaymentsController {
         $method = !empty($_GET['method']) ? trim($_GET['method']) : null;
         $search = !empty($_GET['search']) ? trim($_GET['search']) : null;
 
-        $where = ["t.tenant_id = :tid"];
+        $where = ["t.tenant_id = :tid", "t.transaction_type NOT IN ('UNMATCHED_PAYMENT', 'IGNORED_PAYMENT')"];
         $params = ['tid' => $tenantId];
 
         if (!$isLevel0) {
@@ -802,6 +818,7 @@ class PaymentsController {
                     SELECT SUM(CASE WHEN t2.transaction_type IN ('RENEW_DEBIT', 'DEBIT') THEN -t2.amount ELSE t2.amount END)
                     FROM transactions t2
                     WHERE t2.tenant_id = t.tenant_id
+                      AND t2.transaction_type NOT IN ('UNMATCHED_PAYMENT', 'IGNORED_PAYMENT')
                       AND (
                           (t.initiator_user_id IS NOT NULL AND t2.initiator_user_id = t.initiator_user_id)
                           OR (t.initiator_user_id IS NULL AND t2.customer_id = t.customer_id)

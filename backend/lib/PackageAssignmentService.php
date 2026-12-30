@@ -7,6 +7,7 @@
 
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/HierarchySecurityService.php';
+require_once __DIR__ . '/RedisClient.php';
 
 class PackageAssignmentService {
     /**
@@ -215,7 +216,21 @@ class PackageAssignmentService {
             ]);
             $rppStmt->closeCursor();
 
+            self::cascadeDownlineFloorAndRevocation(
+                $db,
+                $childUser,
+                $packageId,
+                $effectiveTenantId,
+                $childCost,
+                $isAllowed,
+                $retailPrice
+            );
+
             $db->commit();
+
+            if (class_exists('RedisClient')) {
+                RedisClient::invalidateTenantScope($effectiveTenantId, ['packages', 'resellers']);
+            }
 
             return [
                 'success' => true,
@@ -395,6 +410,188 @@ class PackageAssignmentService {
         }
 
         return $matrix;
+    }
+
+    /**
+     * Recalculate cost_price and profit across all downline tiers when Admin updates package retail price.
+     * Preserves each tier's commission_rate (%) while enforcing cascading parent cost floor top-down.
+     */
+    public static function recalculateDownlinePricing(PDO $db, int $packageId, int $tenantId, float $newRetailPrice): void {
+        if ($packageId <= 0 || $tenantId <= 0) {
+            return;
+        }
+        $newRetailPrice = max(0.00, round($newRetailPrice, 2));
+
+        $tpStmt = $db->prepare("SELECT tp.id, tp.user_id, tp.commission_rate, tp.cost_price, u.parent_id, u.role_level
+            FROM tier_packages tp
+            LEFT JOIN users u ON u.user_id = tp.user_id
+            WHERE tp.tenant_id = :tid AND tp.package_id = :pid
+            ORDER BY COALESCE(u.role_level, 99) ASC, tp.id ASC");
+        $tpStmt->execute(['tid' => $tenantId, 'pid' => $packageId]);
+        $tpRows = $tpStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        $tpStmt->closeCursor();
+
+        $updTp = $db->prepare("UPDATE tier_packages
+            SET cost_price = :cost, commission_rate = :comm, retail_price = :retail, updated_at = NOW()
+            WHERE id = :id");
+        $updRpp = $db->prepare("UPDATE reseller_plan_permission
+            SET sell_price = :sell, pop_profit = :profit, pop_profit_percent = :comm
+            WHERE tenant_id = :tid AND user_id = :uid AND access_profile_id = :pid");
+
+        $updatedCostByUser = [];
+        $handledUserIds = [];
+
+        foreach ($tpRows as $row) {
+            $uid = (int)$row['user_id'];
+            $parentId = !empty($row['parent_id']) ? (int)$row['parent_id'] : 0;
+            $comm = max(0.00, min(100.00, round((float)$row['commission_rate'], 2)));
+            $newCost = round($newRetailPrice - ($newRetailPrice * ($comm / 100.0)), 2);
+
+            if ($parentId > 0 && isset($updatedCostByUser[$parentId]) && $newCost < $updatedCostByUser[$parentId]) {
+                $newCost = $updatedCostByUser[$parentId];
+                $comm = $newRetailPrice > 0
+                    ? max(0.00, min(100.00, round((($newRetailPrice - $newCost) / $newRetailPrice) * 100.0, 2)))
+                    : 0.00;
+            }
+
+            $newCost = max(0.00, min($newRetailPrice, $newCost));
+            $profit = round($newRetailPrice - $newCost, 2);
+
+            $updTp->execute([
+                'cost' => $newCost,
+                'comm' => $comm,
+                'retail' => $newRetailPrice,
+                'id' => (int)$row['id'],
+            ]);
+            $updRpp->execute([
+                'sell' => $newCost,
+                'profit' => $profit,
+                'comm' => $comm,
+                'tid' => $tenantId,
+                'uid' => $uid,
+                'pid' => $packageId,
+            ]);
+
+            $updatedCostByUser[$uid] = $newCost;
+            $handledUserIds[$uid] = true;
+        }
+
+        // Also recalculate any legacy reseller_plan_permission rows without a tier_packages entry
+        $rppStmt = $db->prepare("SELECT rpp.user_id, rpp.pop_profit_percent, u.parent_id, u.role_level
+            FROM reseller_plan_permission rpp
+            LEFT JOIN users u ON u.user_id = rpp.user_id
+            WHERE rpp.tenant_id = :tid AND rpp.access_profile_id = :pid
+            ORDER BY COALESCE(u.role_level, 99) ASC");
+        $rppStmt->execute(['tid' => $tenantId, 'pid' => $packageId]);
+        $rppRows = $rppStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        $rppStmt->closeCursor();
+
+        foreach ($rppRows as $rRow) {
+            $uid = (int)$rRow['user_id'];
+            if (isset($handledUserIds[$uid])) {
+                continue;
+            }
+            $parentId = !empty($rRow['parent_id']) ? (int)$rRow['parent_id'] : 0;
+            $comm = max(0.00, min(100.00, round((float)$rRow['pop_profit_percent'], 2)));
+            $newCost = round($newRetailPrice - ($newRetailPrice * ($comm / 100.0)), 2);
+
+            if ($parentId > 0 && isset($updatedCostByUser[$parentId]) && $newCost < $updatedCostByUser[$parentId]) {
+                $newCost = $updatedCostByUser[$parentId];
+                $comm = $newRetailPrice > 0
+                    ? max(0.00, min(100.00, round((($newRetailPrice - $newCost) / $newRetailPrice) * 100.0, 2)))
+                    : 0.00;
+            }
+
+            $newCost = max(0.00, min($newRetailPrice, $newCost));
+            $profit = round($newRetailPrice - $newCost, 2);
+
+            $updRpp->execute([
+                'sell' => $newCost,
+                'profit' => $profit,
+                'comm' => $comm,
+                'tid' => $tenantId,
+                'uid' => $uid,
+                'pid' => $packageId,
+            ]);
+            $updatedCostByUser[$uid] = $newCost;
+        }
+    }
+
+    /**
+     * Cascade package revocation (is_allowed = 0) and tightened cost floor down to all strict descendants.
+     */
+    private static function cascadeDownlineFloorAndRevocation(
+        PDO $db,
+        array $childUser,
+        int $packageId,
+        int $tenantId,
+        float $childCostFloor,
+        bool $isAllowed,
+        float $retailPrice
+    ): void {
+        $childUserId = (int)($childUser['user_id'] ?? 0);
+        $rawPath = trim((string)($childUser['hierarchy_path'] ?? ''), '/');
+        if ($childUserId <= 0 || $rawPath === '') {
+            return;
+        }
+
+        $pathPrefix = '/' . $rawPath . '/%';
+        $descStmt = $db->prepare("SELECT user_id FROM users
+            WHERE tenant_id = :tid AND user_id != :uid AND hierarchy_path LIKE :prefix
+            ORDER BY role_level ASC");
+        $descStmt->execute([
+            'tid' => $tenantId,
+            'uid' => $childUserId,
+            'prefix' => $pathPrefix,
+        ]);
+        $descIds = array_map('intval', $descStmt->fetchAll(PDO::FETCH_COLUMN) ?: []);
+        $descStmt->closeCursor();
+
+        if (empty($descIds)) {
+            return;
+        }
+
+        $ph = implode(',', array_fill(0, count($descIds), '?'));
+
+        if (!$isAllowed) {
+            $revTp = $db->prepare("UPDATE tier_packages SET is_allowed = 0, updated_at = NOW()
+                WHERE tenant_id = ? AND package_id = ? AND user_id IN ({$ph})");
+            $revTp->execute(array_merge([$tenantId, $packageId], $descIds));
+
+            $revRpp = $db->prepare("UPDATE reseller_plan_permission SET is_allowed = 0
+                WHERE tenant_id = ? AND access_profile_id = ? AND user_id IN ({$ph})");
+            $revRpp->execute(array_merge([$tenantId, $packageId], $descIds));
+            return;
+        }
+
+        // If parent cost floor increased above a descendant's cost_price, lift descendant cost to parent floor
+        $newComm = $retailPrice > 0
+            ? max(0.00, min(100.00, round((($retailPrice - $childCostFloor) / $retailPrice) * 100.0, 2)))
+            : 0.00;
+        $newProfit = round(max(0.00, $retailPrice - $childCostFloor), 2);
+
+        $liftTp = $db->prepare("UPDATE tier_packages
+            SET cost_price = ?, commission_rate = ?, retail_price = ?, updated_at = NOW()
+            WHERE tenant_id = ? AND package_id = ? AND user_id IN ({$ph}) AND cost_price < ?");
+        $liftTp->execute(array_merge([$childCostFloor, $newComm, $retailPrice, $tenantId, $packageId], $descIds, [$childCostFloor]));
+
+        $liftRpp = $db->prepare("UPDATE reseller_plan_permission
+            SET sell_price = ?, pop_profit = ?, pop_profit_percent = ?
+            WHERE tenant_id = ? AND access_profile_id = ? AND user_id IN ({$ph}) AND sell_price < ?");
+        $liftRpp->execute(array_merge([$childCostFloor, $newProfit, $newComm, $tenantId, $packageId], $descIds, [$childCostFloor]));
+    }
+
+    /**
+     * Remove all tier package assignments when Admin deletes a package.
+     */
+    public static function deletePackageAssignments(PDO $db, int $packageId, int $tenantId): void {
+        if ($packageId <= 0 || $tenantId <= 0) {
+            return;
+        }
+        $db->prepare("DELETE FROM tier_packages WHERE package_id = :pid AND tenant_id = :tid")
+            ->execute(['pid' => $packageId, 'tid' => $tenantId]);
+        $db->prepare("DELETE FROM reseller_plan_permission WHERE access_profile_id = :pid AND tenant_id = :tid")
+            ->execute(['pid' => $packageId, 'tid' => $tenantId]);
     }
 }
 

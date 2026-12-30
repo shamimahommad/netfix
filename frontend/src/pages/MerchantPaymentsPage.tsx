@@ -222,7 +222,7 @@ export default function MerchantPaymentsPage() {
     const escapeCsv = (val: unknown) => `"${String(val ?? '').replace(/"/g, '""')}"`;
     const rows = sortedItems.map((r, idx) => [
       (page - 1) * rowsPerPage + idx + 1,
-      formatInvoiceIdDisplay(r.merchantInvoiceNumber || r.paymentIntentId),
+      formatInvoiceIdDisplay(r.invoiceNumber || r.invoiceId || String(r.paymentIntentId)),
       r.payeeName || '—',
       formatInvoiceIdDisplay(r.merchantInvoiceNumber),
       Number(r.amount || 0),
@@ -779,7 +779,7 @@ export default function MerchantPaymentsPage() {
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-800/50">
                 <th className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider w-12">SL</th>
-                <SortableTableHeader label="ID" sortKey="id" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider" />
+                <SortableTableHeader label="ID" sortKey="invoiceNumber" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider" />
                 <SortableTableHeader label="Sender" sortKey="payeeName" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider" />
                 <SortableTableHeader label="Ref.No" sortKey="merchantInvoiceNumber" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider" />
                 <SortableTableHeader label="Amount" sortKey="amount" currentSort={sortConfig} onSort={handleSort} className="py-3 px-4 text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider" />
@@ -816,7 +816,7 @@ export default function MerchantPaymentsPage() {
                       {(page - 1) * rowsPerPage + idx + 1}
                     </td>
                     <td className="py-3 px-4 text-sm font-medium text-slate-900 dark:text-slate-100">
-                      {formatInvoiceIdDisplay(r.merchantInvoiceNumber || r.paymentIntentId)}
+                      {formatInvoiceIdDisplay(r.invoiceNumber || r.invoiceId || String(r.paymentIntentId))}
                     </td>
                     <td className="py-3 px-4 text-sm text-slate-800 dark:text-slate-200">{r.payeeName}</td>
                     <td className="py-3 px-4 text-sm text-slate-600 dark:text-slate-400 font-mono text-xs">

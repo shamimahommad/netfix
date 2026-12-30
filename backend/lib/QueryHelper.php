@@ -128,7 +128,7 @@ class QueryHelper {
                 INNER JOIN (
                     SELECT customer_id, MAX(transaction_id) AS max_tx_id
                     FROM transactions
-                    WHERE customer_id IN ({$ph}) AND amount > 0
+                    WHERE customer_id IN ({$ph}) AND amount > 0 AND transaction_type NOT IN ('REFUND', 'UNMATCHED_PAYMENT', 'IGNORED_PAYMENT')
                     GROUP BY customer_id
                 ) latest_tx ON t1.transaction_id = latest_tx.max_tx_id
                 LEFT JOIN users utx ON utx.user_id = COALESCE(t1.collector_user_id, t1.initiator_user_id)

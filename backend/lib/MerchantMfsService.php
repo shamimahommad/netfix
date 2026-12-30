@@ -17,6 +17,7 @@ require_once __DIR__ . '/PaymentGatewayService.php';
 require_once __DIR__ . '/MikrotikSyncService.php';
 require_once __DIR__ . '/TenantSequenceService.php';
 require_once __DIR__ . '/ActivityLogger.php';
+require_once __DIR__ . '/RedisClient.php';
 
 class MerchantMfsService {
     private static bool $schemaEnsured = false;
@@ -1135,6 +1136,8 @@ class MerchantMfsService {
         $stmtExp->execute(['cid' => $customerId]);
         $newExpires = $stmtExp->fetchColumn() ?: null;
 
+        RedisClient::invalidateTenantScope($effectiveTenantId, ['dash']);
+
         return [
             'success' => true,
             'message' => "Payment of ৳" . number_format($amount, 0) . " assigned to {$cust['full_name']} ({$cust['customer_code']}).",
@@ -1195,6 +1198,8 @@ class MerchantMfsService {
             $db->prepare("UPDATE `transactions` SET `transaction_type` = 'IGNORED_PAYMENT' WHERE `transaction_id` = :id AND `tenant_id` = :tid AND `transaction_type` = 'UNMATCHED_PAYMENT'")
                ->execute(['id' => $txnId, 'tid' => $tenantId]);
         }
+
+        RedisClient::invalidateTenantScope($tenantId, ['dash']);
 
         return ['success' => true, 'message' => 'Marked as ignored.'];
     }

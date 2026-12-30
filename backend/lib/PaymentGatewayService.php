@@ -1450,10 +1450,6 @@ class PaymentGatewayService {
                         'new_exp' => $newExpAfterPayment,
                     ]);
                     $splitTargetInvId = (int)$db->lastInsertId();
-                    if ($intent && empty($intent['invoice_id']) && $splitTargetInvId > 0) {
-                        $db->prepare("UPDATE payment_intents SET invoice_id = :iid WHERE id = :id AND invoice_id IS NULL")
-                           ->execute(['iid' => $splitTargetInvId, 'id' => $intent['id']]);
-                    }
                 } elseif ($splitTargetInvId && $newExpAfterPayment) {
                     $db->prepare("UPDATE invoices 
                         SET previous_expire_date = COALESCE(previous_expire_date, :prev_exp),
@@ -1465,6 +1461,11 @@ class PaymentGatewayService {
                            'new_exp' => $newExpAfterPayment,
                            'iid' => $splitTargetInvId,
                        ]);
+                }
+
+                if ($intent && empty($intent['invoice_id']) && !empty($splitTargetInvId) && (int)$splitTargetInvId > 0) {
+                    $db->prepare("UPDATE payment_intents SET invoice_id = :iid WHERE id = :id AND invoice_id IS NULL")
+                       ->execute(['iid' => (int)$splitTargetInvId, 'id' => $intent['id']]);
                 }
 
                 if ($splitTargetInvId && empty($skipSplitInvoiceIds[(int)$splitTargetInvId])) {

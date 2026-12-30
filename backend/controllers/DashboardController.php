@@ -57,7 +57,7 @@ class DashboardController {
             // 2. Collection metrics scoped downward to user's branch
             $isLevel0 = (HierarchySecurityService::getHierarchyLevel($user['role'] ?? '') === 0 || ($user['role'] ?? '') === 'saas_admin');
             $txParams = ['scope_tenant_id' => $tenantId];
-            $onlineCondition = "(t.transaction_type != 'REFUND' AND (t.transaction_type = 'GATEWAY_PAYMENT' OR LOWER(COALESCE(t.method, '')) IN ('bkash', 'nagad', 'rocket', 'upay', 'sslcommerz', 'ssl', 'surjopay', 'shurjopay', 'aamarpay', 'online', 'webhook', 'paybill', 'pgw')))";
+            $onlineCondition = "(t.transaction_type NOT IN ('REFUND', 'UNMATCHED_PAYMENT', 'IGNORED_PAYMENT') AND (t.transaction_type = 'GATEWAY_PAYMENT' OR LOWER(COALESCE(t.method, '')) IN ('bkash', 'nagad', 'rocket', 'upay', 'sslcommerz', 'ssl', 'surjopay', 'shurjopay', 'aamarpay', 'online', 'webhook', 'paybill', 'pgw')))";
 
             if ($isLevel0) {
                 $txWhere = "WHERE t.tenant_id = :scope_tenant_id";
@@ -81,10 +81,11 @@ class DashboardController {
                     )";
             }
 
+            $validTxTypeCondition = "t.transaction_type NOT IN ('REFUND', 'UNMATCHED_PAYMENT', 'IGNORED_PAYMENT')";
             $stmt = $db->prepare("SELECT 
-                SUM(CASE WHEN t.created_at >= CURDATE() AND t.created_at < DATE_ADD(CURDATE(), INTERVAL 1 DAY) AND t.transaction_type != 'REFUND' THEN t.amount ELSE 0 END) as today_collection,
-                SUM(CASE WHEN t.created_at >= DATE_FORMAT(NOW(), '%Y-%m-01') AND t.transaction_type != 'REFUND' THEN t.amount ELSE 0 END) as this_month_collection,
-                SUM(CASE WHEN t.created_at >= DATE_FORMAT(DATE_SUB(NOW(), INTERVAL 1 MONTH), '%Y-%m-01') AND t.created_at < DATE_FORMAT(NOW(), '%Y-%m-01') AND t.transaction_type != 'REFUND' THEN t.amount ELSE 0 END) as last_month_collection,
+                SUM(CASE WHEN t.created_at >= CURDATE() AND t.created_at < DATE_ADD(CURDATE(), INTERVAL 1 DAY) AND {$validTxTypeCondition} THEN t.amount ELSE 0 END) as today_collection,
+                SUM(CASE WHEN t.created_at >= DATE_FORMAT(NOW(), '%Y-%m-01') AND {$validTxTypeCondition} THEN t.amount ELSE 0 END) as this_month_collection,
+                SUM(CASE WHEN t.created_at >= DATE_FORMAT(DATE_SUB(NOW(), INTERVAL 1 MONTH), '%Y-%m-01') AND t.created_at < DATE_FORMAT(NOW(), '%Y-%m-01') AND {$validTxTypeCondition} THEN t.amount ELSE 0 END) as last_month_collection,
                 SUM(CASE WHEN t.created_at >= CURDATE() AND t.created_at < DATE_ADD(CURDATE(), INTERVAL 1 DAY) AND {$onlineCondition} THEN t.amount ELSE 0 END) as online_today,
                 SUM(CASE WHEN t.created_at >= DATE_FORMAT(NOW(), '%Y-%m-01') AND {$onlineCondition} THEN t.amount ELSE 0 END) as online_this_month,
                 SUM(CASE WHEN t.created_at >= DATE_FORMAT(DATE_SUB(NOW(), INTERVAL 1 MONTH), '%Y-%m-01') AND t.created_at < DATE_FORMAT(NOW(), '%Y-%m-01') AND {$onlineCondition} THEN t.amount ELSE 0 END) as online_last_month
@@ -349,7 +350,7 @@ class DashboardController {
                 FROM transactions t
                 INNER JOIN customers c ON c.customer_id = t.customer_id
                 {$scA['join']}
-                WHERE {$scA['where']} AND t.customer_id IS NOT NULL AND t.transaction_type != 'REFUND' AND t.created_at >= :ws_a
+                WHERE {$scA['where']} AND t.customer_id IS NOT NULL AND t.transaction_type NOT IN ('REFUND', 'UNMATCHED_PAYMENT', 'IGNORED_PAYMENT') AND t.created_at >= :ws_a
                 UNION
                 SELECT DATE_FORMAT(na.last_online_at, '%Y-%m') AS ym, na.customer_id AS cid
                 FROM customer_network_accounts na
