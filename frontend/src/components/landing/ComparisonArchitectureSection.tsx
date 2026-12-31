@@ -29,9 +29,9 @@ const COMPARISON_ROWS = [
     mugdho: 'Connect Private IP OLTs via your router (zero Real IP, zero manual setup) + 15-day laser history & Cross-PON sync',
   },
   {
-    feature: 'High Traffic User Monitoring',
-    legacy: 'No monthly GB/TB usage leaderboard; heavy users go unnoticed until router slows',
-    mugdho: 'Monthly Download/Upload leaderboard, Last Month % trend & 1-click Live Monitor, SMS or Cutoff',
+    feature: 'High Traffic & 2nd Router Detection',
+    legacy: 'No monthly GB/TB usage leaderboard; manual MikroTik Mangle rules per router to spot 2nd routers',
+    mugdho: 'Monthly DL/UL leaderboard + 1-click multi-router 2nd Router TTL auto-setup, live list & optional Drop',
   },
   {
     feature: 'Expired Customer Self-Pay',

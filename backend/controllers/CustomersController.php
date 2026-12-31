@@ -2770,6 +2770,124 @@ require_once __DIR__ . '/../lib/RedisClient.php';
         ]);
     }
 
+    public static function secondRouterRouters(): void {
+        $user = AuthMiddleware::requireStaffAuth();
+        $tenantId = AuthMiddleware::getTenantId();
+        $db = Database::getConnection();
+        if (!$tenantId) {
+            Response::error('Tenant context required', 400);
+            return;
+        }
+        TenantsController::requireFeature($db, (int)$tenantId, 'second_router_enabled', false, '2nd Router List');
+
+        require_once __DIR__ . '/../lib/MikrotikSecondRouterService.php';
+        $routers = MikrotikSecondRouterService::getTenantRouters($db, (int)$tenantId);
+
+        Response::json([
+            'success' => true,
+            'data' => $routers,
+        ]);
+    }
+
+    public static function secondRouterUsers(): void {
+        $user = AuthMiddleware::requireStaffAuth();
+        $tenantId = AuthMiddleware::getTenantId();
+        $db = Database::getConnection();
+        if (!$tenantId) {
+            Response::error('Tenant context required', 400);
+            return;
+        }
+        TenantsController::requireFeature($db, (int)$tenantId, 'second_router_enabled', false, '2nd Router List');
+
+        $rawIds = $_GET['router_ids'] ?? $_GET['routerIds'] ?? '';
+        $routerIds = is_array($rawIds) ? $rawIds : explode(',', (string)$rawIds);
+        $listName = (string)($_GET['list_name'] ?? $_GET['listName'] ?? 'SECOND_ROUTER_LIST');
+
+        require_once __DIR__ . '/../lib/MikrotikSecondRouterService.php';
+        $result = MikrotikSecondRouterService::scanSelectedRouters($db, $user, (int)$tenantId, $routerIds, $listName);
+
+        Response::json([
+            'success' => true,
+            'data' => $result,
+        ]);
+    }
+
+    public static function secondRouterSetup(): void {
+        $user = AuthMiddleware::requireStaffAuth();
+        $tenantId = AuthMiddleware::getTenantId();
+        $db = Database::getConnection();
+        if (!$tenantId) {
+            Response::error('Tenant context required', 400);
+            return;
+        }
+        TenantsController::requireFeature($db, (int)$tenantId, 'second_router_enabled', false, '2nd Router List');
+
+        $role = strtolower(trim((string)($user['role'] ?? $user['role_code'] ?? '')));
+        if (HierarchySecurityService::getHierarchyLevel($role) !== 0 && $role !== 'saas_admin') {
+            HierarchySecurityService::requirePermission((int)$user['user_id'], 'pppoe_manage');
+        }
+
+        $data = json_decode(file_get_contents('php://input'), true) ?: [];
+        $routerIds = is_array($data['routerIds'] ?? null) ? $data['routerIds'] : [];
+        $detectEnabled = array_key_exists('detectEnabled', $data) ? (bool)$data['detectEnabled'] : true;
+        $blockEnabled = !empty($data['blockEnabled']);
+        $listName = (string)($data['listName'] ?? 'SECOND_ROUTER_LIST');
+        $timeout = trim((string)($data['timeout'] ?? '00:10:00'));
+        if (!preg_match('/^\d{2}:\d{2}:\d{2}$|^\d+[smhdw]$/i', $timeout)) {
+            $timeout = '00:10:00';
+        }
+
+        require_once __DIR__ . '/../lib/MikrotikSecondRouterService.php';
+        $res = MikrotikSecondRouterService::provisionRouters(
+            $db,
+            (int)$tenantId,
+            $routerIds,
+            $detectEnabled,
+            $blockEnabled,
+            $listName,
+            $timeout
+        );
+
+        Response::json($res);
+    }
+
+    public static function secondRouterAction(): void {
+        $user = AuthMiddleware::requireStaffAuth();
+        $tenantId = AuthMiddleware::getTenantId();
+        $db = Database::getConnection();
+        if (!$tenantId) {
+            Response::error('Tenant context required', 400);
+            return;
+        }
+        TenantsController::requireFeature($db, (int)$tenantId, 'second_router_enabled', false, '2nd Router List');
+
+        $data = json_decode(file_get_contents('php://input'), true) ?: [];
+        $action = trim((string)($data['action'] ?? ''));
+        $routerId = (int)($data['routerId'] ?? 0);
+        $ipAddress = trim((string)($data['ipAddress'] ?? ''));
+        $username = trim((string)($data['username'] ?? ''));
+        $listName = (string)($data['listName'] ?? 'SECOND_ROUTER_LIST');
+
+        $role = strtolower(trim((string)($user['role'] ?? $user['role_code'] ?? '')));
+        if (HierarchySecurityService::getHierarchyLevel($role) !== 0 && $role !== 'saas_admin') {
+            $perm = ($action === 'disconnect') ? 'pppoe_disconnect' : 'pppoe_manage';
+            HierarchySecurityService::requirePermission((int)$user['user_id'], $perm);
+        }
+
+        require_once __DIR__ . '/../lib/MikrotikSecondRouterService.php';
+        $res = MikrotikSecondRouterService::performAction(
+            $db,
+            (int)$tenantId,
+            $routerId,
+            $action,
+            $ipAddress,
+            $username,
+            $listName
+        );
+
+        Response::json($res);
+    }
+
     public static function provisionSecret(string $id): void {
         $user = AuthMiddleware::requireAuth();
         HierarchySecurityService::requirePermission((int)$user['user_id'], 'pppoe_create');

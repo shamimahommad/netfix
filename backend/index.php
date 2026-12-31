@@ -356,6 +356,18 @@ if ($method === 'GET' && $uri === '/customers/map') {
 if ($method === 'GET' && $uri === '/customers/high-traffic') {
     CustomersController::highTraffic();
 }
+if ($method === 'GET' && $uri === '/customers/second-router-routers') {
+    CustomersController::secondRouterRouters();
+}
+if ($method === 'GET' && $uri === '/customers/second-router-users') {
+    CustomersController::secondRouterUsers();
+}
+if ($method === 'POST' && $uri === '/customers/second-router-setup') {
+    CustomersController::secondRouterSetup();
+}
+if ($method === 'POST' && $uri === '/customers/second-router-action') {
+    CustomersController::secondRouterAction();
+}
 if ($method === 'POST' && $uri === '/customers/onboard') {
     CustomersController::onboard();
 }

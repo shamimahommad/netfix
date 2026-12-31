@@ -38,6 +38,7 @@ const GlobalNetworkPage = lazy(() => import('./pages/GlobalNetworkPage'));
 const TenantDashboard = lazy(() => import('./pages/TenantDashboard'));
 const CustomersPage = lazy(() => import('./pages/CustomersPage'));
 const HighTrafficUsersPage = lazy(() => import('./pages/HighTrafficUsersPage'));
+const SecondRouterListPage = lazy(() => import('./pages/SecondRouterListPage'));
 const CustomerDetailPage = lazy(() => import('./pages/CustomerDetailPage'));
 const EditCustomerPage = lazy(() => import('./pages/EditCustomerPage'));
 const ISPsListPage = lazy(() => import('./pages/ISPsListPage'));
@@ -413,6 +414,14 @@ function AppContent() {
               <Route path="customers/pppoe-logs" element={<Navigate to="/dashboard/pppoe-logs" replace />} />
               <Route path="customers/expiring-soon" element={<Navigate to="/dashboard/billing/expire-7-days" replace />} />
               <Route path="customers/high-traffic" element={<HighTrafficUsersPage />} />
+              <Route
+                path="customers/second-router-list"
+                element={
+                  <FeatureGuard feature="secondRouter">
+                    <SecondRouterListPage />
+                  </FeatureGuard>
+                }
+              />
               <Route path="customers/task-logs/:customerId" element={<CustomerLogsPage />} />
               <Route path="customers/logs/:customerId" element={<CustomerLogsPage />} />
               <Route path="customers/:type" element={<CustomersPage />} />

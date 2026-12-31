@@ -259,7 +259,7 @@ export default function FeatureShowcase3D() {
                       'No Real/Public IP needed: Connect MikroTik (v6/v7) & Private IP OLTs via Router with zero manual port forwarding',
                       'Remote Customer Router Access: Fix subscriber Wi-Fi routers from office via 6-digit Customer App code',
                       '7-brand OLT 15-Day Optical Laser History (Good/Fair/High Loss) + Cross-PON Auto-Discovery',
-                      'Monthly High Traffic User Ranking + Router Tamper Guard & Interactive FTTH Fiber Map',
+                      '2nd Router List (Auto-push TTL rules & optional Drop) + Monthly High Traffic Ranking & FTTH Map',
                     ].map((point) => (
                       <li key={point} className="flex items-start gap-2.5">
                         <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" strokeWidth={1.9} />
@@ -310,6 +310,10 @@ export default function FeatureShowcase3D() {
                     <div className="flex items-center justify-between gap-2 text-slate-700 dark:text-slate-300">
                       <span>High Traffic #1 · Monthly DL+UL ranking (+18% MoM)</span>
                       <span className="font-mono font-medium text-blue-600 dark:text-blue-400">1.42 TB</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-slate-700 dark:text-slate-300">
+                      <span>2nd Router List · Multi-router TTL detect &amp; 1-click drop</span>
+                      <span className="font-mono font-medium text-amber-600 dark:text-amber-400">Auto-Synced</span>
                     </div>
                     <div className="flex items-center justify-between gap-2 text-slate-700 dark:text-slate-300">
                       <span>Remote Customer Router · Home Wi-Fi Tunnel (PIN: 542 844)</span>

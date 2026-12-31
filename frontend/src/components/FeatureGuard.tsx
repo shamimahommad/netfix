@@ -3,7 +3,7 @@ import { useFeatureAvailability } from '@/hooks/useTenantSettings';
 import PlaceholderPage from '@/pages/PlaceholderPage';
 
 interface FeatureGuardProps {
-  feature: 'sms' | 'map' | 'hotspot' | 'reseller';
+  feature: 'sms' | 'map' | 'hotspot' | 'reseller' | 'secondRouter';
   children: React.ReactNode;
 }
 
@@ -13,6 +13,7 @@ export default function FeatureGuard({ feature, children }: FeatureGuardProps) {
     isMapEnabled,
     isHotspotEnabled,
     isResellerEnabled,
+    isSecondRouterEnabled,
     isFeaturesLoading,
   } = useFeatureAvailability();
   const [isChecking, setIsChecking] = useState(true);
@@ -38,7 +39,8 @@ export default function FeatureGuard({ feature, children }: FeatureGuardProps) {
     (feature === 'sms' && isSmsEnabled) ||
     (feature === 'map' && isMapEnabled) ||
     (feature === 'hotspot' && isHotspotEnabled) ||
-    (feature === 'reseller' && isResellerEnabled);
+    (feature === 'reseller' && isResellerEnabled) ||
+    (feature === 'secondRouter' && isSecondRouterEnabled);
 
   if (!isFeatureEnabled) {
     const featureLabel =
@@ -48,7 +50,9 @@ export default function FeatureGuard({ feature, children }: FeatureGuardProps) {
           ? 'Map/GIS'
           : feature === 'hotspot'
             ? 'Hotspot'
-            : 'Reseller';
+            : feature === 'secondRouter'
+              ? '2nd Router List'
+              : 'Reseller';
     return (
       <PlaceholderPage
         title="Feature Not Available"

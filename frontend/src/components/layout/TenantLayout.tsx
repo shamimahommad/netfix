@@ -62,6 +62,7 @@ export default function TenantLayout() {
     isHotspotEnabled,
     isSmsEnabled,
     isResellerEnabled,
+    isSecondRouterEnabled,
   } = useFeatureAvailability();
   const { user, isAuthenticated, refreshMe, logout } = useAuthStore();
   const { theme, toggleTheme } = useTheme();
@@ -145,6 +146,7 @@ export default function TenantLayout() {
           { label: 'Expired Customers', path: '/dashboard/customers/expired' },
           { label: 'Suspended Customers', path: '/dashboard/customers/suspended' },
           { label: 'High Traffic Users', path: '/dashboard/customers/high-traffic' },
+          ...(isSecondRouterEnabled ? [{ label: '2nd Router List', path: '/dashboard/customers/second-router-list' }] : []),
         ],
       },
       {
@@ -315,7 +317,7 @@ export default function TenantLayout() {
     }
 
     return items;
-  }, [isTenantSuspended, isMapEnabled, isHotspotEnabled, isSmsEnabled, isResellerEnabled, resellerLabels.menu, resellerLabels.list, user?.role_code, (user as any)?.role, user?.user_type, canUseMerchantApp, isLevel0, hotspotManage, hotspotGenerateCard, hotspotPrint]);
+  }, [isTenantSuspended, isMapEnabled, isHotspotEnabled, isSmsEnabled, isResellerEnabled, isSecondRouterEnabled, resellerLabels.menu, resellerLabels.list, user?.role_code, (user as any)?.role, user?.user_type, canUseMerchantApp, isLevel0, hotspotManage, hotspotGenerateCard, hotspotPrint]);
 
   const userType = user?.user_type || 'isp';
 

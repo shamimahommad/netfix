@@ -384,6 +384,57 @@ export const customersService = {
     return response.data;
   },
 
+  async getSecondRouterRouters(): Promise<import('@/types/customer.types').SecondRouterDevice[]> {
+    const response = await api.get<{ success: boolean; data: import('@/types/customer.types').SecondRouterDevice[] }>(
+      '/customers/second-router-routers'
+    );
+    return Array.isArray(response.data?.data) ? response.data.data : [];
+  },
+
+  async getSecondRouterUsers(params: {
+    routerIds: string[];
+    listName?: string;
+  }): Promise<import('@/types/customer.types').SecondRouterScanData> {
+    const response = await api.get<{ success: boolean; data: import('@/types/customer.types').SecondRouterScanData }>(
+      '/customers/second-router-users',
+      {
+        params: {
+          router_ids: params.routerIds.join(','),
+          list_name: params.listName || 'SECOND_ROUTER_LIST',
+        },
+      }
+    );
+    return response.data.data;
+  },
+
+  async setupSecondRouterRules(payload: {
+    routerIds: string[];
+    detectEnabled: boolean;
+    blockEnabled: boolean;
+    listName?: string;
+    timeout?: string;
+  }): Promise<{
+    success: boolean;
+    succeeded: number;
+    failed: number;
+    results: import('@/types/customer.types').SecondRouterSetupResult[];
+    message: string;
+  }> {
+    const response = await api.post('/customers/second-router-setup', payload);
+    return response.data;
+  },
+
+  async performSecondRouterAction(payload: {
+    routerId: string;
+    action: 'remove_from_list' | 'disconnect';
+    ipAddress?: string;
+    username?: string;
+    listName?: string;
+  }): Promise<{ success: boolean; message: string }> {
+    const response = await api.post('/customers/second-router-action', payload);
+    return response.data;
+  },
+
   async provisionToMikrotik(customerId: string): Promise<{ success: boolean; data: any; message?: string }> {
     const response = await api.post<{ success: boolean; data: any; message?: string }>(`/customers/${customerId}/provision`);
     return response.data;

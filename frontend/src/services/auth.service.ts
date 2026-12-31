@@ -14,6 +14,7 @@ export interface TenantFeatureFlags {
   smsEnabled: boolean;
   customerPortalEnabled: boolean;
   resellerEnabled: boolean;
+  secondRouterEnabled?: boolean;
 }
 
 export interface LoginResponse {

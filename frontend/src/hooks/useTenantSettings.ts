@@ -160,6 +160,7 @@ export function useFeatureAvailability() {
     isSmsEnabled: settings ? (settings.smsEnabled ?? true) : (userFeatureFlags?.smsEnabled ?? true),
     isCustomerPortalEnabled: settings ? (settings.customerPortalEnabled ?? true) : (userFeatureFlags?.customerPortalEnabled ?? true),
     isResellerEnabled: settings ? (settings.resellerEnabled ?? true) : (userFeatureFlags?.resellerEnabled ?? true),
+    isSecondRouterEnabled: settings ? Boolean(settings.secondRouterEnabled) : Boolean(userFeatureFlags?.secondRouterEnabled),
     enabledPaymentGateways: paymentGateways.filter((pg) => pg.isEnabled).map((pg) => pg.gateway),
     getPaymentGateway: (gateway: 'bkash' | 'surjopay' | 'ssl') =>
       paymentGateways.find((pg) => pg.gateway === gateway),

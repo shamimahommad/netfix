@@ -868,6 +868,7 @@ CREATE TABLE `network_devices` (
   `longitude` decimal(11,8) DEFAULT NULL,
   `address` varchar(255) DEFAULT NULL,
   `auto_mac_bind` tinyint(1) NOT NULL DEFAULT 0,
+  `hotspot_configured` tinyint(1) NOT NULL DEFAULT 0,
   PRIMARY KEY (`network_device_id`),
   UNIQUE KEY `uq_device_code` (`device_code`),
   UNIQUE KEY `syslog_token` (`syslog_token`),

@@ -373,3 +373,67 @@ export interface HighTrafficReportResponse {
   success: boolean;
   data: HighTrafficReportData;
 }
+
+export interface SecondRouterDevice {
+  networkDeviceId: string;
+  deviceCode: string;
+  deviceName: string;
+  status: string;
+  connectionMode: string;
+  managementIp: string;
+  hasCredentials: boolean;
+  totalAccounts: number;
+  onlineAccounts: number;
+}
+
+export interface SecondRouterStatus {
+  routerId: string;
+  routerName: string;
+  reachable: boolean;
+  detectEnabled: boolean;
+  blockEnabled: boolean;
+  listCount: number;
+  error: string | null;
+}
+
+export interface SecondRouterUserItem {
+  routerId: string;
+  routerName: string;
+  ipAddress: string;
+  pppoeUsername: string;
+  macAddress: string;
+  deviceVendor: string | null;
+  uptime: string;
+  isOnline: boolean;
+  timeout: string;
+  creationTime: string;
+  customerId: string | null;
+  customerCode: string | null;
+  fullName: string | null;
+  phone: string | null;
+  areaName: string | null;
+  packageName: string | null;
+  billingStatus: string | null;
+}
+
+export interface SecondRouterScanData {
+  listName: string;
+  routersStatus: SecondRouterStatus[];
+  items: SecondRouterUserItem[];
+  summary: {
+    selectedRouters: number;
+    reachableRouters: number;
+    totalDetected: number;
+    matchedCustomers: number;
+    blockingRouters: number;
+  };
+}
+
+export interface SecondRouterSetupResult {
+  routerId: string;
+  routerName: string;
+  success: boolean;
+  detectEnabled: boolean;
+  blockEnabled: boolean;
+  message: string;
+}

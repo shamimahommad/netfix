@@ -85,6 +85,7 @@ export default function ISPProfilePage() {
     smsEnabled: true,
     customerPortalEnabled: true,
     resellerEnabled: true,
+    secondRouterEnabled: false,
   });
   const [customerViewLayout, setCustomerViewLayout] = useState<CustomerViewTemplate>(() => getCustomerViewTemplate(tenantId));
   const [isSavingFeatures, setIsSavingFeatures] = useState(false);
@@ -267,6 +268,7 @@ export default function ISPProfilePage() {
           smsEnabled: pData.settings.smsEnabled ?? true,
           customerPortalEnabled: pData.settings.customerPortalEnabled ?? true,
           resellerEnabled: pData.settings.resellerEnabled ?? true,
+          secondRouterEnabled: Boolean(pData.settings.secondRouterEnabled),
         });
       }
       setCustomerViewLayout(getCustomerViewTemplate(tenantId));
@@ -1551,8 +1553,9 @@ export default function ISPProfilePage() {
                 features.smsEnabled,
                 features.customerPortalEnabled,
                 features.resellerEnabled,
+                features.secondRouterEnabled,
               ].filter(Boolean).length}{' '}
-              of 5 Active
+              of 6 Active
             </span>
           </div>
 
@@ -1589,6 +1592,12 @@ export default function ISPProfilePage() {
                   title: 'Multi-Tier Reseller Engine',
                   desc: 'Reseller/Sub-Reseller hierarchy, wallets, margins, and reports.',
                   icon: Users,
+                },
+                {
+                  key: 'secondRouterEnabled' as const,
+                  title: '2nd Router List & Detection',
+                  desc: 'Auto-push MikroTik TTL rules and view customers using a secondary router.',
+                  icon: Share2,
                 },
               ].map((mod) => {
                 const Icon = mod.icon;

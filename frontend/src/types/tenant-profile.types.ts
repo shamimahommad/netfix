@@ -9,6 +9,7 @@ export interface TenantSettings {
   smsEnabled: boolean;
   customerPortalEnabled?: boolean;
   resellerEnabled?: boolean;
+  secondRouterEnabled?: boolean;
   paymentBkashEnabled: boolean;
   paymentSurjopayEnabled: boolean;
   paymentSslEnabled: boolean;
@@ -105,6 +106,7 @@ export interface TenantProfile {
     smsEnabled?: boolean;
     customerPortalEnabled?: boolean;
     resellerEnabled?: boolean;
+    secondRouterEnabled?: boolean;
   };
 }
 
@@ -120,6 +122,7 @@ export interface UpdateTenantFeaturesPayload {
   smsEnabled?: boolean;
   customerPortalEnabled?: boolean;
   resellerEnabled?: boolean;
+  secondRouterEnabled?: boolean;
 }
 
 export interface UpdateTenantFeaturesResponse {

@@ -31,6 +31,7 @@ const getPageTitle = (pathname: string): string => {
     'dashboard/customers/offline': 'Offline Customers',
     'dashboard/customers/suspended': 'Suspended Customers',
     'dashboard/customers/high-traffic': 'High Traffic Users',
+    'dashboard/customers/second-router-list': '2nd Router List',
     'dashboard/customers/view': 'Customer Profile',
     'dashboard/customers': 'Customers',
     'dashboard/billing/auto-cutoff': 'Expiry Control',

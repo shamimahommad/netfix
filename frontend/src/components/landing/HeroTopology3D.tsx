@@ -29,7 +29,7 @@ const NODE_TELEMETRY: Record<TopologyNodeId, NodeTelemetry> = {
     statusText: 'Live telemetry active',
     rows: [
       { label: 'pppoe-demo-01 online', value: '180 ms', tone: 'emerald' },
-      { label: 'VIP customer policy', value: 'Protected', tone: 'amber' },
+      { label: '2nd Router List (TTL)', value: 'Auto-Detect', tone: 'amber' },
       { label: 'Monthly high-traffic rank', value: 'Top GB/TB', tone: 'sky' },
     ],
   },

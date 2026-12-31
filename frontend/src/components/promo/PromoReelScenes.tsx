@@ -329,7 +329,7 @@ export function SceneTwoNetwork({ sceneElapsed }: SceneProps) {
               { icon: Smartphone, title: 'Client Router', desc: '৬-ডিজিট কোডে Wi-Fi এক্সেস' },
               { icon: Wifi, title: 'Hotspot ভাউচার', desc: 'টাইম/ডাটা কার্ড বিলিং' },
               { icon: Activity, title: 'Live গ্রাফ', desc: 'রিয়েল-টাইম আপ/ডাউন' },
-              { icon: ShieldCheck, title: 'MAC & IP লক', desc: 'অটো বাইন্ডিং সুরক্ষা' },
+              { icon: ShieldCheck, title: 'MAC ও 2nd Router', desc: 'অটো বাইন্ডিং ও ডিটেক্ট' },
             ].map((item) => (
               <div key={item.title} className="rounded-xl border border-slate-800 bg-slate-950/75 p-2.5">
                 <item.icon className="w-4 h-4 text-cyan-300 mb-1" />
@@ -950,7 +950,7 @@ export function SceneEightLaunchCta({ sceneElapsed }: SceneProps) {
   const pulse = sceneElapsed > 1.5;
 
   const pillars = [
-    'MikroTik v6/v7 + Cloud VPN',
+    'MikroTik v6/v7, VPN ও 2nd Router',
     '৬-ডিজিট রিমোট কাস্টমার রাউটার',
     '৭টি প্রাইভেট IP OLT (Via Router) + ১৫-দিন লেজার',
     'FTTH GIS ফাইবার ম্যাপ',

@@ -78,6 +78,7 @@ class TenantsController {
             'smsEnabled'            => $flag('sms_enabled', true),
             'customerPortalEnabled' => $flag('customer_portal_enabled', true),
             'resellerEnabled'       => $flag('reseller_enabled', true),
+            'secondRouterEnabled'   => $flag('second_router_enabled', false),
         ];
     }
 
@@ -217,6 +218,7 @@ class TenantsController {
                 'smsEnabled'            => $fVal('sms_enabled', true),
                 'customerPortalEnabled' => $fVal('customer_portal_enabled', true),
                 'resellerEnabled'       => $fVal('reseller_enabled', true),
+                'secondRouterEnabled'   => $fVal('second_router_enabled', false),
             ];
 
             return [
@@ -474,6 +476,7 @@ class TenantsController {
             'smsEnabled'            => $flags['smsEnabled'],
             'customerPortalEnabled' => $flags['customerPortalEnabled'],
             'resellerEnabled'       => $flags['resellerEnabled'],
+            'secondRouterEnabled'   => $flags['secondRouterEnabled'],
             'paymentBkashEnabled'   => isset($settingsRows['payment_bkash_enabled']) ? (bool)$settingsRows['payment_bkash_enabled'] : false,
             'paymentSurjopayEnabled'=> isset($settingsRows['payment_surjopay_enabled']) ? (bool)$settingsRows['payment_surjopay_enabled'] : false,
             'paymentSslEnabled'     => isset($settingsRows['payment_ssl_enabled']) ? (bool)$settingsRows['payment_ssl_enabled'] : false,
@@ -773,6 +776,7 @@ class TenantsController {
                     'smsEnabled'            => isset($settingsRows['sms_enabled']) ? filter_var($settingsRows['sms_enabled'], FILTER_VALIDATE_BOOLEAN) : true,
                     'customerPortalEnabled' => isset($settingsRows['customer_portal_enabled']) ? filter_var($settingsRows['customer_portal_enabled'], FILTER_VALIDATE_BOOLEAN) : true,
                     'resellerEnabled'       => isset($settingsRows['reseller_enabled']) ? filter_var($settingsRows['reseller_enabled'], FILTER_VALIDATE_BOOLEAN) : true,
+                    'secondRouterEnabled'   => isset($settingsRows['second_router_enabled']) ? filter_var($settingsRows['second_router_enabled'], FILTER_VALIDATE_BOOLEAN) : false,
                     'paymentBkashEnabled' => isset($settingsRows['payment_bkash_enabled']) ? (bool)$settingsRows['payment_bkash_enabled'] : false,
                     'paymentSurjopayEnabled' => isset($settingsRows['payment_surjopay_enabled']) ? (bool)$settingsRows['payment_surjopay_enabled'] : false,
                     'paymentSslEnabled' => isset($settingsRows['payment_ssl_enabled']) ? (bool)$settingsRows['payment_ssl_enabled'] : false,
@@ -1036,6 +1040,7 @@ class TenantsController {
                 'sms_enabled'             => array_key_exists('smsEnabled', $limits) ? (!empty($limits['smsEnabled']) ? '1' : '0') : '1',
                 'customer_portal_enabled' => array_key_exists('customerPortalEnabled', $limits) ? (!empty($limits['customerPortalEnabled']) ? '1' : '0') : '1',
                 'reseller_enabled'        => array_key_exists('resellerEnabled', $limits) ? (!empty($limits['resellerEnabled']) ? '1' : '0') : '1',
+                'second_router_enabled'   => !empty($limits['secondRouterEnabled']) ? '1' : '0',
             ];
             foreach ($defaultFeatures as $fk => $fv) {
                 $setFeature->execute(['tid' => $id, 'k' => $fk, 'v' => $fv]);
@@ -1302,6 +1307,7 @@ class TenantsController {
             'smsEnabled'            => 'sms_enabled',
             'customerPortalEnabled' => 'customer_portal_enabled',
             'resellerEnabled'       => 'reseller_enabled',
+            'secondRouterEnabled'   => 'second_router_enabled',
         ];
 
         foreach ($featureKeyMap as $payloadKey => $settingKey) {
