@@ -285,6 +285,7 @@ class PaymentGatewayController {
 
             $methods[] = [
                 'gateway' => $isSsl ? 'ssl' : $code,
+                'type' => 'gateway',
                 'label' => $isBkash ? 'bKash' : ($isSurjo ? 'SurjoPay PGW' : 'SSLCommerz Gateway'),
                 'description' => $isBkash 
                     ? 'Instant recharge via bKash mobile wallet or QR code' 
@@ -296,7 +297,39 @@ class PaymentGatewayController {
             ];
         }
 
+        require_once __DIR__ . '/../lib/MerchantMfsService.php';
+        $mfsCfg = MerchantMfsService::getPortalMfsConfig($db, $tenantId);
+        if (!empty($mfsCfg['enabled']) && !empty($mfsCfg['activeWallets'])) {
+            foreach ($mfsCfg['activeWallets'] as $w) {
+                $w['isEnabled'] = true;
+                $w['icon'] = $w['provider'];
+                $methods[] = $w;
+            }
+        }
+
         Response::json($methods);
+    }
+
+    /**
+     * Poll Zero-TrxID Merchant App MFS auto-verification status for logged-in Customer Portal
+     * GET /customer/mfs-status?since=...&trx_id=...&amount=...
+     */
+    public static function customerMfsStatus(): void {
+        $user = AuthMiddleware::requireAuth();
+        $customerId = self::getCustomerIdFromUser($user);
+        if ($customerId <= 0) {
+            Response::error('Customer profile not found for this account', 404);
+            return;
+        }
+        $tenantId = (int)AuthMiddleware::getTenantId();
+        $sinceTs = isset($_GET['since']) ? (int)$_GET['since'] : (time() - 180);
+        $trxId = trim((string)($_GET['trx_id'] ?? ''));
+        $amount = isset($_GET['amount']) ? (float)$_GET['amount'] : 0.0;
+
+        $db = Database::getConnection();
+        require_once __DIR__ . '/../lib/MerchantMfsService.php';
+        $res = MerchantMfsService::checkCustomerMfsStatus($db, $tenantId, $customerId, $sinceTs, $trxId !== '' ? $trxId : null, $amount);
+        Response::json($res);
     }
 
     /**

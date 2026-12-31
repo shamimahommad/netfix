@@ -13,11 +13,16 @@ import {
   Store,
   Trash2,
   Users,
+  Wallet,
+  Save,
 } from 'lucide-react';
 import PageHeader from '@/components/common/PageHeader';
 import { useToastContext } from '@/contexts/ToastContext';
 import { customersService } from '@/services/customers.service';
 import {
+  MfsChannelType,
+  MfsPortalConfig,
+  MfsProviderKey,
   ServiceAreaOption,
   TenantAppItem,
   TenantNotificationItem,
@@ -59,6 +64,17 @@ export default function TenantAppsPage() {
   const [notifications, setNotifications] = useState<TenantNotificationItem[]>([]);
   const [areas, setAreas] = useState<ServiceAreaOption[]>([]);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [mfsConfig, setMfsConfig] = useState<MfsPortalConfig>({
+    enabled: false,
+    allowPhoneMatch: true,
+    wallets: {
+      bkash: { number: '', channel: 'send_money' },
+      nagad: { number: '', channel: 'send_money' },
+      rocket: { number: '', channel: 'send_money' },
+      upay: { number: '', channel: 'send_money' },
+    },
+  });
+  const [savingMfs, setSavingMfs] = useState(false);
 
   // Notification composer form state
   const [title, setTitle] = useState('');
@@ -80,6 +96,9 @@ export default function TenantAppsPage() {
       setApps(data.apps);
       setNotifications(data.notifications);
       setAreas(data.areas);
+      if (data.mfsPortalConfig) {
+        setMfsConfig(data.mfsPortalConfig);
+      }
     } catch {
       toast.error('Unable to load mobile applications overview');
     } finally {
@@ -176,6 +195,20 @@ export default function TenantAppsPage() {
       loadData(true);
     } catch {
       toast.error('Unable to remove notification');
+    }
+  };
+
+  const handleSaveMfsConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingMfs(true);
+    try {
+      const saved = await tenantAppsService.saveMfsSettings(mfsConfig);
+      setMfsConfig(saved);
+      toast.success('Merchant App portal payment numbers saved');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Unable to save MFS payment settings');
+    } finally {
+      setSavingMfs(false);
     }
   };
 
@@ -302,7 +335,122 @@ export default function TenantAppsPage() {
             })}
           </div>
 
-          {/* 2. Send Notification to Customer App */}
+          {/* 2. Merchant App Portal MFS Numbers */}
+          <form
+            onSubmit={handleSaveMfsConfig}
+            className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-sm space-y-5"
+          >
+            <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <Wallet className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                  <span>Merchant App Portal Payment Numbers</span>
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Display your bKash, Nagad, Rocket or Upay numbers on the Payment Portal with zero-TrxID auto-verification
+                </p>
+              </div>
+
+              <div className="flex items-center gap-4 flex-wrap">
+                <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Auto-match Registered Phone
+                  </span>
+                  <div className="relative inline-flex items-center">
+                    <input
+                      type="checkbox"
+                      checked={mfsConfig.allowPhoneMatch}
+                      onChange={(e) => setMfsConfig({ ...mfsConfig, allowPhoneMatch: e.target.checked })}
+                      className="sr-only peer"
+                    />
+                    <div className="w-10 h-5 bg-slate-200 dark:bg-slate-700 rounded-full peer peer-checked:bg-blue-600 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-5" />
+                  </div>
+                </label>
+
+                <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Enable on Payment Portal
+                  </span>
+                  <div className="relative inline-flex items-center">
+                    <input
+                      type="checkbox"
+                      checked={mfsConfig.enabled}
+                      onChange={(e) => setMfsConfig({ ...mfsConfig, enabled: e.target.checked })}
+                      className="sr-only peer"
+                    />
+                    <div className="w-10 h-5 bg-slate-200 dark:bg-slate-700 rounded-full peer peer-checked:bg-emerald-600 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-5" />
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+              {(
+                [
+                  { key: 'bkash', label: 'bKash Number' },
+                  { key: 'nagad', label: 'Nagad Number' },
+                  { key: 'rocket', label: 'Rocket Number' },
+                  { key: 'upay', label: 'Upay Number' },
+                ] as Array<{ key: MfsProviderKey; label: string }>
+              ).map((item) => {
+                const wallet = mfsConfig.wallets[item.key] || { number: '', channel: 'send_money' };
+                return (
+                  <div
+                    key={item.key}
+                    className="p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 space-y-2.5"
+                  >
+                    <label className="block text-xs font-bold text-slate-800 dark:text-slate-200">
+                      {item.label}
+                    </label>
+                    <input
+                      type="text"
+                      value={wallet.number}
+                      onChange={(e) =>
+                        setMfsConfig((prev) => ({
+                          ...prev,
+                          wallets: {
+                            ...prev.wallets,
+                            [item.key]: { ...wallet, number: e.target.value },
+                          },
+                        }))
+                      }
+                      placeholder="01XXXXXXXXX"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-mono"
+                    />
+                    <select
+                      value={wallet.channel}
+                      onChange={(e) =>
+                        setMfsConfig((prev) => ({
+                          ...prev,
+                          wallets: {
+                            ...prev.wallets,
+                            [item.key]: { ...wallet, channel: e.target.value as MfsChannelType },
+                          },
+                        }))
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                    >
+                      <option value="send_money">Personal (Send Money)</option>
+                      <option value="merchant_payment">Merchant (Payment)</option>
+                    </select>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={savingMfs}
+                className="inline-flex items-center gap-2 px-6 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-sm transition-all active:scale-95 disabled:opacity-50"
+              >
+                <Save className="w-4 h-4" />
+                <span>{savingMfs ? 'Saving...' : 'Save MFS Settings'}</span>
+              </button>
+            </div>
+          </form>
+
+          {/* 3. Send Notification to Customer App */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             <form
               onSubmit={handleSendNotification}

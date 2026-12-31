@@ -1237,6 +1237,9 @@ if ($method === 'GET' && $uri === '/customer/packages') {
 if ($method === 'GET' && $uri === '/customer/payment-methods') {
     PaymentGatewayController::getCustomerPaymentMethods();
 }
+if ($method === 'GET' && $uri === '/customer/mfs-status') {
+    PaymentGatewayController::customerMfsStatus();
+}
 if ($method === 'POST' && $uri === '/customer/initiate-payment') {
     PaymentGatewayController::customerInitiatePayment();
 }
@@ -1340,6 +1343,12 @@ if ($method === 'GET' && ($uri === '/public/topup/lookup' || $uri === '/topup/lo
 if ($method === 'GET' && ($uri === '/public/topup/payment-methods' || $uri === '/topup/payment-methods')) {
     PublicTopupController::paymentMethods();
 }
+if ($method === 'POST' && ($uri === '/public/topup/mfs-session' || $uri === '/topup/mfs-session')) {
+    PublicTopupController::mfsSession();
+}
+if ($method === 'GET' && ($uri === '/public/topup/mfs-status' || $uri === '/topup/mfs-status')) {
+    PublicTopupController::mfsStatus();
+}
 if ($method === 'POST' && ($uri === '/public/topup/initiate' || $uri === '/topup/initiate')) {
     PublicTopupController::initiate();
 }
@@ -1432,6 +1441,9 @@ if ($method === 'GET' && preg_match('#^/apps/download/([a-z0-9_]+)$#', $uri, $m)
 // ---------------------------------------------------------------------
 if ($method === 'GET' && $uri === '/tenant/apps') {
     TenantAppsController::overview();
+}
+if ($method === 'POST' && $uri === '/tenant/apps/mfs-settings') {
+    TenantAppsController::saveMfsSettings();
 }
 if ($method === 'POST' && $uri === '/tenant/apps/notifications') {
     TenantAppsController::createNotification();

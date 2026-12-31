@@ -11,6 +11,7 @@ require_once __DIR__ . '/../lib/AuthMiddleware.php';
 require_once __DIR__ . '/../lib/HierarchySecurityService.php';
 require_once __DIR__ . '/../lib/MobileAppsService.php';
 require_once __DIR__ . '/../lib/CustomerNotificationsService.php';
+require_once __DIR__ . '/../lib/MerchantMfsService.php';
 
 class TenantAppsController {
     private static function requireIspAdmin(): array {
@@ -134,6 +135,7 @@ class TenantAppsController {
                     'apps' => $apps,
                     'notifications' => $notifications,
                     'areas' => $areas,
+                    'mfsPortalConfig' => MerchantMfsService::getPortalMfsConfig($db, $tenantId),
                 ],
             ]);
         } catch (Throwable $e) {
@@ -240,6 +242,18 @@ class TenantAppsController {
         Response::json([
             'success' => true,
             'message' => 'Notification removed.',
+        ]);
+    }
+
+    public static function saveMfsSettings(): void {
+        [$user, $tenantId, $db] = self::requireIspAdmin();
+        $data = json_decode(file_get_contents('php://input'), true) ?: [];
+        $saved = MerchantMfsService::savePortalMfsConfig($db, $tenantId, $data);
+
+        Response::json([
+            'success' => true,
+            'message' => 'Merchant App MFS payment settings saved.',
+            'data' => $saved,
         ]);
     }
 }

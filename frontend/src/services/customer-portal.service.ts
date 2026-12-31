@@ -222,6 +222,10 @@ export interface PaymentMethodItem {
   gateway: string;
   label: string;
   description: string;
+  provider?: string;
+  type?: string;
+  channel?: 'send_money' | 'merchant_payment';
+  number?: string;
 }
 
 export const customerPortalService = {
@@ -340,6 +344,28 @@ export const customerPortalService = {
 
   async confirmPayment(paymentID: string): Promise<{ success: boolean; message: string }> {
     const response = await api.post('/customer/confirm-payment', { paymentID });
+    return response.data;
+  },
+
+  async checkMfsStatus(
+    since: number,
+    amount?: number,
+    trxId?: string
+  ): Promise<{
+    success: boolean;
+    matched: boolean;
+    trx_id?: string;
+    amount?: number;
+    gateway?: string;
+    message?: string;
+  }> {
+    const response = await api.get('/customer/mfs-status', {
+      params: {
+        since,
+        ...(amount ? { amount } : {}),
+        ...(trxId ? { trx_id: trxId } : {}),
+      },
+    });
     return response.data;
   },
 

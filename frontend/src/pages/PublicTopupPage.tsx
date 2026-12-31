@@ -20,14 +20,11 @@ import {
 import { api, sanitizeErrorMessage } from '@/lib/api';
 import { useTheme } from '@/contexts/ThemeContext';
 import { getPortalSurface } from '@/lib/domainRouting';
+import MfsAutoPayPanel, { MfsWalletMethod } from '@/components/payments/MfsAutoPayPanel';
 
 const EASE_OUT: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
-type PaymentMethodItem = {
-  gateway: string;
-  label: string;
-  description: string;
-};
+type PaymentMethodItem = MfsWalletMethod;
 
 type LookupResultCustomer = {
   type: 'customer';
@@ -116,6 +113,8 @@ export default function PublicTopupPage() {
   const [customerPayMode, setCustomerPayMode] = useState<'renew' | 'wallet_topup'>('renew');
   const [payLoading, setPayLoading] = useState<string | null>(null);
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethodItem[]>([]);
+  const [mfsWatchToken, setMfsWatchToken] = useState<string>('');
+  const [mfsReference, setMfsReference] = useState<string>('');
   const lastAutoSearchKey = useRef<string>('');
 
   const runLookup = async (q: string, tid?: string) => {
@@ -239,6 +238,8 @@ export default function PublicTopupPage() {
   useEffect(() => {
     if (!result?.tenant_id) {
       setPaymentMethods([]);
+      setMfsWatchToken('');
+      setMfsReference('');
       return;
     }
     api
@@ -250,6 +251,35 @@ export default function PublicTopupPage() {
         setPaymentMethods([]);
       });
   }, [result?.tenant_id]);
+
+  const gatewayMethods = paymentMethods.filter((m) => m.type !== 'mfs_manual');
+  const mfsMethods = paymentMethods.filter((m) => m.type === 'mfs_manual');
+
+  useEffect(() => {
+    if (result?.type !== 'customer' || mfsMethods.length === 0) {
+      setMfsWatchToken('');
+      return;
+    }
+    const payAmt = result.payable_amount ?? result.bill_amount ?? 0;
+    let active = true;
+    api
+      .post<{ success: boolean; token: string; reference: string }>('/public/topup/mfs-session', {
+        tenant_id: result.tenant_id,
+        customer_id: result.customer_id,
+        amount: payAmt,
+      })
+      .then(({ data }) => {
+        if (!active) return;
+        if (data?.token) setMfsWatchToken(data.token);
+        if (data?.reference) setMfsReference(data.reference);
+      })
+      .catch(() => {
+        if (active) setMfsWatchToken('');
+      });
+    return () => {
+      active = false;
+    };
+  }, [result?.type, result?.tenant_id, result?.type === 'customer' ? result.customer_id : '', mfsMethods.length]);
 
   const getPayAmount = (): number => {
     if (!result) return 0;
@@ -1036,15 +1066,15 @@ export default function PublicTopupPage() {
                     <span>Select Payment Method</span>
                   </div>
 
-                  {paymentMethods.length > 0 ? (
+                  {gatewayMethods.length > 0 && (
                     <div className={`grid gap-2.5 ${
-                      paymentMethods.length === 1
+                      gatewayMethods.length === 1
                         ? 'grid-cols-1'
-                        : paymentMethods.length === 2
+                        : gatewayMethods.length === 2
                         ? 'grid-cols-1 sm:grid-cols-2'
                         : 'grid-cols-1 sm:grid-cols-3'
                     }`}>
-                      {paymentMethods.map((method) => {
+                      {gatewayMethods.map((method) => {
                         const gw = method.gateway;
                         const isBkash = gw === 'bkash';
                         const isSurjo = gw === 'surjopay';
@@ -1074,7 +1104,7 @@ export default function PublicTopupPage() {
                           badgeLabel = 'Debit / Credit Card';
                         }
 
-                        const isSingle = paymentMethods.length === 1;
+                        const isSingle = gatewayMethods.length === 1;
 
                         return (
                           <button
@@ -1143,16 +1173,42 @@ export default function PublicTopupPage() {
                         );
                       })}
                     </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => handlePay('ssl')}
-                      disabled={payLoading !== null}
-                      className="w-full h-12 rounded-2xl bg-emerald-600 hover:bg-emerald-500 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 font-semibold text-sm shadow-[0_4px_0_#047857,0_10px_22px_-6px_rgba(5,150,105,0.45),inset_0_1px_0_rgba(255,255,255,0.3)] active:translate-y-[2px] flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <CreditCard className="w-4 h-4" />
-                      <span>Proceed to Payment</span>
-                    </button>
+                  )}
+
+                  {result?.type === 'customer' && mfsMethods.length > 0 && mfsWatchToken && getPayAmount() >= 10 && (
+                    <MfsAutoPayPanel
+                      wallets={mfsMethods}
+                      amount={getPayAmount()}
+                      referenceCode={mfsReference || result.user_id}
+                      onCheckStatus={async (trxId) => {
+                        const { data } = await api.get('/public/topup/mfs-status', {
+                          params: {
+                            token: mfsWatchToken,
+                            ...(trxId ? { trx_id: trxId } : {}),
+                          },
+                        });
+                        return data;
+                      }}
+                      onMatched={(matched) => {
+                        setSearchParams(
+                          () => {
+                            const next = new URLSearchParams();
+                            next.set('result', 'success');
+                            if (matched.trx_id) next.set('txn_id', String(matched.trx_id));
+                            if (matched.amount !== undefined) next.set('amount', String(matched.amount));
+                            if (matched.gateway) next.set('gateway', String(matched.gateway));
+                            return next;
+                          },
+                          { replace: true }
+                        );
+                      }}
+                    />
+                  )}
+
+                  {gatewayMethods.length === 0 && (result?.type !== 'customer' || mfsMethods.length === 0) && (
+                    <div className="p-4 rounded-2xl bg-[#f4f7fb] dark:bg-[#0d121a] border border-slate-200/80 dark:border-white/[0.08] text-center text-xs text-slate-500 dark:text-slate-400">
+                      No online payment methods configured for this provider. Please contact support.
+                    </div>
                   )}
                 </div>
 

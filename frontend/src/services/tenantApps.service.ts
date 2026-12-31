@@ -35,11 +35,26 @@ export interface ServiceAreaOption {
   name: string;
 }
 
+export type MfsProviderKey = 'bkash' | 'nagad' | 'rocket' | 'upay';
+export type MfsChannelType = 'send_money' | 'merchant_payment';
+
+export interface MfsPortalWalletConfig {
+  number: string;
+  channel: MfsChannelType;
+}
+
+export interface MfsPortalConfig {
+  enabled: boolean;
+  allowPhoneMatch: boolean;
+  wallets: Record<MfsProviderKey, MfsPortalWalletConfig>;
+}
+
 export const tenantAppsService = {
   async getOverview(): Promise<{
     apps: TenantAppItem[];
     notifications: TenantNotificationItem[];
     areas: ServiceAreaOption[];
+    mfsPortalConfig?: MfsPortalConfig;
   }> {
     const res = await api.get<{
       success: boolean;
@@ -47,8 +62,14 @@ export const tenantAppsService = {
         apps: TenantAppItem[];
         notifications: TenantNotificationItem[];
         areas: ServiceAreaOption[];
+        mfsPortalConfig?: MfsPortalConfig;
       };
     }>('/tenant/apps');
+    return res.data.data;
+  },
+
+  async saveMfsSettings(payload: MfsPortalConfig): Promise<MfsPortalConfig> {
+    const res = await api.post<{ success: boolean; data: MfsPortalConfig }>('/tenant/apps/mfs-settings', payload);
     return res.data.data;
   },
 

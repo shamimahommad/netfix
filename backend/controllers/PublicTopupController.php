@@ -214,11 +214,6 @@ class PublicTopupController {
         }
 
         $activeGws = PaymentGatewayService::getActiveGateways($db, $tenantId);
-        if (empty($activeGws)) {
-            Response::json([]);
-            return;
-        }
-
         $list = [];
         foreach ($activeGws as $gw) {
             $code = $gw['gateway'];
@@ -228,6 +223,7 @@ class PublicTopupController {
 
             $list[] = [
                 'gateway' => $isSsl ? 'sslcommerz' : $code,
+                'type' => 'gateway',
                 'label' => $isBkash ? 'bKash' : ($isSurjo ? 'SurjoPay PGW' : 'Cards & NetBanking (SSLCommerz)'),
                 'description' => $isBkash 
                     ? 'Instant recharge via bKash mobile wallet or QR code' 
@@ -237,7 +233,82 @@ class PublicTopupController {
             ];
         }
 
+        require_once __DIR__ . '/../lib/MerchantMfsService.php';
+        $mfsCfg = MerchantMfsService::getPortalMfsConfig($db, $tenantId);
+        if (!empty($mfsCfg['enabled']) && !empty($mfsCfg['activeWallets'])) {
+            foreach ($mfsCfg['activeWallets'] as $w) {
+                $list[] = $w;
+            }
+        }
+
         Response::json($list);
+    }
+
+    /**
+     * Start Zero-TrxID Merchant App MFS auto-verification watch session
+     * POST /public/topup/mfs-session
+     */
+    public static function mfsSession(): void {
+        RateLimiter::enforce('public_topup_mfs_session', RateLimiter::getClientIp(), 20, 60);
+        $body = json_decode(file_get_contents('php://input'), true) ?: [];
+        $tenantId = isset($body['tenant_id']) ? (int)$body['tenant_id'] : 0;
+        $customerId = isset($body['customer_id']) ? (int)$body['customer_id'] : 0;
+        $amount = round((float)($body['amount'] ?? 0), 2);
+
+        if ($tenantId <= 0 || $customerId <= 0) {
+            Response::error('Valid ISP and customer ID are required.', 400);
+            return;
+        }
+
+        $db = Database::getConnection();
+        require_once __DIR__ . '/../lib/TenantBillingGuardService.php';
+        $ts = TenantBillingGuardService::syncTenantExpiryState($db, $tenantId);
+        if (!empty($ts['isSuspended'])) {
+            Response::error('Online payment portal is temporarily unavailable for this provider.', 403);
+            return;
+        }
+
+        require_once __DIR__ . '/../lib/MerchantMfsService.php';
+        $mfsCfg = MerchantMfsService::getPortalMfsConfig($db, $tenantId);
+        if (empty($mfsCfg['enabled']) || empty($mfsCfg['activeWallets'])) {
+            Response::error('Merchant MFS verification is not enabled for this provider.', 400);
+            return;
+        }
+
+        $stmt = $db->prepare("SELECT customer_id, customer_code FROM customers WHERE customer_id = :cid AND tenant_id = :tid LIMIT 1");
+        $stmt->execute(['cid' => $customerId, 'tid' => $tenantId]);
+        $cust = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$cust) {
+            Response::error('Customer account not found.', 404);
+            return;
+        }
+
+        $token = MerchantMfsService::createPortalWatchSession($tenantId, $customerId, $amount);
+        Response::json([
+            'success' => true,
+            'token' => $token,
+            'reference' => (string)$cust['customer_code'],
+            'allow_phone_match' => !empty($mfsCfg['allowPhoneMatch']),
+        ]);
+    }
+
+    /**
+     * Poll Zero-TrxID auto-verification status for Public Topup
+     * GET /public/topup/mfs-status?token=...&trx_id=...
+     */
+    public static function mfsStatus(): void {
+        RateLimiter::enforce('public_topup_mfs_status', RateLimiter::getClientIp(), 60, 60);
+        $token = trim((string)($_GET['token'] ?? ''));
+        $trxId = trim((string)($_GET['trx_id'] ?? ''));
+        if ($token === '') {
+            Response::error('Verification token is required.', 400);
+            return;
+        }
+
+        $db = Database::getConnection();
+        require_once __DIR__ . '/../lib/MerchantMfsService.php';
+        $res = MerchantMfsService::checkPortalWatchStatus($db, $token, $trxId !== '' ? $trxId : null);
+        Response::json($res);
     }
 
     /**

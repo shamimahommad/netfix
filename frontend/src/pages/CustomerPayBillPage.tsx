@@ -22,6 +22,7 @@ import {
 } from '@/services/customer-portal.service';
 import { formatInvoiceIdDisplay } from '@/lib/formatInvoiceId';
 import { PortalSkeleton } from '@/components/customer-portal';
+import MfsAutoPayPanel from '@/components/payments/MfsAutoPayPanel';
 
 function formatDate(s: string | null): string {
   if (!s) return '—';
@@ -65,6 +66,8 @@ export default function CustomerPayBillPage() {
   const [paying, setPaying] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethodItem[]>([]);
+  const [mfsSinceTs] = useState<number>(() => Math.floor(Date.now() / 1000) - 180);
+  const [mfsMatchedInfo, setMfsMatchedInfo] = useState<{ trx_id?: string; amount?: number; gateway?: string } | null>(null);
 
   useEffect(() => {
     setLoading(true);
@@ -443,58 +446,103 @@ export default function CustomerPayBillPage() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-          {paymentMethods.length === 0 ? (
-            <div className="col-span-full p-6 text-center text-xs text-slate-500 dark:text-slate-400 bg-[#f4f7fb] dark:bg-[#0d121a] rounded-2xl border border-slate-200/70 dark:border-white/[0.06]">
-              No online payment gateways configured. Please contact support.
+        {mfsMatchedInfo && (
+          <div className="mb-4 p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-200 text-xs flex items-center gap-3">
+            <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <div>
+              <p className="font-bold text-sm">Payment Verified &amp; Account Renewed</p>
+              <p className="font-mono mt-0.5">
+                {mfsMatchedInfo.gateway?.toUpperCase()} · ৳{mfsMatchedInfo.amount} · TrxID: {mfsMatchedInfo.trx_id}
+              </p>
             </div>
-          ) : (
-            paymentMethods.map((method) => {
-              const gateway = method.gateway as 'bkash' | 'ssl' | 'surjopay';
-              const isBkash = gateway === 'bkash';
-              const isPaying = paying === gateway;
+          </div>
+        )}
 
-              return (
-                <button
-                  key={method.gateway}
-                  type="button"
-                  onClick={() => handlePay(selectedInvoice?.invoiceId, method.gateway, method.gateway)}
-                  disabled={totalAmount < 1 || paying !== null}
-                  className="p-4 rounded-2xl bg-[#f4f7fb] dark:bg-[#1a2230] hover:bg-white dark:hover:bg-[#20293a] border border-slate-200/90 dark:border-white/[0.08] hover:border-emerald-500/50 transition-all text-left flex items-center justify-between gap-3 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-sm"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={`w-10 h-10 rounded-xl flex items-center justify-center text-white shrink-0 ${
-                        isBkash ? 'bg-pink-600' : 'bg-emerald-600'
-                      }`}
-                    >
-                      {isBkash ? <Wallet className="w-5 h-5" /> : <CreditCard className="w-5 h-5" />}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="font-semibold text-sm text-slate-900 dark:text-white truncate">
-                        {method.label}
-                      </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                        {method.description || 'Instant verification'}
-                      </p>
-                    </div>
-                  </div>
+        {(() => {
+          const gatewayMethods = paymentMethods.filter((m) => m.type !== 'mfs_manual');
+          const mfsMethods = paymentMethods.filter((m) => m.type === 'mfs_manual');
+          return (
+            <div className="space-y-4">
+              {gatewayMethods.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  {gatewayMethods.map((method) => {
+                    const gateway = method.gateway as 'bkash' | 'ssl' | 'surjopay';
+                    const isBkash = gateway === 'bkash';
+                    const isPaying = paying === gateway;
 
-                  <div className="shrink-0 inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold shadow-[0_2px_0_#047857]">
-                    {isPaying ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <>
-                        <span className="font-mono tabular-nums">৳{formatAmount(totalAmount)}</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </>
-                    )}
-                  </div>
-                </button>
-              );
-            })
-          )}
-        </div>
+                    return (
+                      <button
+                        key={method.gateway}
+                        type="button"
+                        onClick={() => handlePay(selectedInvoice?.invoiceId, method.gateway, method.gateway)}
+                        disabled={totalAmount < 1 || paying !== null}
+                        className="p-4 rounded-2xl bg-[#f4f7fb] dark:bg-[#1a2230] hover:bg-white dark:hover:bg-[#20293a] border border-slate-200/90 dark:border-white/[0.08] hover:border-emerald-500/50 transition-all text-left flex items-center justify-between gap-3 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-sm"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div
+                            className={`w-10 h-10 rounded-xl flex items-center justify-center text-white shrink-0 ${
+                              isBkash ? 'bg-pink-600' : 'bg-emerald-600'
+                            }`}
+                          >
+                            {isBkash ? <Wallet className="w-5 h-5" /> : <CreditCard className="w-5 h-5" />}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-semibold text-sm text-slate-900 dark:text-white truncate">
+                              {method.label}
+                            </div>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                              {method.description || 'Instant verification'}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="shrink-0 inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold shadow-[0_2px_0_#047857]">
+                          {isPaying ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <>
+                              <span className="font-mono tabular-nums">৳{formatAmount(totalAmount)}</span>
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {mfsMethods.length > 0 && !mfsMatchedInfo && totalAmount >= 10 && data?.customer?.customerCode && (
+                <MfsAutoPayPanel
+                  wallets={mfsMethods}
+                  amount={totalAmount}
+                  referenceCode={data?.customer?.customerCode || ''}
+                  onCheckStatus={(trxId) =>
+                    customerPortalService.checkMfsStatus(mfsSinceTs, totalAmount, trxId)
+                  }
+                  onMatched={(matched) => {
+                    setMfsMatchedInfo(matched);
+                    Promise.all([
+                      customerPortalService.getDashboard(),
+                      customerPortalService.getInvoices(1, 50),
+                    ])
+                      .then(([dashRes, invRes]) => {
+                        setData(dashRes.data);
+                        setInvoices(invRes.data || []);
+                      })
+                      .catch(() => {});
+                  }}
+                />
+              )}
+
+              {gatewayMethods.length === 0 && mfsMethods.length === 0 && (
+                <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400 bg-[#f4f7fb] dark:bg-[#0d121a] rounded-2xl border border-slate-200/70 dark:border-white/[0.06]">
+                  No online payment gateways configured. Please contact support.
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </section>
     </motion.div>
   );

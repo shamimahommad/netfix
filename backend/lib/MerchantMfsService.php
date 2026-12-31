@@ -18,6 +18,7 @@ require_once __DIR__ . '/MikrotikSyncService.php';
 require_once __DIR__ . '/TenantSequenceService.php';
 require_once __DIR__ . '/ActivityLogger.php';
 require_once __DIR__ . '/RedisClient.php';
+require_once __DIR__ . '/JWT.php';
 
 class MerchantMfsService {
     private static bool $schemaEnsured = false;
@@ -315,7 +316,7 @@ class MerchantMfsService {
         $trxId = strtoupper(substr(trim((string)($parsedFromText['trxId'] ?? $input['trx_id'] ?? '')), 0, 80));
         $senderPhone = self::normalizePhone((string)($parsedFromText['senderPhone'] ?? $input['sender_phone'] ?? ''));
         $rawReference = substr(trim((string)($parsedFromText['rawReference'] ?? $input['reference'] ?? '')), 0, 160);
-        $allowPhoneMatch = !empty($input['allow_phone_match']);
+        $allowPhoneMatch = !empty($input['allow_phone_match']) || self::isTenantPhoneMatchEnabled($db, $tenantId);
 
         if ($amount <= 0 || $trxId === '') {
             return ['success' => false, 'statusCode' => 400, 'message' => 'Valid positive amount and Transaction ID are required.'];
@@ -1202,5 +1203,314 @@ class MerchantMfsService {
         RedisClient::invalidateTenantScope($tenantId, ['dash']);
 
         return ['success' => true, 'message' => 'Marked as ignored.'];
+    }
+
+    public static function isTenantPhoneMatchEnabled(PDO $db, int $tenantId): bool {
+        if ($tenantId <= 0) {
+            return false;
+        }
+        try {
+            $stmt = $db->prepare("SELECT setting_key, setting_value FROM tenant_settings
+                WHERE tenant_id = :tid AND setting_key IN ('mfs_portal_enabled', 'mfs_allow_phone_match')");
+            $stmt->execute(['tid' => $tenantId]);
+            $rows = $stmt->fetchAll(PDO::FETCH_KEY_PAIR) ?: [];
+            if (isset($rows['mfs_allow_phone_match'])) {
+                return filter_var($rows['mfs_allow_phone_match'], FILTER_VALIDATE_BOOLEAN);
+            }
+            return !empty($rows['mfs_portal_enabled']) && filter_var($rows['mfs_portal_enabled'], FILTER_VALIDATE_BOOLEAN);
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    /**
+     * Load ISP-configured Merchant App MFS wallet numbers & portal toggle.
+     */
+    public static function getPortalMfsConfig(PDO $db, int $tenantId): array {
+        $defaults = [
+            'enabled' => false,
+            'allowPhoneMatch' => true,
+            'wallets' => [
+                'bkash' => ['number' => '', 'channel' => 'send_money'],
+                'nagad' => ['number' => '', 'channel' => 'send_money'],
+                'rocket' => ['number' => '', 'channel' => 'send_money'],
+                'upay' => ['number' => '', 'channel' => 'send_money'],
+            ],
+            'activeWallets' => [],
+        ];
+        if ($tenantId <= 0) {
+            return $defaults;
+        }
+
+        $keys = [
+            'mfs_portal_enabled',
+            'mfs_allow_phone_match',
+            'personal_bkash',
+            'bkash_merchant_number',
+            'bkash_mfs_channel',
+            'personal_nagad',
+            'nagad_merchant_number',
+            'nagad_mfs_channel',
+            'personal_rocket',
+            'rocket_mfs_channel',
+            'personal_upay',
+            'upay_mfs_channel',
+        ];
+        $ph = implode(',', array_fill(0, count($keys), '?'));
+        $stmt = $db->prepare("SELECT setting_key, setting_value FROM tenant_settings WHERE tenant_id = ? AND setting_key IN ({$ph})");
+        $stmt->execute(array_merge([$tenantId], $keys));
+        $rows = $stmt->fetchAll(PDO::FETCH_KEY_PAIR) ?: [];
+
+        $normChan = static fn(?string $c): string =>
+            strtolower(trim((string)$c)) === 'merchant_payment' ? 'merchant_payment' : 'send_money';
+
+        $pickFirstNum = static function (string $raw): string {
+            $first = trim(explode(',', $raw)[0] ?? '');
+            return preg_replace('/[^0-9+\-\s]/', '', $first);
+        };
+
+        $wallets = [
+            'bkash' => [
+                'number' => $pickFirstNum((string)($rows['personal_bkash'] ?? $rows['bkash_merchant_number'] ?? '')),
+                'channel' => $normChan($rows['bkash_mfs_channel'] ?? (!empty($rows['bkash_merchant_number']) && empty($rows['personal_bkash']) ? 'merchant_payment' : 'send_money')),
+            ],
+            'nagad' => [
+                'number' => $pickFirstNum((string)($rows['personal_nagad'] ?? $rows['nagad_merchant_number'] ?? '')),
+                'channel' => $normChan($rows['nagad_mfs_channel'] ?? (!empty($rows['nagad_merchant_number']) && empty($rows['personal_nagad']) ? 'merchant_payment' : 'send_money')),
+            ],
+            'rocket' => [
+                'number' => $pickFirstNum((string)($rows['personal_rocket'] ?? '')),
+                'channel' => $normChan($rows['rocket_mfs_channel'] ?? 'send_money'),
+            ],
+            'upay' => [
+                'number' => $pickFirstNum((string)($rows['personal_upay'] ?? '')),
+                'channel' => $normChan($rows['upay_mfs_channel'] ?? 'send_money'),
+            ],
+        ];
+
+        $labels = [
+            'bkash' => 'bKash',
+            'nagad' => 'Nagad',
+            'rocket' => 'Rocket',
+            'upay' => 'Upay',
+        ];
+        $activeWallets = [];
+        foreach ($wallets as $gw => $w) {
+            if ($w['number'] !== '') {
+                $activeWallets[] = [
+                    'gateway' => 'mfs_' . $gw,
+                    'provider' => $gw,
+                    'type' => 'mfs_manual',
+                    'channel' => $w['channel'],
+                    'number' => $w['number'],
+                    'label' => $labels[$gw],
+                    'description' => ($w['channel'] === 'merchant_payment' ? 'Merchant Payment' : 'Send Money') . ' · Auto-Verify',
+                ];
+            }
+        }
+
+        $enabled = isset($rows['mfs_portal_enabled']) && filter_var($rows['mfs_portal_enabled'], FILTER_VALIDATE_BOOLEAN);
+        $allowPhone = isset($rows['mfs_allow_phone_match'])
+            ? filter_var($rows['mfs_allow_phone_match'], FILTER_VALIDATE_BOOLEAN)
+            : true;
+
+        return [
+            'enabled' => $enabled,
+            'allowPhoneMatch' => $allowPhone,
+            'wallets' => $wallets,
+            'activeWallets' => $activeWallets,
+        ];
+    }
+
+    /**
+     * Save ISP Merchant App MFS wallet numbers & portal settings.
+     */
+    public static function savePortalMfsConfig(PDO $db, int $tenantId, array $input): array {
+        $enabled = !empty($input['enabled']);
+        $allowPhoneMatch = array_key_exists('allowPhoneMatch', $input) ? !empty($input['allowPhoneMatch']) : true;
+        $walletsIn = is_array($input['wallets'] ?? null) ? $input['wallets'] : [];
+
+        $stmt = $db->prepare("INSERT INTO tenant_settings (tenant_id, setting_key, setting_value, created_at, updated_at)
+            VALUES (:tid, :k, :v, NOW(), NOW())
+            ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_at = NOW()");
+
+        $cleanNum = static fn($v): string => substr(preg_replace('/[^0-9+\-\s]/', '', trim((string)$v)), 0, 24);
+        $cleanChan = static fn($v): string => strtolower(trim((string)$v)) === 'merchant_payment' ? 'merchant_payment' : 'send_money';
+
+        $pairs = [
+            'mfs_portal_enabled' => $enabled ? '1' : '0',
+            'mfs_send_money_enabled' => $enabled ? '1' : '0',
+            'mfs_allow_phone_match' => $allowPhoneMatch ? '1' : '0',
+        ];
+
+        foreach (['bkash', 'nagad', 'rocket', 'upay'] as $gw) {
+            $w = is_array($walletsIn[$gw] ?? null) ? $walletsIn[$gw] : [];
+            $num = $cleanNum($w['number'] ?? '');
+            $chan = $cleanChan($w['channel'] ?? 'send_money');
+            $pairs["personal_{$gw}"] = $num;
+            $pairs["{$gw}_mfs_channel"] = $chan;
+        }
+
+        foreach ($pairs as $k => $v) {
+            $stmt->execute(['tid' => $tenantId, 'k' => $k, 'v' => $v]);
+        }
+
+        return self::getPortalMfsConfig($db, $tenantId);
+    }
+
+    /**
+     * Create short-lived signed watch token for Zero-TrxID Public Topup polling.
+     */
+    public static function createPortalWatchSession(int $tenantId, int $customerId, float $amount): string {
+        return JWT::encode([
+            'typ' => 'mfs_watch',
+            'tid' => $tenantId,
+            'cid' => $customerId,
+            'amt' => round($amount, 2),
+            'since' => time() - 180,
+        ], 3600);
+    }
+
+    /**
+     * Poll Zero-TrxID auto-verification status using signed watch token (plus optional TrxID claim).
+     */
+    public static function checkPortalWatchStatus(PDO $db, string $token, ?string $trxId = null): array {
+        $payload = JWT::decode($token);
+        if (!$payload || ($payload['typ'] ?? '') !== 'mfs_watch') {
+            return ['success' => false, 'matched' => false, 'message' => 'Invalid or expired verification session.'];
+        }
+        $tenantId = (int)($payload['tid'] ?? 0);
+        $customerId = (int)($payload['cid'] ?? 0);
+        $expectedAmt = (float)($payload['amt'] ?? 0);
+        $sinceTs = (int)($payload['since'] ?? (time() - 180));
+        if ($tenantId <= 0 || $customerId <= 0) {
+            return ['success' => false, 'matched' => false, 'message' => 'Invalid verification target.'];
+        }
+
+        return self::checkCustomerMfsStatus($db, $tenantId, $customerId, $sinceTs, $trxId, $expectedAmt);
+    }
+
+    /**
+     * Check whether Merchant App already matched a payment for this customer (or claim unmatched by TrxID).
+     */
+    public static function checkCustomerMfsStatus(
+        PDO $db,
+        int $tenantId,
+        int $customerId,
+        int $sinceTs,
+        ?string $trxId = null,
+        float $expectedAmt = 0.0
+    ): array {
+        self::ensureTables($db);
+
+        // 1. Check already-matched event for this customer since watch started (relative age avoids TZ skew)
+        $ageSeconds = max(180, min(86400, time() - max(0, $sinceTs)));
+        $stmt = $db->prepare("SELECT id, gateway, amount, trx_id, received_at
+            FROM `merchant_mfs_events`
+            WHERE `tenant_id` = :tid
+              AND `matched_customer_id` = :cid
+              AND `status` = 'matched'
+              AND `received_at` >= DATE_SUB(NOW(), INTERVAL :ageSec SECOND)
+            ORDER BY `id` DESC
+            LIMIT 1");
+        $stmt->execute(['tid' => $tenantId, 'cid' => $customerId, 'ageSec' => $ageSeconds]);
+        $matchedRow = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($matchedRow) {
+            return [
+                'success' => true,
+                'matched' => true,
+                'trx_id' => (string)$matchedRow['trx_id'],
+                'amount' => (float)$matchedRow['amount'],
+                'gateway' => (string)$matchedRow['gateway'],
+                'received_at' => (string)$matchedRow['received_at'],
+            ];
+        }
+
+        // 2. Optional TrxID claim fallback (if customer used another phone and forgot Reference)
+        $cleanTrx = strtoupper(substr(trim((string)$trxId), 0, 80));
+        if ($cleanTrx !== '') {
+            $evStmt = $db->prepare("SELECT * FROM `merchant_mfs_events` WHERE `tenant_id` = :tid AND `trx_id` = :trx LIMIT 1");
+            $evStmt->execute(['tid' => $tenantId, 'trx' => $cleanTrx]);
+            $ev = $evStmt->fetch(PDO::FETCH_ASSOC);
+            if ($ev) {
+                if ($ev['status'] === 'matched' && (int)$ev['matched_customer_id'] === $customerId) {
+                    return [
+                        'success' => true,
+                        'matched' => true,
+                        'trx_id' => (string)$ev['trx_id'],
+                        'amount' => (float)$ev['amount'],
+                        'gateway' => (string)$ev['gateway'],
+                        'received_at' => (string)$ev['received_at'],
+                    ];
+                }
+                if ($ev['status'] === 'matched') {
+                    return ['success' => true, 'matched' => false, 'message' => 'This transaction ID is already linked to another account.'];
+                }
+                if ($ev['status'] === 'unmatched') {
+                    $evAmount = (float)$ev['amount'];
+                    if ($expectedAmt > 0 && ($evAmount + 0.01) < $expectedAmt) {
+                        return ['success' => true, 'matched' => false, 'message' => 'Received amount is less than payable bill.'];
+                    }
+                    $receiverUser = HierarchySecurityService::getUser((int)$ev['receiver_user_id']);
+                    if (!$receiverUser || !HierarchySecurityService::isIspAdmin($receiverUser)) {
+                        return ['success' => true, 'matched' => false, 'message' => 'Please contact support to assign this transaction.'];
+                    }
+                    $cStmt = $db->prepare("SELECT c.customer_id, c.tenant_id, c.customer_code, c.full_name, c.phone, c.owner_id,
+                            cs.customer_service_id, cs.access_profile_id, cs.expires_at
+                        FROM customers c
+                        LEFT JOIN customer_services cs ON cs.customer_id = c.customer_id AND cs.status != 'cancelled'
+                        WHERE c.customer_id = :cid AND c.tenant_id = :tid
+                        ORDER BY cs.customer_service_id DESC LIMIT 1");
+                    $cStmt->execute(['cid' => $customerId, 'tid' => $tenantId]);
+                    $cust = $cStmt->fetch(PDO::FETCH_ASSOC);
+                    if ($cust) {
+                        $settle = self::settleMatchedCustomer(
+                            $db,
+                            $receiverUser,
+                            $tenantId,
+                            $cust,
+                            strtolower((string)$ev['gateway']),
+                            (string)$ev['trx_id'],
+                            $evAmount,
+                            (string)($ev['raw_reference'] ?? ''),
+                            (string)($ev['sender_phone'] ?? ''),
+                            (string)($ev['payment_channel'] ?? 'send_money'),
+                            (string)($ev['source_type'] ?? 'sms'),
+                            1,
+                            !empty($ev['transaction_id']) ? (int)$ev['transaction_id'] : null
+                        );
+                        if (!empty($settle['success'])) {
+                            $db->prepare("UPDATE `merchant_mfs_events`
+                                SET `status` = 'matched',
+                                    `unmatched_reason` = NULL,
+                                    `matched_customer_id` = :cid,
+                                    `transaction_id` = COALESCE(:txnid, `transaction_id`),
+                                    `payment_intent_id` = COALESCE(:piid, `payment_intent_id`),
+                                    `reconciled_at` = NOW(),
+                                    `reconciled_by` = :ruid
+                                WHERE `id` = :evid")
+                               ->execute([
+                                   'cid' => $customerId,
+                                   'txnid' => $settle['transaction_id'] ?? null,
+                                   'piid' => $settle['payment_intent_id'] ?? null,
+                                   'ruid' => (int)$ev['receiver_user_id'],
+                                   'evid' => (int)$ev['id'],
+                               ]);
+                            return [
+                                'success' => true,
+                                'matched' => true,
+                                'trx_id' => (string)$ev['trx_id'],
+                                'amount' => $evAmount,
+                                'gateway' => (string)$ev['gateway'],
+                                'received_at' => (string)$ev['received_at'],
+                            ];
+                        }
+                    }
+                }
+            }
+            return ['success' => true, 'matched' => false, 'message' => 'Transaction not found yet. Please wait a few seconds after sending money.'];
+        }
+
+        return ['success' => true, 'matched' => false];
     }
 }
