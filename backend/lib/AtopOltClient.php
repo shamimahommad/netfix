@@ -315,48 +315,140 @@ class AtopOltClient {
      * Retrieve PON MAC table (customer router MAC addresses, VLAN IDs, and ONU assignments)
      */
     public function getMacTable(?int $targetPon = null, array $onus = []): array {
+        // Trigger PON MAC table generation on newer ATOP firmware (e.g., PPSL-10E08 V3.5.x)
+        $this->request('pon_mac?form=table', [], false, 8);
+
         $res = $this->request('pon_mac_table?t=' . time());
         $list = $res['data'] ?? [];
         if (!is_array($list)) return [];
 
-        $table = [];
+        // Build per-ONU hardware MAC lookup so customer router MACs take priority over ONU self/management MACs
+        $onuSelfMacByKey = [];
+        $allOnuSelfMacs = [];
+        foreach ($onus as $onu) {
+            $onuMac = strtoupper($this->normalizeMac((string)($onu['macAddress'] ?? ($onu['mac'] ?? ''))));
+            if ($onuMac === '') continue;
+            $allOnuSelfMacs[$onuMac] = true;
+            $stdId = (string)($onu['onuId'] ?? '');
+            if ($stdId !== '') {
+                $onuSelfMacByKey[$stdId] = $onuMac;
+            }
+            if (isset($onu['ponPort'], $onu['subId'])) {
+                $onuSelfMacByKey[(int)$onu['ponPort'] . ':' . (int)$onu['subId']] = $onuMac;
+            }
+        }
+
+        $isNearOnuMac = static function (string $candMac, string $onuMac): bool {
+            if ($onuMac === '' || $candMac === '') return false;
+            if ($candMac === $onuMac) return true;
+            $cHex = str_replace(':', '', $candMac);
+            $oHex = str_replace(':', '', $onuMac);
+            if (strlen($cHex) !== 12 || strlen($oHex) !== 12) return false;
+            if (substr($cHex, 0, 8) !== substr($oHex, 0, 8)) return false;
+            $diff = abs(hexdec(substr($cHex, 8, 4)) - hexdec(substr($oHex, 8, 4)));
+            return $diff <= 16;
+        };
+
+        $grouped = [];
         foreach ($list as $row) {
-            $rMac = strtoupper($this->normalizeMac($row['macaddr'] ?? ''));
-            if (empty($rMac)) continue;
+            $rMac = strtoupper($this->normalizeMac((string)($row['macaddr'] ?? '')));
+            if (empty($rMac) || $rMac === '00:00:00:00:00:00' || $rMac === 'FF:FF:FF:FF:FF:FF') continue;
 
             $portId = (int)($row['port_id'] ?? 1);
             $onuId = (int)($row['onu_id'] ?? 0);
             $vlan = (int)($row['vlan_id'] ?? 0);
-            $onuName = trim($row['onu_name'] ?? '');
+            $onuName = trim((string)($row['onu_name'] ?? ''));
 
             if ($targetPon !== null && $portId !== $targetPon) {
                 continue;
             }
+            if ($onuId <= 0) {
+                continue;
+            }
 
+            $groupKey = "{$portId}:{$onuId}";
+            if (!isset($grouped[$groupKey])) {
+                $grouped[$groupKey] = [
+                    'portId' => $portId,
+                    'onuId' => $onuId,
+                    'onuName' => $onuName,
+                    'rows' => [],
+                ];
+            }
+            $grouped[$groupKey]['rows'][] = [
+                'mac' => $rMac,
+                'vlan' => $vlan,
+            ];
+        }
+
+        $table = [];
+        foreach ($grouped as $groupKey => $g) {
+            $portId = $g['portId'];
+            $onuId = $g['onuId'];
+            $onuName = $g['onuName'];
             $onuStandardKey = "EPON0/{$portId}:{$onuId}";
+            $selfMac = $onuSelfMacByKey[$onuStandardKey] ?? ($onuSelfMacByKey[$groupKey] ?? '');
+
+            // Score each learned MAC: prefer real customer router MAC over ONU internal/management MACs
+            $scored = [];
+            $uniqueMacs = [];
+            foreach ($g['rows'] as $idx => $item) {
+                $m = $item['mac'];
+                $v = $item['vlan'];
+                $uniqueMacs[$m] = true;
+
+                $isExactSelf = ($selfMac !== '' && $m === $selfMac) || isset($allOnuSelfMacs[$m]);
+                $isNearSelf = ($selfMac !== '' && $isNearOnuMac($m, $selfMac));
+                $isMgmtVlan = ($v >= 4000);
+
+                $score = 0;
+                if ($isExactSelf) $score += 100;
+                elseif ($isNearSelf) $score += 50;
+                if ($isMgmtVlan) $score += 20;
+
+                $scored[] = [
+                    'mac' => $m,
+                    'vlan' => $v,
+                    'score' => $score,
+                    'idx' => $idx,
+                ];
+            }
+
+            usort($scored, static function ($a, $b) {
+                if ($a['score'] !== $b['score']) return $a['score'] <=> $b['score'];
+                return $a['idx'] <=> $b['idx'];
+            });
+
+            $best = $scored[0];
+            $nonSelfMacs = array_values(array_filter(array_keys($uniqueMacs), static function ($m) use ($selfMac, $allOnuSelfMacs) {
+                return ($selfMac === '' || $m !== $selfMac) && !isset($allOnuSelfMacs[$m]);
+            }));
+            $allRouterMacs = !empty($nonSelfMacs) ? implode(', ', $nonSelfMacs) : implode(', ', array_keys($uniqueMacs));
 
             $entry = [
                 'onuId' => $onuStandardKey,
-                'routerMac' => $rMac,
-                'allRouterMacs' => $rMac,
-                'vlanId' => $vlan,
+                'routerMac' => $best['mac'],
+                'allRouterMacs' => $allRouterMacs,
+                'vlanId' => $best['vlan'],
                 'ponPort' => $portId,
                 'onuRaw' => $onuName,
             ];
 
             $table[$onuStandardKey] = $entry;
-            $table["{$portId}:{$onuId}"] = $entry;
+            $table[$groupKey] = $entry;
             $table["{$portId}_{$onuId}"] = $entry;
             if ($onuName) $table[$onuName] = $entry;
-            $table[$rMac] = $entry;
+            foreach (array_keys($uniqueMacs) as $m) {
+                $table[$m] = $entry;
+            }
         }
 
         if (!empty($onus)) {
             foreach ($onus as $onu) {
                 $stdId = $onu['onuId'] ?? '';
-                $mac = $onu['macAddress'] ?? '';
-                if ($stdId && isset($table[$stdId])) {
-                    if ($mac) $table[$mac] = $table[$stdId];
+                $mac = strtoupper((string)($onu['macAddress'] ?? ''));
+                if ($stdId && isset($table[$stdId]) && $mac !== '' && !isset($table[$mac])) {
+                    $table[$mac] = $table[$stdId];
                 }
             }
         }
@@ -370,8 +462,6 @@ class AtopOltClient {
     public function getOnus(?int $targetPon = null, bool $enrichWithMacs = true): array {
         $sysInfo = $this->getSystemInfo();
         $totalPorts = $sysInfo['totalPonPorts'] ?? 8;
-
-        $macTable = $enrichWithMacs ? $this->getMacTable($targetPon) : [];
 
         $portsToScan = [];
         if ($targetPon !== null) {
@@ -410,18 +500,14 @@ class AtopOltClient {
                     $aliveTime = null;
                 }
 
-                $macEntry = $macTable[$onuKey] ?? ($macTable["{$p}:{$subId}"] ?? ($macTable[$onuMac] ?? null));
-                $routerMac = $macEntry['routerMac'] ?? null;
-                $vlanId = $macEntry['vlanId'] ?? null;
-
                 $allOnus[] = [
                     'ponPort' => $p,
                     'ponPortName' => "EPON 0/{$p}",
                     'subId' => $subId,
                     'onuId' => $onuKey,
                     'macAddress' => $onuMac,
-                    'routerMac' => $routerMac,
-                    'vlanId' => $vlanId,
+                    'routerMac' => null,
+                    'vlanId' => null,
                     'rxPowerDbm' => $rxPower,
                     'status' => $isOnline ? 'online' : 'offline',
                     'distanceM' => (int)($o['distance'] ?? 0),
@@ -434,6 +520,20 @@ class AtopOltClient {
                     'lastDownReason' => trim($o['last_down_reason'] ?? ''),
                 ];
             }
+        }
+
+        if ($enrichWithMacs && !empty($allOnus)) {
+            $macTable = $this->getMacTable($targetPon, $allOnus);
+            foreach ($allOnus as &$onu) {
+                $macEntry = $macTable[$onu['onuId']]
+                    ?? ($macTable[$onu['ponPort'] . ':' . $onu['subId']] ?? ($macTable[$onu['macAddress']] ?? null));
+                if ($macEntry) {
+                    $onu['routerMac'] = $macEntry['routerMac'] ?? null;
+                    $onu['allRouterMacs'] = $macEntry['allRouterMacs'] ?? null;
+                    $onu['vlanId'] = $macEntry['vlanId'] ?? null;
+                }
+            }
+            unset($onu);
         }
 
         return $allOnus;
