@@ -382,6 +382,7 @@ data class UpdateCustomerRequest(
     val email: String? = null,
     val installationAddress: String? = null,
     val internalNotes: String? = null,
+    val username: String? = null,
     val password: String? = null,
     val area: String? = null,
     val subArea: String? = null,

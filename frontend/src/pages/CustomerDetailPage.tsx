@@ -369,6 +369,7 @@ export default function CustomerDetailPage() {
     pppoeCreate,
     pppoeDisconnect,
     pppoeBindMac,
+    pppoeChangeUsername,
     pppoeRemoteRouter,
     hideCustomerPassword,
   } = usePermissions();
@@ -1773,7 +1774,7 @@ export default function CustomerDetailPage() {
     },
     onBack: () => navigateBack(navigate, '/dashboard/customers'),
     onEdit: () => {
-      if (!canEditCustomer) {
+      if (!canEditCustomer && !pppoeChangeUsername) {
         toast.error('Permission denied: You do not have permission to edit customer details');
         return;
       }

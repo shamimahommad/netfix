@@ -268,12 +268,16 @@ export const customersService = {
     billingCycle?: 'monthly' | 'custom';
     serverId?: string;
     planId?: string;
+    username?: string;
+    password?: string;
+    macAddress?: string;
+    ipAddress?: string;
     expiryDate?: string;
     serviceStatus?: 'active' | 'expired';
     metadata?: Record<string, any>;
     ownerId?: string;
-  }>): Promise<CustomerDetailResponse> {
-    const response = await api.patch<CustomerDetailResponse>(`/customers/${customerId}`, payload);
+  }>): Promise<CustomerDetailResponse & { message?: string; queuedForRouterSync?: boolean }> {
+    const response = await api.patch<CustomerDetailResponse & { message?: string; queuedForRouterSync?: boolean }>(`/customers/${customerId}`, payload);
     return response.data;
   },
 

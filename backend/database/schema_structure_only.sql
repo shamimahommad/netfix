@@ -994,6 +994,27 @@ CREATE TABLE `payment_intents` (
   KEY `idx_pi_tenant_status_created` (`tenant_id`,`status`,`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `pending_pppoe_renames`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `pending_pppoe_renames` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `tenant_id` bigint(20) unsigned NOT NULL,
+  `customer_id` bigint(20) unsigned NOT NULL,
+  `network_device_id` bigint(20) unsigned NOT NULL DEFAULT 0,
+  `old_username` varchar(100) NOT NULL,
+  `new_username` varchar(100) NOT NULL,
+  `last_error` varchar(255) DEFAULT NULL,
+  `attempts` int(10) unsigned NOT NULL DEFAULT 0,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_ppr_cust` (`customer_id`),
+  KEY `idx_ppr_tenant_dev` (`tenant_id`,`network_device_id`),
+  KEY `idx_ppr_tenant_old` (`tenant_id`,`old_username`),
+  KEY `idx_ppr_tenant_new` (`tenant_id`,`new_username`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `pending_router_cutoffs`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;

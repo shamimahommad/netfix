@@ -53,6 +53,7 @@ export default function EditCustomerPage() {
     canChangeZone,
     pppoeStaticIp,
     pppoeBindMac,
+    pppoeChangeUsername,
     hideCustomerPassword,
   } = usePermissions();
 
@@ -242,8 +243,18 @@ export default function EditCustomerPage() {
     if (e) e.preventDefault();
     if (!id) return;
 
-    if (!canEditCustomer && !canChangePackage && !canChangeZone && !pppoeStaticIp && !pppoeBindMac) {
+    if (!canEditCustomer && !canChangePackage && !canChangeZone && !pppoeStaticIp && !pppoeBindMac && !pppoeChangeUsername) {
       toast.error('Permission denied: You do not have permission to edit customer details');
+      return;
+    }
+
+    const originalUsername = (customerData?.network?.username || '').trim();
+    const trimmedUsername = formData.username.trim();
+    const isUsernameChanged = pppoeChangeUsername && trimmedUsername !== originalUsername;
+
+    if (isUsernameChanged && (!trimmedUsername || /\s/.test(trimmedUsername))) {
+      toast.error('PPPoE Secret Username cannot be empty or contain spaces');
+      setActiveTab('network');
       return;
     }
 
@@ -303,8 +314,16 @@ export default function EditCustomerPage() {
         payload.planId = formData.planId;
       }
 
-      await customersService.updateCustomer(id, payload);
-      toast.success('Customer profile updated successfully');
+      if (isUsernameChanged) {
+        payload.username = trimmedUsername;
+      }
+
+      const res = await customersService.updateCustomer(id, payload);
+      toast.success(
+        res?.queuedForRouterSync
+          ? (res.message || 'Customer updated. Router is offline, so PPPoE rename is queued for cron sync.')
+          : 'Customer profile updated successfully'
+      );
       navigate(`/dashboard/customers/view/${id}`);
     } catch (err: any) {
       const msg = err.response?.data?.message || err.message || 'Failed to update customer.';
@@ -664,18 +683,25 @@ export default function EditCustomerPage() {
                 <label className={labelClass}>PPPoE Secret Username</label>
                 <div className="relative">
                   <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                    <Lock className="w-4 h-4" />
+                    {pppoeChangeUsername ? <User className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
                   </span>
                   <input
                     type="text"
-                    readOnly
-                    tabIndex={-1}
+                    readOnly={!pppoeChangeUsername}
+                    tabIndex={pppoeChangeUsername ? 0 : -1}
                     value={formData.username}
-                    className={`${readOnlyInputClass} pl-10 font-mono`}
+                    onChange={(e) => {
+                      if (!pppoeChangeUsername) return;
+                      setFormData({ ...formData, username: e.target.value.replace(/\s+/g, '') });
+                    }}
+                    placeholder="Enter PPPoE secret username"
+                    className={`${pppoeChangeUsername ? inputWithIconClass : `${readOnlyInputClass} pl-10`} font-mono`}
                   />
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                  Locked to preserve active session binding
+                  {pppoeChangeUsername
+                    ? 'Renames secret on router & disconnects active session (queued for cron if router is offline)'
+                    : 'Locked to preserve active session binding'}
                 </p>
               </div>
 

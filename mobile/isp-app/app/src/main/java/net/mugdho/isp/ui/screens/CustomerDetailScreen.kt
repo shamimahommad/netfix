@@ -219,7 +219,7 @@ fun CustomerDetailScreen(
             onBack = onBack,
             trailingAction = {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (d != null && me.perm("can_edit_customer")) {
+                    if (d != null && (me.perm("can_edit_customer") || me.perm("pppoe_change_username"))) {
                         CircleIconButton(
                             icon = Icons.Rounded.Edit,
                             contentDescription = "Edit",

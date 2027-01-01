@@ -1430,9 +1430,66 @@ require_once __DIR__ . '/../lib/RedisClient.php';
         $customerTenantId = (int)$customer['tenant_id'];
         $callerUid = (int)$user['user_id'];
 
-        $curNetStmt = $db->prepare("SELECT mac_address, remote_address FROM customer_network_accounts WHERE customer_id = :cid LIMIT 1");
+        $curNetStmt = $db->prepare("SELECT username, protocol, network_device_id, mac_address, remote_address FROM customer_network_accounts WHERE customer_id = :cid LIMIT 1");
         $curNetStmt->execute(['cid' => $realCid]);
         $curNet = $curNetStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+
+        $newUsernameInput = null;
+        if (isset($data['username'])) {
+            $newUsernameInput = trim((string)$data['username']);
+        } elseif (isset($data['pppoeUsername'])) {
+            $newUsernameInput = trim((string)$data['pppoeUsername']);
+        } elseif (isset($data['pppoe_username'])) {
+            $newUsernameInput = trim((string)$data['pppoe_username']);
+        }
+        $oldUsername = trim((string)($curNet['username'] ?? ''));
+        $usernameChanged = ($newUsernameInput !== null && $newUsernameInput !== $oldUsername);
+        $renameQueued = false;
+        $renameStatusMsg = null;
+
+        if ($usernameChanged) {
+            HierarchySecurityService::requirePermission($callerUid, 'pppoe_change_username');
+            if ($newUsernameInput === '' || strlen($newUsernameInput) > 100 || preg_match('/\s/', $newUsernameInput)) {
+                Response::error('PPPoE Secret Username must be 1 to 100 characters without spaces.', 400);
+                return;
+            }
+
+            $dupNetStmt = $db->prepare("SELECT customer_id FROM customer_network_accounts WHERE tenant_id = :tid AND LOWER(username) = LOWER(:uname) AND customer_id != :cid LIMIT 1");
+            $dupNetStmt->execute(['tid' => $customerTenantId, 'uname' => $newUsernameInput, 'cid' => $realCid]);
+            if ($dupNetStmt->fetchColumn()) {
+                Response::error("PPPoE username '{$newUsernameInput}' is already assigned to another subscriber.", 409);
+                return;
+            }
+
+            require_once __DIR__ . '/../lib/MikrotikSyncService.php';
+            MikrotikSyncService::ensurePendingPppoeRenamesTable($db);
+            $dupPendStmt = $db->prepare("SELECT customer_id FROM pending_pppoe_renames WHERE tenant_id = :tid AND (LOWER(old_username) = LOWER(:u1) OR LOWER(new_username) = LOWER(:u2)) AND customer_id != :cid LIMIT 1");
+            $dupPendStmt->execute(['tid' => $customerTenantId, 'u1' => $newUsernameInput, 'u2' => $newUsernameInput, 'cid' => $realCid]);
+            if ($dupPendStmt->fetchColumn()) {
+                Response::error("PPPoE username '{$newUsernameInput}' is reserved by a pending router sync.", 409);
+                return;
+            }
+
+            if (strcasecmp($oldUsername, $newUsernameInput) !== 0) {
+                try {
+                    $chkRouter = MikrotikSyncService::getRouter($db, $realCid, $customerTenantId);
+                    if ($chkRouter) {
+                        $chkApi = MikrotikSyncService::connect($chkRouter, 2);
+                        if ($chkApi) {
+                            try {
+                                $existingOnRouter = $chkApi->comm('/ppp/secret/print', ['?name' => $newUsernameInput]);
+                                if (!empty($existingOnRouter[0]['.id'])) {
+                                    Response::error("PPPoE username '{$newUsernameInput}' already exists on the router.", 409);
+                                    return;
+                                }
+                            } finally {
+                                try { $chkApi->disconnect(); } catch (\Throwable $ignored) {}
+                            }
+                        }
+                    }
+                } catch (\Throwable $ignored) {}
+            }
+        }
 
         $curSvcStmt = $db->prepare("SELECT access_profile_id, expires_at FROM customer_services WHERE customer_id = :cid LIMIT 1");
         $curSvcStmt->execute(['cid' => $realCid]);
@@ -1627,38 +1684,20 @@ require_once __DIR__ . '/../lib/RedisClient.php';
             } catch (\Throwable $ignored) {}
         }
 
-        // 2. Handle Network Account (password, mac, ip, router)
+        // 2. Handle Network Account (username, password, mac, ip, router)
         $netFields = [];
         $netParams = ['cid' => $realCid];
+        $newPassword = null;
+
+        if ($usernameChanged) {
+            $netFields[] = "username = :uname";
+            $netParams['uname'] = $newUsernameInput;
+        }
 
         if (isset($data['password']) && strlen(trim($data['password'])) > 0 && trim($data['password']) !== '••••••••') {
             $newPassword = trim($data['password']);
             $netFields[] = "password = :pwd";
             $netParams['pwd'] = $newPassword;
-
-            // Also sync new password to MikroTik router secret if available
-            try {
-                require_once __DIR__ . '/../lib/MikrotikSyncService.php';
-                $router = MikrotikSyncService::getRouter($db, $realCid, $customerTenantId);
-                if ($router) {
-                    $api = MikrotikSyncService::connect($router, 2);
-                    if ($api) {
-                        $stmtU = $db->prepare("SELECT username FROM customer_network_accounts WHERE customer_id = :cid");
-                        $stmtU->execute(['cid' => $realCid]);
-                        $currUser = $stmtU->fetchColumn();
-                        if ($currUser) {
-                            $secrets = $api->comm('/ppp/secret/print', ['?name' => $currUser]);
-                            if (!empty($secrets[0]['.id'])) {
-                                $api->comm('/ppp/secret/set', [
-                                    '.id' => $secrets[0]['.id'],
-                                    'password' => $newPassword
-                                ]);
-                            }
-                        }
-                        $api->disconnect();
-                    }
-                }
-            } catch (\Throwable $e) {}
         }
 
         if (isset($data['macAddress']) || isset($data['mac_address'])) {
@@ -1693,6 +1732,75 @@ require_once __DIR__ . '/../lib/RedisClient.php';
             $netSql = "UPDATE customer_network_accounts SET " . implode(', ', $netFields) . " WHERE customer_id = :cid";
             $stmtNet = $db->prepare($netSql);
             $stmtNet->execute($netParams);
+        }
+
+        if ($usernameChanged) {
+            if ($oldUsername !== '') {
+                try {
+                    $db->prepare("UPDATE olt_onus SET pppoe_username = :newu WHERE tenant_id = :tid AND LOWER(pppoe_username) = LOWER(:oldu)")
+                       ->execute(['newu' => $newUsernameInput, 'tid' => $customerTenantId, 'oldu' => $oldUsername]);
+                } catch (\Throwable $ignored) {}
+                try {
+                    $db->prepare("UPDATE pending_router_cutoffs SET pppoe_username = :newu WHERE customer_id = :cid AND LOWER(pppoe_username) = LOWER(:oldu)")
+                       ->execute(['newu' => $newUsernameInput, 'cid' => $realCid, 'oldu' => $oldUsername]);
+                } catch (\Throwable $ignored) {}
+                try {
+                    $db->prepare("UPDATE router_tamper_alerts SET pppoe_username = :newu WHERE customer_id = :cid AND status = 'open' AND LOWER(pppoe_username) = LOWER(:oldu)")
+                       ->execute(['newu' => $newUsernameInput, 'cid' => $realCid, 'oldu' => $oldUsername]);
+                } catch (\Throwable $ignored) {}
+            }
+
+            require_once __DIR__ . '/../lib/MikrotikSyncService.php';
+            $effectiveDevId = (int)($curNet['network_device_id'] ?? 0);
+            $renameRes = MikrotikSyncService::renameCustomerPppoeUsername($db, $realCid, $customerTenantId, $effectiveDevId, $oldUsername, $newUsernameInput);
+            $renameQueued = !empty($renameRes['queued']);
+            $renameStatusMsg = $renameRes['message'] ?? null;
+
+            try {
+                require_once __DIR__ . '/../lib/ActivityLogger.php';
+                ActivityLogger::log([
+                    'tenant_id' => $customerTenantId,
+                    'user_id' => $callerUid,
+                    'log_type' => 'client_task',
+                    'action' => 'pppoe_username_change',
+                    'module' => 'customers',
+                    'target_id' => (string)$realCid,
+                    'target_type' => 'customer',
+                    'description' => "Changed PPPoE username from '{$oldUsername}' to '{$newUsernameInput}' for customer #{$realCid}" . ($renameQueued ? ' (queued for router sync)' : ''),
+                    'metadata' => [
+                        'customer_id' => $realCid,
+                        'old_username' => $oldUsername,
+                        'new_username' => $newUsernameInput,
+                        'queued_for_router_sync' => $renameQueued,
+                    ],
+                ]);
+            } catch (\Throwable $ignored) {}
+        }
+
+        if ($newPassword !== null) {
+            // Also sync new password to MikroTik router secret if available
+            try {
+                require_once __DIR__ . '/../lib/MikrotikSyncService.php';
+                $router = MikrotikSyncService::getRouter($db, $realCid, $customerTenantId);
+                if ($router) {
+                    $api = MikrotikSyncService::connect($router, 2);
+                    if ($api) {
+                        $stmtU = $db->prepare("SELECT username FROM customer_network_accounts WHERE customer_id = :cid");
+                        $stmtU->execute(['cid' => $realCid]);
+                        $currUser = $stmtU->fetchColumn();
+                        if ($currUser) {
+                            $secrets = $api->comm('/ppp/secret/print', ['?name' => $currUser]);
+                            if (!empty($secrets[0]['.id'])) {
+                                $api->comm('/ppp/secret/set', [
+                                    '.id' => $secrets[0]['.id'],
+                                    'password' => $newPassword
+                                ]);
+                            }
+                        }
+                        $api->disconnect();
+                    }
+                }
+            } catch (\Throwable $e) {}
         }
 
         // 3. Handle Package / Access Profile update if passed (routes through prorated upgrade + MikroTik sync)
@@ -1916,7 +2024,11 @@ require_once __DIR__ . '/../lib/RedisClient.php';
 
         Response::json([
             'success' => true,
-            'message' => 'Customer updated successfully',
+            'message' => $renameQueued
+                ? 'Customer updated. Router is offline, so PPPoE username rename has been queued for automatic cron sync.'
+                : 'Customer updated successfully',
+            'queuedForRouterSync' => $renameQueued,
+            'routerSyncMessage' => $renameStatusMsg,
         ]);
     }
 

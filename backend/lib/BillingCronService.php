@@ -750,6 +750,9 @@ class BillingCronService {
                         ];
                         try {
                             $apiClient = MikrotikSyncService::connect($routerConfig, 3);
+                            if ($apiClient) {
+                                MikrotikSyncService::processPendingPppoeRenamesForRouter($db, $apiClient, (int)$rId);
+                            }
                         } catch (\Throwable $e) {
                             $apiClient = null;
                         }
@@ -1145,6 +1148,7 @@ class BillingCronService {
                 }
 
                 try {
+                    MikrotikSyncService::processPendingPppoeRenamesForRouter($db, $apiClient, (int)$rId);
                     foreach ($toProcess as $u) {
                         $cid = (int)$u['customer_id'];
                         $uname = trim((string)$u['pppoe_username']);

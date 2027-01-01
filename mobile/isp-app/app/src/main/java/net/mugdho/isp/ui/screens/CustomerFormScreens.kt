@@ -707,12 +707,15 @@ fun CustomerEditScreen(
     onUpdated: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val canEditGeneral = me.perm("can_edit_customer")
+    val canChangePppoeUsername = me.perm("pppoe_change_username")
     var fullName by remember { mutableStateOf(detail.customer.fullName) }
     var phone by remember { mutableStateOf(detail.customer.phone ?: "") }
     var altPhone by remember { mutableStateOf(detail.customer.alternatePhone ?: "") }
     var email by remember { mutableStateOf(detail.customer.email ?: "") }
     var address by remember { mutableStateOf(detail.customer.installationAddress ?: "") }
     var notes by remember { mutableStateOf(detail.customer.internalNotes ?: "") }
+    var pppoeUsername by remember { mutableStateOf(detail.network.username) }
     var newPppoePass by remember { mutableStateOf("") }
     var accountStatus by remember { mutableStateOf(detail.customer.status.ifBlank { "active" }) }
 
@@ -770,39 +773,81 @@ fun CustomerEditScreen(
             StudioCard(palette = palette) {
                 Text("Profile Information", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = palette.primaryText)
                 Spacer(modifier = Modifier.height(10.dp))
-                WebPortalInputBox(fullName, { fullName = it }, "Full Name", Icons.Rounded.Person, palette)
+                if (canEditGeneral) {
+                    WebPortalInputBox(fullName, { fullName = it }, "Full Name", Icons.Rounded.Person, palette)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    WebPortalInputBox(phone, { phone = it }, "Primary Mobile", Icons.Rounded.Phone, palette, keyboardType = KeyboardType.Phone)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    WebPortalInputBox(altPhone, { altPhone = it }, "Alternate Mobile (optional)", Icons.Rounded.Phone, palette, keyboardType = KeyboardType.Phone)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    WebPortalInputBox(email, { email = it }, "Email (optional)", Icons.Rounded.Email, palette, keyboardType = KeyboardType.Email)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    WebPortalInputBox(address, { address = it }, "Installation Address", Icons.Rounded.Home, palette)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    WebPortalInputBox(notes, { notes = it }, "Internal Notes", Icons.AutoMirrored.Rounded.Notes, palette)
+                }
+
                 Spacer(modifier = Modifier.height(8.dp))
-                WebPortalInputBox(phone, { phone = it }, "Primary Mobile", Icons.Rounded.Phone, palette, keyboardType = KeyboardType.Phone)
-                Spacer(modifier = Modifier.height(8.dp))
-                WebPortalInputBox(altPhone, { altPhone = it }, "Alternate Mobile (optional)", Icons.Rounded.Phone, palette, keyboardType = KeyboardType.Phone)
-                Spacer(modifier = Modifier.height(8.dp))
-                WebPortalInputBox(email, { email = it }, "Email (optional)", Icons.Rounded.Email, palette, keyboardType = KeyboardType.Email)
-                Spacer(modifier = Modifier.height(8.dp))
-                WebPortalInputBox(address, { address = it }, "Installation Address", Icons.Rounded.Home, palette)
-                Spacer(modifier = Modifier.height(8.dp))
-                WebPortalInputBox(notes, { notes = it }, "Internal Notes", Icons.AutoMirrored.Rounded.Notes, palette)
-                if (me != null && !me.perm("hide_customer_password")) {
+                if (canChangePppoeUsername) {
+                    WebPortalInputBox(
+                        pppoeUsername,
+                        { pppoeUsername = it.replace(" ", "") },
+                        "PPPoE Secret Username",
+                        Icons.Rounded.Router,
+                        palette
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        "Renames secret on router & disconnects active session (queued for cron if router is offline).",
+                        fontSize = 11.sp,
+                        color = palette.mutedText
+                    )
+                } else {
+                    Text("PPPoE Secret Username", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = palette.labelText)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = palette.wellBg,
+                        border = BorderStroke(1.dp, palette.fieldBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.Lock, contentDescription = null, tint = palette.mutedText, modifier = Modifier.size(16.dp))
+                            Text(detail.network.username.ifBlank { "—" }, fontSize = 13.sp, color = palette.mutedText)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text("Locked to preserve active session binding", fontSize = 11.sp, color = palette.mutedText)
+                }
+
+                if (canEditGeneral && me != null && !me.perm("hide_customer_password")) {
                     Spacer(modifier = Modifier.height(8.dp))
                     WebPortalInputBox(newPppoePass, { newPppoePass = it }, "New PPPoE Password (leave blank to keep)", Icons.Rounded.Lock, palette, isPassword = true, imeAction = ImeAction.Done)
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
-                Text("Account Status", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.labelText)
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("active" to "Active", "suspended" to "Suspended").forEach { (st, lbl) ->
-                        val sel = accountStatus.equals(st, ignoreCase = true)
-                        val btnBg = if (st == "active") palette.btnEmeraldBg else palette.btnRoseBg
-                        val btnBorder = if (st == "active") palette.btnEmeraldBorder else palette.btnRoseBorder
-                        val btnText = if (st == "active") palette.btnEmeraldText else palette.btnRoseText
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (sel) btnBg else palette.wellBg,
-                            border = BorderStroke(1.dp, if (sel) btnBorder else palette.fieldBorder),
-                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable { accountStatus = st }
-                        ) {
-                            Box(modifier = Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                                Text(lbl, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (sel) btnText else palette.primaryText)
+                if (canEditGeneral) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text("Account Status", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.labelText)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("active" to "Active", "suspended" to "Suspended").forEach { (st, lbl) ->
+                            val sel = accountStatus.equals(st, ignoreCase = true)
+                            val btnBg = if (st == "active") palette.btnEmeraldBg else palette.btnRoseBg
+                            val btnBorder = if (st == "active") palette.btnEmeraldBorder else palette.btnRoseBorder
+                            val btnText = if (st == "active") palette.btnEmeraldText else palette.btnRoseText
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (sel) btnBg else palette.wellBg,
+                                border = BorderStroke(1.dp, if (sel) btnBorder else palette.fieldBorder),
+                                modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable { accountStatus = st }
+                            ) {
+                                Box(modifier = Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                                    Text(lbl, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (sel) btnText else palette.primaryText)
+                                }
                             }
                         }
                     }
@@ -865,31 +910,39 @@ fun CustomerEditScreen(
                 loadingText = "Saving...",
                 palette = palette,
                 onClick = {
-                    if (fullName.isBlank() || phone.isBlank()) {
+                    if (canEditGeneral && (fullName.isBlank() || phone.isBlank())) {
                         onShowMessage("Name and mobile number are required.")
+                        return@Emerald3DPushButton
+                    }
+                    val origUsername = detail.network.username.trim()
+                    val cleanUsername = pppoeUsername.trim()
+                    val usernameChanged = canChangePppoeUsername && cleanUsername != origUsername
+                    if (usernameChanged && (cleanUsername.isBlank() || cleanUsername.any { it.isWhitespace() })) {
+                        onShowMessage("PPPoE secret username cannot be empty or contain spaces.")
                         return@Emerald3DPushButton
                     }
                     saving = true
                     scope.launch {
-                        val areaChanged = selectedAreaName.isNotBlank() && !selectedAreaName.equals(detail.customer.area ?: "", ignoreCase = true)
-                        val subChanged = selectedSubAreaName != (detail.customer.subArea ?: "")
+                        val areaChanged = me.perm("can_change_zone") && selectedAreaName.isNotBlank() && !selectedAreaName.equals(detail.customer.area ?: "", ignoreCase = true)
+                        val subChanged = me.perm("can_change_zone") && selectedSubAreaName != (detail.customer.subArea ?: "")
                         val req = UpdateCustomerRequest(
-                            fullName = fullName.trim(),
-                            phone = phone.trim(),
-                            alternatePhone = altPhone.trim().ifBlank { null },
-                            email = email.trim().ifBlank { null },
-                            installationAddress = address.trim(),
-                            internalNotes = notes.trim().ifBlank { null },
-                            password = newPppoePass.trim().ifBlank { null },
+                            fullName = if (canEditGeneral) fullName.trim() else null,
+                            phone = if (canEditGeneral) phone.trim() else null,
+                            alternatePhone = if (canEditGeneral) altPhone.trim().ifBlank { null } else null,
+                            email = if (canEditGeneral) email.trim().ifBlank { null } else null,
+                            installationAddress = if (canEditGeneral) address.trim() else null,
+                            internalNotes = if (canEditGeneral) notes.trim().ifBlank { null } else null,
+                            username = if (usernameChanged) cleanUsername else null,
+                            password = if (canEditGeneral && !me.perm("hide_customer_password")) newPppoePass.trim().ifBlank { null } else null,
                             area = if (areaChanged) selectedAreaName else null,
                             subArea = if (areaChanged || subChanged) selectedSubAreaName.ifBlank { null } else null,
                             serviceAreaId = if (areaChanged) selectedAreaObj?.id else null,
-                            status = if (!accountStatus.equals(detail.customer.status, ignoreCase = true)) accountStatus else null,
+                            status = if (canEditGeneral && !accountStatus.equals(detail.customer.status, ignoreCase = true)) accountStatus else null,
                         )
                         val updRes = repository.updateCustomer(detail.customer.customerId, req)
                         val currentPkgId = packages.firstOrNull { it.name.equals(detail.service.packageName, true) }?.id
                         var pkgErr: String? = null
-                        if (updRes is ApiResult.Success && selectedPkgId.isNotBlank() && selectedPkgId != currentPkgId) {
+                        if (updRes is ApiResult.Success && me.perm("can_change_package") && selectedPkgId.isNotBlank() && selectedPkgId != currentPkgId) {
                             val pkgRes = repository.changeCustomerPackage(detail.customer.customerId, selectedPkgId)
                             if (pkgRes is ApiResult.Error) pkgErr = pkgRes.message
                         }

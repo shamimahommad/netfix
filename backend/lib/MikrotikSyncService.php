@@ -2869,6 +2869,9 @@ class MikrotikSyncService {
             }
 
             try {
+                // 0. Process any queued PPPoE username renames BEFORE fetching secrets/sessions
+                self::processPendingPppoeRenamesForRouter($db, $api, $rId);
+
                 // 1. Fetch active sessions
                 $activeList = $api->comm('/ppp/active/print');
                 if (!is_array($activeList)) {
@@ -3274,5 +3277,306 @@ class MikrotikSyncService {
                    'miss' => $missingCount,
                ]);
         } catch (\Throwable $e) {}
+    }
+
+    public static function ensurePendingPppoeRenamesTable(PDO $db): void {
+        static $ensured = false;
+        if ($ensured) return;
+        $ensured = true;
+        try {
+            $db->exec("CREATE TABLE IF NOT EXISTS `pending_pppoe_renames` (
+                `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+                `tenant_id` bigint(20) unsigned NOT NULL,
+                `customer_id` bigint(20) unsigned NOT NULL,
+                `network_device_id` bigint(20) unsigned NOT NULL DEFAULT 0,
+                `old_username` varchar(100) NOT NULL,
+                `new_username` varchar(100) NOT NULL,
+                `last_error` varchar(255) DEFAULT NULL,
+                `attempts` int(10) unsigned NOT NULL DEFAULT 0,
+                `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+                `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `uq_ppr_cust` (`customer_id`),
+                KEY `idx_ppr_tenant_dev` (`tenant_id`, `network_device_id`),
+                KEY `idx_ppr_tenant_old` (`tenant_id`, `old_username`),
+                KEY `idx_ppr_tenant_new` (`tenant_id`, `new_username`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        } catch (\Throwable $e) {
+            error_log('ensurePendingPppoeRenamesTable error: ' . $e->getMessage());
+        }
+    }
+
+    public static function queuePendingPppoeRename(
+        PDO $db,
+        int $tenantId,
+        int $customerId,
+        int $deviceId,
+        string $oldUsername,
+        string $newUsername,
+        string $errorMsg = 'Router offline'
+    ): void {
+        self::ensurePendingPppoeRenamesTable($db);
+        try {
+            $existingStmt = $db->prepare("SELECT id, old_username FROM pending_pppoe_renames WHERE customer_id = :cid LIMIT 1");
+            $existingStmt->execute(['cid' => $customerId]);
+            $existing = $existingStmt->fetch(PDO::FETCH_ASSOC);
+
+            if ($existing) {
+                $originalOld = trim((string)$existing['old_username']);
+                // If user reverted back to the username that is still on the router, cancel the pending rename
+                if ($originalOld === $newUsername) {
+                    $db->prepare("DELETE FROM pending_pppoe_renames WHERE customer_id = :cid")
+                       ->execute(['cid' => $customerId]);
+                    return;
+                }
+                $db->prepare("UPDATE pending_pppoe_renames
+                    SET network_device_id = :did,
+                        new_username = :newu,
+                        last_error = :err,
+                        updated_at = NOW()
+                    WHERE customer_id = :cid")
+                   ->execute([
+                       'did' => $deviceId,
+                       'newu' => $newUsername,
+                       'err' => substr($errorMsg, 0, 255),
+                       'cid' => $customerId,
+                   ]);
+                return;
+            }
+
+            $db->prepare("INSERT INTO pending_pppoe_renames
+                (tenant_id, customer_id, network_device_id, old_username, new_username, last_error, attempts)
+                VALUES (:tid, :cid, :did, :oldu, :newu, :err, 0)")
+               ->execute([
+                   'tid' => $tenantId,
+                   'cid' => $customerId,
+                   'did' => $deviceId,
+                   'oldu' => $oldUsername,
+                   'newu' => $newUsername,
+                   'err' => substr($errorMsg, 0, 255),
+               ]);
+        } catch (\Throwable $e) {
+            error_log("queuePendingPppoeRename error (#{$customerId}): " . $e->getMessage());
+        }
+    }
+
+    public static function clearPendingPppoeRename(PDO $db, int $customerId): void {
+        self::ensurePendingPppoeRenamesTable($db);
+        try {
+            $db->prepare("DELETE FROM pending_pppoe_renames WHERE customer_id = :cid")
+               ->execute(['cid' => $customerId]);
+        } catch (\Throwable $e) {}
+    }
+
+    /**
+     * Rename a PPPoE secret on an active MikroTik API connection and disconnect old active session.
+     */
+    public static function applyRouterPppoeRename(object $api, string $oldUsername, string $newUsername, string $syncPassword = ''): array {
+        try {
+            $oldSecrets = $api->comm('/ppp/secret/print', ['?name' => $oldUsername]);
+            $newSecrets = (strcasecmp($oldUsername, $newUsername) === 0)
+                ? $oldSecrets
+                : $api->comm('/ppp/secret/print', ['?name' => $newUsername]);
+
+            if (!empty($oldSecrets[0]['.id'])) {
+                $oldId = $oldSecrets[0]['.id'];
+                if (!empty($newSecrets[0]['.id']) && $newSecrets[0]['.id'] !== $oldId) {
+                    return [
+                        'success' => false,
+                        'status' => 'conflict',
+                        'message' => "PPPoE secret '{$newUsername}' already exists on the router.",
+                    ];
+                }
+
+                $setArgs = [
+                    '.id' => $oldId,
+                    'name' => $newUsername,
+                ];
+                if ($syncPassword !== '') {
+                    $setArgs['password'] = $syncPassword;
+                }
+                $api->comm('/ppp/secret/set', $setArgs);
+
+                $actives = $api->comm('/ppp/active/print', ['?name' => $oldUsername]);
+                if (is_array($actives)) {
+                    foreach ($actives as $act) {
+                        if (!empty($act['.id'])) {
+                            $api->comm('/ppp/active/remove', ['.id' => $act['.id']]);
+                        }
+                    }
+                }
+
+                return [
+                    'success' => true,
+                    'status' => 'renamed',
+                    'message' => 'PPPoE username renamed on router',
+                ];
+            }
+
+            if (!empty($newSecrets[0]['.id'])) {
+                return [
+                    'success' => true,
+                    'status' => 'already_renamed',
+                    'message' => 'PPPoE username already synced on router',
+                ];
+            }
+
+            return [
+                'success' => false,
+                'status' => 'not_found',
+                'message' => "PPPoE secret '{$oldUsername}' not found on router",
+            ];
+        } catch (\Throwable $e) {
+            return [
+                'success' => false,
+                'status' => 'error',
+                'message' => $e->getMessage(),
+            ];
+        }
+    }
+
+    /**
+     * Immediately attempt to rename PPPoE secret on router; queue for cron if router is offline.
+     */
+    public static function renameCustomerPppoeUsername(
+        PDO $db,
+        int $customerId,
+        int $tenantId,
+        int $deviceId,
+        string $oldUsername,
+        string $newUsername
+    ): array {
+        self::ensurePendingPppoeRenamesTable($db);
+
+        // Preserve original router username if a previous offline rename is still pending
+        $effectiveOld = $oldUsername;
+        try {
+            $stOld = $db->prepare("SELECT old_username FROM pending_pppoe_renames WHERE customer_id = :cid LIMIT 1");
+            $stOld->execute(['cid' => $customerId]);
+            $pendingOld = $stOld->fetchColumn();
+            if (is_string($pendingOld) && trim($pendingOld) !== '') {
+                $effectiveOld = trim($pendingOld);
+            }
+        } catch (\Throwable $ignored) {}
+
+        if ($effectiveOld === $newUsername) {
+            self::clearPendingPppoeRename($db, $customerId);
+            return ['synced' => true, 'queued' => false, 'message' => 'PPPoE username matches router secret'];
+        }
+
+        $router = self::getRouter($db, $customerId, $tenantId);
+        if (!$router) {
+            if ($deviceId > 0 && $effectiveOld !== '') {
+                self::queuePendingPppoeRename($db, $tenantId, $customerId, $deviceId, $effectiveOld, $newUsername, 'Router unavailable - queued for cron sync');
+                return ['synced' => false, 'queued' => true, 'message' => 'Router unavailable. Username rename queued for automatic cron sync.'];
+            }
+            return ['synced' => false, 'queued' => false, 'message' => 'No router assigned'];
+        }
+
+        $effectiveDeviceId = (int)($router['network_device_id'] ?? $deviceId);
+        $api = null;
+        try {
+            $api = self::connect($router, 3);
+        } catch (\Throwable $e) {
+            $api = null;
+        }
+
+        if (!$api) {
+            if ($effectiveOld !== '') {
+                self::queuePendingPppoeRename($db, $tenantId, $customerId, $effectiveDeviceId, $effectiveOld, $newUsername, 'Router offline - queued for cron sync');
+            }
+            return ['synced' => false, 'queued' => true, 'message' => 'Router is offline. Username rename queued for automatic cron sync.'];
+        }
+
+        try {
+            $res = ($effectiveOld !== '')
+                ? self::applyRouterPppoeRename($api, $effectiveOld, $newUsername)
+                : ['success' => false, 'status' => 'not_found', 'message' => 'No previous username'];
+
+            if ($res['status'] === 'not_found') {
+                $prov = self::provisionCustomerSecret($db, $customerId, $tenantId);
+                if (!empty($prov['success'])) {
+                    self::clearPendingPppoeRename($db, $customerId);
+                    return ['synced' => true, 'queued' => false, 'message' => 'PPPoE secret provisioned with new username'];
+                }
+            }
+
+            if (!empty($res['success'])) {
+                self::clearPendingPppoeRename($db, $customerId);
+                return ['synced' => true, 'queued' => false, 'message' => $res['message']];
+            }
+
+            if ($effectiveOld !== '') {
+                self::queuePendingPppoeRename($db, $tenantId, $customerId, $effectiveDeviceId, $effectiveOld, $newUsername, $res['message'] ?? 'Router rename failed');
+            }
+            return ['synced' => false, 'queued' => true, 'message' => $res['message'] ?? 'Queued for cron sync'];
+        } finally {
+            try {
+                $api->disconnect();
+            } catch (\Throwable $ignored) {}
+        }
+    }
+
+    /**
+     * Process all pending PPPoE username renames for a router that just came online (called by cron).
+     */
+    public static function processPendingPppoeRenamesForRouter(PDO $db, object $api, int $routerId): int {
+        if ($routerId <= 0) {
+            return 0;
+        }
+        self::ensurePendingPppoeRenamesTable($db);
+        $processed = 0;
+
+        try {
+            $stmt = $db->prepare("SELECT p.id, p.tenant_id, p.customer_id, p.old_username, p.new_username,
+                    na.username AS current_db_username,
+                    na.password AS current_db_password
+                FROM pending_pppoe_renames p
+                LEFT JOIN customer_network_accounts na ON na.customer_id = p.customer_id
+                WHERE p.network_device_id = :did AND p.attempts < 100
+                ORDER BY p.updated_at ASC");
+            $stmt->execute(['did' => $routerId]);
+            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            if (empty($rows)) {
+                return 0;
+            }
+
+            foreach ($rows as $row) {
+                $pid = (int)$row['id'];
+                $cid = (int)$row['customer_id'];
+                $tid = (int)$row['tenant_id'];
+                $oldU = trim((string)$row['old_username']);
+                $targetU = trim((string)($row['current_db_username'] ?: $row['new_username']));
+                $targetPwd = trim((string)($row['current_db_password'] ?? ''));
+
+                if ($targetU === '' || $oldU === '' || $oldU === $targetU) {
+                    $db->prepare("DELETE FROM pending_pppoe_renames WHERE id = :id")->execute(['id' => $pid]);
+                    continue;
+                }
+
+                $res = self::applyRouterPppoeRename($api, $oldU, $targetU, $targetPwd);
+                if ($res['status'] === 'not_found') {
+                    $prov = self::provisionCustomerSecret($db, $cid, $tid);
+                    if (!empty($prov['success'])) {
+                        $res['success'] = true;
+                    }
+                }
+
+                if (!empty($res['success'])) {
+                    $db->prepare("DELETE FROM pending_pppoe_renames WHERE id = :id")->execute(['id' => $pid]);
+                    $processed++;
+                } else {
+                    $db->prepare("UPDATE pending_pppoe_renames SET attempts = attempts + 1, last_error = :err, updated_at = NOW() WHERE id = :id")
+                       ->execute([
+                           'err' => substr((string)($res['message'] ?? 'Sync failed'), 0, 255),
+                           'id' => $pid,
+                       ]);
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log("processPendingPppoeRenamesForRouter error (router #{$routerId}): " . $e->getMessage());
+        }
+
+        return $processed;
     }
 }
